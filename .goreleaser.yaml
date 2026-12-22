@@ -1,4 +1,5 @@
 version: 2
+project_name: mendwire
 
 builds:
   - main: ./cmd/mendwire
