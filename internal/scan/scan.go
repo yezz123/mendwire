@@ -126,7 +126,8 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 }
 
 // openNotices drops duplicates and notices about advisories that turned out to
-// be confirmed findings.
+// be confirmed findings. One runtime often shows up in several files, so the
+// path does not make a notice different.
 func openNotices(notices []model.Notice, findings []model.Finding) []model.Notice {
 	confirmed := map[string]bool{}
 	for _, finding := range findings {
@@ -136,7 +137,7 @@ func openNotices(notices []model.Notice, findings []model.Finding) []model.Notic
 	}
 	seen := map[string]bool{}
 	return slices.DeleteFunc(notices, func(notice model.Notice) bool {
-		key := notice.Title + "\x00" + notice.Detail + "\x00" + notice.Path
+		key := notice.Title + "\x00" + notice.Detail
 		repeated := seen[key]
 		seen[key] = true
 		return repeated || slices.ContainsFunc(notice.Advisories, func(id string) bool { return confirmed[id] })
