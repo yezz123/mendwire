@@ -1,0 +1,31 @@
+// Package source finds advisories that affect a set of components.
+package source
+
+import (
+	"context"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+// Source is one advisory feed.
+type Source interface {
+	Name() string
+	// Find returns the advisories that affect the components. An error means
+	// the answer is incomplete, never that nothing was found.
+	Find(ctx context.Context, components []model.Component) (Result, error)
+}
+
+// Result is what one source knows about the components.
+type Result struct {
+	Matches []Match
+	Notices []model.Notice
+	// Briefings links CVE IDs to Zero Wire briefings about them.
+	Briefings map[string]string
+}
+
+// Match says that one source considers a component affected.
+type Match struct {
+	Component model.Component
+	Advisory  model.Advisory
+	Fixed     string
+}
