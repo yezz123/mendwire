@@ -14,15 +14,6 @@ const (
 	maxOutput = 4000
 )
 
-// record is what Mendwire remembers in a pull request.
-type record struct {
-	// Head is the last commit Mendwire made. A different head means that
-	// someone else has worked on the branch.
-	Head  string `json:"head"`
-	To    string `json:"to"`
-	Patch string `json:"patch"`
-}
-
 func title(item bundle.Fix) string {
 	ids := advisoryIDs(item.Outcome.Resolved)
 	what := fmt.Sprintf("%d vulnerabilities", len(ids))

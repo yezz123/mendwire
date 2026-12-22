@@ -14,17 +14,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
-	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/proposal"
 )
 
 const maxCommitSize = 32 << 20
@@ -102,10 +101,27 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 }
 
 func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, result *Result) error {
-	if item.Patch == "" {
+	name, branch := repository.Name, proposal.Branch(item.Plan)
+	existing, err := proposal.Find(ctx, p.GitHub, name, item.Plan)
+	if err != nil {
+		return err
+	}
+	result.URL = existing.PullRequest.URL
+	switch {
+	case existing.Status == proposal.Edited:
+		result.Status, result.Reason = StatusSkipped, "someone else has worked on this pull request"
+		return nil
+	case existing.Status == proposal.Declined:
+		result.Status, result.Reason = StatusSkipped, "a pull request for this version was closed"
+		return nil
+	case item.Patch == "" && item.Skipped != "" && existing.Status == proposal.Open:
+		result.Status = StatusUnchanged
+		return nil
+	case item.Patch == "":
 		result.Status, result.Reason = StatusSkipped, nothingToPropose(item)
 		return nil
 	}
+
 	path, err := bundle.PatchPath(dir, item.Patch)
 	if err != nil {
 		return err
@@ -115,33 +131,11 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	digest := sha256.Sum256(patch)
-	next := record{To: item.Plan.To(), Patch: hex.EncodeToString(digest[:])}
-
-	name := repository.Name
-	branch := BranchName(item.Plan)
-	earlier, err := p.GitHub.PullRequests(ctx, name, branch)
-	if err != nil {
-		return err
-	}
-	var current *github.PullRequest
-	if len(earlier) > 0 {
-		latest := earlier[0]
-		var previous record
-		known := marker.Read(latest.Body, &previous)
-		result.URL = latest.URL
-		switch {
-		case latest.State == "open" && (!known || previous.Head != latest.Head.SHA):
-			result.Status, result.Reason = StatusSkipped, "someone else has worked on this pull request"
-			return nil
-		case latest.State == "open" && previous.Patch == next.Patch:
-			result.Status = StatusUnchanged
-			return nil
-		case latest.State == "open":
-			current = &latest
-		case latest.MergedAt == nil && known && previous.To == next.To:
-			result.Status, result.Reason = StatusSkipped, "a pull request for this version was closed"
-			return nil
-		}
+	next := proposal.Record{To: item.Plan.To(), Plan: proposal.ID(item.Plan), Patch: hex.EncodeToString(digest[:])}
+	isOpen := existing.Status == proposal.Open
+	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan {
+		result.Status = StatusUnchanged
+		return nil
 	}
 
 	commit, base, err := p.prepare(ctx, repository, path)
@@ -149,16 +143,16 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	commit.Repository, commit.Message = name, commitMessage(item)
-	if next.Head, err = p.push(ctx, commit, branch, current != nil); err != nil {
+	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
 		return err
 	}
 	text, err := marker.Append(body(item), next)
 	if err != nil {
 		return err
 	}
-	if current != nil {
+	if isOpen {
 		result.Status = StatusUpdated
-		return p.GitHub.UpdatePullRequest(ctx, name, current.Number, title(item), text)
+		return p.GitHub.UpdatePullRequest(ctx, name, existing.PullRequest.Number, title(item), text)
 	}
 	request := github.NewPullRequest{
 		Title: title(item), Body: text, Head: branch, Base: base,
@@ -177,6 +171,9 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 }
 
 func nothingToPropose(item bundle.Fix) string {
+	if item.Skipped != "" {
+		return item.Skipped
+	}
 	reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 	if reason == "" {
 		reason = "the update did not resolve the vulnerabilities"
@@ -276,16 +273,4 @@ func (p *Publisher) push(ctx context.Context, commit github.Commit, branch strin
 		// The branch of an earlier pull request that is closed or merged.
 	}
 	return id, p.GitHub.MoveBranch(ctx, name, branch, id)
-}
-
-var unsafeInBranch = regexp.MustCompile(`[^a-z0-9._-]+`)
-
-// BranchName returns the branch for an update. It does not depend on the
-// version, so a newer fix updates the open pull request.
-func BranchName(plan fix.Plan) string {
-	clean := func(text string) string {
-		text = strings.Trim(unsafeInBranch.ReplaceAllString(strings.ToLower(text), "-"), "-.")
-		return strings.ReplaceAll(text, "..", "-")
-	}
-	return "mendwire/" + clean(plan.Ecosystem) + "/" + clean(plan.Name)
 }

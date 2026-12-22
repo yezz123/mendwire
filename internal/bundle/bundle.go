@@ -52,6 +52,9 @@ type Fix struct {
 	Outcome fix.Outcome `json:"outcome"`
 	Tests   Tests       `json:"tests"`
 	Agent   *Agent      `json:"agent,omitempty"`
+	// Skipped says why the update was not attempted, for example because a pull
+	// request for it is open already.
+	Skipped string `json:"skipped,omitempty"`
 	// Patch is the file name of the change, or empty when there is nothing to
 	// propose.
 	Patch string   `json:"patch,omitempty"`
