@@ -1,0 +1,254 @@
+package fix
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/inventory"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+// fakeTools answers commands from a table, so tests need no package managers.
+type fakeTools struct {
+	installed []string
+	run       func(command execx.Command) (string, error)
+	ran       []string
+}
+
+func (f *fakeTools) Available(name string) bool { return slices.Contains(f.installed, name) }
+
+func (f *fakeTools) Run(_ context.Context, command execx.Command) (string, error) {
+	f.ran = append(f.ran, command.String())
+	return f.run(command)
+}
+
+type fakeImages map[string]string
+
+func (f fakeImages) Digest(_ context.Context, image, tag string) (string, bool, error) {
+	digest, ok := f[image+":"+tag]
+	return digest, ok, nil
+}
+
+// vulnerable reports every named component below a version.
+func vulnerable(fixes map[string]string) func(context.Context, string) (scan.Result, error) {
+	return func(_ context.Context, dir string) (scan.Result, error) {
+		found, err := inventory.Project(dir, nil)
+		result := scan.Result{Files: found.Files, Problems: found.Problems}
+		for _, component := range found.Components {
+			if fixed := fixes[component.Name]; fixed != "" && !component.Floating && version.Compare(component.Version, fixed) < 0 {
+				result.Findings = append(result.Findings, model.Finding{
+					Component: component, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
+				})
+			}
+		}
+		return result, err
+	}
+}
+
+func write(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func apply(t *testing.T, fixer *Fixer, dir string) Outcome {
+	t.Helper()
+	before, err := fixer.Scan(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans := Plans(before.Findings)
+	if len(plans) != 1 {
+		t.Fatalf("got %d plans, want 1", len(plans))
+	}
+	outcome, err := fixer.Apply(context.Background(), dir, plans[0], before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outcome
+}
+
+func lock(version string) string {
+	return `{"lockfileVersion":3,"packages":{"node_modules/next":{"version":"` + version + `"}}}`
+}
+
+func TestNpmFallsBackToAnExactInstall(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "web/package.json", `{"dependencies":{"next":"16.0.1"}}`)
+	write(t, dir, "web/package-lock.json", lock("16.0.1"))
+	tools := &fakeTools{installed: []string{"npm"}, run: func(command execx.Command) (string, error) {
+		if command.Args[0] == "install" { // update leaves a pinned package alone
+			write(t, dir, "web/package-lock.json", lock("16.0.9"))
+		}
+		return "", nil
+	}}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"next": "16.0.9"})}, dir)
+	if outcome.Status != StatusFixed || len(outcome.Resolved) != 1 {
+		t.Errorf("outcome = %+v", outcome)
+	}
+	if len(tools.ran) != 2 || !strings.Contains(tools.ran[1], "next@16.0.9") || !strings.Contains(tools.ran[1], "--save-exact") {
+		t.Errorf("ran %q", tools.ran)
+	}
+	if !strings.HasPrefix(outcome.Commands[0], "web$ npm update next") {
+		t.Errorf("commands = %q", outcome.Commands)
+	}
+}
+
+func TestOutcomes(t *testing.T) {
+	t.Parallel()
+	uv := func(versions ...string) string {
+		var out strings.Builder
+		for _, value := range versions {
+			out.WriteString("[[package]]\nname = \"pillow\"\nversion = \"" + value + "\"\nsource = { registry = \"x\" }\n\n")
+		}
+		return out.String()
+	}
+	tests := []struct {
+		name      string
+		after     string
+		err       error
+		installed []string
+		want      Status
+		detail    string
+	}{
+		{"every version updated", uv("13.0.0"), nil, []string{"uv"}, StatusFixed, ""},
+		{"one Python version is stuck", uv("11.3.0", "13.0.0"), nil, []string{"uv"}, StatusPartial, ""},
+		{"the resolver refuses", uv("11.3.0", "12.0.0"), errors.New("exit 1"), []string{"uv"}, StatusFailed, "No solution"},
+		{"tool not installed", uv("11.3.0", "12.0.0"), nil, nil, StatusUnsupported, "uv is not installed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "uv.lock", uv("11.3.0", "12.0.0"))
+			tools := &fakeTools{installed: tt.installed, run: func(execx.Command) (string, error) {
+				write(t, dir, "uv.lock", tt.after)
+				return "No solution found", tt.err
+			}}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"pillow": "13.0.0"})}, dir)
+			if outcome.Status != tt.want || !strings.Contains(outcome.Detail, tt.detail) {
+				t.Errorf("status %s, detail %q", outcome.Status, outcome.Detail)
+			}
+		})
+	}
+}
+
+func TestALostLockfileIsNotAFix(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "package-lock.json", lock("16.0.1"))
+	tools := &fakeTools{installed: []string{"npm"}, run: func(execx.Command) (string, error) {
+		return "", os.Remove(filepath.Join(dir, "package-lock.json"))
+	}}
+	fixer := &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"next": "16.0.9"})}
+	before, _ := fixer.Scan(context.Background(), dir)
+	if outcome, err := fixer.Apply(context.Background(), dir, Plans(before.Findings)[0], before); err == nil {
+		t.Errorf("outcome = %+v", outcome)
+	}
+}
+
+func TestNewFindingsAreReported(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "package-lock.json", lock("16.0.1"))
+	tools := &fakeTools{installed: []string{"npm"}, run: func(execx.Command) (string, error) {
+		write(t, dir, "package-lock.json", `{"packages":{"node_modules/next":{"version":"16.0.9"},"node_modules/new":{"version":"1.0.0"}}}`)
+		return "", nil
+	}}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"next": "16.0.9", "new": "2.0.0"})}, dir)
+	if len(outcome.Introduced) != 1 || outcome.Introduced[0].Component.Name != "new" {
+		t.Errorf("introduced = %+v", outcome.Introduced)
+	}
+}
+
+func TestEditsKeepTheRestOfTheFile(t *testing.T) {
+	t.Parallel()
+	old, fresh := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	images := fakeImages{"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh}
+	tests := []struct{ name, file, before, after, detail string }{
+		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS a\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS a\nRUN echo 26.14.0\n", ""},
+		{"tag and digest", "Dockerfile", "FROM docker.io/library/node:26.14.0-slim@" + old + "\n", "FROM docker.io/library/node:26.15.1-slim@" + fresh + "\n", ""},
+		{"build argument", "Dockerfile", "ARG NODE=26.14.0\n\nFROM node:${NODE}\n", "ARG NODE=26.15.1\n\nFROM node:${NODE}\n", ""},
+		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
+		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
+		{"missing image", "Dockerfile", "FROM node:26.14.0-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"compose", "compose.yml", "services:\n  web:\n    image: \"node:26.14.0-alpine\"\n", "services:\n  web:\n    image: \"node:26.15.1-alpine\"\n", ""},
+		{"nvmrc without a final newline", ".nvmrc", "v26.14.0", "v26.15.1", ""},
+		{"windows line endings", ".tool-versions", "nodejs 26.14.0\r\nterraform 1.0\r\n", "nodejs 26.15.1\r\nterraform 1.0\r\n", ""},
+		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
+		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, tt.file, tt.before)
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "26.15.1", "requests": "2.33.0"})}
+			outcome := apply(t, fixer, dir)
+			if tt.detail != "" {
+				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {
+					t.Errorf("outcome = %+v, file = %q", outcome, read(t, dir, tt.file))
+				}
+				return
+			}
+			if got := read(t, dir, tt.file); got != tt.after || outcome.Status != StatusFixed {
+				t.Errorf("status %s %s, file:\n%q\nwant\n%q", outcome.Status, outcome.Detail, got, tt.after)
+			}
+		})
+	}
+}
+
+func TestPlansGroupAndSkip(t *testing.T) {
+	t.Parallel()
+	finding := func(kind model.Kind, name, version, path, id, fixed string) model.Finding {
+		return model.Finding{Component: model.Component{Kind: kind, Ecosystem: "npm", Name: name, Version: version, Path: path}, Advisory: model.Advisory{ID: id}, FixedVersion: fixed}
+	}
+	plans := Plans([]model.Finding{
+		finding(model.KindPackage, "b", "1.0.0", "x/package-lock.json", "1", "1.2.0"),
+		finding(model.KindPackage, "a", "1.0.0", "package-lock.json", "2", ""),
+		finding(model.KindOS, "openssl", "3.0", "lib/apk/db/installed", "3", "3.1"),
+		finding(model.KindPackage, "b", "1.0.0", "x/package-lock.json", "4", "2.0.0"),
+		finding(model.KindPackage, "b", "0.9.0", "y/package-lock.json", "1", "1.2.0"),
+	})
+	if len(plans) != 1 || len(plans[0].Targets) != 2 {
+		t.Fatalf("plans = %+v", plans)
+	}
+	plan := plans[0]
+	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" || !plan.CrossesMajor() || len(plan.Targets[0].Places) != 1 {
+		t.Errorf("plan = %+v", plan)
+	}
+}
+
+func TestReplaceVersion(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"node:1.2-alpine": "node:9.9-alpine", "1.2.3 11.2 1.2": "1.2.3 11.2 9.9", "v1.2": "v9.9", "3.1.2": "", "1.2.x": "9.9.x", "1.20": "",
+	} {
+		got, ok := replaceVersion(text, "1.2", "9.9")
+		if ok != (want != "") || ok && got != want {
+			t.Errorf("replaceVersion(%q) = %q, %v, want %q", text, got, ok, want)
+		}
+	}
+}
