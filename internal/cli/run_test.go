@@ -94,6 +94,22 @@ func TestRunPublishDigest(t *testing.T) {
 	if len(hub.Issues) != 1 || !strings.Contains(hub.Issues[0].Body, hub.Pulls[0].URL) {
 		t.Fatalf("issues: %+v", hub.Issues)
 	}
+
+	// The next day, the open pull request is left alone and keeps its place in
+	// the tracking issue.
+	app.Getenv = func(name string) string { return map[string]string{readTokenVariable: githubtest.Token}[name] }
+	if text := do(ExitOK, "run", "--output", results, "--memory", filepath.Join(results, "memory.json")); !strings.Contains(text, "| `left-pad` | `1.0.1` | a pull request is open | |") {
+		t.Errorf("the second run printed:\n%s", text)
+	}
+	app.Getenv = func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
+	head, body := hub.Pulls[0].Head.SHA, hub.Issues[0].Body
+	if text := do(ExitOK, "publish", "--input", results); !strings.Contains(text, "left-pad: unchanged "+hub.Pulls[0].URL) {
+		t.Errorf("the second publish printed:\n%s", text)
+	}
+	if len(hub.Pulls) != 1 || hub.Pulls[0].Head.SHA != head || hub.Issues[0].Body != body {
+		t.Error("the second run changed something")
+	}
+
 	if text := do(ExitOK, "digest"); !strings.Contains(text, "| Waiting for a review | 1 |") {
 		t.Errorf("digest:\n%s", text)
 	}
