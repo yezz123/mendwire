@@ -1,0 +1,108 @@
+package source
+
+import (
+	"context"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+const cveBaseURL = "https://cveawg.mitre.org/api/cve/"
+
+// cveRecord is the part of a CVE record written by the vendor.
+type cveRecord struct {
+	Metadata struct {
+		ID        string    `json:"cveId"`
+		State     string    `json:"state"`
+		Published time.Time `json:"datePublished"`
+	} `json:"cveMetadata"`
+	Containers struct {
+		CNA struct {
+			Title    string           `json:"title"`
+			Affected []cveAffected    `json:"affected"`
+			Metrics  []map[string]any `json:"metrics"`
+		} `json:"cna"`
+	} `json:"containers"`
+}
+
+type cveAffected struct {
+	Product       string `json:"product"`
+	DefaultStatus string `json:"defaultStatus"`
+	Versions      []struct {
+		Version         string `json:"version"`
+		LessThan        string `json:"lessThan"`
+		LessThanOrEqual string `json:"lessThanOrEqual"`
+		Status          string `json:"status"`
+	} `json:"versions"`
+}
+
+func fetchCVE(ctx context.Context, client *httpx.Client, baseURL, id string) (cveRecord, error) {
+	var record cveRecord
+	_, err := client.JSON(ctx, httpx.Request{URL: baseURL + url.PathEscape(id)}, &record)
+	return record, err
+}
+
+var rangeOperator = regexp.MustCompile(`[<>=,]`)
+
+// ranges returns the affected versions of the named products. It reports false
+// when the record does not settle the question for every version: when it does
+// not mention the products, cannot be parsed, or only lists exact versions, as
+// Oracle does for the releases it still supports.
+func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive bool) {
+	conclusive = true
+	for _, affected := range r.Containers.CNA.Affected {
+		if !slices.Contains(products, strings.ToLower(affected.Product)) {
+			continue
+		}
+		if strings.EqualFold(affected.DefaultStatus, "affected") {
+			conclusive = false // the list names the versions that are safe
+		}
+		for _, entry := range affected.Versions {
+			if entry.Status != "affected" {
+				continue
+			}
+			span := version.Range{Introduced: entry.Version}
+			switch {
+			case rangeOperator.MatchString(entry.Version):
+				parsed, err := version.ParseRanges(entry.Version)
+				if err != nil {
+					conclusive = false
+				}
+				ranges = append(ranges, parsed...)
+				continue
+			case entry.LessThan == "*" || entry.LessThanOrEqual == "*":
+			case entry.LessThan != "":
+				span.Fixed = entry.LessThan
+			case entry.LessThanOrEqual != "":
+				span.LastAffected = entry.LessThanOrEqual
+			default:
+				span = version.Exact(entry.Version)
+			}
+			ranges = append(ranges, span)
+		}
+	}
+	if !slices.ContainsFunc(ranges, func(span version.Range) bool { return !span.IsExact() }) {
+		conclusive = false
+	}
+	return ranges, conclusive
+}
+
+func (r cveRecord) severity() model.Severity {
+	highest := model.SeverityUnknown
+	for _, metric := range r.Containers.CNA.Metrics {
+		for _, name := range []string{"cvssV4_0", "cvssV3_1", "cvssV3_0"} {
+			details, _ := metric[name].(map[string]any)
+			text, _ := details["baseSeverity"].(string)
+			if severity, err := model.ParseSeverity(text); err == nil {
+				highest = max(highest, severity)
+			}
+		}
+	}
+	return highest
+}
