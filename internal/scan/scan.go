@@ -41,6 +41,8 @@ type Result struct {
 	// Private counts components that were not checked because they match
 	// private_packages.
 	Private int `json:"private,omitempty"`
+	// Found holds the components that were checked. It is not saved.
+	Found []model.Component `json:"-"`
 }
 
 // Ignored is a finding that the configuration accepts.
@@ -87,7 +89,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		}
 		components = append(components, component)
 	}
-	result.Components = len(components)
+	result.Components, result.Found = len(components), components
 
 	answers := make([]source.Result, len(e.Sources))
 	failures := make([]error, len(e.Sources))
