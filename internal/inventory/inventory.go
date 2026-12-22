@@ -1,0 +1,266 @@
+// Package inventory lists what a project uses. Project reads the files a
+// repository declares its dependencies in, and RootFS reads what is actually
+// installed in a container filesystem.
+package inventory
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/glob"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+const maxFileSize = 64 << 20
+
+// Result is what a scan of the filesystem found.
+type Result struct {
+	Components []model.Component
+	// Files lists every file that was understood.
+	Files []string
+	// Problems lists what could not be read. A result with problems is
+	// incomplete and must not be reported as clean.
+	Problems []string
+	Notices  []model.Notice
+}
+
+// parser reads the components declared in one file.
+type parser func(name string, data []byte) ([]model.Component, error)
+
+var parsersByName = map[string]parser{
+	"package-lock.json":   parsePackageLock,
+	"npm-shrinkwrap.json": parsePackageLock,
+	"pnpm-lock.yaml":      parsePnpmLock,
+	"yarn.lock":           parseYarnLock,
+	"bun.lock":            parseBunLock,
+	"uv.lock":             parseUvLock,
+	"poetry.lock":         parsePoetryLock,
+	"pdm.lock":            parsePoetryLock,
+	"Pipfile.lock":        parsePipfileLock,
+	"go.mod":              parseGoMod,
+	"Cargo.lock":          parseCargoLock,
+	"Gemfile.lock":        parseGemfileLock,
+	"composer.lock":       parseComposerLock,
+	".nvmrc":              versionFile("node"),
+	".node-version":       versionFile("node"),
+	".python-version":     versionFile("python"),
+	".ruby-version":       versionFile("ruby"),
+	".php-version":        versionFile("php"),
+	".java-version":       versionFile("java"),
+	".go-version":         versionFile("go"),
+	".tool-versions":      parseToolVersions,
+}
+
+var (
+	requirementsName = regexp.MustCompile(`^(requirements|constraints)([-_.].*)?\.txt$`)
+	dockerfileName   = regexp.MustCompile(`(?i)^((docker|container)file(\..+)?|.+\.(docker|container)file)$`)
+	composeName      = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
+)
+
+func parserFor(name string) parser {
+	if known, ok := parsersByName[name]; ok {
+		return known
+	}
+	switch {
+	case strings.HasSuffix(name, ".dockerignore"):
+		return nil
+	case requirementsName.MatchString(name):
+		return parseRequirements
+	case dockerfileName.MatchString(name):
+		return parseDockerfile
+	case composeName.MatchString(name):
+		return parseCompose
+	}
+	return nil
+}
+
+// skippedDirectories hold installed or generated files, not declarations.
+var skippedDirectories = map[string]bool{
+	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true,
+	"__pycache__": true, ".tox": true, ".nox": true, ".next": true, "target": true,
+}
+
+// lockfiles maps a manifest to the lockfiles that pin its dependencies.
+var lockfiles = map[string][]string{
+	"package.json":  {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"},
+	"composer.json": {"composer.lock"},
+	"Gemfile":       {"Gemfile.lock"},
+	"Cargo.toml":    {"Cargo.lock"},
+	"Pipfile":       {"Pipfile.lock"},
+}
+
+// Project reads the dependency files of the repository in dir, leaving out
+// paths that match an exclude pattern.
+func Project(dir string, exclude []string) (Result, error) {
+	root, err := os.OpenRoot(dir) // keeps symlinks from leading outside dir
+	if err != nil {
+		return Result{}, fmt.Errorf("open project: %w", err)
+	}
+	defer root.Close()
+
+	var result Result
+	var manifests []string
+	present := map[string]bool{}
+	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+			return skipUnreadable(entry)
+		}
+		if name != "." && glob.MatchAny(exclude, name) {
+			return skipUnreadable(entry)
+		}
+		if entry.IsDir() {
+			if skippedDirectories[entry.Name()] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		present[name] = true
+		if _, ok := lockfiles[entry.Name()]; ok {
+			manifests = append(manifests, name)
+		}
+		if parse := parserFor(entry.Name()); parse != nil {
+			result.read(root, name, parse)
+		}
+		return nil
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("walk project: %w", err)
+	}
+	for _, manifest := range manifests {
+		if !hasLockfile(manifest, present) {
+			result.Notices = append(result.Notices, model.Notice{
+				Title:  "Dependencies are not locked",
+				Detail: fmt.Sprintf("%s has no lockfile, so its dependencies were not checked.", manifest),
+				Path:   manifest,
+			})
+		}
+	}
+	result.finish()
+	return result, nil
+}
+
+// read parses one file, turning a failure into a problem.
+func (r *Result) read(root *os.Root, name string, parse parser) {
+	data, err := readFile(root, name)
+	if err == nil {
+		var components []model.Component
+		if components, err = parse(name, data); err == nil {
+			r.Files = append(r.Files, name)
+			r.Components = append(r.Components, components...)
+			return
+		}
+	}
+	r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+}
+
+// finish sorts and deduplicates the components and reports unpinned ones.
+func (r *Result) finish() {
+	slices.SortFunc(r.Components, model.CompareComponents)
+	r.Components = slices.CompactFunc(r.Components, func(a, b model.Component) bool {
+		return a.Key() == b.Key() && a.Path == b.Path
+	})
+	unpinned := map[string]int{}
+	for _, component := range r.Components {
+		if component.Floating && component.Kind == model.KindPackage {
+			unpinned[component.Path]++
+		}
+	}
+	for _, name := range slices.Sorted(mapsKeys(unpinned)) {
+		r.Notices = append(r.Notices, model.Notice{
+			Title:  "Some dependencies are not pinned",
+			Detail: fmt.Sprintf("%s leaves %d without an exact version, so they were not checked.", name, unpinned[name]),
+			Path:   name,
+		})
+	}
+	slices.Sort(r.Problems)
+}
+
+func hasLockfile(manifest string, present map[string]bool) bool {
+	names := lockfiles[path.Base(manifest)]
+	for dir := path.Dir(manifest); ; dir = path.Dir(dir) {
+		for _, name := range names {
+			if present[path.Join(dir, name)] {
+				return true
+			}
+		}
+		if dir == "." { // workspaces keep one lockfile at the top
+			return false
+		}
+	}
+}
+
+func readFile(root *os.Root, name string) ([]byte, error) {
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxFileSize {
+		return nil, fmt.Errorf("larger than %d bytes", maxFileSize)
+	}
+	return data, nil
+}
+
+// plainError drops the operation and path that os errors repeat.
+func plainError(err error) error {
+	var pathError *fs.PathError
+	if errors.As(err, &pathError) {
+		return pathError.Err
+	}
+	return err
+}
+
+func skipUnreadable(entry fs.DirEntry) error {
+	if entry != nil && entry.IsDir() {
+		return fs.SkipDir
+	}
+	return nil
+}
+
+func mapsKeys[V any](values map[string]V) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for key := range values {
+			if !yield(key) {
+				return
+			}
+		}
+	}
+}
+
+// pkg builds a package component, or reports false for versions that do not
+// name a release, such as Git URLs and workspace links.
+func pkg(ecosystem, name, value, file string, line int) (model.Component, bool) {
+	value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+	if name == "" || value == "" || value[0] < '0' || value[0] > '9' {
+		return model.Component{}, false
+	}
+	return model.Component{
+		Kind: model.KindPackage, Ecosystem: ecosystem, Name: name, Version: value, Path: file, Line: line,
+	}, true
+}
+
+// runtime builds a runtime component. A version with fewer release parts than
+// the project publishes resolves to its newest release, so it is floating.
+func runtime(name, value, file string, line, parts int) model.Component {
+	value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+	return model.Component{
+		Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: name, Version: value,
+		Path: file, Line: line, Floating: len(version.Release(value)) < parts,
+	}
+}
