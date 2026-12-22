@@ -50,6 +50,11 @@ func TestParseRanges(t *testing.T) {
 		{"bounded", ">= 19.0.0, < 19.0.9", []string{"19.0.0", "19.0.8"}, []string{"18.9.9", "19.0.9"}},
 		{"alternatives", "< 1.2 || >= 2.0, < 2.1", []string{"0.1", "2.0.5"}, []string{"1.2", "2.1"}},
 		{"spans separated by commas", ">= 1.0, < 1.2, >= 2.0, < 2.1", []string{"1.1", "2.0"}, []string{"1.5", "2.1"}},
+		{"written backwards", "<=2.0.5,>2", []string{"2.0.1", "2.0.5"}, []string{"1.9", "2", "2.0.6"}},
+		{"semicolons and bare lower bounds", "< 6.28.0; 7.0.0 < 7.29.0; 8.0.0 < 8.9.0", []string{"6.0.0", "7.0.0", "8.8.9"}, []string{"6.28.0", "7.29.0", "8.9.0"}},
+		{"other spellings", "≤ 12.2.0", []string{"12.2.0"}, []string{"12.2.1"}},
+		{"reversed operator", "=< 5.8.1", []string{"5.8.1"}, []string{"5.8.2"}},
+		{"list with a missing comma", "19.1.4, 19.1.5 19.2.0", []string{"19.1.5", "19.2.0"}, []string{"19.1.6"}},
 		{"no spaces", ">=1.0 <1.2", []string{"1.1"}, []string{"0.9", "1.2"}},
 		{"inclusive end", "<= 3.4", []string{"3.4"}, []string{"3.4.1"}},
 		{"exclusive start", "> 1.0, <= 1.2", []string{"1.1", "1.2"}, []string{"1.0", "1.3"}},
@@ -121,9 +126,52 @@ func TestNearestFixStaysOnTheReleaseLine(t *testing.T) {
 
 func TestParseList(t *testing.T) {
 	t.Parallel()
-	got := ParseList("v19.0.9, 19.1.10 || >=19.2.9 and later")
-	if want := []string{"19.0.9", "19.1.10", "19.2.9"}; !slices.Equal(got, want) {
-		t.Errorf("ParseList = %v, want %v", got, want)
+	for text, want := range map[string][]string{
+		"v19.0.9, 19.1.10 || >=19.2.9 and later": {"19.0.9", "19.1.10", "19.2.9"},
+		"16.1.0-canary.17":                       {"16.1.0-canary.17"},
+		">=5.3.6, <5.4.0":                        {"5.3.6"},
+		"6.28.0; 7.29.0":                         {"6.28.0", "7.29.0"},
+		"3.3.2+":                                 {"3.3.2"},
+		"":                                       nil,
+	} {
+		if got, ok := ParseList(text); !ok || !slices.Equal(got, want) {
+			t.Errorf("ParseList(%q) = %v, %v, want %v", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"16.3.?", "next release", "None"} {
+		if got, ok := ParseList(text); ok {
+			t.Errorf("ParseList(%q) = %v, want it rejected", text, got)
+		}
+	}
+}
+
+// The fixes are the ones Next.js published for GHSA-9qr9-h5gf-34mp and axios
+// for its open ranges.
+func TestPatchedClosesOpenRanges(t *testing.T) {
+	t.Parallel()
+	next := []string{"16.0.9", "15.5.8", "15.4.9", "15.6.0-canary.59"}
+	tests := []struct {
+		value string
+		fixes []string
+		want  bool
+	}{
+		{"16.0.8", next, false},
+		{"16.0.9", next, true},
+		{"16.2.0", next, true},
+		{"15.4.8", next, false},
+		{"15.4.10", next, true},
+		{"15.3.0", next, false},
+		{"15.7.0", next, true},
+		{"14.2.0", next, false},
+		{"17.0.0", next, true},
+		{"1.21.2", []string{"1.16.0"}, true},
+		{"1.15.9", []string{"1.16.0"}, false},
+		{"1.0.0", nil, false},
+	}
+	for _, tt := range tests {
+		if got := Patched(tt.value, tt.fixes); got != tt.want {
+			t.Errorf("Patched(%s, %v) = %v, want %v", tt.value, tt.fixes, got, tt.want)
+		}
 	}
 }
 

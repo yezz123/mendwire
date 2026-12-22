@@ -40,8 +40,8 @@ func (r Range) Contains(value string) bool {
 // IsExact reports whether the range holds a single version.
 func (r Range) IsExact() bool { return r.LastAffected != "" && r.Introduced == r.LastAffected }
 
-// open reports whether the range has no upper bound.
-func (r Range) open() bool { return r.Fixed == "" && r.LastAffected == "" }
+// Open reports whether the range has no upper bound.
+func (r Range) Open() bool { return r.Fixed == "" && r.LastAffected == "" }
 
 // Ranges is the set of spans one advisory affects.
 type Ranges []Range
@@ -54,7 +54,7 @@ type Ranges []Range
 // therefore not affected, even though the open range contains it.
 func (rs Ranges) Affected(value string) (Range, bool) {
 	for _, r := range rs {
-		if !r.open() && r.Contains(value) {
+		if !r.Open() && r.Contains(value) {
 			return r, true
 		}
 	}
@@ -64,11 +64,34 @@ func (rs Ranges) Affected(value string) (Range, bool) {
 		}
 	}
 	for _, r := range rs {
-		if r.open() && r.Contains(value) {
+		if r.Open() && r.Contains(value) {
 			return r, true
 		}
 	}
 	return Range{}, false
+}
+
+// Patched reports whether a version already includes the fix, given the
+// versions that introduced it. Maintainers often publish only ">= 1.0" as
+// affected and list the fixed releases separately, so an open range means
+// nothing until it is read together with them.
+func Patched(value string, fixes []string) bool {
+	for depth := 2; depth >= 0; depth-- {
+		var line []string
+		for _, fix := range fixes {
+			if SameLine(value, fix, depth) {
+				line = append(line, fix)
+			}
+		}
+		if len(line) == 0 {
+			continue
+		}
+		if depth == 2 {
+			return Compare(value, slices.MinFunc(line, Compare)) >= 0
+		}
+		return Compare(value, slices.MaxFunc(line, Compare)) >= 0
+	}
+	return false
 }
 
 // NearestFix returns the smallest candidate newer than the version, preferring
@@ -95,13 +118,15 @@ var (
 	termPattern   = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*[vV]?(\d[0-9A-Za-z.\-+!]*)$`)
 	spanPattern   = regexp.MustCompile(`^[vV]?(\d\S*)\s+(?:-|to|through)\s+[vV]?(\d\S*)$`)
 	linePattern   = regexp.MustCompile(`^(?:=|==)?\s*[vV]?(\d+(?:\.\d+)*)\.[xX*]$`)
+	listPattern   = regexp.MustCompile(`^\d\S*(\s+\d\S*)+$`)
+	bareLower     = regexp.MustCompile(`(^|,)\s*[vV]?(\d[^\s,<>=]*)\s*(<=?)`)
 	spacedPattern = regexp.MustCompile(`(>=|<=|==|>|<|=)\s*`)
 )
 
 // ParseRanges reads the affected-version text of a GitHub repository advisory.
 // Maintainers type this field by hand, so it accepts the forms seen in
-// practice: ">= 1.0, < 1.2", "< 1.2 || >= 2.0, < 2.1", "1.0 - 1.5", "16.x", and
-// plain lists of versions. Anything else is an error, because guessing could hide a
+// practice: ">= 1.0, < 1.2", "< 1.2 || >= 2.0, < 2.1", "< 6.2; 7.0.0 < 7.2.0",
+// "1.0 - 1.5", "16.x", and plain lists of versions. Anything else is an error, because guessing could hide a
 // vulnerability.
 func ParseRanges(text string) (Ranges, error) {
 	text = strings.TrimSpace(text)
@@ -112,7 +137,7 @@ func ParseRanges(text string) (Ranges, error) {
 		return Ranges{{}}, nil
 	}
 	var ranges Ranges
-	for _, group := range strings.Split(text, "||") {
+	for _, group := range strings.FieldsFunc(spelling.Replace(text), isSeparator) {
 		parsed, err := parseGroup(group)
 		if err != nil {
 			return nil, fmt.Errorf("affected versions %q: %w", text, err)
@@ -121,6 +146,12 @@ func ParseRanges(text string) (Ranges, error) {
 	}
 	return ranges, nil
 }
+
+// spelling rewrites operators that maintainers type in other ways.
+var spelling = strings.NewReplacer("≤", "<=", "≥", ">=", "=<", "<=", "=>", ">=")
+
+// isSeparator reports whether the character separates alternatives.
+func isSeparator(r rune) bool { return r == '|' || r == ';' }
 
 func parseGroup(group string) (Ranges, error) {
 	var ranges Ranges
@@ -152,15 +183,20 @@ func parseGroup(group string) (Ranges, error) {
 			flush()
 			ranges = append(ranges, Exact(value))
 		case ">=", ">":
-			flush() // a new lower bound starts the next span
-			current, started = Range{Introduced: value, AfterIntroduced: operator == ">"}, true
+			// A lower bound starts the next span, unless it completes one that
+			// was written backwards, as in "<= 2.0.5, > 2".
+			upper := current.Fixed + current.LastAffected
+			if current.Introduced != "" || upper == "" || Compare(value, upper) > 0 {
+				flush()
+			}
+			current.Introduced, current.AfterIntroduced, started = value, operator == ">", true
 		case "<":
-			if !current.open() {
+			if !current.Open() {
 				flush()
 			}
 			current.Fixed, started = value, true
 		case "<=":
-			if !current.open() {
+			if !current.Open() {
 				flush()
 			}
 			current.LastAffected, started = value, true
@@ -185,28 +221,44 @@ func nextLine(line string) string {
 	return strings.Join(parts, ".")
 }
 
-// splitTerms breaks a group on commas, and on spaces before an operator so that
-// ">=1.0 <1.2" reads as two terms.
+// splitTerms breaks a group into single comparisons. Besides commas it splits
+// on spaces before an operator (">=1.0 <1.2") and between bare versions
+// ("1.0 1.1"), and it reads "7.0.0 < 7.2.0" as a span.
 func splitTerms(group string) []string {
+	group = bareLower.ReplaceAllString(group, "$1>=$2,$3")
 	group = spacedPattern.ReplaceAllString(group, ",$1")
 	var terms []string
 	for _, term := range strings.Split(group, ",") {
-		if term = strings.TrimSpace(term); term != "" {
+		term = strings.TrimSpace(term)
+		switch {
+		case term == "":
+		case listPattern.MatchString(term) && !spanPattern.MatchString(term):
+			terms = append(terms, strings.Fields(term)...)
+		default:
 			terms = append(terms, term)
 		}
 	}
 	return terms
 }
 
-// ParseList splits a comma-separated list of versions, dropping anything that
-// does not start with a digit.
-func ParseList(text string) []string {
+var listedVersion = regexp.MustCompile(`^\d+(\.\d+)*([.\-]?[0-9A-Za-z]+)*$`)
+
+// ParseList reads the text of an advisory's patched versions, such as
+// "19.0.9, 19.1.10" or ">=1.16.0". It reports false when any part is not a
+// version, as in "16.3.?" or "next release".
+func ParseList(text string) ([]string, bool) {
 	var versions []string
-	for _, item := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == '|' || r == ' ' }) {
-		item = strings.TrimLeft(item, "vV>=~^")
-		if item != "" && isDigit(item[0]) {
+	text = spacedPattern.ReplaceAllString(spelling.Replace(text), " $1")
+	for _, item := range strings.FieldsFunc(text, func(r rune) bool { return isSeparator(r) || r == ',' || r == ' ' }) {
+		upper := strings.HasPrefix(item, "<") // the end of the fixed line, not a fix
+		item = strings.TrimSuffix(strings.TrimLeft(item, "vV<>=~^"), "+")
+		switch {
+		case upper || item == "" || strings.EqualFold(item, "and") || strings.EqualFold(item, "or") || strings.EqualFold(item, "later"):
+		case listedVersion.MatchString(item):
 			versions = append(versions, item)
+		default:
+			return nil, false
 		}
 	}
-	return versions
+	return versions, true
 }
