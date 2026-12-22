@@ -1,0 +1,239 @@
+package fix
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+// Status is the result of an update.
+type Status string
+
+// Statuses, from best to worst.
+const (
+	StatusFixed       Status = "fixed"       // the scan no longer reports the findings
+	StatusPartial     Status = "partial"     // some findings are left
+	StatusFailed      Status = "failed"      // nothing changed for the better
+	StatusUnsupported Status = "unsupported" // no known way to update the file
+)
+
+// Outcome describes what an update achieved.
+type Outcome struct {
+	Status    Status          `json:"status"`
+	Resolved  []model.Finding `json:"resolved,omitempty"`
+	Remaining []model.Finding `json:"remaining,omitempty"`
+	// Introduced lists findings the project did not have before.
+	Introduced []model.Finding `json:"introduced,omitempty"`
+	Commands   []string        `json:"commands,omitempty"`
+	// Detail explains anything short of a complete fix.
+	Detail string `json:"detail,omitempty"`
+}
+
+// errUnsupported marks updates that Mendwire has no way to make.
+var errUnsupported = errors.New("unsupported")
+
+// Fixer applies plans to a project on disk.
+type Fixer struct {
+	Runner execx.Runner
+	Images Images
+	// Scan checks the project again.
+	Scan func(ctx context.Context, dir string) (scan.Result, error)
+}
+
+// Apply updates the project in dir and scans it again. An error means the
+// outcome is unknown; an update that did not work is an Outcome.
+func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Result) (Outcome, error) {
+	var commands, details []string
+	unsupported := 0
+	for _, target := range plan.Targets {
+		ran, err := f.update(ctx, dir, plan, target)
+		commands = append(commands, ran...)
+		if err := ctx.Err(); err != nil {
+			return Outcome{}, err
+		}
+		if err != nil {
+			details = append(details, err.Error())
+		}
+		if errors.Is(err, errUnsupported) {
+			unsupported++
+		}
+	}
+	if unsupported == len(plan.Targets) {
+		return Outcome{Status: StatusUnsupported, Remaining: plan.Findings, Detail: strings.Join(details, "\n")}, nil
+	}
+	outcome, err := f.Verify(ctx, dir, plan, before)
+	outcome.Commands = commands
+	if outcome.Status != StatusFixed {
+		outcome.Detail = strings.Join(details, "\n")
+	}
+	return outcome, err
+}
+
+// update changes one file and reports the commands it ran.
+func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target) ([]string, error) {
+	manager, known := toolFor(target.Path)
+	if !known {
+		if !editable(target.Path) {
+			return nil, fmt.Errorf("%s: %w: Mendwire cannot update this file", target.Path, errUnsupported)
+		}
+		return nil, f.edit(ctx, dir, target)
+	}
+	if !f.Runner.Available(manager.program) {
+		return nil, fmt.Errorf("%s: %w: %s is not installed", target.Path, errUnsupported, manager.program)
+	}
+
+	wanted := request{root: dir, dir: target.dir(), name: plan.Name, to: target.To}
+	for _, place := range target.Places {
+		wanted.from = append(wanted.from, place.Version)
+	}
+	var ran []string
+	var last error
+	for _, command := range manager.commands(dir, target, manager.update(wanted)) {
+		ran = append(ran, describe(target, command))
+		output, err := f.Runner.Run(ctx, command)
+		if err != nil {
+			last = fmt.Errorf("%s: %w\n%s", describe(target, command), err, tail(output, 30))
+			continue
+		}
+		last = nil
+		left, err := f.remaining(ctx, dir, plan, target.Path)
+		if err != nil {
+			return ran, err
+		}
+		if len(left) == 0 {
+			break
+		}
+	}
+	if last == nil && path.Base(target.Path) == "go.mod" {
+		tidy := manager.commands(dir, target, manager.sync)[0]
+		ran = append(ran, describe(target, tidy))
+		if output, err := f.Runner.Run(ctx, tidy); err != nil {
+			last = fmt.Errorf("%s: %w\n%s", describe(target, tidy), err, tail(output, 30))
+		}
+	}
+	return ran, last
+}
+
+func (f *Fixer) remaining(ctx context.Context, dir string, plan Plan, file string) ([]model.Finding, error) {
+	result, err := f.scan(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	var left []model.Finding
+	for _, finding := range stillThere(plan, result) {
+		if finding.Component.Path == file {
+			left = append(left, finding)
+		}
+	}
+	return left, nil
+}
+
+// scan refuses incomplete results, which would make a failed update look like
+// a fix.
+func (f *Fixer) scan(ctx context.Context, dir string) (scan.Result, error) {
+	result, err := f.Scan(ctx, dir)
+	if err == nil && !result.Complete() {
+		err = fmt.Errorf("the scan after the update is incomplete: %s", strings.Join(result.Problems, "; "))
+	}
+	return result, err
+}
+
+// Sync rewrites the plan's lockfiles after their manifests were edited.
+func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
+	for _, target := range plan.Targets {
+		manager, known := toolFor(target.Path)
+		if !known {
+			continue
+		}
+		for _, command := range manager.commands(dir, target, manager.sync) {
+			if output, err := f.Runner.Run(ctx, command); err != nil {
+				return fmt.Errorf("%s: %w\n%s", describe(target, command), err, tail(output, 30))
+			}
+		}
+	}
+	return nil
+}
+
+// Verify scans the project and compares the result with the one from before
+// the update.
+func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.Result) (Outcome, error) {
+	after, err := f.scan(ctx, dir)
+	if err != nil {
+		return Outcome{}, err
+	}
+	for _, target := range plan.Targets {
+		if !slices.Contains(after.Files, target.Path) {
+			return Outcome{}, fmt.Errorf("%s is gone after the update", target.Path)
+		}
+	}
+	outcome := Outcome{Remaining: stillThere(plan, after)}
+	left := map[string]bool{}
+	for _, finding := range outcome.Remaining {
+		left[identity(finding)+finding.Component.Version] = true
+	}
+	for _, finding := range plan.Findings {
+		if !left[identity(finding)+finding.Component.Version] {
+			outcome.Resolved = append(outcome.Resolved, finding)
+		}
+	}
+	existing := map[string]bool{}
+	for _, finding := range before.Findings {
+		existing[identity(finding)] = true
+	}
+	for _, finding := range after.Findings {
+		if !existing[identity(finding)] {
+			outcome.Introduced = append(outcome.Introduced, finding)
+		}
+	}
+	switch {
+	case len(outcome.Remaining) == 0:
+		outcome.Status = StatusFixed
+	case len(outcome.Resolved) > 0 && len(outcome.Remaining) < len(plan.Findings):
+		outcome.Status = StatusPartial
+	default:
+		outcome.Status = StatusFailed
+	}
+	return outcome, nil
+}
+
+// stillThere returns the plan's findings that a later scan still reports, at
+// any version.
+func stillThere(plan Plan, after scan.Result) []model.Finding {
+	wanted := map[string]bool{}
+	for _, finding := range plan.Findings {
+		wanted[identity(finding)] = true
+	}
+	var left []model.Finding
+	for _, finding := range after.Findings {
+		if wanted[identity(finding)] {
+			left = append(left, finding)
+		}
+	}
+	return left
+}
+
+// identity names a finding independently of the installed version.
+func identity(finding model.Finding) string {
+	component := finding.Component
+	return strings.Join([]string{component.Ecosystem, component.Name, component.Path, finding.Advisory.ID}, "\x00")
+}
+
+func describe(target Target, command execx.Command) string {
+	if target.dir() == "." {
+		return command.String()
+	}
+	return target.dir() + "$ " + command.String()
+}
+
+// tail keeps the last lines of a tool's output.
+func tail(output string, lines int) string {
+	all := strings.Split(strings.TrimSpace(output), "\n")
+	return strings.Join(all[max(0, len(all)-lines):], "\n")
+}
