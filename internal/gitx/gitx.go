@@ -1,0 +1,164 @@
+// Package gitx runs the few git operations Mendwire needs. Credentials are
+// passed to single commands through the environment, so they never appear in
+// arguments, in the repository's configuration or in error messages.
+package gitx
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/execx"
+)
+
+const networkTimeout = 10 * time.Minute
+
+// Repo is a checkout.
+type Repo struct {
+	Dir    string
+	runner execx.Runner
+}
+
+// Open returns the checkout in dir.
+func Open(runner execx.Runner, dir string) *Repo { return &Repo{Dir: dir, runner: runner} }
+
+// Clone makes a shallow clone of one branch, or of the default branch when
+// branch is empty. The token may be empty for public repositories.
+func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir string) (*Repo, error) {
+	args := []string{"clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags"}
+	if branch != "" {
+		args = append(args, "--branch", branch)
+	}
+	output, err := runner.Run(ctx, execx.Command{
+		Name: "git", Args: append(args, "--", url, dir), Env: environment(token), Timeout: networkTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("clone %s: %w%s", url, err, detail(output))
+	}
+	return Open(runner, dir), nil
+}
+
+// environment keeps git away from prompts, hooks and personal settings.
+func environment(token string) []string {
+	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}
+	if token != "" {
+		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})
+	}
+	env := []string{
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_LFS_SKIP_SMUDGE=1",
+		fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(settings)),
+	}
+	for i, setting := range settings {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, setting[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, setting[1]))
+	}
+	return env
+}
+
+func detail(output string) string {
+	if output = strings.TrimSpace(output); output != "" {
+		return ": " + output
+	}
+	return ""
+}
+
+func (r *Repo) git(ctx context.Context, stdin string, args ...string) (string, error) {
+	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: environment(""), Stdin: stdin})
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(output))
+	}
+	return output, nil
+}
+
+// Head returns the commit that is checked out.
+func (r *Repo) Head(ctx context.Context) (string, error) {
+	output, err := r.git(ctx, "", "rev-parse", "HEAD")
+	return strings.TrimSpace(output), err
+}
+
+// Branch returns the branch that is checked out.
+func (r *Repo) Branch(ctx context.Context) (string, error) {
+	output, err := r.git(ctx, "", "rev-parse", "--abbrev-ref", "HEAD")
+	return strings.TrimSpace(output), err
+}
+
+// Reset discards every change, but keeps ignored files such as installed
+// packages.
+func (r *Repo) Reset(ctx context.Context) error {
+	if _, err := r.git(ctx, "", "reset", "--quiet", "--hard", "HEAD"); err != nil {
+		return err
+	}
+	_, err := r.git(ctx, "", "clean", "--quiet", "-ffd")
+	return err
+}
+
+// Changed lists the files that differ from the commit, including new ones.
+func (r *Repo) Changed(ctx context.Context) ([]string, error) {
+	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+		return nil, err
+	}
+	output, err := r.git(ctx, "", "diff", "--name-only", "-z", "--no-renames", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
+}
+
+// WritePatch saves every change as a patch. It goes through a file because
+// command output is limited in size, and a cut patch would be a wrong patch.
+func (r *Repo) WritePatch(ctx context.Context, path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+		return err
+	}
+	_, err = r.git(ctx, "", "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--output="+absolute, "HEAD")
+	return err
+}
+
+// Apply applies a patch to the checkout.
+func (r *Repo) Apply(ctx context.Context, path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(absolute); err != nil {
+		return err
+	} else if info.Size() == 0 {
+		return errors.New("the patch is empty")
+	}
+	_, err = r.git(ctx, "", "apply", "--whitespace=nowarn", "--", absolute)
+	return err
+}
+
+// ModeChanges lists files whose type or permissions the changes would alter,
+// such as a file turned into a link.
+func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
+	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+		return nil, err
+	}
+	output, err := r.git(ctx, "", "diff", "--raw", "-z", "--no-renames", "--abbrev=40", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	fields := strings.Split(output, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		modes := strings.Fields(strings.TrimPrefix(fields[i], ":"))
+		if len(modes) < 5 {
+			return nil, fmt.Errorf("git diff: cannot read %q", fields[i])
+		}
+		from, to := modes[0], modes[1]
+		if to != "000000" && to != "100644" && from != to || to == "120000" || to == "160000" {
+			changed = append(changed, fields[i+1])
+		}
+	}
+	return changed, nil
+}
