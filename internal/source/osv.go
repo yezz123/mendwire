@@ -21,7 +21,7 @@ import (
 const (
 	osvBaseURL     = "https://api.osv.dev"
 	osvBatchSize   = 1000 // the API's limit
-	osvConcurrency = 64
+	osvConcurrency = 32
 	osvMaxPages    = 50
 )
 
