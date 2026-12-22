@@ -1,0 +1,144 @@
+package report
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+const maxSummary = 90
+
+// Table writes a report for a terminal.
+func Table(w io.Writer, report Report) error {
+	var out strings.Builder
+	for _, row := range rows(report.Findings) {
+		fmt.Fprintf(&out, "%s  %s\n", plain(row.component.String()), plain(strings.Join(row.places, ", ")))
+		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
+		for _, finding := range row.findings {
+			fixed := "no fix yet"
+			if finding.FixedVersion != "" {
+				fixed = "fixed in " + finding.FixedVersion
+			}
+			mark := " "
+			if finding.Advisory.Briefing != "" {
+				mark = "!"
+			}
+			fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\n", mark, finding.Advisory.Severity,
+				plain(finding.Advisory.ID), plain(fixed), shorten(plain(finding.Advisory.Summary), maxSummary))
+		}
+		_ = table.Flush() // writes to memory
+		out.WriteString("\n")
+	}
+	if briefed := briefings(report.Findings); len(briefed) > 0 {
+		out.WriteString("! Zero Wire lists these as urgent:\n")
+		for _, line := range briefed {
+			fmt.Fprintf(&out, "  %s\n", plain(line))
+		}
+		out.WriteString("\n")
+	}
+	for _, notice := range report.Notices {
+		fmt.Fprintf(&out, "note: %s\n  %s\n", plain(joinNonEmpty(": ", notice.Path, notice.Title)), plain(joinNonEmpty(" ", notice.Detail, notice.URL)))
+	}
+	for _, problem := range report.Problems {
+		fmt.Fprintf(&out, "problem: %s\n", plain(problem))
+	}
+	if len(report.Notices)+len(report.Problems) > 0 {
+		out.WriteString("\n")
+	}
+	fmt.Fprintln(&out, summary(report))
+	for _, line := range footnotes(report) {
+		fmt.Fprintln(&out, line)
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
+}
+
+func footnotes(report Report) []string {
+	var lines []string
+	if len(report.Findings) > 0 {
+		lines = append(lines, fmt.Sprintf("%d of them count against this check (%s or worse, unrated, or urgent).", report.Failing, report.Threshold))
+	}
+	if len(report.Ignored) > 0 {
+		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", count(len(report.Ignored), "finding")))
+	}
+	if report.Private > 0 {
+		lines = append(lines, fmt.Sprintf("%s skipped as private.", count(report.Private, "package")))
+	}
+	if !report.Complete() {
+		lines = append(lines, "The check is incomplete because of the problems listed above.")
+	}
+	return lines
+}
+
+func briefings(findings []model.Finding) []string {
+	var lines []string
+	seen := map[string]bool{}
+	for _, finding := range findings {
+		line := finding.Advisory.ID + "  " + finding.Advisory.Briefing
+		if finding.Advisory.Briefing != "" && !seen[line] {
+			seen[line] = true
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func joinNonEmpty(separator string, parts ...string) string {
+	var kept []string
+	for _, part := range parts {
+		if part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, separator)
+}
+
+// plain drops control and invisible formatting characters and joins the text
+// into one line.
+func plain(text string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n', r == '\t', r == '\r':
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
+			return -1
+		}
+		return r
+	}, text)), " ")
+}
+
+func shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return text
+}
+
+var markdownEscapes = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "|", `\|`, "~", `\~`,
+	"<", "&lt;", ">", "&gt;", "&", "&amp;",
+	"@", "@\u200b", "#", "#\u200b", // a zero-width space stops mentions and issue links
+)
+
+// Escape makes outside text safe to place in Markdown.
+func Escape(text string) string { return markdownEscapes.Replace(plain(text)) }
+
+// Link renders a Markdown link, or only the text when the address is not a
+// plain HTTPS URL.
+func Link(text, url string) string {
+	if !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\r\n()<>\"`") {
+		return Escape(text)
+	}
+	return "[" + Escape(text) + "](" + url + ")"
+}
+
+// Code renders text as inline code, which keeps versions and names literal.
+func Code(text string) string {
+	return "`" + strings.NewReplacer("`", "'", "|", "/").Replace(plain(cmp.Or(text, "?"))) + "`"
+}

@@ -1,0 +1,135 @@
+// Package report writes scan results for people and for other tools.
+//
+// Advisory text comes from outside, so every format removes or escapes what
+// could act on the reader: terminal control codes, Markdown and HTML, and
+// @mentions that would notify strangers.
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+// Report is a scan result together with the verdict on it.
+type Report struct {
+	scan.Result
+	// Target names what was scanned.
+	Target string `json:"target"`
+	// Threshold is the lowest severity that fails the check.
+	Threshold model.Severity `json:"fail_on"`
+	// Failing counts the findings that fail the check.
+	Failing int `json:"failing"`
+	// Tool is the Mendwire version.
+	Tool string `json:"tool_version"`
+}
+
+// Writer writes a report in one format.
+type Writer func(io.Writer, Report) error
+
+var writers = map[string]Writer{
+	"table":    Table,
+	"json":     JSON,
+	"markdown": Markdown,
+	"sarif":    SARIF,
+}
+
+// Formats lists the supported format names.
+func Formats() []string { return []string{"table", "json", "markdown", "sarif"} }
+
+// For returns the writer for a format name.
+func For(format string) (Writer, error) {
+	if writer, ok := writers[format]; ok {
+		return writer, nil
+	}
+	return nil, fmt.Errorf("unknown format %q: use one of %s", format, strings.Join(Formats(), ", "))
+}
+
+// JSON writes the whole report.
+func JSON(w io.Writer, report Report) error {
+	if report.Findings == nil {
+		report.Findings = []model.Finding{} // consumers can rely on a list
+	}
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(report)
+}
+
+// summary describes the result in one sentence.
+func summary(report Report) string {
+	counts := map[model.Severity]int{}
+	for _, finding := range report.Findings {
+		counts[finding.Advisory.Severity]++
+	}
+	var parts []string
+	for _, severity := range []model.Severity{
+		model.SeverityCritical, model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown,
+	} {
+		if counts[severity] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
+		}
+	}
+	checked := count(report.Components, "component") + " in " + count(len(report.Files), "file")
+	switch {
+	case len(parts) > 0:
+		return fmt.Sprintf("Found %s in %s: %s.", count(len(report.Findings), "vulnerability"), checked, strings.Join(parts, ", "))
+	case !report.Complete():
+		return fmt.Sprintf("The check is incomplete. Nothing was found in the %s that could be checked.", checked)
+	case report.Components == 0:
+		return "Nothing to check: no supported dependency files or packages were found."
+	default:
+		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
+	}
+}
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	if stem, ok := strings.CutSuffix(noun, "y"); ok {
+		noun = stem + "ie"
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// location renders where a component is declared.
+func location(component model.Component) string {
+	if component.Line > 0 {
+		return fmt.Sprintf("%s:%d", component.Path, component.Line)
+	}
+	return component.Path
+}
+
+// row gathers the findings one upgrade would resolve.
+type row struct {
+	component model.Component
+	places    []string
+	findings  []model.Finding
+}
+
+// rows groups findings by component, most pressing first.
+func rows(findings []model.Finding) []*row {
+	var ordered []*row
+	index := map[string]*row{}
+	for _, finding := range findings {
+		key := finding.Component.Key()
+		if index[key] == nil {
+			index[key] = &row{component: finding.Component}
+			ordered = append(ordered, index[key])
+		}
+		current := index[key]
+		if place := location(finding.Component); !slices.Contains(current.places, place) {
+			current.places = append(current.places, place)
+		}
+		if !slices.ContainsFunc(current.findings, func(other model.Finding) bool { return other.Advisory.ID == finding.Advisory.ID }) {
+			current.findings = append(current.findings, finding)
+		}
+	}
+	return ordered
+}
