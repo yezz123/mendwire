@@ -55,6 +55,7 @@ func TestParseRanges(t *testing.T) {
 		{"other spellings", "≤ 12.2.0", []string{"12.2.0"}, []string{"12.2.1"}},
 		{"reversed operator", "=< 5.8.1", []string{"5.8.1"}, []string{"5.8.2"}},
 		{"list with a missing comma", "19.1.4, 19.1.5 19.2.0", []string{"19.1.5", "19.2.0"}, []string{"19.1.6"}},
+		{"joined with and", "<14.2.24, >15.0.0 and <15.1.6", []string{"14.2.0", "15.1.5"}, []string{"14.2.24", "15.0.0", "15.1.6"}},
 		{"no spaces", ">=1.0 <1.2", []string{"1.1"}, []string{"0.9", "1.2"}},
 		{"inclusive end", "<= 3.4", []string{"3.4"}, []string{"3.4.1"}},
 		{"exclusive start", "> 1.0, <= 1.2", []string{"1.1", "1.2"}, []string{"1.0", "1.3"}},

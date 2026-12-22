@@ -148,7 +148,7 @@ func ParseRanges(text string) (Ranges, error) {
 }
 
 // spelling rewrites operators that maintainers type in other ways.
-var spelling = strings.NewReplacer("≤", "<=", "≥", ">=", "=<", "<=", "=>", ">=")
+var spelling = strings.NewReplacer("≤", "<=", "≥", ">=", "=<", "<=", "=>", ">=", " and ", ", ")
 
 // isSeparator reports whether the character separates alternatives.
 func isSeparator(r rune) bool { return r == '|' || r == ';' }
