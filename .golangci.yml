@@ -1,0 +1,54 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - perfsprint
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        # Closing what was only read, and best-effort cleanup.
+        - (*os.File).Close
+        - (*os.Root).Close
+        - (io.ReadCloser).Close
+        - os.RemoveAll
+    gosec:
+      excludes:
+        - G204 # running the project's own tools is the point
+        - G304 # so is reading the files it is pointed at
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    perfsprint:
+      strconcat: false
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go|githubtest/
+        linters: [noctx, gosec]
+
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/yezz123/mendwire]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
