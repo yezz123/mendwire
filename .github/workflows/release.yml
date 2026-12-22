@@ -10,6 +10,11 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
 
+env:
+  # Signatures go into a public log together with the repository's name, so a
+  # private repository does not sign.
+  SIGN: ${{ !github.event.repository.private }}
+
 jobs:
   binaries:
     runs-on: ubuntu-latest
@@ -28,10 +33,11 @@ jobs:
           cache: false # a release must not use a cache that other workflows can write
       - run: go test ./...
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.SIGN == 'true'
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
-          args: release --clean
+          args: release --clean ${{ env.SIGN != 'true' && '--skip=sign' || '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
@@ -54,5 +60,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Build, push and sign
+        if: env.SIGN == 'true'
+      - name: Build and push, and sign if the repository is public
         run: ./scripts/release-images.sh "$GITHUB_REF_NAME"
