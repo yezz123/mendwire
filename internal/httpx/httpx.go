@@ -1,0 +1,228 @@
+// Package httpx is a small JSON-over-HTTP client with bounded retries, bounded
+// response sizes and errors that never contain credentials.
+package httpx
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+const (
+	defaultTimeout  = 30 * time.Second
+	defaultAttempts = 4
+	maxResponseSize = 64 << 20
+	maxRetryDelay   = 30 * time.Second
+	maxErrorMessage = 300
+)
+
+// Client sends JSON requests. Create one with New.
+type Client struct {
+	http      *http.Client
+	userAgent string
+	attempts  int
+	// wait is replaced in tests so that retries do not sleep.
+	wait func(context.Context, time.Duration) error
+}
+
+// New returns a client that identifies itself with the given user agent.
+func New(userAgent string) *Client {
+	return &Client{
+		http:      &http.Client{Timeout: defaultTimeout},
+		userAgent: userAgent,
+		attempts:  defaultAttempts,
+		wait:      sleep,
+	}
+}
+
+// Request describes one call.
+type Request struct {
+	Method string // defaults to GET
+	URL    string
+	Header http.Header
+	// Body is encoded as JSON when it is not nil.
+	Body any
+	// Repeatable marks a POST that is safe to send twice, such as a query.
+	// GET and HEAD requests always are.
+	Repeatable bool
+}
+
+// StatusError reports a response outside the 2xx range.
+type StatusError struct {
+	Method  string
+	URL     string
+	Code    int
+	Message string
+}
+
+// Error implements error.
+func (e *StatusError) Error() string {
+	text := fmt.Sprintf("%s %s: %d %s", e.Method, e.URL, e.Code, http.StatusText(e.Code))
+	if e.Message != "" {
+		text += ": " + e.Message
+	}
+	return text
+}
+
+// HasStatus reports whether err is a StatusError with one of the codes.
+func HasStatus(err error, codes ...int) bool {
+	var status *StatusError
+	if !errors.As(err, &status) {
+		return false
+	}
+	for _, code := range codes {
+		if status.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+// JSON sends the request and decodes a successful response into out, which may
+// be nil. It returns the response headers.
+func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Header, error) {
+	var payload []byte
+	if request.Body != nil {
+		encoded, err := json.Marshal(request.Body)
+		if err != nil {
+			return nil, fmt.Errorf("encode request: %w", err)
+		}
+		payload = encoded
+	}
+	if request.Method == "" {
+		request.Method = http.MethodGet
+	}
+
+	for attempt := 1; ; attempt++ {
+		header, body, err := c.send(ctx, request, payload)
+		if err == nil {
+			if out == nil || len(body) == 0 {
+				return header, nil
+			}
+			if err := json.Unmarshal(body, out); err != nil {
+				return header, fmt.Errorf("decode response from %s: %w", redact(request.URL), err)
+			}
+			return header, nil
+		}
+		delay, retry := retryDelay(request, header, err, attempt)
+		if !retry || attempt >= c.attempts || ctx.Err() != nil {
+			return header, err
+		}
+		if err := c.wait(ctx, delay); err != nil {
+			return header, err
+		}
+	}
+}
+
+func (c *Client) send(ctx context.Context, request Request, payload []byte) (http.Header, []byte, error) {
+	message, err := http.NewRequestWithContext(ctx, request.Method, request.URL, bytes.NewReader(payload))
+	if err != nil {
+		return nil, nil, fmt.Errorf("build request: %w", err)
+	}
+	for name, values := range request.Header {
+		message.Header[name] = values
+	}
+	message.Header.Set("User-Agent", c.userAgent)
+	if message.Header.Get("Accept") == "" {
+		message.Header.Set("Accept", "application/json")
+	}
+	if payload != nil {
+		message.Header.Set("Content-Type", "application/json")
+	}
+
+	response, err := c.http.Do(message)
+	if err != nil {
+		var urlError *url.Error
+		if errors.As(err, &urlError) {
+			err = urlError.Err // the wrapper repeats the full URL
+		}
+		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, redact(request.URL), err)
+	}
+	defer response.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
+	if err != nil {
+		return response.Header, nil, fmt.Errorf("read response from %s: %w", redact(request.URL), err)
+	}
+	if len(body) > maxResponseSize {
+		return response.Header, nil, fmt.Errorf("response from %s is larger than %d bytes", redact(request.URL), maxResponseSize)
+	}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return response.Header, nil, &StatusError{
+			Method:  request.Method,
+			URL:     redact(request.URL),
+			Code:    response.StatusCode,
+			Message: errorMessage(body),
+		}
+	}
+	return response.Header, body, nil
+}
+
+// retryDelay decides whether a failure is worth repeating, and how long to wait.
+func retryDelay(request Request, header http.Header, err error, attempt int) (time.Duration, bool) {
+	repeatable := request.Repeatable || request.Method == http.MethodGet || request.Method == http.MethodHead
+	var status *StatusError
+	if errors.As(err, &status) {
+		switch {
+		case status.Code == http.StatusTooManyRequests:
+			repeatable = true // the server did not process the request
+		case status.Code == http.StatusForbidden && header.Get("Retry-After") != "":
+			repeatable = true // GitHub's secondary rate limit
+		case status.Code < 500:
+			return 0, false
+		}
+	}
+	if !repeatable {
+		return 0, false
+	}
+	if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil && seconds >= 0 {
+		delay := time.Duration(seconds) * time.Second
+		return delay, delay <= maxRetryDelay
+	}
+	backoff := time.Duration(1<<attempt) * 250 * time.Millisecond
+	return backoff + rand.N(backoff/2), true
+}
+
+// errorMessage extracts the "message" field most APIs use, shortened so that an
+// HTML error page cannot flood a log.
+func errorMessage(body []byte) string {
+	var decoded struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &decoded) != nil {
+		return ""
+	}
+	if len(decoded.Message) > maxErrorMessage {
+		return decoded.Message[:maxErrorMessage] + "…"
+	}
+	return decoded.Message
+}
+
+// redact drops the query and user info, where credentials tend to hide.
+func redact(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "(invalid URL)"
+	}
+	parsed.RawQuery, parsed.User, parsed.Fragment = "", nil, ""
+	return parsed.String()
+}
+
+func sleep(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
