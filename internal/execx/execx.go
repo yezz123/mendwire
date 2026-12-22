@@ -1,0 +1,130 @@
+// Package execx runs external tools with a timeout, a bounded output buffer and
+// an environment that never includes the caller's secrets.
+package execx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+const (
+	defaultTimeout = 5 * time.Minute
+	outputLimit    = 64 << 10
+	stopGrace      = 5 * time.Second
+)
+
+// Command describes a tool to run.
+type Command struct {
+	Dir  string
+	Name string
+	Args []string
+	// Env adds variables on top of the safe environment.
+	Env     []string
+	Stdin   string
+	Timeout time.Duration // defaults to five minutes
+}
+
+// String returns the command line for logs.
+func (c Command) String() string { return strings.Join(append([]string{c.Name}, c.Args...), " ") }
+
+// Runner runs commands. Tests replace it to avoid needing the real tools.
+type Runner interface {
+	// Run returns the combined output, keeping the end when it is too long.
+	Run(ctx context.Context, command Command) (string, error)
+	// Available reports whether the tool is installed.
+	Available(name string) bool
+}
+
+// System runs commands on this machine.
+type System struct{}
+
+// Available implements Runner.
+func (System) Available(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+// Run implements Runner.
+func (System) Run(ctx context.Context, command Command) (string, error) {
+	timeout := command.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	output := &tail{limit: outputLimit}
+	process := exec.CommandContext(ctx, command.Name, command.Args...)
+	process.Dir = command.Dir
+	process.Env = append(SafeEnviron(os.Environ()), command.Env...)
+	process.Stdout, process.Stderr = output, output
+	process.WaitDelay = stopGrace
+	if command.Stdin != "" {
+		process.Stdin = strings.NewReader(command.Stdin)
+	}
+	stopWholeGroup(process)
+
+	err := process.Run()
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return output.String(), fmt.Errorf("%s: timed out after %s", command.Name, timeout)
+	case err != nil:
+		return output.String(), fmt.Errorf("%s: %w", command.Name, err)
+	}
+	return output.String(), nil
+}
+
+// safeVariables lists what a build tool needs. Everything else is dropped,
+// because package managers and test suites run third-party code that must not
+// see tokens. This is an allow list so that new secrets are safe by default.
+var safeVariables = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "SHELL": true, "TMPDIR": true, "TERM": true,
+	"LANG": true, "LC_ALL": true, "TZ": true, "CI": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
+	"http_proxy": true, "https_proxy": true, "no_proxy": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
+	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
+	"GOROOT": true, "GOPATH": true, "GOCACHE": true, "GOMODCACHE": true, "GOPROXY": true, "GOTOOLCHAIN": true,
+	"UV_CACHE_DIR": true, "UV_PYTHON_INSTALL_DIR": true, "npm_config_cache": true, "PNPM_HOME": true,
+	"CARGO_HOME": true, "RUSTUP_HOME": true, "JAVA_HOME": true,
+}
+
+// SafeEnviron filters an environment down to the variables tools need.
+func SafeEnviron(environ []string) []string {
+	var safe []string
+	for _, entry := range environ {
+		if name, _, _ := strings.Cut(entry, "="); safeVariables[name] {
+			safe = append(safe, entry)
+		}
+	}
+	return safe
+}
+
+// tail keeps the last limit bytes written to it.
+type tail struct {
+	data    []byte
+	limit   int
+	dropped bool
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.data = append(t.data, p...)
+	if extra := len(t.data) - t.limit; extra > 0 {
+		t.data = append(t.data[:0], t.data[extra:]...)
+		t.dropped = true
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	text := strings.ToValidUTF8(string(t.data), "")
+	if t.dropped {
+		return "[earlier output omitted]\n" + text
+	}
+	return text
+}
