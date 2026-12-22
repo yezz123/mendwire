@@ -1,6 +1,7 @@
 package version
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -131,7 +132,7 @@ var (
 func ParseRanges(text string) (Ranges, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return nil, fmt.Errorf("no affected versions given")
+		return nil, errors.New("no affected versions given")
 	}
 	if text == "*" || strings.EqualFold(text, "all") || strings.EqualFold(text, "all versions") {
 		return Ranges{{}}, nil
@@ -204,7 +205,7 @@ func parseGroup(group string) (Ranges, error) {
 	}
 	flush()
 	if len(ranges) == 0 {
-		return nil, fmt.Errorf("no versions found")
+		return nil, errors.New("no versions found")
 	}
 	return ranges, nil
 }

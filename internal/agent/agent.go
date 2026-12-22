@@ -40,7 +40,7 @@ func (a *Agent) Ready() error {
 	case a.Key == "":
 		return errors.New(KeyVariable + " is not set")
 	case !a.Runner.Available(program):
-		return errors.New("Claude Code is not installed")
+		return errors.New("the claude command is not installed")
 	}
 	return nil
 }
@@ -88,11 +88,11 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 		if err == nil {
 			err = errors.New("its answer could not be read")
 		}
-		return Result{}, fmt.Errorf("run Claude Code: %w", err)
+		return Result{}, fmt.Errorf("run the agent: %w", err)
 	}
 	result := Result{Summary: strings.TrimSpace(answer.Result), CostUSD: answer.Cost}
 	if err != nil || answer.IsError {
-		return result, fmt.Errorf("Claude Code stopped early (%s)", answer.Subtype)
+		return result, fmt.Errorf("the agent stopped early (%s)", answer.Subtype)
 	}
 	return result, nil
 }

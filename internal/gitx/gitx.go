@@ -67,8 +67,8 @@ func detail(output string) string {
 	return ""
 }
 
-func (r *Repo) git(ctx context.Context, stdin string, args ...string) (string, error) {
-	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: environment(""), Stdin: stdin})
+func (r *Repo) git(ctx context.Context, args ...string) (string, error) {
+	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: environment("")})
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(output))
 	}
@@ -77,32 +77,32 @@ func (r *Repo) git(ctx context.Context, stdin string, args ...string) (string, e
 
 // Head returns the commit that is checked out.
 func (r *Repo) Head(ctx context.Context) (string, error) {
-	output, err := r.git(ctx, "", "rev-parse", "HEAD")
+	output, err := r.git(ctx, "rev-parse", "HEAD")
 	return strings.TrimSpace(output), err
 }
 
 // Branch returns the branch that is checked out.
 func (r *Repo) Branch(ctx context.Context) (string, error) {
-	output, err := r.git(ctx, "", "rev-parse", "--abbrev-ref", "HEAD")
+	output, err := r.git(ctx, "rev-parse", "--abbrev-ref", "HEAD")
 	return strings.TrimSpace(output), err
 }
 
 // Reset discards every change, but keeps ignored files such as installed
 // packages.
 func (r *Repo) Reset(ctx context.Context) error {
-	if _, err := r.git(ctx, "", "reset", "--quiet", "--hard", "HEAD"); err != nil {
+	if _, err := r.git(ctx, "reset", "--quiet", "--hard", "HEAD"); err != nil {
 		return err
 	}
-	_, err := r.git(ctx, "", "clean", "--quiet", "-ffd")
+	_, err := r.git(ctx, "clean", "--quiet", "-ffd")
 	return err
 }
 
 // Changed lists the files that differ from the commit, including new ones.
 func (r *Repo) Changed(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
 		return nil, err
 	}
-	output, err := r.git(ctx, "", "diff", "--name-only", "-z", "--no-renames", "HEAD")
+	output, err := r.git(ctx, "diff", "--name-only", "-z", "--no-renames", "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +116,10 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
 		return err
 	}
-	_, err = r.git(ctx, "", "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--output="+absolute, "HEAD")
+	_, err = r.git(ctx, "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--output="+absolute, "HEAD")
 	return err
 }
 
@@ -134,17 +134,17 @@ func (r *Repo) Apply(ctx context.Context, path string) error {
 	} else if info.Size() == 0 {
 		return errors.New("the patch is empty")
 	}
-	_, err = r.git(ctx, "", "apply", "--whitespace=nowarn", "--", absolute)
+	_, err = r.git(ctx, "apply", "--whitespace=nowarn", "--", absolute)
 	return err
 }
 
 // ModeChanges lists files whose type or permissions the changes would alter,
 // such as a file turned into a link.
 func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "", "add", "--all", "--intent-to-add"); err != nil {
+	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
 		return nil, err
 	}
-	output, err := r.git(ctx, "", "diff", "--raw", "-z", "--no-renames", "--abbrev=40", "HEAD")
+	output, err := r.git(ctx, "diff", "--raw", "-z", "--no-renames", "--abbrev=40", "HEAD")
 	if err != nil {
 		return nil, err
 	}

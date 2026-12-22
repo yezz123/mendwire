@@ -35,12 +35,13 @@ func origin(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0")} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "main"}, {"add", "--all"},
+		{"init", "--quiet", "--initial-branch", "main"},
+		{"add", "--all"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
 	} {
 		command := exec.Command("git", args...)

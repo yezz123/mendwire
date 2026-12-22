@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	readTokenVariable  = "MENDWIRE_READ_TOKEN"
-	writeTokenVariable = "MENDWIRE_WRITE_TOKEN"
+	readTokenVariable  = "MENDWIRE_READ_TOKEN"  //nolint:gosec // the name of a variable
+	writeTokenVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
 )
 
 func (a *App) cloneURL(name string) string {

@@ -68,7 +68,7 @@ func put(t *testing.T, dir, name, text string) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -85,7 +85,8 @@ func project(t *testing.T) string {
 	put(t, dir, "package-lock.json", lock("1.0.0"))
 	put(t, dir, "code.txt", "uses ui 1\n")
 	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "main"}, {"add", "--all"},
+		{"init", "--quiet", "--initial-branch", "main"},
+		{"add", "--all"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
 	} {
 		command := exec.Command("git", args...)

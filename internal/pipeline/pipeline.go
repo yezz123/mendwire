@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	for i, repository := range p.Config.Repositories {
 		group.Go(func() error {
 			started := time.Now()
-			outcome, err := p.repository(ctx, repository, filepath.Join(work, fmt.Sprint(i)), dir)
+			outcome, err := p.repository(ctx, repository, filepath.Join(work, strconv.Itoa(i)), dir)
 			if err != nil {
 				outcome.Error = err.Error()
 			}
@@ -83,7 +84,7 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 func removeAll(dir string) error {
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
-			_ = os.Chmod(path, 0o700)
+			_ = os.Chmod(path, 0o700) //nolint:gosec // folders need the execute bit
 		}
 		return nil
 	})
@@ -315,7 +316,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	}
 	if earlier.Patch != "" { // put the better patch back
 		path, _ := bundle.PatchPath(w.bundleDir, earlier.Patch)
-		if err := os.WriteFile(path, []byte(previous), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(previous), 0o600); err != nil { //nolint:gosec // PatchPath checked the name
 			return earlier, err
 		}
 	}

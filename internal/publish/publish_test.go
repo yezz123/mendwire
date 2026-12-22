@@ -54,7 +54,7 @@ func (s *scenario) write(dir, name, text string) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 		s.t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -183,7 +183,7 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 		}, "file types"},
 		{"executable", func(s *scenario, dir string) {
 			s.write(dir, "x.sh", "rm")
-			if err := os.Chmod(filepath.Join(dir, "x.sh"), 0o755); err != nil { //nolint:gosec // the point of the test
+			if err := os.Chmod(filepath.Join(dir, "x.sh"), 0o755); err != nil {
 				s.t.Fatal(err)
 			}
 		}, "permissions"},

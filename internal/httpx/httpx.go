@@ -188,7 +188,7 @@ func retryDelay(request Request, header http.Header, err error, attempt int) (ti
 		return delay, delay <= maxRetryDelay
 	}
 	backoff := time.Duration(1<<attempt) * 250 * time.Millisecond
-	return backoff + rand.N(backoff/2), true
+	return backoff + rand.N(backoff/2), true //nolint:gosec // jitter is not a secret
 }
 
 // errorMessage extracts the "message" field most APIs use, shortened so that an

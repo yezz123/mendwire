@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/httpx"
@@ -63,7 +64,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 func list[T any](ctx context.Context, c *Client, path string, query url.Values) ([]T, error) {
 	var all []T
 	for page := 1; page <= maxPages; page++ {
-		values := url.Values{"per_page": {fmt.Sprint(pageSize)}, "page": {fmt.Sprint(page)}}
+		values := url.Values{"per_page": {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
 		for name, value := range query {
 			values[name] = value
 		}

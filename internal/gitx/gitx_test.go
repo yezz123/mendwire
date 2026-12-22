@@ -21,12 +21,13 @@ func origin(t *testing.T, files map[string]string) string {
 		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(full, []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "trunk"}, {"add", "--all"},
+		{"init", "--quiet", "--initial-branch", "trunk"},
+		{"add", "--all"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
 	} {
 		command := exec.Command("git", args...)
@@ -49,7 +50,7 @@ func clone(t *testing.T, url string) *Repo {
 
 func put(t *testing.T, repo *Repo, name, text string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(repo.Dir, name), []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+	if err := os.WriteFile(filepath.Join(repo.Dir, name), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -98,7 +99,7 @@ func TestPatchRoundTrip(t *testing.T) {
 func TestModeChanges(t *testing.T) {
 	t.Parallel()
 	repo := clone(t, origin(t, map[string]string{"plain.txt": "a", "script.sh": "b", "gone.txt": "c"}))
-	if err := os.Chmod(filepath.Join(repo.Dir, "script.sh"), 0o755); err != nil { //nolint:gosec // the point of the test
+	if err := os.Chmod(filepath.Join(repo.Dir, "script.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"plain.txt", "gone.txt"} {

@@ -17,8 +17,8 @@ import (
 func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/v1/querybatch":
+		switch r.URL.Path {
+		case "/v1/querybatch":
 			body := new(bytes.Buffer)
 			_, _ = body.ReadFrom(r.Body)
 			answer := `{}`
@@ -26,10 +26,10 @@ func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
 				answer = `{"vulns":[{"id":"GHSA-1"}]}`
 			}
 			_, _ = w.Write([]byte(`{"results":[` + answer + `]}`))
-		case r.URL.Path == "/v1/vulns/GHSA-1":
+		case "/v1/vulns/GHSA-1":
 			_, _ = w.Write([]byte(`{"id":"GHSA-1","summary":"Pads the wrong side","database_specific":{"severity":"HIGH"},
 				"affected":[{"package":{"ecosystem":"npm","name":"left-pad"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.1"}]}]}]}`))
-		case r.URL.Path == "/feed":
+		case "/feed":
 			_, _ = w.Write([]byte(`{"items":[{"url":"https://zw.test","title":"x","tags":[]}]}`))
 		default:
 			http.NotFound(w, r)

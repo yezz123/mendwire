@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	open  = "<!-- mendwire "
-	close = " -->"
+	prefix = "<!-- mendwire "
+	suffix = " -->"
 )
 
 // Append adds a record to a text. JSON escapes ">" and "<", so a record can
@@ -20,16 +20,16 @@ func Append(text string, record any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(text, "\n") + "\n\n" + open + string(data) + close + "\n", nil
+	return strings.TrimRight(text, "\n") + "\n\n" + prefix + string(data) + suffix + "\n", nil
 }
 
 // Read finds the record in a text. Anything unreadable counts as no record.
 // The last one counts, because Append writes at the end.
 func Read(text string, record any) bool {
-	start := strings.LastIndex(text, open)
+	start := strings.LastIndex(text, prefix)
 	if start < 0 {
 		return false
 	}
-	data, _, found := strings.Cut(text[start+len(open):], close)
+	data, _, found := strings.Cut(text[start+len(prefix):], suffix)
 	return found && json.Unmarshal([]byte(data), record) == nil
 }
