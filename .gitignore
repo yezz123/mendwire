@@ -1,0 +1,19 @@
+# Build output
+/bin/
+/dist/
+/bundle/
+
+# Test and coverage output
+*.out
+*.test
+coverage.*
+
+# Local settings and secrets
+.env
+.env.*
+*.pem
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
