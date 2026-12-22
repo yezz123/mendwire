@@ -1,0 +1,87 @@
+package report
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+// maxMarkdownRows keeps job summaries and issues below GitHub's size limits.
+const maxMarkdownRows = 100
+
+// Markdown writes a report for a job summary or an issue.
+func Markdown(w io.Writer, report Report) error {
+	var out strings.Builder
+	fmt.Fprintf(&out, "## Mendwire: %s\n\n%s\n", Escape(report.Target), summary(report))
+	for _, line := range footnotes(report) {
+		fmt.Fprintf(&out, "%s\n", line)
+	}
+	grouped := rows(report.Findings)
+	if len(grouped) > 0 {
+		out.WriteString("\n| Severity | Component | Update to | Advisories | Where |\n| --- | --- | --- | --- | --- |\n")
+	}
+	for i, row := range grouped {
+		if i == maxMarkdownRows {
+			fmt.Fprintf(&out, "\n%d more components are left out here.\n", len(grouped)-i)
+			break
+		}
+		target := "no fix yet"
+		if fix := RequiredVersion(row.findings); fix != "" {
+			target = Code(fix)
+		}
+		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n",
+			row.findings[0].Advisory.Severity, Code(row.component.String()), target,
+			advisoryLinks(row.findings, 5), Escape(shorten(strings.Join(row.places, ", "), 120)))
+	}
+	if urgent := briefings(report.Findings); len(urgent) > 0 {
+		out.WriteString("\n### Urgent according to Zero Wire\n\n")
+		seen := map[string]bool{}
+		for _, finding := range report.Findings {
+			if url := finding.Advisory.Briefing; url != "" && !seen[finding.Advisory.ID] {
+				seen[finding.Advisory.ID] = true
+				fmt.Fprintf(&out, "- %s: %s\n", Link(finding.Advisory.ID, url), Escape(finding.Advisory.Summary))
+			}
+		}
+	}
+	if len(report.Notices) > 0 {
+		out.WriteString("\n### Check by hand\n\n")
+		for _, notice := range report.Notices {
+			fmt.Fprintf(&out, "- %s: %s %s\n", Link(notice.Title, notice.URL), Escape(notice.Detail), Escape(notice.Path))
+		}
+	}
+	if len(report.Problems) > 0 {
+		out.WriteString("\n### Problems\n\n")
+		for _, problem := range report.Problems {
+			fmt.Fprintf(&out, "- %s\n", Escape(problem))
+		}
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
+}
+
+// RequiredVersion returns the version that resolves every finding that has a
+// fix, or "" when none has.
+func RequiredVersion(findings []model.Finding) string {
+	required := ""
+	for _, finding := range findings {
+		if finding.FixedVersion != "" && (required == "" || version.Compare(finding.FixedVersion, required) > 0) {
+			required = finding.FixedVersion
+		}
+	}
+	return required
+}
+
+func advisoryLinks(findings []model.Finding, limit int) string {
+	var links []string
+	for i, finding := range findings {
+		if i == limit {
+			links = append(links, fmt.Sprintf("and %d more", len(findings)-i))
+			break
+		}
+		links = append(links, Link(finding.Advisory.ID, finding.Advisory.URL))
+	}
+	return strings.Join(links, ", ")
+}
