@@ -128,6 +128,9 @@ type Notice struct {
 	Detail string `json:"detail"`
 	URL    string `json:"url,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Advisories lists the IDs the notice is about. The notice is dropped when
+	// another source confirms one of them.
+	Advisories []string `json:"advisories,omitempty"`
 }
 
 func boolRank(value bool) int {

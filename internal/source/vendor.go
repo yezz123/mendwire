@@ -50,14 +50,12 @@ var vendorEcosystems = map[string]string{
 type Vendor struct {
 	github *github.Client
 	watch  []config.Watch
-
-	mu    sync.Mutex
-	cache map[string][]github.SecurityAdvisory
+	cache  cache[[]github.SecurityAdvisory]
 }
 
 // NewVendor returns the source for the given watch list.
 func NewVendor(client *github.Client, watch []config.Watch) *Vendor {
-	return &Vendor{github: client, watch: watch, cache: map[string][]github.SecurityAdvisory{}}
+	return &Vendor{github: client, watch: watch}
 }
 
 // Name implements Source.
@@ -81,7 +79,9 @@ func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result
 			continue
 		}
 		group.Go(func() error {
-			advisories, err := v.advisories(groupContext, watch.Repository)
+			advisories, err := v.cache.get(watch.Repository, func() ([]github.SecurityAdvisory, error) {
+				return v.github.SecurityAdvisories(groupContext, watch.Repository)
+			})
 			if httpx.HasStatus(err, http.StatusNotFound) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -103,23 +103,6 @@ func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result
 		})
 	}
 	return result, group.Wait()
-}
-
-func (v *Vendor) advisories(ctx context.Context, repository string) ([]github.SecurityAdvisory, error) {
-	v.mu.Lock()
-	advisories, cached := v.cache[repository]
-	v.mu.Unlock()
-	if cached {
-		return advisories, nil
-	}
-	advisories, err := v.github.SecurityAdvisories(ctx, repository)
-	if err != nil {
-		return nil, err
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.cache[repository] = advisories
-	return advisories, nil
 }
 
 func matchVendor(advisories []github.SecurityAdvisory, components []model.Component) ([]Match, []model.Notice) {
@@ -145,6 +128,8 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 					Title:  advisory.Summary,
 					Detail: fmt.Sprintf("Check %s by hand: %v.", vulnerability.Package.Name, err),
 					URL:    advisory.URL,
+
+					Advisories: vendorAdvisory(advisory).IDs(),
 				})
 				continue
 			}
