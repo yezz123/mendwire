@@ -1,0 +1,146 @@
+// Package bundle stores the results of a run on disk. The run job, which
+// executes project code, writes a bundle; the publish job, which holds the
+// write token, reads it. The bundle is the only thing that passes between them,
+// so the reader checks everything in it.
+package bundle
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+const (
+	formatVersion = 1
+	resultFile    = "result.json"
+	maxPatchSize  = 32 << 20
+)
+
+// Bundle is the outcome of one run.
+type Bundle struct {
+	Version      int          `json:"version"`
+	StartedAt    time.Time    `json:"started_at"`
+	FinishedAt   time.Time    `json:"finished_at"`
+	Repositories []Repository `json:"repositories"`
+}
+
+// Repository is the outcome for one project.
+type Repository struct {
+	Name   string `json:"name"`
+	Branch string `json:"branch,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	// Error says why the project could not be checked at all.
+	Error string      `json:"error,omitempty"`
+	Scan  scan.Result `json:"scan"`
+	Fixes []Fix       `json:"fixes,omitempty"`
+	// Postponed counts updates left for the next run by the configured limit.
+	Postponed int     `json:"postponed,omitempty"`
+	Seconds   float64 `json:"seconds"`
+}
+
+// Fix is one attempted update.
+type Fix struct {
+	Plan    fix.Plan    `json:"plan"`
+	Outcome fix.Outcome `json:"outcome"`
+	Tests   Tests       `json:"tests"`
+	Agent   *Agent      `json:"agent,omitempty"`
+	// Patch is the file name of the change, or empty when there is nothing to
+	// propose.
+	Patch string   `json:"patch,omitempty"`
+	Files []string `json:"files,omitempty"`
+}
+
+// Tests compares the project's tests before and after an update.
+type Tests struct {
+	Before TestStatus `json:"before"`
+	After  TestStatus `json:"after"`
+	// Output is the end of the output of a failing command.
+	Output string `json:"output,omitempty"`
+}
+
+// TestStatus is the result of one test run.
+type TestStatus string
+
+// Test results. TestsSkipped means the project has no test command, or that
+// there was nothing to test.
+const (
+	TestsPassed  TestStatus = "passed"
+	TestsFailed  TestStatus = "failed"
+	TestsSkipped TestStatus = "skipped"
+)
+
+// Agent records what the agent did.
+type Agent struct {
+	Attempts int     `json:"attempts"`
+	CostUSD  float64 `json:"cost_usd"`
+	Summary  string  `json:"summary,omitempty"`
+	Error    string  `json:"error,omitempty"`
+}
+
+var patchName = regexp.MustCompile(`^[0-9a-f]{16}\.patch$`)
+
+// PatchPath returns the path of a patch inside the bundle directory. It refuses
+// names that Mendwire would not have chosen.
+func PatchPath(dir, name string) (string, error) {
+	if !patchName.MatchString(name) {
+		return "", fmt.Errorf("invalid patch name %q", name)
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// Write saves the bundle's description. Patches are written separately.
+func Write(dir string, bundle Bundle) error {
+	bundle.Version = formatVersion
+	data, err := json.MarshalIndent(bundle, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, resultFile), append(data, '\n'), 0o600)
+}
+
+// Read loads a bundle and checks its structure.
+func Read(dir string) (Bundle, error) {
+	data, err := os.ReadFile(filepath.Join(dir, resultFile))
+	if err != nil {
+		return Bundle{}, err
+	}
+	var bundle Bundle
+	if err := json.Unmarshal(data, &bundle); err != nil {
+		return Bundle{}, fmt.Errorf("read %s: %w", resultFile, err)
+	}
+	if bundle.Version != formatVersion {
+		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
+	}
+	var problems []error
+	for _, repository := range bundle.Repositories {
+		if !config.ValidRepository(repository.Name) {
+			problems = append(problems, fmt.Errorf("invalid repository name %q", repository.Name))
+		}
+		for _, item := range repository.Fixes {
+			if item.Patch == "" {
+				continue
+			}
+			path, err := PatchPath(dir, item.Patch)
+			if err != nil {
+				problems = append(problems, err)
+				continue
+			}
+			info, err := os.Lstat(path)
+			switch {
+			case err != nil:
+				problems = append(problems, err)
+			case !info.Mode().IsRegular() || info.Size() > maxPatchSize:
+				problems = append(problems, fmt.Errorf("%s is not a regular file below %d MB", item.Patch, maxPatchSize>>20))
+			}
+		}
+	}
+	return bundle, errors.Join(problems...)
+}
