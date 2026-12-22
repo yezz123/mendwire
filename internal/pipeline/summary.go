@@ -15,9 +15,9 @@ import (
 func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
 	cost := 0.0
-	fmt.Fprintf(&out, "## Mendwire run\n\nChecked %d repositories in %s, in %s mode.\n\n",
+	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
 		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
-	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | Updates ready |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, repository := range results.Repositories {
 		if repository.Error != "" && len(repository.Scan.Findings) == 0 {
 			fmt.Fprintf(&out, "| %s | could not be checked | | | | | |\n", report.Escape(repository.Name))
@@ -50,6 +50,13 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	return err
 }
 
+func testResult(tests bundle.Tests) string {
+	if tests.After == bundle.TestsFailed && tests.Before == bundle.TestsFailed {
+		return "failed, also without the update"
+	}
+	return string(tests.After)
+}
+
 func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Repository) {
 	if repository.Error != "" {
 		fmt.Fprintf(out, "\n### %s\n\n**Problem:** %s\n", report.Escape(repository.Name), report.Escape(repository.Error))
@@ -70,11 +77,15 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" {
 				result += ", with changes by the agent"
 			}
+			if item.Skipped != "" {
+				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), report.Escape(item.Skipped))
+				continue
+			}
 			if item.Patch == "" {
 				reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 				result += ": " + report.Escape(reason)
 			}
-			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), result, item.Tests.After)
+			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), result, testResult(item.Tests))
 		}
 		if repository.Postponed > 0 {
 			fmt.Fprintf(out, "\n%d more updates wait for a later run.\n", repository.Postponed)

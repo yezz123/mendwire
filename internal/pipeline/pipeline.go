@@ -22,9 +22,11 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -39,7 +41,12 @@ type Pipeline struct {
 	CloneURL func(name string) string
 	// ReadToken may be empty when every repository is public.
 	ReadToken string
-	Log       *slog.Logger
+	// GitHub reads the pull requests that are already there. Without it, every
+	// update is prepared again.
+	GitHub *github.Client
+	// Memory may be nil.
+	Memory *Memory
+	Log    *slog.Logger
 }
 
 // Run checks every configured repository and writes a bundle to dir. One
@@ -129,11 +136,19 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	ready := 0
 	for i, plan := range plans {
-		// Only updates that worked count, so ones that never work cannot hold
-		// up the rest.
+		// Open pull requests count, and so do updates that worked. Ones that
+		// never work, or that a person declined, cannot hold up the rest.
 		if ready == p.Config.Limits.PullRequests {
 			outcome.Postponed = len(plans) - i
 			break
+		}
+		skipped, occupied := worker.decided(ctx, plan)
+		if skipped != "" {
+			outcome.Fixes = append(outcome.Fixes, bundle.Fix{Plan: plan, Skipped: skipped})
+			if occupied {
+				ready++
+			}
+			continue
 		}
 		prepared, err := worker.prepare(ctx, plan)
 		if err != nil {
@@ -163,6 +178,34 @@ type worker struct {
 	agentRuns int
 }
 
+// decided reports why an update needs no work, and whether it takes one of the
+// places for open pull requests.
+func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occupied bool) {
+	client := w.pipeline.GitHub
+	if client == nil {
+		return "", false
+	}
+	existing, err := proposal.Find(ctx, client, w.repository.Name, plan)
+	current := false
+	if err == nil {
+		current, err = existing.UpToDate(ctx, client, w.repository.Name, plan)
+	}
+	if err != nil {
+		// The publisher looks again with its own token, so this only costs time.
+		w.pipeline.Log.Warn("could not read pull requests; preparing the update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		return "", false
+	}
+	switch {
+	case existing.Status == proposal.Edited:
+		return "someone else has worked on the pull request", true
+	case existing.Status == proposal.Declined:
+		return "a pull request for this version was closed", false
+	case current:
+		return "a pull request is open", true
+	}
+	return "", false
+}
+
 type testRun struct {
 	status bundle.TestStatus
 	output string
@@ -188,12 +231,19 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 		return result, err
 	}
 
+	memoryKey := w.repository.Name + " " + proposal.ID(plan)
+	if w.pipeline.Memory.gaveUp(memoryKey) {
+		return result, nil
+	}
 	for w.needsAgent(result) {
 		again, err := w.askAgent(ctx, result)
 		if err != nil {
 			return result, err
 		}
 		result = again
+	}
+	if result.Agent != nil && (result.Agent.Error != "" || w.unsolved(result)) {
+		w.pipeline.Memory.giveUp(memoryKey)
 	}
 	return result, nil
 }
@@ -242,6 +292,11 @@ func (w *worker) needsAgent(result bundle.Fix) bool {
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
 		return false
 	}
+	return w.unsolved(result)
+}
+
+// unsolved reports whether the update broke the tests or left findings behind.
+func (*worker) unsolved(result bundle.Fix) bool {
 	broken := result.Tests.After == bundle.TestsFailed && result.Tests.Before != bundle.TestsFailed
 	stuck := result.Outcome.Status == fix.StatusPartial || result.Outcome.Status == fix.StatusFailed
 	return broken || stuck && result.Plan.Kind == model.KindPackage

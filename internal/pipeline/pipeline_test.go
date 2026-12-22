@@ -105,6 +105,11 @@ const (
 
 func run(t *testing.T, fake *tools, change func(*config.Config)) (bundle.Repository, string) {
 	t.Helper()
+	return runWith(t, fake, change, func(*Pipeline) {})
+}
+
+func runWith(t *testing.T, fake *tools, change func(*config.Config), adjust func(*Pipeline)) (bundle.Repository, string) {
+	t.Helper()
 	cfg := config.Default()
 	cfg.Mode = config.ModePullRequest
 	cfg.Agent.Enabled = true
@@ -122,6 +127,7 @@ func run(t *testing.T, fake *tools, change func(*config.Config)) (bundle.Reposit
 		CloneURL: func(name string) string { return map[string]string{"acme/web": origin}[name] },
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	adjust(pipeline)
 	out := t.TempDir()
 	if _, err := pipeline.Run(context.Background(), out); err != nil {
 		t.Fatal(err)
