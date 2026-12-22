@@ -1,0 +1,23 @@
+# The repositories Mendwire looks after. docs/configuration.md explains every
+# option.
+version: 1
+
+# report: only check and report.
+# pull-request: also prepare, test and propose updates. A person merges them.
+mode: report
+
+fail_on: high
+
+repositories:
+  - name: yezz123/authx
+    test:
+      - uv sync --group test --all-extras
+      - uv run bash scripts/test.sh
+
+# One issue for each vulnerability, and a weekly summary. This repository must
+# stay private, because the issues show which projects are vulnerable.
+tracker:
+  repository: yezz123/mendwire
+
+agent:
+  enabled: false
