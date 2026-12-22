@@ -21,7 +21,7 @@ import (
 const (
 	osvBaseURL     = "https://api.osv.dev"
 	osvBatchSize   = 1000 // the API's limit
-	osvConcurrency = 24
+	osvConcurrency = 64
 	osvMaxPages    = 50
 )
 
@@ -30,9 +30,7 @@ const (
 type OSV struct {
 	http    *httpx.Client
 	baseURL string
-
-	mu    sync.Mutex
-	cache map[string]osvRecord // advisories shared between repositories
+	cache   cache[osvRecord]
 }
 
 // NewOSV returns the source. An empty baseURL means the public service.
@@ -40,7 +38,7 @@ func NewOSV(client *httpx.Client, baseURL string) *OSV {
 	if baseURL == "" {
 		baseURL = osvBaseURL
 	}
-	return &OSV{http: client, baseURL: baseURL, cache: map[string]osvRecord{}}
+	return &OSV{http: client, baseURL: baseURL}
 }
 
 // Name implements Source.
@@ -139,12 +137,11 @@ func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, e
 			if record.Withdrawn != nil {
 				continue
 			}
-			for _, component := range using[position] {
-				result.Matches = append(result.Matches, Match{
-					Component: component,
-					Advisory:  record.advisory(),
-					Fixed:     record.fix(queries[position]),
-				})
+			fixed := record.fix(queries[position])
+			for _, advisory := range record.advisories() {
+				for _, component := range using[position] {
+					result.Matches = append(result.Matches, Match{Component: component, Advisory: advisory, Fixed: fixed})
+				}
 			}
 		}
 	}
@@ -227,7 +224,7 @@ func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, 
 			if err != nil {
 				return err
 			}
-			if record.severity() == model.SeverityUnknown {
+			if record.severity() == model.SeverityUnknown && !record.isBulletin() {
 				for _, alias := range ratedAliases(record) {
 					other, err := o.record(groupContext, alias)
 					if httpx.HasStatus(err, http.StatusNotFound) {
@@ -266,19 +263,40 @@ func ratedAliases(record osvRecord) []string {
 }
 
 func (o *OSV) record(ctx context.Context, id string) (osvRecord, error) {
-	o.mu.Lock()
-	record, cached := o.cache[id]
-	o.mu.Unlock()
-	if cached {
-		return record, nil
+	return o.cache.get(id, func() (record osvRecord, err error) {
+		_, err = o.http.JSON(ctx, httpx.Request{URL: o.baseURL + "/v1/vulns/" + url.PathEscape(id)}, &record)
+		return record, err
+	})
+}
+
+// advisories describes the record. A distribution bulletin such as a Debian
+// DSA covers several CVEs, and becomes one advisory for each of them so that
+// unrelated vulnerabilities are never merged into one.
+func (r osvRecord) advisories() []model.Advisory {
+	advisory := r.advisory()
+	if !r.isBulletin() {
+		return []model.Advisory{advisory}
 	}
-	if _, err := o.http.JSON(ctx, httpx.Request{URL: o.baseURL + "/v1/vulns/" + url.PathEscape(id)}, &record); err != nil {
-		return osvRecord{}, err
+	var split []model.Advisory
+	for _, id := range r.Upstream {
+		if strings.HasPrefix(id, "CVE-") { // each is also listed as DEBIAN-CVE-…
+			single := advisory
+			single.ID, single.Aliases = id, nil
+			split = append(split, single)
+		}
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.cache[id] = record
-	return record, nil
+	return split
+}
+
+// isBulletin reports whether the record covers more than one CVE.
+func (r osvRecord) isBulletin() bool {
+	count := 0
+	for _, id := range r.Upstream {
+		if strings.HasPrefix(id, "CVE-") {
+			count++
+		}
+	}
+	return count > 1
 }
 
 func (r osvRecord) advisory() model.Advisory {
