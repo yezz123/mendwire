@@ -1,0 +1,168 @@
+package tracker
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+type clock struct{ now time.Time }
+
+func newTracker(t *testing.T) (*Tracker, *githubtest.Server, *clock) {
+	t.Helper()
+	server := githubtest.New(t)
+	at := &clock{time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)}
+	cfg := config.Default()
+	cfg.Tracker.Repository = "acme/security"
+	return &Tracker{
+		GitHub: server.Client(), Config: cfg, Now: func() time.Time { return at.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}, server, at
+}
+
+func finding(id string, severity model.Severity) model.Finding {
+	return model.Finding{
+		Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "@acme/ui", Version: "1.0.0", Path: "package-lock.json"},
+		Advisory:     model.Advisory{ID: id, Summary: "Bad --> <!-- thing", URL: "https://osv.dev/1", Severity: severity, Published: time.Date(2026, 11, 21, 6, 0, 0, 0, time.UTC)},
+		FixedVersion: "1.0.1",
+	}
+}
+
+func results(repositories map[string][]model.Finding) bundle.Bundle {
+	var out bundle.Bundle
+	for _, name := range []string{"acme/api", "acme/web"} {
+		if findings, ok := repositories[name]; ok {
+			out.Repositories = append(out.Repositories, bundle.Repository{Name: name, Scan: scan.Result{Findings: findings}})
+		}
+	}
+	return out
+}
+
+func sync(t *testing.T, tracker *Tracker, run bundle.Bundle, published ...publish.Result) Summary {
+	t.Helper()
+	summary, err := tracker.Sync(context.Background(), run, published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return summary
+}
+
+func TestIssueLifecycle(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	both := map[string][]model.Finding{"acme/web": {high, finding("CVE-2026-2", model.SeverityLow)}, "acme/api": {high}}
+
+	if got := sync(t, tracker, results(both)); got != (Summary{Created: 1}) {
+		t.Fatalf("first run: %+v", got)
+	}
+	issue := server.Issues[0]
+	if issue.Title != "CVE-2026-1 in @acme/ui (high)" || strings.Count(issue.Body, "open since 2026-12-01") != 2 {
+		t.Errorf("issue %q:\n%s", issue.Title, issue.Body)
+	}
+	if got := sync(t, tracker, results(both)); got != (Summary{}) {
+		t.Errorf("an unchanged run wrote: %+v", got)
+	}
+
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	at.now = at.now.AddDate(0, 0, 1)
+	if got := sync(t, tracker, results(both), pull); got.Updated != 1 || !strings.Contains(issue.Body, "[review the pull request](https://github.test/pull/7)") {
+		t.Errorf("with a pull request: %+v\n%s", got, issue.Body)
+	}
+
+	// One project is fixed, the other could not be checked and keeps its state.
+	partly := results(map[string][]model.Finding{"acme/web": nil})
+	partly.Repositories = append(partly.Repositories, bundle.Repository{Name: "acme/api", Error: "clone failed"})
+	if got := sync(t, tracker, partly); got.Closed != 0 || issue.State != "open" || !strings.Contains(issue.Body, "resolved on 2026-12-02") {
+		t.Errorf("partly fixed: %+v\n%s", got, issue.Body)
+	}
+	if got := sync(t, tracker, results(map[string][]model.Finding{"acme/web": nil, "acme/api": nil})); got.Closed != 1 || issue.State != "closed" {
+		t.Errorf("all fixed: %+v", got)
+	}
+
+	at.now = time.Now().UTC().Add(time.Hour) // after the fake server closed the issue
+	if got := sync(t, tracker, results(both)); got.Updated != 1 || issue.State != "open" || len(server.Issues) != 1 {
+		t.Errorf("came back: %+v, state %s", got, issue.State)
+	}
+}
+
+func TestAnIssueClosedByAPersonStaysClosed(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh)}})
+	sync(t, tracker, run)
+	closed := time.Now().UTC()
+	server.Issues[0].State, server.Issues[0].ClosedAt = "closed", &closed
+	sync(t, tracker, run)
+	if server.Issues[0].State != "closed" {
+		t.Error("the issue was opened again")
+	}
+}
+
+func TestNewIssuesAreLimitedAndUrgentOnesComeFirst(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Tracker.NewIssues = 1
+	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityCritical)}})
+	if got := sync(t, tracker, run); got != (Summary{Created: 1, Waiting: 1}) || !strings.HasPrefix(server.Issues[0].Title, "CVE-2026-2") {
+		t.Errorf("summary = %+v, first issue %q", got, server.Issues[0].Title)
+	}
+}
+
+func TestPublicTrackerIsRefused(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	server.Private = false
+	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh)}})
+	if _, err := tracker.Sync(context.Background(), run, nil); err == nil || server.Writes != 0 {
+		t.Errorf("err = %v after %d writes", err, server.Writes)
+	}
+	tracker.Config.Tracker.AllowPublic = true
+	if _, err := tracker.Sync(context.Background(), run, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDigest(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	urgent := finding("CVE-2026-3", model.SeverityMedium)
+	urgent.Advisory.Briefing = "https://zw.test/3"
+	sync(t, tracker, results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh), urgent}}))
+	at.now = at.now.AddDate(0, 0, 2)
+	sync(t, tracker, results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-2", model.SeverityHigh), urgent}}))
+
+	title, text, err := tracker.Digest(context.Background())
+	if err != nil || title != "Mendwire week 2026-W49" {
+		t.Fatalf("title = %q, %v", title, err)
+	}
+	for _, want := range []string{"| Open vulnerabilities | 2 |", "| Resolved in a project this week | 1 |", "last 30 days | 12 days |", "| 12 days ago | acme/web |"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Index(text, "CVE-2026-3") > strings.Index(text, "CVE-2026-2") {
+		t.Error("the urgent one is not first")
+	}
+
+	for range 2 { // a retried job must not post twice
+		if _, err := tracker.Post(context.Background(), title, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tracker.Post(context.Background(), "Mendwire week 2026-W50", text); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(server.Issues); n != 5 || server.Issues[3].State != "closed" || server.Issues[4].State != "open" {
+		t.Errorf("%d issues, digests %s and %s", n, server.Issues[3].State, server.Issues[4].State)
+	}
+}
