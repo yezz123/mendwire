@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,7 +37,7 @@ func (a *App) cloneURL(name string) string {
 }
 
 func (a *App) runCommand() *cobra.Command {
-	var configPath, output, summary string
+	var configPath, output, summary, memory string
 	var only []string
 	command := &cobra.Command{
 		Use:   "run",
@@ -55,13 +56,14 @@ func (a *App) runCommand() *cobra.Command {
 			if a.Getenv(writeTokenVariable) != "" {
 				return fmt.Errorf("%s is set: this command runs project code, so keep the write token in the publish job", writeTokenVariable)
 			}
-			return a.run(command.Context(), cfg, output, summary)
+			return a.run(command.Context(), cfg, output, summary, memory)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	flags.StringVarP(&output, "output", "o", "mendwire-results", "folder for the results")
 	flags.StringVar(&summary, "summary", "", "also write a Markdown summary to this file")
+	flags.StringVar(&memory, "memory", "", "file that remembers which updates the agent could not solve, so that it waits a week before trying again")
 	flags.StringArrayVar(&only, "repository", nil, "only handle this configured repository (repeatable)")
 	return command
 }
@@ -86,14 +88,19 @@ func centralConfig(path string, only []string) (config.Config, error) {
 	return cfg, nil
 }
 
-func (a *App) run(ctx context.Context, cfg config.Config, output, summary string) error {
+func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memory string) error {
 	if err := os.MkdirAll(output, 0o750); err != nil {
 		return err
 	}
+	readToken := a.Getenv(readTokenVariable)
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Runner: a.Runner, Config: cfg.Agent, Key: a.Getenv(agent.KeyVariable)},
-		CloneURL: a.cloneURL, ReadToken: a.Getenv(readTokenVariable), Log: a.logger(),
+		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
+		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
+	}
+	if memory != "" {
+		runner.Memory = pipeline.LoadMemory(memory)
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {
@@ -103,6 +110,11 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary string
 	results, err := runner.Run(ctx, output)
 	if err != nil {
 		return err
+	}
+	if memory != "" {
+		if err := runner.Memory.Save(memory); err != nil {
+			return err
+		}
 	}
 	if summary != "" {
 		if err := writeFile(summary, func(w io.Writer) error { return pipeline.Summary(w, cfg, results) }); err != nil {
