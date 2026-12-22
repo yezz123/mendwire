@@ -236,8 +236,47 @@ func TestPlansGroupAndSkip(t *testing.T) {
 		t.Fatalf("plans = %+v", plans)
 	}
 	plan := plans[0]
-	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" || !plan.CrossesMajor() || len(plan.Targets[0].Places) != 1 {
+	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" || len(plan.Targets[0].Places) != 1 {
 		t.Errorf("plan = %+v", plan)
+	}
+	for versions, want := range map[string]bool{"": false, "1.9.0": false, "0.9.9,1.2.0": false, "1.2.0,3.0.0": true} {
+		if got := plan.CrossesMajor(strings.Split(versions, ",")); versions != "" && got != want {
+			t.Errorf("CrossesMajor(%s) = %v", versions, got)
+		}
+	}
+}
+
+func TestInstalledVersions(t *testing.T) {
+	t.Parallel()
+	found := func(versions ...string) scan.Result {
+		result := scan.Result{Found: []model.Component{
+			{Ecosystem: "npm", Name: "b", Version: "9.0.0", Path: "other/package-lock.json"},
+			{Ecosystem: "npm", Name: "c", Version: "9.0.0", Path: "package-lock.json"},
+		}}
+		for _, value := range versions {
+			result.Found = append(result.Found, model.Component{Ecosystem: "npm", Name: "b", Version: value, Path: "package-lock.json"})
+		}
+		return result
+	}
+	plan := Plan{Ecosystem: "npm", Name: "b", Targets: []Target{{Path: "package-lock.json", To: "1.2.0"}}}
+	for _, tt := range []struct {
+		name   string
+		before scan.Result
+		after  scan.Result
+		want   string
+	}{
+		{"newer than needed", found("1.0.0"), found("1.10.0"), "1.10.0"},
+		{"one of two", found("1.0.0", "2.0.0"), found("1.2.0", "2.0.0"), "1.2.0"},
+		{"several", found("1.0.0"), found("1.10.0", "1.9.0"), "1.9.0, 1.10.0"},
+		{"only removed", found("1.0.0", "2.0.0"), found("2.0.0"), "2.0.0"},
+		{"unknown", scan.Result{}, scan.Result{}, "1.2.0"},
+	} {
+		outcome := Outcome{Installed: installed(plan, tt.before, tt.after)}
+		plan := plan
+		plan.Findings = []model.Finding{{FixedVersion: "1.2.0"}}
+		if got := outcome.Version(plan); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 

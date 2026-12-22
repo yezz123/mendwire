@@ -4,6 +4,7 @@ package fix
 
 import (
 	"path"
+	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
@@ -46,16 +47,12 @@ func (p Plan) From() []string {
 	return versions
 }
 
-// CrossesMajor reports whether the update leaves the major version in use, so
-// that it may need changes to the code.
-func (p Plan) CrossesMajor() bool {
-	to := version.Major(p.To())
-	for _, from := range p.From() {
-		if version.Major(from) != to {
-			return true
-		}
-	}
-	return false
+// CrossesMajor reports whether one of the new versions has a major version that
+// was not in use before, so that it may need changes to the code.
+func (p Plan) CrossesMajor(installed []string) bool {
+	return slices.ContainsFunc(installed, func(value string) bool {
+		return !slices.ContainsFunc(p.From(), func(from string) bool { return version.Major(from) == version.Major(value) })
+	})
 }
 
 // Plans groups findings into updates, keeping their order. Findings without a

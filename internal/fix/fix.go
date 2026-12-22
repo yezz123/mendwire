@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // Status is the result of an update.
@@ -31,7 +32,10 @@ type Outcome struct {
 	Remaining []model.Finding `json:"remaining,omitempty"`
 	// Introduced lists findings the project did not have before.
 	Introduced []model.Finding `json:"introduced,omitempty"`
-	Commands   []string        `json:"commands,omitempty"`
+	// Installed lists the versions the update brought in. A package manager may
+	// pick a newer one than the plan asks for.
+	Installed []string `json:"installed,omitempty"`
+	Commands  []string `json:"commands,omitempty"`
 	// Detail explains anything short of a complete fix.
 	Detail string `json:"detail,omitempty"`
 }
@@ -173,7 +177,7 @@ func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.R
 			return Outcome{}, fmt.Errorf("%s is gone after the update", target.Path)
 		}
 	}
-	outcome := Outcome{Remaining: stillThere(plan, after)}
+	outcome := Outcome{Remaining: stillThere(plan, after), Installed: installed(plan, before, after)}
 	left := map[string]bool{}
 	for _, finding := range outcome.Remaining {
 		left[identity(finding)+finding.Component.Version] = true
@@ -236,4 +240,34 @@ func describe(target Target, command execx.Command) string {
 func tail(output string, lines int) string {
 	all := strings.Split(strings.TrimSpace(output), "\n")
 	return strings.Join(all[max(0, len(all)-lines):], "\n")
+}
+
+// installed lists the versions that are new after the update, or all of them
+// when the update only removed some.
+func installed(plan Plan, before, after scan.Result) []string {
+	versions := func(result scan.Result) []string {
+		var all []string
+		for _, component := range result.Found {
+			if component.Name == plan.Name && component.Ecosystem == plan.Ecosystem &&
+				slices.ContainsFunc(plan.Targets, func(target Target) bool { return target.Path == component.Path }) {
+				all = append(all, component.Version)
+			}
+		}
+		slices.SortFunc(all, version.Compare)
+		return slices.Compact(all)
+	}
+	old, all := versions(before), versions(after)
+	added := slices.DeleteFunc(slices.Clone(all), func(value string) bool { return slices.Contains(old, value) })
+	if len(added) == 0 {
+		return all
+	}
+	return added
+}
+
+// Version describes the versions an update brings, for people to read.
+func (o Outcome) Version(plan Plan) string {
+	if len(o.Installed) == 0 {
+		return plan.To()
+	}
+	return strings.Join(o.Installed, ", ")
 }
