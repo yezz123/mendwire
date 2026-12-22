@@ -55,7 +55,6 @@ type Config struct {
 	Limits       Limits       `yaml:"limits"`
 	Agent        Agent        `yaml:"agent"`
 	Tracker      Tracker      `yaml:"tracker"`
-	Commit       Commit       `yaml:"commit"`
 }
 
 // Sources switches advisory feeds on and off.
@@ -133,12 +132,8 @@ type Tracker struct {
 	// AllowPublic permits a public tracker, which would show everyone which
 	// repositories are still vulnerable.
 	AllowPublic bool `yaml:"allow_public"`
-}
-
-// Commit is the identity used for commits on pull request branches.
-type Commit struct {
-	Name  string `yaml:"name"`
-	Email string `yaml:"email"`
+	// NewIssues is the most issues opened in one run, most urgent first.
+	NewIssues int `yaml:"new_issues"`
 }
 
 // Date is a calendar day written as YYYY-MM-DD.
@@ -174,8 +169,7 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      15 * time.Minute,
 		},
-		// The .invalid domain can never belong to a real account.
-		Commit: Commit{Name: "mendwire[bot]", Email: "bot@mendwire.invalid"},
+		Tracker: Tracker{NewIssues: 20},
 	}
 }
 
@@ -264,7 +258,7 @@ func (c Config) Validate() error {
 		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
-	check(c.Commit.Name != "" && c.Commit.Email != "", "commit.name and commit.email are required")
+	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
 	return errors.Join(problems...)
 }
 
