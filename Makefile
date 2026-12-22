@@ -5,7 +5,7 @@ HADOLINT := hadolint/hadolint:v2.17.0-alpine@sha256:4bddb3dfc0f5183dfd32ddd0d63b
 IMAGE := ghcr.io/yezz123/mendwire:dev
 
 .DEFAULT_GOAL := help
-.PHONY: help build test fuzz lint lint-docker check docker test-docker clean
+.PHONY: help build test fuzz lint lint-docker check docker test-docker update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -40,6 +40,11 @@ docker: ## Build the images for this machine
 # Uses the images from `make docker`.
 test-docker: ## Test the check inside a docker build
 	./scripts/test-docker.sh $(IMAGE)
+
+update: ## Update the Go modules and the built-in root certificates
+	go get -u ./...
+	go get golang.org/x/crypto/x509roots/fallback@latest
+	go mod tidy
 
 clean: ## Remove build output
 	rm -rf bin dist mendwire-results
