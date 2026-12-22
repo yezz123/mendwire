@@ -33,6 +33,8 @@ type PullRequest struct {
 	Draft     bool       `json:"draft"`
 	CreatedAt time.Time  `json:"created_at"`
 	MergedAt  *time.Time `json:"merged_at"`
+	// Mergeable is only set by PullRequest, and only once GitHub knows it.
+	Mergeable *bool `json:"mergeable"`
 	Head      struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
@@ -44,6 +46,13 @@ func (c *Client) PullRequests(ctx context.Context, repository, branch string) ([
 	owner, _, _ := strings.Cut(repository, "/")
 	query := url.Values{"head": {owner + ":" + branch}, "state": {"all"}, "sort": {"created"}, "direction": {"desc"}}
 	return list[PullRequest](ctx, c, "/repos/"+repository+"/pulls", query)
+}
+
+// PullRequest returns one pull request.
+func (c *Client) PullRequest(ctx context.Context, repository string, number int) (PullRequest, error) {
+	var found PullRequest
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/pulls/"+itoa(number), nil, nil, &found)
+	return found, err
 }
 
 // NewPullRequest describes a pull request to open.
