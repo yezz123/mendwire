@@ -2,7 +2,9 @@ package inventory
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -68,6 +70,17 @@ func ImageName(repository string) string {
 		}
 	}
 	return repository
+}
+
+// OfficialImage returns the Docker Hub image a runtime is published in, or ""
+// when Mendwire does not know one.
+func OfficialImage(runtime string) string {
+	for _, name := range slices.Sorted(maps.Keys(images)) {
+		if images[name].runtime == runtime {
+			return name
+		}
+	}
+	return ""
 }
 
 // SplitImage separates a reference such as node:26-alpine@sha256:… into its
