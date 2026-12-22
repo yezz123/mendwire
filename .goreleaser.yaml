@@ -28,6 +28,8 @@ signs:
 changelog:
   use: github
   sort: asc
+  abbrev: 7
+  format: "{{ .SHA }} {{ .Message }}" # the default adds email addresses
   groups:
     - { title: Features, regexp: '^feat', order: 0 }
     - { title: Fixes, regexp: '^fix', order: 1 }
