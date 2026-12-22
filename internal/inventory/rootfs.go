@@ -116,6 +116,7 @@ func (r *Result) readInstalled(root *os.Root, name string, entry fs.DirEntry) er
 	add := func(component model.Component, ok bool) {
 		if ok {
 			r.Components = append(r.Components, component)
+			r.Files = append(r.Files, name)
 		}
 	}
 	match := func(pattern *regexp.Regexp, data []byte) string {
@@ -198,6 +199,7 @@ func (r *Result) readBinary(root *os.Root, name string) error {
 		}
 		if value != "" {
 			r.Components = append(r.Components, runtime("node", value, name, 0, 3))
+			r.Files = append(r.Files, name)
 		}
 		return nil
 	}
@@ -208,6 +210,7 @@ func (r *Result) readBinary(root *os.Root, name string) error {
 	}
 	value, _, _ := strings.Cut(strings.TrimPrefix(info.GoVersion, "go"), " ")
 	r.Components = append(r.Components, runtime("go", value, name, 0, 3))
+	r.Files = append(r.Files, name)
 	for _, module := range info.Deps {
 		if module.Replace != nil {
 			module = module.Replace
