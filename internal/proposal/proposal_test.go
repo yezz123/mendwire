@@ -1,0 +1,83 @@
+package proposal
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+func plan(version, advisory string) fix.Plan {
+	return fix.Plan{
+		Ecosystem: "npm", Name: "@acme/ui", Targets: []fix.Target{{Path: "package-lock.json", To: version}},
+		Findings: []model.Finding{{Advisory: model.Advisory{ID: advisory}, FixedVersion: version}},
+	}
+}
+
+func TestFind(t *testing.T) {
+	t.Parallel()
+	wanted := plan("2.0.0", "CVE-1")
+	ours := Record{Head: "abc", To: "2.0.0", Plan: ID(wanted)}
+	merged := time.Now()
+	yes, no := true, false
+	tests := []struct {
+		name      string
+		state     string
+		head      string
+		merged    *time.Time
+		mergeable *bool
+		plan      fix.Plan
+		status    Status
+		upToDate  bool
+	}{
+		{"open", "open", "abc", nil, &yes, wanted, Open, true},
+		{"open, not known to merge yet", "open", "abc", nil, nil, wanted, Open, true},
+		{"open with a conflict", "open", "abc", nil, &no, wanted, Open, false},
+		{"open for an older version", "open", "abc", nil, &yes, plan("2.0.1", "CVE-1"), Open, false},
+		{"open without a newer vulnerability", "open", "abc", nil, &yes, plan("2.0.0", "CVE-2"), Open, false},
+		{"someone pushed", "open", "def", nil, &yes, wanted, Edited, false},
+		{"closed", "closed", "abc", nil, nil, wanted, Declined, false},
+		{"closed, but there is a newer fix", "closed", "abc", nil, nil, plan("2.0.1", "CVE-1"), None, false},
+		{"merged before", "closed", "abc", &merged, nil, wanted, None, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server := githubtest.New(t)
+			body, err := marker.Append("Text", ours)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pull := &github.PullRequest{Number: 1, Body: body, State: tt.state, MergedAt: tt.merged, Mergeable: tt.mergeable}
+			pull.Head.Ref, pull.Head.SHA = Branch(tt.plan), tt.head
+			server.Pulls = append(server.Pulls, pull)
+
+			found, err := Find(context.Background(), server.Client(), "acme/web", tt.plan)
+			if err != nil || found.Status != tt.status {
+				t.Fatalf("status = %v, %v, want %v", found.Status, err, tt.status)
+			}
+			if got, err := found.UpToDate(context.Background(), server.Client(), "acme/web", tt.plan); err != nil || got != tt.upToDate {
+				t.Errorf("up to date = %v, %v", got, err)
+			}
+		})
+	}
+	if found, err := Find(context.Background(), githubtest.New(t).Client(), "acme/web", wanted); err != nil || found.Status != None {
+		t.Errorf("without a pull request: %+v, %v", found, err)
+	}
+}
+
+func TestBranch(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"@acme/UI": "mendwire/npm/acme-ui", "a..b": "mendwire/npm/a-b", "github.com/x/y": "mendwire/npm/github.com-x-y", "-x.": "mendwire/npm/x",
+	} {
+		if got := Branch(fix.Plan{Ecosystem: "npm", Name: name}); got != want {
+			t.Errorf("Branch(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
