@@ -1,7 +1,7 @@
 # Build output
 /bin/
 /dist/
-/bundle/
+/mendwire-results/
 
 # Test and coverage output
 *.out
