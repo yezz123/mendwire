@@ -20,12 +20,12 @@ func title(item bundle.Fix) string {
 	if len(ids) == 1 {
 		what = ids[0]
 	}
-	return fmt.Sprintf("[mendwire] Fix %s in %s: update to %s", what, item.Plan.Name, item.Plan.To())
+	return fmt.Sprintf("[mendwire] Fix %s in %s: update to %s", what, item.Plan.Name, item.Outcome.Version(item.Plan))
 }
 
 func commitMessage(item bundle.Fix) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "Update %s to %s\n\nFixes:\n", item.Plan.Name, item.Plan.To())
+	fmt.Fprintf(&out, "Update %s to %s\n\nFixes:\n", item.Plan.Name, item.Outcome.Version(item.Plan))
 	for _, id := range advisoryIDs(item.Outcome.Resolved) {
 		fmt.Fprintf(&out, "- %s\n", id)
 	}
@@ -49,11 +49,11 @@ func advisoryIDs(findings []model.Finding) []string {
 func body(item bundle.Fix) string {
 	var out strings.Builder
 	plan := item.Plan
-	fmt.Fprintf(&out, "Updates %s from %s to fix %s.\n\n", report.Code(plan.Name), codes(plan.From()),
+	fmt.Fprintf(&out, "Updates %s from %s to %s to fix %s.\n\n", report.Code(plan.Name), codes(plan.From()), report.Code(item.Outcome.Version(plan)),
 		plural(len(advisoryIDs(item.Outcome.Resolved)), "known vulnerability", "known vulnerabilities"))
 
 	out.WriteString(testSentence(item.Tests) + "\n")
-	if plan.CrossesMajor() {
+	if plan.CrossesMajor(item.Outcome.Installed) {
 		out.WriteString("\n**This is a new major version.** Check its release notes for breaking changes.\n")
 	}
 	if len(item.Outcome.Remaining) > 0 {

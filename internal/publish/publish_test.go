@@ -89,7 +89,7 @@ func (s *scenario) update(version string) bundle.Fix {
 	}}
 	return bundle.Fix{
 		Plan:    fix.Plans([]model.Finding{finding})[0],
-		Outcome: fix.Outcome{Status: fix.StatusFixed, Resolved: []model.Finding{finding}, Commands: []string{"npm update"}},
+		Outcome: fix.Outcome{Status: fix.StatusFixed, Installed: []string{version}, Resolved: []model.Finding{finding}, Commands: []string{"npm update"}},
 		Tests:   bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsPassed}, Patch: patchFile,
 	}
 }
