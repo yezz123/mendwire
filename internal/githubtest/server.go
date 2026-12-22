@@ -184,6 +184,10 @@ func (s *Server) pulls(w http.ResponseWriter, r *http.Request, rest string) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	switch r.Method {
 	case http.MethodGet:
+		if number, err := strconv.Atoi(rest); err == nil {
+			reply(w, http.StatusOK, s.Pulls[number-1])
+			return
+		}
 		_, branch, _ := strings.Cut(r.URL.Query().Get("head"), ":")
 		found := []*github.PullRequest{}
 		for _, pull := range slices.Backward(s.Pulls) {

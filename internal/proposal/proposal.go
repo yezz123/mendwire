@@ -1,0 +1,113 @@
+// Package proposal finds the pull request that already proposes an update, and
+// what people have decided about it. The run uses it to avoid preparing an
+// update twice, and the publisher to decide between a new pull request, a change
+// to the open one, and leaving it alone.
+package proposal
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/marker"
+)
+
+// Status says what to do about a proposal.
+type Status int
+
+// Statuses of a proposal.
+const (
+	// None means that nothing proposes the update yet.
+	None Status = iota
+	// Open means that a pull request is open, and only Mendwire worked on it.
+	Open
+	// Edited means that someone else pushed to the branch, so it is theirs now.
+	Edited
+	// Declined means that a person closed the pull request for this version.
+	Declined
+)
+
+// Record is what Mendwire remembers in the text of a pull request.
+type Record struct {
+	// Head is the last commit Mendwire made.
+	Head string `json:"head"`
+	To   string `json:"to"`
+	// Plan identifies the places and vulnerabilities the update covers.
+	Plan  string `json:"plan"`
+	Patch string `json:"patch"`
+}
+
+// Proposal is the newest pull request for an update.
+type Proposal struct {
+	Status      Status
+	Record      Record
+	PullRequest github.PullRequest
+}
+
+// Find looks for the newest pull request made from the update's branch.
+func Find(ctx context.Context, client *github.Client, repository string, plan fix.Plan) (Proposal, error) {
+	all, err := client.PullRequests(ctx, repository, Branch(plan))
+	if err != nil || len(all) == 0 {
+		return Proposal{}, err
+	}
+	found := Proposal{PullRequest: all[0]}
+	known := marker.Read(found.PullRequest.Body, &found.Record)
+	switch {
+	case found.PullRequest.State == "open" && known && found.Record.Head == found.PullRequest.Head.SHA:
+		found.Status = Open
+	case found.PullRequest.State == "open":
+		found.Status = Edited
+	case found.PullRequest.MergedAt == nil && known && found.Record.To == plan.To():
+		found.Status = Declined
+	}
+	return found, nil
+}
+
+// UpToDate reports whether the open pull request already covers the plan and
+// can be merged.
+func (p Proposal) UpToDate(ctx context.Context, client *github.Client, repository string, plan fix.Plan) (bool, error) {
+	if p.Status != Open || p.Record.Plan != ID(plan) {
+		return false, nil
+	}
+	current, err := client.PullRequest(ctx, repository, p.PullRequest.Number)
+	if err != nil {
+		return false, err
+	}
+	// GitHub works this out in the background, so it may not be known yet.
+	return current.Mergeable == nil || *current.Mergeable, nil
+}
+
+// ID identifies what a plan covers. It changes when the update has to reach
+// another version or another file, or when it fixes another vulnerability.
+func ID(plan fix.Plan) string {
+	parts := []string{plan.Ecosystem, plan.Name}
+	for _, target := range plan.Targets {
+		parts = append(parts, target.Path+"="+target.To)
+	}
+	var advisories []string
+	for _, finding := range plan.Findings {
+		advisories = append(advisories, finding.Advisory.ID)
+	}
+	slices.Sort(advisories)
+	parts = append(parts, slices.Compact(advisories)...)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
+	return hex.EncodeToString(sum[:8])
+}
+
+var unsafeInBranch = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// Branch returns the branch for an update. It does not depend on the version,
+// so a newer fix updates the open pull request.
+func Branch(plan fix.Plan) string {
+	clean := func(text string) string {
+		text = strings.Trim(unsafeInBranch.ReplaceAllString(strings.ToLower(text), "-"), "-.")
+		return strings.ReplaceAll(text, "..", "-")
+	}
+	return "mendwire/" + clean(plan.Ecosystem) + "/" + clean(plan.Name)
+}
