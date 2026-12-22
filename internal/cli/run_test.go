@@ -140,13 +140,13 @@ func TestFix(t *testing.T) {
 	app.Runner = fakeNPM{}
 	dir := filepath.Join(origin(t), "acme", "web.git")
 	lock := filepath.Join(dir, "package-lock.json")
-	if got := app.Run(context.Background(), []string{"fix", dir, "--dry-run"}); got != ExitOK || !strings.Contains(stdout.String(), "left-pad: 1.0.0 to 1.0.1") {
+	if got := app.Run(context.Background(), []string{"fix", dir, "--dry-run"}); got != ExitOK || !strings.Contains(stdout.String(), "left-pad: 1.0.0, needs 1.0.1 or later") {
 		t.Errorf("dry run: exit %d\n%s%s", got, stdout.String(), stderr.String())
 	}
 	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.0") {
 		t.Error("the dry run changed the lockfile")
 	}
-	if got := app.Run(context.Background(), []string{"fix", dir}); got != ExitOK || !strings.Contains(stdout.String(), "fixed: 1 resolved, 0 left, 0 new") {
+	if got := app.Run(context.Background(), []string{"fix", dir}); got != ExitOK || !strings.Contains(stdout.String(), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new") {
 		t.Errorf("fix: exit %d\n%s%s", got, stdout.String(), stderr.String())
 	}
 	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.1") {

@@ -85,7 +85,7 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 				reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 				result += ": " + report.Escape(reason)
 			}
-			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), result, testResult(item.Tests))
+			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Outcome.Version(item.Plan)), result, testResult(item.Tests))
 		}
 		if repository.Postponed > 0 {
 			fmt.Fprintf(out, "\n%d more updates wait for a later run.\n", repository.Postponed)

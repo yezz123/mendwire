@@ -78,7 +78,7 @@ func (a *App) fix(ctx context.Context, dir, configPath string, packages []string
 	fixer := &fix.Fixer{Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub), Scan: check}
 	incomplete := false
 	for _, plan := range plans {
-		fmt.Fprintf(a.Stdout, "%s: %s to %s\n", plan.Name, strings.Join(plan.From(), ", "), plan.To())
+		fmt.Fprintf(a.Stdout, "%s: %s, needs %s or later\n", plan.Name, strings.Join(plan.From(), ", "), plan.To())
 		if dryRun {
 			continue
 		}
@@ -86,7 +86,7 @@ func (a *App) fix(ctx context.Context, dir, configPath string, packages []string
 		if err != nil {
 			return fmt.Errorf("%s: %w", plan.Name, err)
 		}
-		fmt.Fprintf(a.Stdout, "  %s: %d resolved, %d left, %d new\n", outcome.Status, len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
+		fmt.Fprintf(a.Stdout, "  %s, now %s: %d resolved, %d left, %d new\n", outcome.Status, outcome.Version(plan), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
 		if outcome.Detail != "" {
 			fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(outcome.Detail, "\n", "\n  "))
 		}
