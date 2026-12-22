@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
+)
+
+// newApp returns an App whose services know one vulnerability, in left-pad 1.0.0.
+func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/querybatch":
+			body := new(bytes.Buffer)
+			_, _ = body.ReadFrom(r.Body)
+			answer := `{}`
+			if strings.Contains(body.String(), `"left-pad"},"version":"1.0.0"`) {
+				answer = `{"vulns":[{"id":"GHSA-1"}]}`
+			}
+			_, _ = w.Write([]byte(`{"results":[` + answer + `]}`))
+		case r.URL.Path == "/v1/vulns/GHSA-1":
+			_, _ = w.Write([]byte(`{"id":"GHSA-1","summary":"Pads the wrong side","database_specific":{"severity":"HIGH"},
+				"affected":[{"package":{"ecosystem":"npm","name":"left-pad"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.1"}]}]}]}`))
+		case r.URL.Path == "/feed":
+			_, _ = w.Write([]byte(`{"items":[{"url":"https://zw.test","title":"x","tags":[]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return &App{
+		Stdout: stdout, Stderr: stderr, Getenv: func(string) string { return "" }, Runner: execx.System{},
+		Endpoints: Endpoints{OSV: server.URL, ZeroWire: server.URL + "/feed", CVE: server.URL + "/cve/", GitHub: server.URL},
+	}
+}
+
+func project(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func lockfile(version string) string {
+	return `{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"` + version + `"}}}`
+}
+
+func TestCheckExitCodes(t *testing.T) {
+	t.Parallel()
+	vulnerable := map[string]string{"package-lock.json": lockfile("1.0.0")}
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+		want  int
+		text  string
+	}{
+		{"clean", map[string]string{"package-lock.json": lockfile("1.0.1")}, nil, ExitOK, "No known vulnerabilities"},
+		{"vulnerable", vulnerable, nil, ExitFindings, "fixed in 1.0.1"},
+		{"below the threshold", vulnerable, []string{"--fail-on", "critical"}, ExitOK, "0 of them count"},
+		{"unreadable lockfile", map[string]string{"package-lock.json": "{"}, nil, ExitError, "incomplete"},
+		{"unreadable but allowed", map[string]string{"package-lock.json": "{"}, []string{"--allow-partial"}, ExitOK, "incomplete"},
+		{"accepted in the config", map[string]string{
+			"package-lock.json": lockfile("1.0.0"),
+			"mendwire.yml":      "version: 1\nignore:\n  - id: GHSA-1\n    reason: not reachable\n",
+		}, nil, ExitOK, "1 finding accepted"},
+		{"typo in the config", map[string]string{"mendwire.yml": "version: 1\nfail_onn: low\n"}, nil, ExitError, "fail_onn"},
+		{"unknown severity", vulnerable, []string{"--fail-on", "severe"}, ExitError, "--fail-on"},
+		{"unknown format", vulnerable, []string{"--format", "xml"}, ExitError, "unknown format"},
+		{"bad output", vulnerable, []string{"--output", "sarif"}, ExitError, "FORMAT=PATH"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			got := newApp(t, &stdout, &stderr).Run(context.Background(), append([]string{"check", project(t, tt.files)}, tt.args...))
+			if text := stdout.String() + stderr.String(); got != tt.want || !strings.Contains(text, tt.text) {
+				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
+			}
+		})
+	}
+}
+
+func TestCheckFailsWhenASourceIsDown(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	app := newApp(t, &stdout, &stderr)
+	app.Endpoints.OSV += "/missing"
+	if got := app.Run(context.Background(), []string{"check", project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})}); got != ExitError {
+		t.Errorf("exit %d, want %d:\n%s", got, ExitError, stdout.String())
+	}
+}
+
+func TestCheckWritesFiles(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	sarif := filepath.Join(t.TempDir(), "out.sarif")
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	newApp(t, &stdout, &stderr).Run(context.Background(), []string{"check", dir, "-o", "sarif=" + sarif})
+	if data, err := os.ReadFile(sarif); err != nil || !strings.Contains(string(data), `"ruleId": "GHSA-1"`) {
+		t.Errorf("sarif file: %v\n%s", err, data)
+	}
+}
+
+func TestConfigValidateAndVersion(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	dir := project(t, map[string]string{"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\n"})
+	app := newApp(t, &stdout, &stderr)
+	if got := app.Run(context.Background(), []string{"config", "validate", filepath.Join(dir, "mendwire.yml")}); got != ExitOK || !strings.Contains(stdout.String(), "Mode: report, repositories: 1") {
+		t.Errorf("exit %d: %s%s", got, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	if got := app.Run(context.Background(), []string{"version"}); got != ExitOK || !strings.HasPrefix(stdout.String(), "mendwire ") {
+		t.Errorf("exit %d: %s", got, stdout.String())
+	}
+}
