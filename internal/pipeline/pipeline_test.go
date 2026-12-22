@@ -1,0 +1,249 @@
+package pipeline
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+// fakeSource reports every npm package below version 2.
+type fakeSource struct{}
+
+func (fakeSource) Name() string { return "fake" }
+
+func (fakeSource) Find(_ context.Context, components []model.Component) (source.Result, error) {
+	var result source.Result
+	for _, component := range components {
+		if version.Compare(component.Version, "2.0.0") < 0 {
+			result.Matches = append(result.Matches, source.Match{
+				Component: component, Fixed: "2.0.0", Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
+			})
+		}
+	}
+	return result, nil
+}
+
+// tools runs git and sh for real, and replaces npm and claude.
+type tools struct {
+	npm, claude func(dir string) (string, error)
+	mu          sync.Mutex
+	prompts     []string
+}
+
+func (*tools) Available(string) bool { return true }
+
+func (f *tools) Run(ctx context.Context, command execx.Command) (string, error) {
+	switch command.Name {
+	case "npm":
+		return f.npm(command.Dir)
+	case "claude":
+		f.mu.Lock()
+		f.prompts = append(f.prompts, command.Stdin)
+		f.mu.Unlock()
+		return f.claude(command.Dir)
+	default:
+		return execx.System{}.Run(ctx, command)
+	}
+}
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	full := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(text), 0o644); err != nil { //nolint:gosec // git records 644
+		t.Fatal(err)
+	}
+}
+
+func lock(version string) string {
+	return `{"packages":{"node_modules/ui":{"version":"` + version + `"}}}` + "\n"
+}
+
+// project creates a repository whose test passes while code.txt names the
+// installed major version of ui.
+func project(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	put(t, dir, "package-lock.json", lock("1.0.0"))
+	put(t, dir, "code.txt", "uses ui 1\n")
+	for _, args := range [][]string{
+		{"init", "--quiet", "--initial-branch", "main"}, {"add", "--all"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
+	} {
+		command := exec.Command("git", args...)
+		command.Dir = dir
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, output)
+		}
+	}
+	return dir
+}
+
+const (
+	alwaysPasses = `echo junk > leftover.txt`
+	needsNewCode = `echo junk > leftover.txt; ! grep -q '"2' package-lock.json || grep -q 'ui 2' code.txt || { echo "ui 2 has no foo()"; exit 1; }`
+)
+
+func run(t *testing.T, fake *tools, change func(*config.Config)) (bundle.Repository, string) {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Mode = config.ModePullRequest
+	cfg.Agent.Enabled = true
+	cfg.Repositories = []config.Repository{{Name: "acme/web", Test: []string{alwaysPasses}}}
+	if change != nil {
+		change(&cfg)
+	}
+	if fake.npm == nil {
+		fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lock("2.0.0")); return "", nil }
+	}
+	origin := project(t)
+	pipeline := &Pipeline{
+		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{fakeSource{}}}, Tools: fake,
+		Agent:    &agent.Agent{Runner: fake, Config: cfg.Agent, Key: "test"},
+		CloneURL: func(name string) string { return map[string]string{"acme/web": origin}[name] },
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	out := t.TempDir()
+	if _, err := pipeline.Run(context.Background(), out); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := bundle.Read(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saved.Repositories[len(saved.Repositories)-1], out
+}
+
+func patch(t *testing.T, dir string, fixed bundle.Fix) string {
+	t.Helper()
+	path, err := bundle.PatchPath(dir, fixed.Patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestReportModeOnlyScans(t *testing.T) {
+	t.Parallel()
+	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Mode = config.ModeReport })
+	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || got.Branch != "main" || len(got.Commit) != 40 {
+		t.Errorf("result = %+v", got)
+	}
+}
+
+func TestPlainUpdateNeedsNoAgent(t *testing.T) {
+	t.Parallel()
+	fake := &tools{}
+	got, dir := run(t, fake, nil)
+	fixed := got.Fixes[0]
+	if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.Before != bundle.TestsPassed || fixed.Tests.After != bundle.TestsPassed || fixed.Agent != nil {
+		t.Errorf("fix = %+v", fixed)
+	}
+	if text := patch(t, dir, fixed); !strings.Contains(text, `+{"packages":{"node_modules/ui":{"version":"2.0.0"}}}`) || strings.Contains(text, "leftover") {
+		t.Errorf("patch:\n%s", text)
+	}
+	if len(fake.prompts) != 0 {
+		t.Error("the agent ran for nothing")
+	}
+}
+
+func TestAgentAdaptsTheCode(t *testing.T) {
+	t.Parallel()
+	fake := &tools{claude: func(dir string) (string, error) {
+		put(t, dir, "code.txt", "uses ui 2\n")
+		return `{"result":"Moved to the new API.","total_cost_usd":0.25}`, nil
+	}}
+	got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
+	fixed := got.Fixes[0]
+	if fixed.Tests.After != bundle.TestsPassed || fixed.Agent == nil || fixed.Agent.CostUSD != 0.25 || fixed.Agent.Summary != "Moved to the new API." {
+		t.Fatalf("fix = %+v, agent = %+v", fixed, fixed.Agent)
+	}
+	if text := patch(t, dir, fixed); !strings.Contains(text, "+uses ui 2") || !strings.Contains(text, "2.0.0") || strings.Contains(text, "leftover") {
+		t.Errorf("patch:\n%s", text)
+	}
+	if !strings.Contains(fake.prompts[0], "ui 2 has no foo()") {
+		t.Errorf("the agent did not see the failure:\n%s", fake.prompts[0])
+	}
+}
+
+func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		edit  func(t *testing.T, dir string)
+		error string
+		runs  int
+	}{
+		{"touches CI", func(t *testing.T, dir string) { put(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files", 1},
+		{"undoes the update", func(t *testing.T, dir string) { put(t, dir, "package-lock.json", lock("1.0.0")) }, "", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			locked := false
+			fake := &tools{claude: func(dir string) (string, error) {
+				tt.edit(t, dir)
+				locked = true
+				return `{"result":"Done.","total_cost_usd":0.1}`, nil
+			}}
+			fake.npm = func(dir string) (string, error) {
+				if !locked { // the sync after the agent keeps what it finds
+					put(t, dir, "package-lock.json", lock("2.0.0"))
+				}
+				return "", nil
+			}
+			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
+			fixed := got.Fixes[0]
+			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs {
+				t.Errorf("fix = %+v, agent = %+v", fixed, fixed.Agent)
+			}
+			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".github") {
+				t.Errorf("patch:\n%s", text)
+			}
+		})
+	}
+}
+
+func TestFailuresStayWithTheirRepository(t *testing.T) {
+	t.Parallel()
+	got, dir := run(t, &tools{}, func(cfg *config.Config) {
+		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}}, cfg.Repositories...)
+	})
+	if got.Name != "acme/web" || got.Error != "" || len(got.Fixes) != 1 {
+		t.Errorf("result = %+v", got)
+	}
+	saved, _ := bundle.Read(dir)
+	if saved.Repositories[0].Error == "" {
+		t.Error("the missing repository has no error")
+	}
+}
+
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Limits.PullRequests = 0 })
+	if got.Postponed != 1 || len(got.Fixes) != 0 {
+		t.Errorf("postponed = %d, fixes = %d", got.Postponed, len(got.Fixes))
+	}
+}
