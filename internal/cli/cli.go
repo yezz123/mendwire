@@ -42,7 +42,7 @@ type App struct {
 // Endpoints overrides the addresses of outside services. Empty fields mean the
 // public ones.
 type Endpoints struct {
-	OSV, ZeroWire, CVE, GitHub string
+	OSV, ZeroWire, CVE, GitHub, Hub, Clone string
 }
 
 // New returns an App connected to the real process.
@@ -65,7 +65,11 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetOut(a.Stdout)
 	root.SetErr(a.Stderr)
 	root.CompletionOptions.HiddenDefaultCmd = true
-	root.AddCommand(a.checkCommand(), a.configCommand(), a.versionCommand())
+	root.AddCommand(
+		a.checkCommand(), a.fixCommand(), // for one project
+		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
+		a.configCommand(), a.versionCommand(),
+	)
 
 	err := root.ExecuteContext(ctx)
 	switch {
