@@ -1,0 +1,91 @@
+package httpx
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func newTestClient() *Client {
+	client := New("mendwire/test")
+	client.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	return client
+}
+
+func TestJSONRetriesOnlyWhatIsSafe(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		request Request
+		status  int
+		calls   int32
+	}{
+		{"get after server error", Request{}, http.StatusBadGateway, defaultAttempts},
+		{"query after server error", Request{Method: http.MethodPost, Repeatable: true}, http.StatusBadGateway, defaultAttempts},
+		{"write after server error", Request{Method: http.MethodPost}, http.StatusBadGateway, 1},
+		{"write after rate limit", Request{Method: http.MethodPost}, http.StatusTooManyRequests, defaultAttempts},
+		{"client error", Request{}, http.StatusNotFound, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(`{"message":"no"}`))
+			}))
+			defer server.Close()
+			tt.request.URL = server.URL
+			_, err := newTestClient().JSON(t.Context(), tt.request, nil)
+			if !HasStatus(err, tt.status) {
+				t.Errorf("error = %v, want status %d", err, tt.status)
+			}
+			if got := calls.Load(); got != tt.calls {
+				t.Errorf("server saw %d calls, want %d", got, tt.calls)
+			}
+		})
+	}
+}
+
+func TestJSONRecoversAfterFailure(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if r.Header.Get("User-Agent") != "mendwire/test" {
+			t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
+		}
+		_, _ = w.Write([]byte(`{"name":"ok"}`))
+	}))
+	defer server.Close()
+	var out struct{ Name string }
+	if _, err := newTestClient().JSON(t.Context(), Request{URL: server.URL}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Name != "ok" {
+		t.Errorf("decoded %+v", out)
+	}
+}
+
+func TestErrorsHideCredentials(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	address := strings.Replace(server.URL, "http://", "http://user:hunter2@", 1) + "/path?token=hunter2"
+	_, err := newTestClient().JSON(t.Context(), Request{URL: address}, nil)
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error = %v", err)
+	}
+	server.Close()
+	if _, err = newTestClient().JSON(t.Context(), Request{URL: address}, nil); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("connection error = %v", err)
+	}
+}
