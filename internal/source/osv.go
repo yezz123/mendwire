@@ -1,0 +1,373 @@
+package source
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
+)
+
+const (
+	osvBaseURL     = "https://api.osv.dev"
+	osvBatchSize   = 1000 // the API's limit
+	osvConcurrency = 24
+	osvMaxPages    = 50
+)
+
+// OSV queries OSV.dev, which combines GitHub's database with those of language
+// communities, Linux distributions and, for runtimes, Bitnami.
+type OSV struct {
+	http    *httpx.Client
+	baseURL string
+
+	mu    sync.Mutex
+	cache map[string]osvRecord // advisories shared between repositories
+}
+
+// NewOSV returns the source. An empty baseURL means the public service.
+func NewOSV(client *httpx.Client, baseURL string) *OSV {
+	if baseURL == "" {
+		baseURL = osvBaseURL
+	}
+	return &OSV{http: client, baseURL: baseURL, cache: map[string]osvRecord{}}
+}
+
+// Name implements Source.
+func (*OSV) Name() string { return "osv" }
+
+type osvPackage struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+}
+
+type osvQuery struct {
+	Package   osvPackage `json:"package"`
+	Version   string     `json:"version"`
+	PageToken string     `json:"page_token,omitempty"`
+}
+
+type osvSeverity struct {
+	Type  string `json:"type"`
+	Score string `json:"score"`
+}
+
+type osvRecord struct {
+	ID        string        `json:"id"`
+	Summary   string        `json:"summary"`
+	Details   string        `json:"details"`
+	Aliases   []string      `json:"aliases"`
+	Upstream  []string      `json:"upstream"`
+	Published time.Time     `json:"published"`
+	Withdrawn *time.Time    `json:"withdrawn"`
+	Severity  []osvSeverity `json:"severity"`
+	Affected  []struct {
+		Package  osvPackage    `json:"package"`
+		Severity []osvSeverity `json:"severity"`
+		Ranges   []struct {
+			Type   string `json:"type"`
+			Events []struct {
+				Introduced   string `json:"introduced"`
+				Fixed        string `json:"fixed"`
+				LastAffected string `json:"last_affected"`
+			} `json:"events"`
+		} `json:"ranges"`
+	} `json:"affected"`
+	// DatabaseSpecific differs between databases, so it is decoded on demand.
+	DatabaseSpecific json.RawMessage `json:"database_specific"`
+}
+
+// osvTarget returns the name OSV files a component under.
+func osvTarget(component model.Component) osvPackage {
+	switch {
+	case component.Kind != model.KindRuntime:
+		return osvPackage{component.Ecosystem, component.Name}
+	case component.Name == "go":
+		return osvPackage{model.EcosystemGo, "stdlib"}
+	default:
+		return osvPackage{"Bitnami", component.Name}
+	}
+}
+
+// Find implements Source.
+func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, error) {
+	var queries []osvQuery
+	index := map[osvQuery]int{}
+	using := map[int][]model.Component{}
+	for _, component := range components {
+		if component.Floating || component.Version == "" {
+			continue
+		}
+		query := osvQuery{Package: osvTarget(component), Version: component.Version}
+		position, seen := index[query]
+		if !seen {
+			position = len(queries)
+			index[query] = position
+			queries = append(queries, query)
+		}
+		using[position] = append(using[position], component)
+	}
+
+	found, err := o.query(ctx, queries)
+	if err != nil {
+		return Result{}, err
+	}
+	var ids []string
+	for _, matched := range found {
+		ids = append(ids, matched...)
+	}
+	slices.Sort(ids)
+	records, err := o.records(ctx, slices.Compact(ids))
+	if err != nil {
+		return Result{}, err
+	}
+
+	var result Result
+	for position, matched := range found {
+		for _, id := range matched {
+			record := records[id]
+			if record.Withdrawn != nil {
+				continue
+			}
+			for _, component := range using[position] {
+				result.Matches = append(result.Matches, Match{
+					Component: component,
+					Advisory:  record.advisory(),
+					Fixed:     record.fix(queries[position]),
+				})
+			}
+		}
+	}
+	return result, nil
+}
+
+// query returns the advisory IDs for each query, following pagination.
+func (o *OSV) query(ctx context.Context, queries []osvQuery) ([][]string, error) {
+	found := make([][]string, len(queries))
+	pending := make([]int, len(queries))
+	for i := range pending {
+		pending[i] = i
+	}
+	queries = slices.Clone(queries)
+
+	for page := 0; len(pending) > 0; page++ {
+		if page == osvMaxPages {
+			return nil, fmt.Errorf("query returned more than %d pages", osvMaxPages)
+		}
+		chunks := slices.Collect(slices.Chunk(pending, osvBatchSize))
+		next := make([][]int, len(chunks))
+		group, groupContext := errgroup.WithContext(ctx)
+		group.SetLimit(4)
+		for number, chunk := range chunks {
+			group.Go(func() error {
+				body := struct {
+					Queries []osvQuery `json:"queries"`
+				}{make([]osvQuery, len(chunk))}
+				for i, position := range chunk {
+					body.Queries[i] = queries[position]
+				}
+				var response struct {
+					Results []struct {
+						Vulns []struct {
+							ID string `json:"id"`
+						} `json:"vulns"`
+						NextPageToken string `json:"next_page_token"`
+					} `json:"results"`
+				}
+				_, err := o.http.JSON(groupContext, httpx.Request{
+					Method: http.MethodPost, URL: o.baseURL + "/v1/querybatch", Body: body, Repeatable: true,
+				}, &response)
+				if err != nil {
+					return err
+				}
+				if len(response.Results) != len(chunk) {
+					return fmt.Errorf("asked about %d packages but got %d answers", len(chunk), len(response.Results))
+				}
+				for i, answer := range response.Results { // chunks never share a position
+					position := chunk[i]
+					for _, vulnerability := range answer.Vulns {
+						found[position] = append(found[position], vulnerability.ID)
+					}
+					if answer.NextPageToken != "" {
+						queries[position].PageToken = answer.NextPageToken
+						next[number] = append(next[number], position)
+					}
+				}
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return nil, err
+		}
+		pending = slices.Concat(next...)
+	}
+	return found, nil
+}
+
+// records fetches advisories by ID, filling in missing severities from an
+// alias, because the Go and distribution databases do not rate their entries.
+func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, error) {
+	records := make(map[string]osvRecord, len(ids))
+	var mu sync.Mutex
+	group, groupContext := errgroup.WithContext(ctx)
+	group.SetLimit(osvConcurrency)
+	for _, id := range ids {
+		group.Go(func() error {
+			record, err := o.record(groupContext, id)
+			if err != nil {
+				return err
+			}
+			if record.severity() == model.SeverityUnknown {
+				for _, alias := range ratedAliases(record) {
+					other, err := o.record(groupContext, alias)
+					if httpx.HasStatus(err, http.StatusNotFound) {
+						continue
+					}
+					if err != nil {
+						return err
+					}
+					if rated := other.severity(); rated != model.SeverityUnknown {
+						record.Severity = []osvSeverity{{Type: "named", Score: rated.String()}}
+						break
+					}
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			records[id] = record
+			return nil
+		})
+	}
+	return records, group.Wait()
+}
+
+// ratedAliases lists aliases likely to carry a severity, best first.
+func ratedAliases(record osvRecord) []string {
+	var aliases []string
+	for _, prefix := range []string{"GHSA-", "BIT-", "CVE-"} {
+		for _, id := range slices.Concat(record.Aliases, record.Upstream) {
+			if strings.HasPrefix(id, prefix) {
+				aliases = append(aliases, id)
+				break
+			}
+		}
+	}
+	return aliases
+}
+
+func (o *OSV) record(ctx context.Context, id string) (osvRecord, error) {
+	o.mu.Lock()
+	record, cached := o.cache[id]
+	o.mu.Unlock()
+	if cached {
+		return record, nil
+	}
+	if _, err := o.http.JSON(ctx, httpx.Request{URL: o.baseURL + "/v1/vulns/" + url.PathEscape(id)}, &record); err != nil {
+		return osvRecord{}, err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.cache[id] = record
+	return record, nil
+}
+
+func (r osvRecord) advisory() model.Advisory {
+	summary := r.Summary
+	if summary == "" {
+		summary = firstSentence(r.Details)
+	}
+	return model.Advisory{
+		ID:        r.ID,
+		Aliases:   slices.Concat(r.Aliases, r.Upstream),
+		Summary:   summary,
+		URL:       "https://osv.dev/vulnerability/" + url.PathEscape(r.ID),
+		Severity:  r.severity(),
+		Published: r.Published,
+		Sources:   []string{"osv"},
+	}
+}
+
+// severity reads the rating from wherever the originating database put it.
+func (r osvRecord) severity() model.Severity {
+	var specific struct {
+		Severity any `json:"severity"`
+	}
+	if json.Unmarshal(r.DatabaseSpecific, &specific) == nil {
+		if name, ok := specific.Severity.(string); ok {
+			if severity, err := model.ParseSeverity(name); err == nil && severity != model.SeverityUnknown {
+				return severity
+			}
+		}
+	}
+	ratings := r.Severity
+	for _, affected := range r.Affected {
+		ratings = slices.Concat(ratings, affected.Severity)
+	}
+	highest := model.SeverityUnknown
+	for _, rating := range ratings {
+		if score, ok := model.ScoreCVSS3(rating.Score); ok {
+			highest = max(highest, model.SeverityFromScore(score))
+		} else if named, err := model.ParseSeverity(rating.Score); err == nil {
+			highest = max(highest, named) // Ubuntu rates by name
+		}
+	}
+	return highest
+}
+
+// fix returns the version that ends the affected range the query falls in.
+func (r osvRecord) fix(query osvQuery) string {
+	var fixes []string
+	for _, affected := range r.Affected {
+		if affected.Package.Ecosystem != query.Package.Ecosystem || !sameName(affected.Package.Name, query.Package.Name) {
+			continue
+		}
+		for _, span := range affected.Ranges {
+			if span.Type == "GIT" {
+				continue
+			}
+			introduced := ""
+			for _, event := range span.Events {
+				switch {
+				case event.Introduced != "":
+					introduced = event.Introduced
+				case event.Fixed != "":
+					if (version.Range{Introduced: introduced, Fixed: event.Fixed}).Contains(query.Version) {
+						return event.Fixed
+					}
+					fixes = append(fixes, event.Fixed)
+				}
+			}
+		}
+	}
+	return version.NearestFix(query.Version, fixes)
+}
+
+func sameName(a, b string) bool {
+	fold := func(name string) string {
+		return strings.NewReplacer("_", "-", ".", "-").Replace(strings.ToLower(name))
+	}
+	return fold(a) == fold(b)
+}
+
+// firstSentence shortens a description to something that fits one line.
+func firstSentence(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if sentence, _, found := strings.Cut(text, ". "); found {
+		text = sentence
+	}
+	const limit = 160
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
