@@ -36,13 +36,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=$VERSION" \
       -o /out/mendwire ./cmd/mendwire
 
-FROM ghcr.io/astral-sh/uv:latest@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # Everything `mendwire fix` needs for npm, uv, Go and Docker projects. Projects
 # with other tools can start from this image and add them.
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 # hadolint ignore=DL3018
-RUN apk add --no-cache git python3
+RUN apk add --no-cache bash git python3
 COPY --from=golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa /usr/local/go /usr/local/go
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=build /out/mendwire /usr/local/bin/mendwire
