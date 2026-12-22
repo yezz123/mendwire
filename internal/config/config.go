@@ -119,9 +119,10 @@ type Limits struct {
 
 // Agent configures the fallback used when a plain version bump is not enough.
 type Agent struct {
-	Enabled      bool          `yaml:"enabled"`
-	Model        string        `yaml:"model"`
-	MaxTurns     int           `yaml:"max_turns"`
+	Enabled bool   `yaml:"enabled"`
+	Model   string `yaml:"model"`
+	// Attempts is how often the agent may try, seeing the test output each time.
+	Attempts     int           `yaml:"attempts"`
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
 }
@@ -169,7 +170,7 @@ func Default() Config {
 		},
 		Agent: Agent{
 			Model:        "claude-sonnet-5-6",
-			MaxTurns:     40,
+			Attempts:     2,
 			MaxBudgetUSD: 2,
 			Timeout:      15 * time.Minute,
 		},
@@ -258,7 +259,7 @@ func (c Config) Validate() error {
 	check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
 	if c.Agent.Enabled {
 		check(c.Agent.Model != "", "agent.model is required")
-		check(c.Agent.MaxTurns > 0, "agent.max_turns must be at least 1")
+		check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
 		check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
 		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
 	}
