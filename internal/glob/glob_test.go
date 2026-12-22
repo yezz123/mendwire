@@ -1,0 +1,27 @@
+package glob
+
+import "testing"
+
+func TestMatch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"examples", "examples/uv.lock", true},
+		{"examples/**", "examples/a/b/uv.lock", true},
+		{"examples", "docs/examples/uv.lock", false},
+		{"**/testdata", "internal/x/testdata/uv.lock", true},
+		{"**/testdata", "testdata/uv.lock", true},
+		{"*.lock", "uv.lock", true},
+		{"*.lock", "sub/uv.lock", false},
+		{"@acme/*", "@acme/ui", true},
+		{"@acme/*", "@acme-labs/ui", false},
+		{"a.b", "axb", false},
+	}
+	for _, tt := range tests {
+		if got := Match(tt.pattern, tt.name); got != tt.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", tt.pattern, tt.name, got, tt.want)
+		}
+	}
+}
