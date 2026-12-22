@@ -1,0 +1,229 @@
+package inventory
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+func writeFile(t *testing.T, dir, name, text string) {
+	t.Helper()
+	full := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// describe renders components as "name@version", with "~" marking floating
+// ones and ":line" added when the line is known.
+func describe(components []model.Component) []string {
+	var out []string
+	for _, component := range components {
+		text := component.String()
+		if component.Floating {
+			text = "~" + text
+		}
+		if component.Line > 0 {
+			text += ":" + string(rune('0'+component.Line/10)) + string(rune('0'+component.Line%10))
+		}
+		out = append(out, text)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestParsersReadEveryFormat(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, file, text string
+		want             []string
+	}{
+		{
+			"npm lockfile v3", "package-lock.json",
+			`{"lockfileVersion":3,"packages":{
+				"":{"name":"app","version":"1.0.0"},
+				"packages/ui":{"version":"2.0.0"},
+				"node_modules/ui":{"resolved":"packages/ui","link":true},
+				"node_modules/next":{"version":"16.0.1"},
+				"node_modules/next/node_modules/@swc/core":{"version":"1.2.3"},
+				"node_modules/alias":{"name":"real","version":"3.0.0"},
+				"node_modules/git":{"version":"git+ssh://example.test/x.git"}}}`,
+			[]string{"@swc/core@1.2.3", "next@16.0.1", "real@3.0.0"},
+		},
+		{
+			"npm lockfile v1", "package-lock.json",
+			`{"lockfileVersion":1,"dependencies":{"a":{"version":"1.0.0","dependencies":{"b":{"version":"2.0.0"}}},"x":{"version":"npm:@s/real@4.0.0"}}}`,
+			[]string{"@s/real@4.0.0", "a@1.0.0", "b@2.0.0"},
+		},
+		{
+			"pnpm 9", "pnpm-lock.yaml",
+			"lockfileVersion: '9.0'\npackages:\n  '@babel/core@7.1.0':\n    resolution: {integrity: x}\n  next@16.0.1:\n    resolution: {integrity: x}\n",
+			[]string{"@babel/core@7.1.0", "next@16.0.1"},
+		},
+		{
+			"pnpm 6 and 5", "pnpm-lock.yaml",
+			"packages:\n  /@babel/core@7.1.0(react@19.0.0):\n    dev: true\n  /old/1.2.3_peer@1.0.0:\n    dev: true\n",
+			[]string{"@babel/core@7.1.0", "old@1.2.3"},
+		},
+		{
+			"yarn classic", "yarn.lock",
+			"# yarn lockfile v1\n\n\"@babel/core@^7.0.0\", \"@babel/core@^7.1.0\":\n  version \"7.1.0\"\n  resolved \"x\"\n\nalias@npm:real@^1.0.0:\n  version \"1.5.0\"\n",
+			[]string{"@babel/core@7.1.0:04", "real@1.5.0:08"},
+		},
+		{
+			"yarn berry", "yarn.lock",
+			"__metadata:\n  version: 8\n\n\"app@workspace:.\":\n  version: 0.0.0-use.local\n  resolution: \"app@workspace:.\"\n\n\"next@npm:^16.0.0\":\n  version: 16.0.1\n  resolution: \"next@npm:16.0.1\"\n",
+			[]string{"next@16.0.1:09"},
+		},
+		{
+			"bun", "bun.lock",
+			"{\n  \"lockfileVersion\": 1,\n  \"packages\": {\n    \"next\": [\"next@16.0.1\", \"\", {}, \"sha,}\"],\n    \"@a/b\": [\"@a/b@1.0.0\"],\n    \"ui\": [\"ui@workspace:packages/ui\"],\n  },\n}\n",
+			[]string{"@a/b@1.0.0", "next@16.0.1"},
+		},
+		{
+			"uv", "uv.lock",
+			"[[package]]\nname = \"app\"\nversion = \"1.0\"\nsource = { editable = \".\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"11.3.0\"\nsource = { registry = \"x\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"12.2.0\"\nsource = { registry = \"x\" }\n",
+			[]string{"pillow@11.3.0", "pillow@12.2.0"},
+		},
+		{"poetry", "poetry.lock", "[[package]]\nname = \"Foo_Bar\"\nversion = \"1.2\"\n", []string{"foo-bar@1.2"}},
+		{"pipenv", "Pipfile.lock", `{"default":{"requests":{"version":"==2.32.5"}},"develop":{"pytest":{"version":"==8.4.2"}}}`, []string{"pytest@8.4.2", "requests@2.32.5"}},
+		{
+			"requirements", "requirements-dev.txt",
+			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\n",
+			[]string{"pillow@11.3.0:03", "uvicorn@0.30.0:05", "~flask:07", "~requests:06"},
+		},
+		{
+			"go modules", "go.mod",
+			"module x\n\ngo 1.27.0\n\ntoolchain go1.27.1\n\nrequire (\n\texample.test/a v1.2.3\n\texample.test/b v1.0.0\n\texample.test/c v1.0.0 // indirect\n)\n\nreplace example.test/b => ../b\n\nreplace example.test/c => example.test/fork v1.9.0\n",
+			[]string{"example.test/a@1.2.3:08", "example.test/fork@1.9.0:10", "go@1.27.1:05"},
+		},
+		{"go directive is a minimum", "go.mod", "module x\n\ngo 1.27.0\n", []string{"~go@1.27.0:03"}},
+		{"cargo", "Cargo.lock", "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\nsource = \"registry+x\"\n", []string{"serde@1.0.1"}},
+		{"bundler", "Gemfile.lock", "PATH\n  remote: .\n  specs:\n    app (1.0)\n\nGEM\n  remote: x\n  specs:\n    nokogiri (1.18.0-x86_64-linux)\n      racc (~> 1.4)\n    racc (1.8.1)\n", []string{"nokogiri@1.18.0:09", "racc@1.8.1:11"}},
+		{"composer", "composer.lock", `{"packages":[{"name":"a/b","version":"v1.2.0"}],"packages-dev":[{"name":"c/d","version":"dev-main"}]}`, []string{"a/b@1.2.0"}},
+		{"nvmrc", ".nvmrc", "v26.14.0\n", []string{"node@26.14.0:01"}},
+		{"nvmrc major", ".nvmrc", "26\n", []string{"~node@26:01"}},
+		{"nvmrc alias", ".nvmrc", "lts/*\n", nil},
+		{"tool versions", ".tool-versions", "nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\n", []string{"node@26.14.0:01", "python@3.13.1:03"}},
+		{
+			"compose", "compose.yaml",
+			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  app:\n    build: .\n",
+			[]string{"postgresql@17.2:03", "~redis@7:05"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parserFor(tt.file)(tt.file, []byte(tt.text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(components); !slices.Equal(got, tt.want) {
+				t.Errorf("got  %v\nwant %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseDockerfile(t *testing.T) {
+	t.Parallel()
+	text := `# syntax=docker/dockerfile:1
+ARG NODE=26.14.0
+ARG VARIANT=alpine
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE}-${VARIANT} AS build
+RUN <<SQL
+FROM node:1.0.0
+SQL
+RUN apk add \
+    # a comment inside a continued line
+    curl
+FROM python:3.13 AS tools
+ENV PHP_VERSION=8.4.20
+COPY --from=build /app /app
+COPY --from=nginx:1.30.0@sha256:abc /etc/nginx /etc/nginx
+FROM build
+RUN --mount=type=bind,from=golang:1.27.1,target=/go true
+FROM scratch
+FROM registry.example.test:5000/node:20.0.0
+`
+	components, err := parseDockerfile("Dockerfile", []byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"go@1.27.1:16", "nginx@1.30.0:14", "node@26.14.0:02", "php@8.4.20:12", "~python@3.13:11"}
+	if got := describe(components); !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+}
+
+func TestDockerfileNames(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{
+		"Dockerfile": true, "Dockerfile.dev": true, "api.Dockerfile": true, "Containerfile": true,
+		"Dockerfile.dockerignore": false, "dockerfile.go": true, "docker.go": false,
+	} {
+		if got := parserFor(name) != nil; got != want {
+			t.Errorf("parserFor(%q) found = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "web/package-lock.json", "{ truncated")
+	writeFile(t, dir, "tool/package.json", "{}")
+	writeFile(t, dir, "mono/pnpm-lock.yaml", "packages: {}\n")
+	writeFile(t, dir, "mono/apps/site/package.json", "{}")
+	writeFile(t, dir, "requirements.txt", "requests\nflask>=3\n")
+	writeFile(t, dir, "node_modules/x/package-lock.json", "{ ignored")
+	writeFile(t, dir, "examples/uv.lock", "not toml [")
+
+	result, err := Project(dir, []string{"examples"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "web/package-lock.json:") {
+		t.Errorf("problems = %v", result.Problems)
+	}
+	var paths []string
+	for _, notice := range result.Notices {
+		paths = append(paths, notice.Path)
+	}
+	if want := []string{"tool/package.json", "requirements.txt"}; !slices.Equal(paths, want) {
+		t.Errorf("notices for %v, want %v", paths, want)
+	}
+}
+
+func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
+	t.Parallel()
+	outside, dir := t.TempDir(), t.TempDir()
+	writeFile(t, outside, ".nvmrc", "26.14.0")
+	if err := os.Symlink(filepath.Join(outside, ".nvmrc"), filepath.Join(dir, ".nvmrc")); err != nil {
+		t.Skip(err)
+	}
+	result, err := Project(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Components) != 0 {
+		t.Errorf("read %v through a link", result.Components)
+	}
+}
+
+func FuzzParsersDoNotPanic(f *testing.F) {
+	names := []string{"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod"}
+	f.Add(uint8(0), "\"a@^1\":\n  version \"1.0\"\n")
+	f.Add(uint8(3), "FROM a:${B:-1}\\\nRUN <<E\n")
+	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
+		name := names[int(choice)%len(names)]
+		_, _ = parserFor(name)(name, []byte(text))
+	})
+}
