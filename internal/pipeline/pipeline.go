@@ -1,0 +1,362 @@
+// Package pipeline checks many repositories and prepares their updates. It
+// reads from GitHub but never writes to it.
+package pipeline
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/inventory"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+// Pipeline runs the whole read-only part of Mendwire.
+type Pipeline struct {
+	Config config.Config
+	Engine *scan.Engine
+	Tools  execx.Runner
+	Images fix.Images
+	Agent  *agent.Agent
+	// CloneURL returns the address of a repository.
+	CloneURL func(name string) string
+	// ReadToken may be empty when every repository is public.
+	ReadToken string
+	Log       *slog.Logger
+}
+
+// Run checks every configured repository and writes a bundle to dir. One
+// repository failing does not stop the others; its error is in the bundle.
+func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
+	result := bundle.Bundle{StartedAt: time.Now().UTC(), Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
+	work, err := os.MkdirTemp("", "mendwire-")
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		if err := removeAll(work); err != nil {
+			p.Log.Warn("could not delete the checkouts", "error", err)
+		}
+	}()
+
+	var group errgroup.Group
+	group.SetLimit(p.Config.Limits.Parallel)
+	for i, repository := range p.Config.Repositories {
+		group.Go(func() error {
+			started := time.Now()
+			outcome, err := p.repository(ctx, repository, filepath.Join(work, fmt.Sprint(i)), dir)
+			if err != nil {
+				outcome.Error = err.Error()
+			}
+			outcome.Name, outcome.Seconds = repository.Name, time.Since(started).Seconds()
+			result.Repositories[i] = outcome
+			p.Log.Info("checked", "repository", repository.Name, "findings", len(outcome.Scan.Findings),
+				"updates", len(outcome.Fixes), "seconds", int(outcome.Seconds), "error", outcome.Error)
+			return nil
+		})
+	}
+	_ = group.Wait() // failures are recorded per repository
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	result.FinishedAt = time.Now().UTC()
+	return result, bundle.Write(dir, result)
+}
+
+// removeAll also deletes read-only folders, such as Go's module cache.
+func removeAll(dir string) error {
+	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
+func (p *Pipeline) repository(ctx context.Context, repository config.Repository, checkout, bundleDir string) (bundle.Repository, error) {
+	var outcome bundle.Repository
+	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, checkout)
+	if err != nil {
+		return outcome, err
+	}
+	if outcome.Commit, err = repo.Head(ctx); err != nil {
+		return outcome, err
+	}
+	if outcome.Branch, err = repo.Branch(ctx); err != nil {
+		return outcome, err
+	}
+
+	excluded := slices.Concat(p.Config.ExcludePaths, repository.ExcludePaths)
+	check := func(ctx context.Context, dir string) (scan.Result, error) {
+		found, err := inventory.Project(dir, excluded)
+		if err != nil {
+			return scan.Result{}, err
+		}
+		return p.Engine.Scan(ctx, found), nil
+	}
+	if outcome.Scan, err = check(ctx, checkout); err != nil {
+		return outcome, err
+	}
+	if p.Config.Mode == config.ModeReport {
+		return outcome, nil
+	}
+	if !outcome.Scan.Complete() {
+		return outcome, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(outcome.Scan.Problems, "; "))
+	}
+
+	plans := fix.Plans(outcome.Scan.Failing(p.Config.Threshold(), true))
+	worker := &worker{
+		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir,
+		fixer: &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
+	}
+	ready := 0
+	for i, plan := range plans {
+		// Only updates that worked count, so ones that never work cannot hold
+		// up the rest.
+		if ready == p.Config.Limits.PullRequests {
+			outcome.Postponed = len(plans) - i
+			break
+		}
+		prepared, err := worker.prepare(ctx, plan)
+		if err != nil {
+			if ctx.Err() != nil {
+				return outcome, ctx.Err()
+			}
+			prepared = bundle.Fix{Plan: plan, Outcome: fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}}
+		}
+		if prepared.Patch != "" {
+			ready++
+		}
+		outcome.Fixes = append(outcome.Fixes, prepared)
+	}
+	return outcome, nil
+}
+
+// worker prepares updates in one checkout, one after the other.
+type worker struct {
+	pipeline   *Pipeline
+	repository config.Repository
+	repo       *gitx.Repo
+	fixer      *fix.Fixer
+	before     scan.Result
+	bundleDir  string
+
+	baseline  *testRun
+	agentRuns int
+}
+
+type testRun struct {
+	status bundle.TestStatus
+	output string
+}
+
+// prepare makes one update, tests it, and calls the agent when that is not
+// enough.
+func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
+	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
+	baseline, err := w.testBaseline(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Tests.Before = baseline.status
+
+	if err := w.repo.Reset(ctx); err != nil {
+		return result, err
+	}
+	if result.Outcome, err = w.fixer.Apply(ctx, w.repo.Dir, plan, w.before); err != nil {
+		return result, err
+	}
+	if err := w.record(ctx, &result); err != nil {
+		return result, err
+	}
+
+	for w.needsAgent(result) {
+		again, err := w.askAgent(ctx, result)
+		if err != nil {
+			return result, err
+		}
+		result = again
+	}
+	return result, nil
+}
+
+// record saves the current change as a patch and then tests it. The order
+// matters: tests may write files that do not belong in the patch.
+func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
+	result.Patch, result.Files = "", nil
+	result.Tests.After, result.Tests.Output = bundle.TestsSkipped, ""
+	if result.Outcome.Status != fix.StatusFixed && result.Outcome.Status != fix.StatusPartial {
+		return nil
+	}
+	files, err := w.repo.Changed(ctx)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	result.Files = files
+	result.Patch = w.patchName(result.Plan)
+	path, err := bundle.PatchPath(w.bundleDir, result.Patch)
+	if err != nil {
+		return err
+	}
+	if err := w.repo.WritePatch(ctx, path); err != nil {
+		return err
+	}
+	run := w.test(ctx)
+	result.Tests.After = run.status
+	if run.status == bundle.TestsFailed {
+		result.Tests.Output = run.output
+	}
+	return ctx.Err()
+}
+
+func (w *worker) patchName(plan fix.Plan) string {
+	sum := sha256.Sum256([]byte(w.repository.Name + "\x00" + plan.Ecosystem + "\x00" + plan.Name))
+	return hex.EncodeToString(sum[:8]) + ".patch"
+}
+
+// needsAgent reports whether the agent could improve the result and may still
+// run. Tests that already failed before the update are not its problem.
+func (w *worker) needsAgent(result bundle.Fix) bool {
+	limits := w.pipeline.Config
+	if w.pipeline.Agent == nil || w.pipeline.Agent.Ready() != nil || w.agentRuns >= limits.Limits.AgentRuns {
+		return false
+	}
+	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
+		return false
+	}
+	broken := result.Tests.After == bundle.TestsFailed && result.Tests.Before != bundle.TestsFailed
+	stuck := result.Outcome.Status == fix.StatusPartial || result.Outcome.Status == fix.StatusFailed
+	return broken || stuck && result.Plan.Kind == model.KindPackage
+}
+
+// askAgent lets the agent edit the update once, then locks, scans and tests
+// again. The earlier result stands when the agent makes things worse.
+func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
+	w.agentRuns++
+	record := bundle.Agent{Attempts: 1}
+	if earlier.Agent != nil {
+		record = *earlier.Agent
+		record.Attempts++
+	}
+	keep := func(problem error) (bundle.Fix, error) {
+		record.Error = problem.Error()
+		earlier.Agent = &record
+		return earlier, ctx.Err()
+	}
+
+	// Tests may have left files behind, so start from the recorded change.
+	if err := w.repo.Reset(ctx); err != nil {
+		return earlier, err
+	}
+	previous := ""
+	if earlier.Patch != "" {
+		path, err := bundle.PatchPath(w.bundleDir, earlier.Patch)
+		if err != nil {
+			return earlier, err
+		}
+		if err := w.repo.Apply(ctx, path); err != nil {
+			return earlier, err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return earlier, err
+		}
+		previous = string(data)
+	}
+	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
+		Dir: w.repo.Dir, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
+	})
+	record.CostUSD += answer.CostUSD
+	if err != nil {
+		return keep(err)
+	}
+	record.Summary = answer.Summary
+	files, err := w.repo.Changed(ctx)
+	if err != nil {
+		return earlier, err
+	}
+	if touched := bundle.Protected(files); len(touched) > 0 {
+		return keep(fmt.Errorf("the agent changed protected files, so its work was discarded: %s", strings.Join(touched, ", ")))
+	}
+	if err := w.fixer.Sync(ctx, w.repo.Dir, earlier.Plan); err != nil {
+		return keep(err)
+	}
+	outcome, err := w.fixer.Verify(ctx, w.repo.Dir, earlier.Plan, w.before)
+	if err != nil {
+		return keep(err)
+	}
+	outcome.Commands, outcome.Detail = earlier.Outcome.Commands, earlier.Outcome.Detail
+	if outcome.Status == fix.StatusFixed {
+		outcome.Detail = ""
+	}
+	improved := bundle.Fix{Plan: earlier.Plan, Outcome: outcome, Tests: earlier.Tests, Agent: &record}
+	if err := w.record(ctx, &improved); err != nil {
+		return earlier, err
+	}
+	if score(improved) >= score(earlier) && improved.Patch != "" {
+		return improved, nil
+	}
+	if earlier.Patch != "" { // put the better patch back
+		path, _ := bundle.PatchPath(w.bundleDir, earlier.Patch)
+		if err := os.WriteFile(path, []byte(previous), 0o600); err != nil {
+			return earlier, err
+		}
+	}
+	earlier.Agent = &record
+	return earlier, nil
+}
+
+// score ranks results: resolving the findings counts more than passing tests.
+func score(result bundle.Fix) int {
+	total := map[fix.Status]int{fix.StatusFixed: 4, fix.StatusPartial: 2}[result.Outcome.Status]
+	if result.Tests.After != bundle.TestsFailed {
+		total++
+	}
+	return total
+}
+
+func (w *worker) testBaseline(ctx context.Context) (testRun, error) {
+	if w.baseline == nil {
+		if err := w.repo.Reset(ctx); err != nil {
+			return testRun{}, err
+		}
+		run := w.test(ctx)
+		w.baseline = &run
+	}
+	return *w.baseline, ctx.Err()
+}
+
+// test runs the project's test commands, stopping at the first failure.
+func (w *worker) test(ctx context.Context) testRun {
+	if len(w.repository.Test) == 0 {
+		return testRun{status: bundle.TestsSkipped}
+	}
+	for _, line := range w.repository.Test {
+		output, err := w.pipeline.Tools.Run(ctx, execx.Command{
+			Dir: w.repo.Dir, Name: "sh", Args: []string{"-c", line}, Env: []string{"CI=true"}, Timeout: w.pipeline.Config.Limits.TestTimeout,
+		})
+		if err != nil {
+			const maxOutput = 8000
+			output = strings.ToValidUTF8(output[max(0, len(output)-maxOutput):], "")
+			return testRun{bundle.TestsFailed, fmt.Sprintf("$ %s\n%s\n%v", line, strings.TrimSpace(output), err)}
+		}
+	}
+	return testRun{status: bundle.TestsPassed}
+}
