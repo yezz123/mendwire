@@ -110,12 +110,15 @@ func (v cveVersion) ranges() (affected, unclear version.Ranges) {
 			unclear = everything // the flaw came back
 		}
 	}
-	if v.Status != "affected" || v.Type == "git" { // a commit has no place among releases
+	if v.Status == "unaffected" || v.Type == "git" { // a commit has no place among releases
 		return nil, unclear
 	}
 	affected, err := v.parse()
 	if err != nil {
 		return nil, everything
+	}
+	if v.Status != "affected" {
+		return nil, append(unclear, affected...) // nobody checked these
 	}
 	for _, span := range affected {
 		if span.IsExact() {

@@ -205,8 +205,15 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 		{
 			"a list that names safe versions too", "node",
 			[]string{`{"product":"node","versions":[
-				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"},{"version":"27.0.0","status":"unknown"}]}`},
+				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"}]}`},
 			map[string]string{"24.0.0": "safe", "26.1.0": "affected, 26.15.1"}, nil,
+		},
+		{
+			"old lines that nobody checked", "apache",
+			[]string{`{"vendor":"Apache Software Foundation","product":"Apache HTTP Server","defaultStatus":"unaffected","versions":[
+				{"version":"2.4.0","status":"affected","lessThanOrEqual":"2.4.63"},{"version":"2.0","status":"unknown","lessThan":"2.4.0"}]}`},
+			map[string]string{"1.3.42": "safe", "2.2.34": "by hand", "2.4.63": "affected, no fix", "2.4.64": "safe"},
+			map[string]string{"2.2": "by hand"},
 		},
 		{
 			"every version that is not in the list is affected", "node",
