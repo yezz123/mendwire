@@ -8,6 +8,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -136,8 +137,11 @@ func updateTable(fixes []bundle.Fix) string {
 
 func updateRow(item bundle.Fix) string {
 	to := item.Outcome.Version(item.Plan)
-	if item.Plan.Workaround {
+	switch {
+	case item.Plan.Workaround:
 		to = "workaround for " + item.Plan.Findings[0].Advisory.ID
+	case item.Outcome.Status == fix.StatusFailed:
+		to = item.Plan.To() // the old version is still installed
 	}
 	tests := " " + testResult(item.Tests)
 	if item.Skipped != "" { // nothing was tested

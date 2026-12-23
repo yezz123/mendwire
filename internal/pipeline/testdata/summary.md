@@ -27,7 +27,7 @@ The agent cost $1.05.
 | `adapted` | `2.0.0` | fixed, with changes by the agent | passed |
 | `unsolved` | `2.0.0` | partial. The agent's last attempt failed: the model is overloaded | failed |
 | `untested` | `2.0.0` | fixed | failed, also without the update |
-| `stuck` | `1.0.0` | failed: still vulnerable: 1.0.0 | skipped |
+| `stuck` | `2.0.0` | failed: still vulnerable: 1.0.0 | skipped |
 | `open` | `2.0.0` | a pull request is open | |
 | `avoided` | `workaround for CVE-avoided` | temporary workaround | passed |
 
