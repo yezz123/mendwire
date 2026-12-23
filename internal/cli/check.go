@@ -132,12 +132,12 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		return report.Report{}, err
 	}
 	engine := a.engine(cfg)
+	var trivy *source.Trivy
 	if options.trivyReport != "" {
-		trivy, err := readTrivyReport(options.trivyReport)
-		if err != nil {
+		if trivy, err = readTrivyReport(options.trivyReport); err != nil {
 			return report.Report{}, err
 		}
-		engine.Reports = append(engine.Reports, trivy)
+		engine.Reports = []source.Source{trivy}
 	}
 	result := engine.Scan(ctx, found)
 	if options.baseline != "" {
@@ -146,6 +146,9 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
 		if err != nil {
 			return report.Report{}, fmt.Errorf("--baseline: %w", err)
+		}
+		if trivy != nil {
+			engine.Reports = []source.Source{trivy.About(older.Components)}
 		}
 		result = result.Without(engine.Scan(ctx, older))
 	}

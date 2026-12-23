@@ -253,6 +253,10 @@ func TestActionReportsOnlyWhatAPullRequestAdds(t *testing.T) {
 			}
 		})
 	}
+	report := filepath.Join(project(t, map[string]string{"trivy.json": trivyReport}), "trivy.json")
+	if got := useAction(t, "pull_request", map[string]string{"directory": filepath.Join(merged, "old"), "only-new": "true", "trivy-report": report}); got.outputs["findings"] != "1" || got.outputs["low"] != "1" {
+		t.Errorf("only right-pad is new, because nothing else says that the older version had it: %v\n%s", got.outputs, got.log)
+	}
 	if got := useAction(t, "pull_request", map[string]string{"rootfs": merged, "only-new": "true"}); !strings.Contains(got.log, "does not work with rootfs") {
 		t.Error(got.log)
 	}

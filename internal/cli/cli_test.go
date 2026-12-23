@@ -68,6 +68,38 @@ func TestCheckAgainstABaseline(t *testing.T) {
 	}
 }
 
+// A Trivy report is about the newer version. It must not make what a change adds
+// look old.
+func TestCheckComparesATrivyReportWithTheBaseline(t *testing.T) {
+	t.Parallel()
+	report := func(target, kind, name, version string) string {
+		return `{"SchemaVersion":2,"Results":[{"Target":"` + target + `","Class":"lang-pkgs","Type":"` + kind + `","Vulnerabilities":[
+			{"VulnerabilityID":"CVE-2026-2","PkgName":"` + name + `","InstalledVersion":"` + version + `","Title":"Only Trivy knows this","Severity":"HIGH"}]}]}`
+	}
+	leftPad := report("package-lock.json", "npm", "left-pad", "1.0.2")
+	for name, tt := range map[string]struct {
+		before, after, report string
+		want                  int
+	}{
+		"the change adds it":                    {lockfile("1.0.1"), lockfile("1.0.2"), leftPad, ExitFindings},
+		"both versions have it":                 {lockfile("1.0.2"), lockfile("1.0.2"), leftPad, ExitOK},
+		"the change adds the file":              {"", lockfile("1.0.2"), leftPad, ExitFindings},
+		"a file that only Trivy understands":    {lockfile("1.0.2"), lockfile("1.0.2"), report("pom.xml", "pom", "org.x:y", "1.0"), ExitFindings},
+		"a package that only Trivy sees":        {lockfile("1.0.2"), lockfile("1.0.2"), report("package-lock.json", "npm", "hidden", "1.0.0"), ExitFindings},
+		"the services know that the change did": {lockfile("1.0.1"), lockfile("1.0.0"), trivyReport, ExitFindings},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			older := map[string]string{"package-lock.json": tt.before}
+			if tt.before == "" {
+				older = nil
+			}
+			before, after := project(t, older), project(t, map[string]string{"package-lock.json": tt.after, "trivy.json": tt.report})
+			newApp(t).do(tt.want, "check", after, "--baseline", before, "--trivy-report", filepath.Join(after, "trivy.json"))
+		})
+	}
+}
+
 func TestCheckFailsWhenASourceIsDown(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)

@@ -33,7 +33,7 @@ All of them are optional.
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
-| `only-new` | `false` | With `true`, only what a pull request adds is reported. It needs `fetch-depth: 2` in `actions/checkout`. Other events check everything. |
+| `only-new` | `false` | With `true`, only [what a pull request adds](configuration.md#only-what-a-change-adds) is reported. It needs `fetch-depth: 2` in `actions/checkout`. Other events check everything. |
 | `allow-partial` | `false` | With `true`, the job also passes when a file or a source could not be read. |
 | **Where the report goes** | | |
 | `summary` | `true` | Shows the report on the page of the run. |

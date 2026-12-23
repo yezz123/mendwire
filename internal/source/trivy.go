@@ -48,6 +48,21 @@ func (t *Trivy) After(before []model.Component) *Trivy {
 	return &Trivy{results: t.results, before: before}
 }
 
+// About keeps only the entries about these components. It says what a report
+// means for another version of the project, one that Trivy has not seen: only
+// what both versions have is known to be vulnerable in both.
+func (t *Trivy) About(components []model.Component) *Trivy {
+	results := slices.Clone(t.results)
+	for i, report := range results {
+		ecosystem, kind := trivyEcosystem(report)
+		results[i].Vulnerabilities = slices.DeleteFunc(slices.Clone(report.Vulnerabilities), func(entry trivyVulnerability) bool {
+			_, found := trivyComponent(components, kind, ecosystem, trivyName(ecosystem, entry.Name), trivyVersion(kind, entry.InstalledVersion), report.Target)
+			return !found
+		})
+	}
+	return &Trivy{results: results, before: t.before}
+}
+
 type trivyResult struct {
 	Target          string               `json:"Target"`
 	Class           string               `json:"Class"`

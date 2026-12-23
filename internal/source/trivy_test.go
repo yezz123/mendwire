@@ -173,3 +173,35 @@ func TestTrivyAfterAChange(t *testing.T) {
 		}
 	}
 }
+
+func TestTrivyAboutAnotherVersion(t *testing.T) {
+	t.Parallel()
+	trivy, err := NewTrivy([]byte(`{"SchemaVersion":2,"Results":[
+		{"Target":"uv.lock","Class":"lang-pkgs","Type":"uv","Vulnerabilities":[
+			{"VulnerabilityID":"CVE-1","PkgName":"Foo_Bar","InstalledVersion":"1.0"},
+			{"VulnerabilityID":"CVE-2","PkgName":"other","InstalledVersion":"1.0"}]},
+		{"Target":"pom.xml","Class":"lang-pkgs","Type":"pom","Vulnerabilities":[{"VulnerabilityID":"CVE-3","PkgName":"org.x:y","InstalledVersion":"1.0"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(report *Trivy, components ...model.Component) string {
+		t.Helper()
+		result, err := report.Find(t.Context(), components)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all []string
+		for _, match := range result.Matches {
+			all = append(all, match.Advisory.ID)
+		}
+		return strings.Join(all, " ")
+	}
+	same := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "foo-bar", Version: "1.0", Path: "uv.lock"}
+	newer := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "other", Version: "1.1", Path: "uv.lock"}
+	if got := ids(trivy.About([]model.Component{same, newer}), same, newer); got != "CVE-1" {
+		t.Errorf("about the other version: %q", got)
+	}
+	if got := ids(trivy, same); got != "CVE-1 CVE-2 CVE-3" {
+		t.Errorf("the report itself has changed: %q", got)
+	}
+}
