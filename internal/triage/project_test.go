@@ -45,7 +45,7 @@ const (
 
 func TestProofsAreLookedUp(t *testing.T) {
 	t.Parallel()
-	project, err := Open(checkout(t))
+	project, err := Open(checkout(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestNearestLineCounts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte("call()\n\n\n\ncall()\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	project, err := Open(dir)
+	project, err := Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

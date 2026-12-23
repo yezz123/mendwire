@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -58,8 +59,6 @@ type Question struct {
 	Report string `json:",omitempty"`
 	// Refused says what was wrong with the agent's last answers.
 	Refused []string `json:",omitempty"`
-	// Closed lists files with secrets, which the agent must not see.
-	Closed []string `json:"-"`
 }
 
 // Use is one place that declares the package.
@@ -210,13 +209,13 @@ func (t *topic) files() []string {
 // Run answers what it can within the budget, the most urgent first. Findings in
 // development tools are left out, because their priority is low whatever the
 // answer is, unless attackers use the vulnerability or a person asks.
-func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
+func (t *Triager) Run(ctx context.Context, request Request) (result Result, err error) {
 	request.Notes = redact.Text(request.Notes)
-	project, err := Open(request.Dir)
+	project, err := Open(request.Dir, request.Closed)
 	if err != nil {
 		return Result{}, err
 	}
-	defer func() { _ = project.Close() }() // it was only read
+	defer func() { err = errors.Join(err, project.Close()) }()
 	topics := topicsOf(request)
 	if t.Details != nil {
 		var group errgroup.Group
@@ -249,7 +248,6 @@ func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
 		}
 	}
 
-	var result Result
 	var mu sync.Mutex
 	var group errgroup.Group
 	group.SetLimit(atOnce)
@@ -402,7 +400,7 @@ func questionAbout(request Request, open, all []*topic) Question {
 	component := open[0].finding.Component
 	question := Question{
 		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
-		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report, Closed: request.Closed,
+		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
 	}
 	for _, item := range open {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))

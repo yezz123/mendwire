@@ -113,7 +113,7 @@ func TestAnyModelCanChangeCode(t *testing.T) {
 	t.Parallel()
 	host, bodies := provider(t, calls(editTool, in{"path": "a.py", "old": "old()", "new": "new()"}), says(""), says(" I replaced old(). Token: "+token))
 	dir := project(t)
-	work := task()
+	work := task(t)
 	work.Dir = dir
 	done, err := (&Agent{host}).Run(t.Context(), work)
 	if err != nil || done.Summary != "I replaced old(). Token: [removed]" || done.CostUSD < 0.29 {

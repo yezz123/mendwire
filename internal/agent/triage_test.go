@@ -98,7 +98,7 @@ func TestWorkaroundPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{output: `{"subtype":"success","result":" Added a check. ","total_cost_usd":0.5}`}
 	client := &Agent{host(runner, "sk-secret")}
-	result, err := client.Workaround(context.Background(), WorkaroundTask{Dir: "/work", Plan: task().Plan, Answer: triage.Answer{Reason: "It is \"used\"."}, Failure: "boom"})
+	result, err := client.Workaround(context.Background(), WorkaroundTask{Dir: t.TempDir(), Plan: task(t).Plan, Answer: triage.Answer{Reason: "It is \"used\"."}, Failure: "boom"})
 	if err != nil || result.Summary != "Added a check." || result.CostUSD != 0.5 {
 		t.Fatalf("%+v, %v", result, err)
 	}

@@ -27,7 +27,7 @@ func (l leaks) Run(_ context.Context, command execx.Command) (string, error) {
 	return "", err
 }
 
-func TestTheAgentIsToldWhichFilesAreClosed(t *testing.T) {
+func TestTheAgentCannotSeeFilesWithSecrets(t *testing.T) {
 	t.Parallel()
 	const report = `[{"RuleID":"private-key","File":"/src/tests/key.txt","StartLine":1},{"RuleID":"generic-api-key","File":"/src/docs/example.md","StartLine":1}]`
 	tests := []struct {
@@ -51,7 +51,17 @@ func TestTheAgentIsToldWhichFilesAreClosed(t *testing.T) {
 				c.Mode = config.ModeReport
 				c.ExcludePaths = []string{"tests"}
 				c.Ignore = []config.Ignore{{ID: "gitleaks/generic-api-key", Path: "docs/**", Reason: "an example"}}
-			}, func(p *Pipeline) { p.Scanner = &scanner.Scanner{Tools: tt.report, Config: settings} })
+			}, func(p *Pipeline) {
+				p.Scanner = &scanner.Scanner{Tools: tt.report, Config: settings}
+				clone := p.CloneURL
+				p.CloneURL = func(name string) string {
+					dir := clone(name)
+					put(t, dir, "tests/key.txt", "a real key\n")
+					put(t, dir, "docs/example.md", "an example\n")
+					commit(t, dir)
+					return dir
+				}
+			})
 			if (asker.asked > 0) != tt.asked || !slices.Equal(asker.closed, tt.closed) || len(got.Weaknesses.Found) != tt.found {
 				t.Errorf("asked %d times, closed %q, found %+v", asker.asked, asker.closed, got.Weaknesses)
 			}

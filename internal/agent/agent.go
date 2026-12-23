@@ -66,10 +66,9 @@ func (h Host) ready(name string) error {
 // job is one piece of work for a model.
 type job struct {
 	model, dir string
-	skill      string   // the name of the instructions
-	data       any      // the task itself, which goes through JSON
-	edit       bool     // whether the model may change files
-	closed     []string // files with secrets, which the model must not see
+	skill      string // the name of the instructions
+	data       any    // the task itself, which goes through JSON
+	edit       bool   // whether the model may change files
 	budgetUSD  float64
 	timeout    time.Duration
 	// schema asks for an answer in this JSON Schema, and accept reads it. Without
@@ -84,16 +83,11 @@ type result struct {
 	costUSD float64
 }
 
-func (h Host) do(ctx context.Context, work job) (done result, err error) {
+func (h Host) do(ctx context.Context, work job) (result, error) {
 	model, err := h.Config.FindModel(work.model)
 	if err != nil {
 		return result{}, fmt.Errorf("the model %w", err)
 	}
-	reopen, err := closeFiles(work.dir, work.closed)
-	if err != nil {
-		return result{}, err
-	}
-	defer func() { err = errors.Join(err, reopen()) }()
 	if model.Provider.Name == config.Anthropic {
 		return h.runClaude(ctx, model.ID, work)
 	}
@@ -127,13 +121,18 @@ type Result struct {
 	CostUSD float64 `json:"cost_usd"`
 }
 
-// change lets the agent edit a checkout once.
+// change lets the agent edit a checkout once. The files in closed hold secrets,
+// so it sees a notice in their place.
 func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
+	project, err := triage.Open(dir, closed)
+	if err != nil {
+		return Result{}, err
+	}
 	settings := a.Config.Agent
 	done, err := a.do(ctx, job{
-		model: settings.Model, dir: dir, closed: closed, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
+		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
 	})
-	return Result{Summary: redact.Text(done.text), CostUSD: done.costUSD}, err
+	return Result{Summary: redact.Text(done.text), CostUSD: done.costUSD}, errors.Join(err, project.Close())
 }
 
 // Task is an update that did not work.

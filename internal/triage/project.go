@@ -50,9 +50,11 @@ func Declares(name string) bool {
 	return Lockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
 }
 
-// Project looks up proofs in a checkout. Links cannot lead it out of there.
+// Project is a checkout that a model looks at or changes. Mendwire looks up the
+// proofs in it. Links cannot lead out of it.
 type Project struct {
-	root *os.Root
+	root   *os.Root
+	closed map[string]closedFile
 
 	once sync.Once
 	code []codeFile
@@ -64,17 +66,24 @@ type codeFile struct {
 	text []byte // in lower case
 }
 
-// Open returns the project in dir. Close it after use.
-func Open(dir string) (*Project, error) {
+// Open returns the project in dir. The files with secrets stay closed for models
+// until Close, so open it once for all models that work on it.
+func Open(dir string, secrets []string) (*Project, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &Project{root: root}, nil
+	project := &Project{root: root, closed: map[string]closedFile{}}
+	for _, name := range secrets {
+		if err := project.closeFile(name); err != nil {
+			return nil, errors.Join(fmt.Errorf("%s holds a secret and could not be closed: %w", name, err), project.Close())
+		}
+	}
+	return project, nil
 }
 
-// Close releases the folder.
-func (p *Project) Close() error { return p.root.Close() }
+// Close puts the files with secrets back and releases the folder.
+func (p *Project) Close() error { return errors.Join(p.reopenFiles(), p.root.Close()) }
 
 // line finds the line a proof quotes, and corrects its number: the text is what
 // counts, and it may have moved since.
@@ -91,7 +100,7 @@ func (p *Project) line(proof Proof) (Proof, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
-	data, err := p.root.ReadFile(name)
+	data, err := p.load(name)
 	if err != nil {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
@@ -152,11 +161,11 @@ func (p *Project) read() ([]codeFile, error) {
 		if info.Size() > maxFile {
 			return nil
 		}
-		data, err := p.root.ReadFile(name)
+		data, err := p.load(name)
 		if err != nil {
 			return err
 		}
-		if bytes.IndexByte(data, 0) >= 0 { // not a text
+		if len(data) > maxFile || bytes.IndexByte(data, 0) >= 0 { // large behind its notice, or not a text
 			return nil
 		}
 		if size += len(data); size > maxCode {

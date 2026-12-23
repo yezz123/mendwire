@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -41,15 +43,15 @@ type reader struct {
 	mu    sync.Mutex
 	asked int
 	err   error
-	// closed is what the agent must not see.
+	// closed lists the files that the agent could not see.
 	closed []string
 }
 
-func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ float64) (triage.Reply, error) {
+func (r *reader) Ask(_ context.Context, dir string, question triage.Question, _ float64) (triage.Reply, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.asked++
-	r.closed = question.Closed
+	r.closed = closedIn(dir)
 	if r.err != nil {
 		return triage.Reply{CostUSD: 0.01}, r.err
 	}
@@ -63,6 +65,19 @@ func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ fl
 		reply.Answers = append(reply.Answers, answer)
 	}
 	return reply, nil
+}
+
+// closedIn lists the files that hold a notice instead of their text.
+func closedIn(dir string) []string {
+	var closed []string
+	_ = filepath.WalkDir(dir, func(path string, _ fs.DirEntry, _ error) error {
+		if data, err := os.ReadFile(path); err == nil && strings.HasPrefix(string(data), "Mendwire closed this file") {
+			name, _ := filepath.Rel(dir, path)
+			closed = append(closed, filepath.ToSlash(name))
+		}
+		return nil
+	})
+	return closed
 }
 
 func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.Config)) bundle.Repository {
