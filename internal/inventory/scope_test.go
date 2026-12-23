@@ -118,6 +118,14 @@ version = "8.0"
 name = "celery"
 version = "5.0"
 `
+	pipenvLock = `{
+		"_meta": {"pipfile-spec": 6},
+		"default": {"requests": {"version": "==2.32.5"}, "packaging": {"version": "==25.0"}},
+		"develop": {"pytest": {"version": "==8.4.2"}, "packaging": {"version": "==25.0"}, "jinja2": {"version": "==3.1.6"}},
+		"docs": {"jinja2": {"version": "==3.1.6"}}}`
+	composerLock = `{
+		"packages": [{"name": "a/b", "version": "v1.2.0"}],
+		"packages-dev": [{"name": "phpunit/phpunit", "version": "12.0.0"}]}`
 )
 
 func TestScopes(t *testing.T) {
@@ -155,6 +163,10 @@ func TestScopes(t *testing.T) {
 		{"yarn without a package.json", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
 		{"uv", "uv.lock", uvLockText, nil, "celery@5.0(dev) pytest@8.0(dev) web@1.0"},
 		{"uv, one group in production", "uv.lock", uvLockText, []string{"worker-jobs"}, "celery@5.0 pytest@8.0(dev) web@1.0"},
+		{"pipenv", "Pipfile.lock", pipenvLock, nil, "jinja2@3.1.6(?) packaging@25.0 pytest@8.4.2(dev) requests@2.32.5"}, // docs can be for anything
+		{"pipenv, all in production", "Pipfile.lock", pipenvLock, []string{"dev-packages"}, "jinja2@3.1.6 packaging@25.0 pytest@8.4.2 requests@2.32.5"},
+		{"composer", "composer.lock", composerLock, nil, "a/b@1.2.0 phpunit/phpunit@12.0.0(dev)"},
+		{"composer, all in production", "composer.lock", composerLock, []string{"require-dev"}, "a/b@1.2.0 phpunit/phpunit@12.0.0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

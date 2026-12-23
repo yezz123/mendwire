@@ -168,23 +168,27 @@ func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
 	return components, nil
 }
 
-func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
+// parsePipfileLock leaves the scope open for a category that the project named
+// itself, because it can be for anything.
+func parsePipfileLock(file string, data []byte, production []string) ([]model.Component, error) {
 	var lock map[string]json.RawMessage
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
 	}
-	delete(lock, "_meta") // all others are categories: "default", "develop" and the project's own
+	delete(lock, "_meta") // everything else is a category
+	scopes := map[string]model.Scope{"default": model.ScopeRuntime, "develop": scopeOf(true, "dev-packages", production)}
 	var components []model.Component
-	for _, category := range lock {
+	for category, text := range lock {
 		var packages map[string]struct {
 			Version string `json:"version"`
 		}
-		if err := json.Unmarshal(category, &packages); err != nil {
+		if err := json.Unmarshal(text, &packages); err != nil {
 			return nil, err
 		}
 		for name, entry := range packages {
 			value := strings.TrimLeft(entry.Version, "=")
 			if component, ok := pkg(model.EcosystemPyPI, normalizePython(name), value, file, 0); ok {
+				component.Scope = scopes[category]
 				components = append(components, component)
 			}
 		}

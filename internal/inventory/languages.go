@@ -94,7 +94,7 @@ func parseGemfileLock(file string, data []byte) ([]model.Component, error) {
 	return components, nil
 }
 
-func parseComposerLock(file string, data []byte) ([]model.Component, error) {
+func parseComposerLock(file string, data []byte, production []string) ([]model.Component, error) {
 	type entry struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
@@ -110,13 +110,18 @@ func parseComposerLock(file string, data []byte) ([]model.Component, error) {
 		return nil, err
 	}
 	var components []model.Component
-	for _, item := range append(lock.Packages, lock.PackagesDev...) {
-		if item.Dist.Type == "path" {
-			continue // part of the project itself
-		}
-		if component, ok := pkg(model.EcosystemPackagist, item.Name, item.Version, file, 0); ok {
-			components = append(components, component)
+	add := func(entries []entry, scope model.Scope) {
+		for _, item := range entries {
+			if item.Dist.Type == "path" {
+				continue // part of the project itself
+			}
+			if component, ok := pkg(model.EcosystemPackagist, item.Name, item.Version, file, 0); ok {
+				component.Scope = scope
+				components = append(components, component)
+			}
 		}
 	}
+	add(lock.Packages, model.ScopeRuntime)
+	add(lock.PackagesDev, scopeOf(true, "require-dev", production))
 	return components, nil
 }
