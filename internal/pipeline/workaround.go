@@ -109,7 +109,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	}
 
 	limits := w.pipeline.Config
-	record := bundle.Agent{}
+	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
 	result.Agent = &record
 	failure := ""
 	for record.Attempts < limits.Agent.Attempts && w.agentRuns < limits.Limits.AgentRuns {

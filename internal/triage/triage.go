@@ -88,8 +88,8 @@ type Memory interface {
 	SaveAnswer(key string, answer Answer)
 }
 
-// Budget is what all questions of a run may cost together. Claude Code notices
-// its limit only after a step, so a run can cost a few cents more.
+// Budget is what all questions of a run may cost together. The agent notices its
+// limit only after a step, so a run can cost a few cents more.
 type Budget struct {
 	mu       sync.Mutex
 	returned *sync.Cond
@@ -132,7 +132,9 @@ func (b *Budget) settle(reserved, spent float64) {
 
 // Triager asks the agent about findings, checks its answers and remembers them.
 type Triager struct {
-	Asker  Asker
+	Asker Asker
+	// Model names who answers. The answers of another model are not reused.
+	Model  string
 	Budget *Budget
 	// Details returns the full text of an advisory. It may be nil.
 	Details func(ctx context.Context, advisory model.Advisory) (string, error)
@@ -308,7 +310,7 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 		return nil
 	}
 	saved, known := t.Memory.Answer(item.key(repository))
-	if !known || saved.Basis != item.basis || !saved.Matches(item.finding) {
+	if !known || saved.Basis != item.basis || saved.Model != t.Model || !saved.Matches(item.finding) {
 		return nil
 	}
 	limit := MaxAge
@@ -412,7 +414,7 @@ func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer
 func (t *Triager) complete(answer *Answer, item *topic) {
 	component := item.finding.Component
 	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
-	answer.Versions, answer.Basis, answer.Asked = item.versions, item.basis, t.Now().UTC().Truncate(time.Second)
+	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, t.Model, t.Now().UTC().Truncate(time.Second)
 }
 
 func (t *Triager) save(repository string, item *topic) {

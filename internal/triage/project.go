@@ -21,6 +21,10 @@ const (
 // skippedFolders hold code of other projects.
 var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true}
 
+// SkipFolder reports whether a folder holds code of other projects, or Git's own
+// files.
+func SkipFolder(name string) bool { return skippedFolders[name] }
+
 // skippedTypes are texts about the code. They often name features that the code
 // does not use.
 var skippedTypes = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true}
@@ -34,7 +38,8 @@ var (
 	}
 )
 
-func isLockfile(name string) bool {
+// Lockfile reports whether a file lists the exact versions of all packages.
+func Lockfile(name string) bool {
 	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
 }
 
@@ -42,7 +47,7 @@ func isLockfile(name string) bool {
 // how the project uses it.
 func Declares(name string) bool {
 	base := path.Base(name)
-	return isLockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
+	return Lockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
 }
 
 // Project looks up proofs in a checkout. Links cannot lead it out of there.
@@ -137,7 +142,7 @@ func (p *Project) read() ([]codeFile, error) {
 				return fs.SkipDir
 			}
 			return nil
-		case !entry.Type().IsRegular() || skippedTypes[strings.ToLower(path.Ext(name))] || isLockfile(name):
+		case !entry.Type().IsRegular() || skippedTypes[strings.ToLower(path.Ext(name))] || Lockfile(name):
 			return nil
 		}
 		info, err := entry.Info()

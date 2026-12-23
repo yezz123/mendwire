@@ -29,7 +29,11 @@ func describe(found answer) string {
 	if len(proofs) > 0 {
 		fmt.Fprintf(&out, "\nProof: %s.\n", strings.Join(proofs, ", "))
 	}
-	fmt.Fprintf(&out, "\nAn agent answered this on %s, and Mendwire looked up the proof.", found.Asked.Format(time.DateOnly))
+	by := ""
+	if found.Model != "" {
+		by = " with the model " + report.Code(found.Model)
+	}
+	fmt.Fprintf(&out, "\nAn agent answered this on %s%s, and Mendwire looked up the proof.", found.Asked.Format(time.DateOnly), by)
 	if found.Verdict != triage.NotAffected {
 		out.WriteString("\n")
 		return out.String()

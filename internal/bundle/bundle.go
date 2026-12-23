@@ -84,6 +84,7 @@ const (
 
 // Agent records what the agent did.
 type Agent struct {
+	Model    string  `json:"model,omitempty"`
 	Attempts int     `json:"attempts"`
 	CostUSD  float64 `json:"cost_usd"`
 	Summary  string  `json:"summary,omitempty"`

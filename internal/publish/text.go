@@ -93,8 +93,8 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 	writeAnswers(&out, item.Outcome.Resolved, answers)
 
 	if agent := item.Agent; agent != nil && agent.Error == "" {
-		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so Claude Code edited the project. Review these changes with care.\n\n> %s\n",
-			report.Escape(agent.Summary))
+		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so %s edited the project. Review these changes with care.\n\n> %s\n",
+			author(agent), report.Escape(agent.Summary))
 	}
 	if item.Tests.After == bundle.TestsFailed && item.Tests.Output != "" {
 		fmt.Fprintf(&out, "\n<details><summary>Test output</summary>\n\n%s\n\n</details>\n", codeBlock(item.Tests.Output))
@@ -104,6 +104,14 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 	}
 	out.WriteString("\nMendwire keeps this pull request up to date until someone else pushes to the branch. Close it to skip this version.\n")
 	return out.String()
+}
+
+// author names the model that changed the code.
+func author(agent *bundle.Agent) string {
+	if agent.Model == "" {
+		return "an AI model"
+	}
+	return "the AI model " + report.Code(agent.Model)
 }
 
 func writeAnswers(out *strings.Builder, findings []model.Finding, answers []triage.Answer) {
@@ -127,7 +135,7 @@ func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
 	fmt.Fprintf(&out, "\nTests pass with this change. They cannot prove that it stops an attack, so check that part yourself. The tracking issue stays open until the real update is in. Then remove this change; a comment in the code marks it.\n")
 	writeAnswers(&out, item.Plan.Findings, answers)
 	if item.Agent != nil {
-		fmt.Fprintf(&out, "\n### What the agent changed\n\nClaude Code wrote this change. Review it with care.\n\n> %s\n", report.Escape(item.Agent.Summary))
+		fmt.Fprintf(&out, "\n### What the agent changed\n\nThis change was written by %s. Review it with care.\n\n> %s\n", author(item.Agent), report.Escape(item.Agent.Summary))
 	}
 	out.WriteString("\nClose this pull request if you do not want a workaround.\n")
 	return out.String()
