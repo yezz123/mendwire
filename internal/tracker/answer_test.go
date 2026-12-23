@@ -5,12 +5,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -57,7 +60,7 @@ func TestIssuesShowTheAnswer(t *testing.T) {
 	}
 	requireText(t, issue.Body, "**Priority: high**, because it affects the project", "Official rating: medium",
 		"### acme/web: affected", "on 2026-12-01 with the model `llmgateway/m'1`, and", "(https://github.com/acme/web/blob/"+commit+"/src/a%20%28b%29.py#L12)", "add the label `triage`")
-	for _, unwanted := range []string{"hunter2", "<b>", "@everyone"} {
+	for _, unwanted := range []string{"hunter2", "<b>", "@everyone", "basis"} {
 		if strings.Contains(issue.Body, unwanted) {
 			t.Errorf("the issue contains %q:\n%s", unwanted, issue.Body)
 		}
@@ -162,6 +165,39 @@ func TestRequest(t *testing.T) {
 	if !request.Covers(other) || request.Covers(finding("CVE-2026-1", model.SeverityHigh)) {
 		t.Error("only the package that the text names counts")
 	}
+}
+
+// The agent reads what people write, and each letter costs money.
+func TestARequestHasALimit(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	long := github.Comment{Body: strings.Repeat("é", maxPart+1)}
+	server.Issues = []*githubtest.Issue{
+		{Number: 1, Title: "One long text", Comments: []github.Comment{long}},
+		{Number: 2, Title: "Many long texts", Comments: []github.Comment{long, long, long}},
+	}
+	part := "\n\n" + strings.Repeat("é", maxPart-1) + "…"
+	for number, want := range map[int]string{
+		1: "One long text\n\n" + part,
+		2: report.Shorten("Many long texts\n\n"+part+part+part, maxReport),
+	} {
+		request, err := tracker.Request(t.Context(), number)
+		if err != nil || request.Text != want {
+			t.Errorf("%d: %d characters, want %d, %v", number, utf8.RuneCountInString(request.Text), utf8.RuneCountInString(want), err)
+		}
+	}
+}
+
+func TestAReplySaysWhatHasNoAnswer(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Is ui safe?"}}
+	run := checked(nil)
+	run.Repositories[0].Triage = triage.Result{Waiting: 2, Problems: []string{"the *key* is wrong"}}
+	if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, server.Issues[0].Comments[0].Body, `**Problem with acme/web:** the \*key\* is wrong`, "2 more vulnerabilities got no answer within the cost limit.")
 }
 
 func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
