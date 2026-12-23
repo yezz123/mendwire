@@ -307,6 +307,33 @@ func TestDigest(t *testing.T) {
 	}
 }
 
+// A new version of Mendwire can word its texts differently. Nobody reads that in
+// hundreds of closed issues, and GitHub limits how fast an app may write.
+func TestNewWordingLeavesClosedIssuesAlone(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	fixed, declined, open := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh), finding("CVE-2026-3", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{fixed, declined, open}))
+	server.Issues[1].State, server.Issues[1].ClosedAt = "closed", new(at.now.Add(time.Hour)) // by a person
+	sync(t, tracker, checked([]model.Finding{declined, open}))
+	for _, issue := range server.Issues {
+		issue.Body = strings.Replace(issue.Body, "Mendwire updates this issue", "The robot updates this issue", 1)
+	}
+
+	before := server.Writes
+	if got := sync(t, tracker, checked([]model.Finding{declined, open})); got != (Summary{Updated: 1}) || !strings.Contains(server.Issues[2].Body, "Mendwire updates") {
+		t.Errorf("only the wording changed: %+v", got)
+	}
+	if writes := server.Writes - before; writes != 3 { // two labels and the open issue
+		t.Errorf("%d writes", writes)
+	}
+	declined.FixedVersion = "1.0.2"
+	if got := sync(t, tracker, checked([]model.Finding{declined, open})); got != (Summary{Updated: 1}) || server.Issues[1].State != "closed" {
+		t.Errorf("a closed issue has news: %+v, state %s", got, server.Issues[1].State)
+	}
+	requireText(t, server.Issues[1].Body, "Mendwire updates this issue", "`1.0.2`")
+}
+
 func TestWindowsLineEndsAreNoChange(t *testing.T) {
 	t.Parallel()
 	tracker, _, _ := newTracker(t)

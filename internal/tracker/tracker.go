@@ -188,7 +188,7 @@ func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.I
 		done.Created++
 		return created.Number, nil
 	}
-	if change.State == "" && sameText(issue.Body, change.Body) {
+	if change.State == "" && unchanged(*issue, change.Body) {
 		return issue.Number, nil
 	}
 	if err := t.GitHub.UpdateIssue(ctx, name, issue.Number, change); err != nil {
@@ -200,6 +200,12 @@ func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.I
 		done.Updated++
 	}
 	return issue.Number, nil
+}
+
+// unchanged reports whether an issue needs no new text. A closed one only does
+// when its record changes, because nobody reads new wording there.
+func unchanged(issue github.Issue, text string) bool {
+	return sameText(issue.Body, text) || issue.State == "closed" && marker.Same(issue.Body, text)
 }
 
 // sameText compares without what GitHub changes: the line ends, and the spaces

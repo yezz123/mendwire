@@ -89,3 +89,20 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+func TestSameComparesOnlyTheRecords(t *testing.T) {
+	t.Parallel()
+	const known = "Text\n\n<!-- mendwire {\"name\":\"a\"} -->\n"
+	for text, want := range map[string]bool{
+		"Other words\r\n\r\n<!-- mendwire {\"name\":\"a\"} -->\r\nA note.": true,
+		"Text\n\n<!-- mendwire {\"name\":\"b\"} -->\n":                     false,
+		"Text\n": false,
+	} {
+		if Same(known, text) != want || Same(text, known) != want {
+			t.Errorf("Same(%q) = %t", text, !want)
+		}
+	}
+	if Same("no record", "no record") {
+		t.Error("two texts without a record have the same one")
+	}
+}
