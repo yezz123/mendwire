@@ -43,7 +43,19 @@ type Component struct {
 	// Floating marks a version such as "26" that resolves to whatever is
 	// newest at install or build time.
 	Floating bool `json:"floating,omitempty"`
+	// Scope says how the project uses the component, when the file tells.
+	Scope Scope `json:"scope,omitempty"`
 }
+
+// Scope says whether a project runs a component or only develops with it.
+// An empty scope means the declaring file does not say.
+type Scope string
+
+// Scopes.
+const (
+	ScopeRuntime     Scope = "runtime"     // runs with the project, or with one of its extras
+	ScopeDevelopment Scope = "development" // only in tools for development, tests or docs
+)
 
 // Key identifies a component independently of where it is declared.
 func (c Component) Key() string {

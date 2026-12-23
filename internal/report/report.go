@@ -106,11 +106,32 @@ func location(component model.Component) string {
 	return component.Path
 }
 
+// scopes counts the findings in what the project runs and those only in
+// development, or returns "" when no file told.
+func scopes(findings []model.Finding) string {
+	counts := map[model.Scope]int{}
+	for _, finding := range findings {
+		counts[finding.Component.Scope]++
+	}
+	if counts[model.ScopeRuntime]+counts[model.ScopeDevelopment] == 0 {
+		return ""
+	}
+	line := fmt.Sprintf("%d in what the project runs, %d only in tools for development, tests or docs",
+		counts[model.ScopeRuntime], counts[model.ScopeDevelopment])
+	if counts[""] > 0 {
+		line += fmt.Sprintf(", %d in files that do not say", counts[""])
+	}
+	return line + "."
+}
+
 // row gathers the findings one upgrade would resolve.
 type row struct {
 	component model.Component
 	places    []string
 	findings  []model.Finding
+	// development is true when every place uses the component only in
+	// development.
+	development bool
 }
 
 // rows groups findings by component, most pressing first.
@@ -120,10 +141,11 @@ func rows(findings []model.Finding) []*row {
 	for _, finding := range findings {
 		key := finding.Component.Key()
 		if index[key] == nil {
-			index[key] = &row{component: finding.Component}
+			index[key] = &row{component: finding.Component, development: true}
 			ordered = append(ordered, index[key])
 		}
 		current := index[key]
+		current.development = current.development && finding.Component.Scope == model.ScopeDevelopment
 		if place := location(finding.Component); !slices.Contains(current.places, place) {
 			current.places = append(current.places, place)
 		}

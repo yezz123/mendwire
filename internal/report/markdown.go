@@ -32,9 +32,13 @@ func Markdown(w io.Writer, report Report) error {
 		if fix := RequiredVersion(row.findings); fix != "" {
 			target = Code(fix)
 		}
+		where := Escape(shorten(strings.Join(row.places, ", "), 120))
+		if row.development {
+			where += " (development only)"
+		}
 		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n",
 			row.findings[0].Advisory.Severity, Code(row.component.String()), target,
-			advisoryLinks(row.findings, 5), Escape(shorten(strings.Join(row.places, ", "), 120)))
+			advisoryLinks(row.findings, 5), where)
 	}
 	if urgent := briefings(report.Findings); len(urgent) > 0 {
 		out.WriteString("\n### Urgent according to Zero Wire\n\n")

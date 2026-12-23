@@ -18,7 +18,11 @@ const maxSummary = 90
 func Table(w io.Writer, report Report) error {
 	var out strings.Builder
 	for _, row := range rows(report.Findings) {
-		fmt.Fprintf(&out, "%s  %s\n", plain(row.component.String()), plain(strings.Join(row.places, ", ")))
+		where := plain(strings.Join(row.places, ", "))
+		if row.development {
+			where += "  (development only)"
+		}
+		fmt.Fprintf(&out, "%s  %s\n", plain(row.component.String()), where)
 		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
 		for _, finding := range row.findings {
 			fixed := "no fix yet"
@@ -63,6 +67,9 @@ func footnotes(report Report) []string {
 	var lines []string
 	if len(report.Findings) > 0 {
 		lines = append(lines, fmt.Sprintf("%d of them count against this check (%s or worse, unrated, or urgent).", report.Failing, report.Threshold))
+	}
+	if line := scopes(report.Findings); line != "" {
+		lines = append(lines, line)
 	}
 	if len(report.Ignored) > 0 {
 		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", count(len(report.Ignored), "finding")))
