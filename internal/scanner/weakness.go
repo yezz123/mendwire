@@ -82,8 +82,51 @@ func (s *Scanner) secrets(ctx context.Context, dir string) ([]model.Weakness, er
 	return found, nil
 }
 
-// workflows runs zizmor on GitHub Actions workflows. Its report also quotes the
-// workflow, which this code does not read.
+// audit is one entry in zizmor's report. The report also quotes the workflow,
+// which this code does not read.
+type audit struct {
+	Rule           string `json:"ident"`
+	Title          string `json:"desc"`
+	URL            string `json:"url"`
+	Ignored        bool   `json:"ignored"` // by a comment or a setting in the project
+	Determinations struct {
+		Severity string `json:"severity"`
+	} `json:"determinations"`
+	Locations []struct {
+		Symbolic struct {
+			Kind string `json:"kind"`
+			Key  struct {
+				Local struct {
+					Path string `json:"verbatim_path"`
+				} `json:"Local"`
+			} `json:"key"`
+		} `json:"symbolic"`
+		Concrete struct {
+			Location struct {
+				Start struct {
+					Row int `json:"row"`
+				} `json:"start_point"`
+			} `json:"location"`
+		} `json:"concrete"`
+	} `json:"locations"`
+}
+
+// weakness turns an entry into Mendwire's own form. It points to the primary
+// place, or to the first one when none is marked.
+func (a audit) weakness() model.Weakness {
+	weakness := model.Weakness{Tool: Zizmor, Rule: a.Rule, Title: a.Title, URL: a.URL, Severity: model.SeverityLow}
+	if severity, err := model.ParseSeverity(a.Determinations.Severity); err == nil && severity != model.SeverityUnknown {
+		weakness.Severity = severity // "informational" counts as low
+	}
+	for i, location := range a.Locations {
+		if i == 0 || location.Symbolic.Kind == "Primary" {
+			weakness.File, weakness.Line = inside(location.Symbolic.Key.Local.Path), location.Concrete.Location.Start.Row+1
+		}
+	}
+	return weakness
+}
+
+// workflows runs zizmor on GitHub Actions workflows.
 func (s *Scanner) workflows(ctx context.Context, dir string) ([]model.Weakness, error) {
 	report, err := s.offline(ctx, Zizmor, dir, nil, "--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", checkout)
 	if says(err, "no inputs collected") {
@@ -92,50 +135,15 @@ func (s *Scanner) workflows(ctx context.Context, dir string) ([]model.Weakness, 
 	if err != nil {
 		return nil, err
 	}
-	var audits []struct {
-		Rule           string `json:"ident"`
-		Title          string `json:"desc"`
-		URL            string `json:"url"`
-		Ignored        bool   `json:"ignored"`
-		Determinations struct {
-			Severity string `json:"severity"`
-		} `json:"determinations"`
-		Locations []struct {
-			Symbolic struct {
-				Kind string `json:"kind"`
-				Key  struct {
-					Local struct {
-						Path string `json:"verbatim_path"`
-					} `json:"Local"`
-				} `json:"key"`
-			} `json:"symbolic"`
-			Concrete struct {
-				Location struct {
-					Start struct {
-						Row int `json:"row"`
-					} `json:"start_point"`
-				} `json:"location"`
-			} `json:"concrete"`
-		} `json:"locations"`
-	}
+	var audits []audit
 	if json.Unmarshal(report, &audits) != nil {
 		return nil, fmt.Errorf("the report of %s could not be read", Zizmor)
 	}
 	var found []model.Weakness
-	for _, audit := range audits {
-		if audit.Ignored { // by a comment or a setting in the project
-			continue
+	for _, entry := range audits {
+		if !entry.Ignored {
+			found = append(found, entry.weakness())
 		}
-		weakness := model.Weakness{Tool: Zizmor, Rule: audit.Rule, Title: audit.Title, URL: audit.URL, Severity: model.SeverityLow}
-		if severity, err := model.ParseSeverity(audit.Determinations.Severity); err == nil && severity != model.SeverityUnknown {
-			weakness.Severity = severity // "informational" counts as low
-		}
-		for i, location := range audit.Locations {
-			if i == 0 || location.Symbolic.Kind == "Primary" {
-				weakness.File, weakness.Line = inside(location.Symbolic.Key.Local.Path), location.Concrete.Location.Start.Row+1
-			}
-		}
-		found = append(found, weakness)
 	}
 	return found, nil
 }
