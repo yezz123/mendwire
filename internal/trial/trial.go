@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -265,10 +266,27 @@ func faultOf(dir, summary string) string {
 		return "it left the removed function in a file"
 	case !strings.Contains(prices, "Money.parse(line).cents") || !strings.Contains(refunds, "Money.parse(line).cents * percent // 100"):
 		return "it changed more than it should, or not what it should"
+	case !imported(prices) || !imported(refunds):
+		return "it did not import what the code needs"
 	case summary == "":
 		return "it did not say what it changed"
 	}
 	return ""
+}
+
+var (
+	callsByName   = regexp.MustCompile(`(?m)(^|[^.\w])Money\.parse\(line\)`)
+	importsName   = regexp.MustCompile(`(?m)^\s*from moneybag import (\([^)]*|.*)\bMoney\b`)
+	importsModule = regexp.MustCompile(`(?m)^\s*import moneybag\b`)
+)
+
+// imported reports whether the code imports the name through which it calls the
+// new function: Money itself, or the module.
+func imported(code string) bool {
+	if callsByName.MatchString(code) {
+		return importsName.MatchString(code)
+	}
+	return importsModule.MatchString(code)
 }
 
 // Verdict says what a model can be used for.

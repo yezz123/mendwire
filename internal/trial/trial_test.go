@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -124,6 +126,42 @@ func TestTooLittleMoney(t *testing.T) {
 		_, err := Run(t.Context(), agent.Host{}, limit, func(result Result) { t.Errorf("$%g: %+v", limit, result) })
 		if err == nil || !strings.Contains(err.Error(), "at least $0.80") {
 			t.Errorf("$%g: %v", limit, err)
+		}
+	}
+}
+
+func TestARepairNeedsItsImport(t *testing.T) {
+	t.Parallel()
+	const fault = "it did not import what the code needs"
+	for name, tt := range map[string]struct{ imports, call, want string }{
+		"by its name":        {"from moneybag import Money", "Money.parse", ""},
+		"through the module": {"import moneybag", "moneybag.Money.parse", ""},
+		"another short name": {"import moneybag as mb", "mb.Money.parse", ""},
+		"several names":      {"from moneybag import Decimal, Money", "Money.parse", ""},
+		"several lines":      {"from moneybag import (\n    Decimal,\n    Money,\n)", "Money.parse", ""},
+		"no import":          {"import json", "Money.parse", fault},
+		"only the module":    {"import moneybag", "Money.parse", fault},
+		"only the name":      {"from moneybag import Money", "moneybag.Money.parse", fault},
+		"a similar name":     {"from moneybag import MoneyError", "Money.parse", fault},
+	} {
+		for _, changed := range []string{"prices.py", "refunds.py"} {
+			dir := t.TempDir()
+			if err := unpack(dir); err != nil {
+				t.Fatal(err)
+			}
+			for file, use := range map[string]string{"prices.py": "sum(%s(line).cents for line in lines)", "refunds.py": "%s(line).cents * percent // 100"} {
+				imports, call := "from moneybag import Money", "Money.parse"
+				if file == changed {
+					imports, call = tt.imports, tt.call
+				}
+				code := imports + "\n\n\ndef work(line, lines, percent):\n    return " + fmt.Sprintf(use, call) + "\n"
+				if err := os.WriteFile(filepath.Join(dir, "repair", file), []byte(code), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := faultOf(filepath.Join(dir, "repair"), "Done."); got != tt.want {
+				t.Errorf("%s in %s: %q, want %q", name, changed, got, tt.want)
+			}
 		}
 	}
 }
