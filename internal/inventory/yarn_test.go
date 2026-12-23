@@ -282,6 +282,14 @@ func TestYarnScopes(t *testing.T) {
 			nil, yarnLost,
 		},
 		{
+			"all in production, a tool lacks a dependency",
+			map[string]string{
+				"yarn.lock":    "left@^1.0.0:\n  version \"1.0.0\"\n\ntool@^3.0.0:\n  version \"3.0.0\"\n  dependencies:\n    missing \"^1.0.0\"\n",
+				"package.json": `{"dependencies":{"left":"^1.0.0"},"devDependencies":{"tool":"^3.0.0"}}`,
+			},
+			[]string{"devDependencies"}, "left@1.0.0 tool@3.0.0",
+		},
+		{
 			"a dependency of the project is missing",
 			map[string]string{"yarn.lock": yarnLostLock, "package.json": `{"dependencies":{"missing":"^1.0.0"},` + yarnLostManifest},
 			nil, yarnLost,
@@ -557,7 +565,7 @@ func TestYarnScopesAfterAFailedWalk(t *testing.T) {
 				return packageList{directories: []string{"packages/api", "packages/ui"}}
 			},
 		}
-		components, err := yarnLock(files, nil)("yarn.lock", []byte(yarnLostLock))
+		components, err := yarnLock(files)("yarn.lock", []byte(yarnLostLock))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -666,7 +674,7 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 			t.Parallel()
 			lock := before + tt.lines + after
 			files := packageFiles{read: func(string) ([]byte, error) { return nil, fs.ErrNotExist }}
-			for _, parse := range []parser{parseYarnLock, yarnLock(files, nil)} {
+			for _, parse := range []parser{parseYarnLock, yarnLock(files)} {
 				components, err := parse("yarn.lock", []byte(lock))
 				if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "not a yarn.lock line we understand") {
 					t.Errorf("error = %v, want one for %s", err, tt.want)
@@ -732,9 +740,7 @@ func FuzzYarnScopes(f *testing.F) {
 				return packageList{directories: []string{"packages/ui", "a/b", ".x"}, unread: []string{"node_modules", "a/vendor", ".git"}}
 			},
 		}
-		for _, production := range [][]string{nil, {npmDevelopment}} {
-			_, _ = yarnLock(files, production)("yarn.lock", []byte(lock))
-			_, _ = yarnLock(files, production)("web/yarn.lock", []byte(lock))
-		}
+		_, _ = yarnLock(files)("yarn.lock", []byte(lock))
+		_, _ = yarnLock(files)("web/yarn.lock", []byte(lock))
 	})
 }

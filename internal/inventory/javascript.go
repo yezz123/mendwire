@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -35,7 +34,7 @@ type packageLockDependency struct {
 
 // parsePackageLock takes the scope from npm, which marks with "dev" what only
 // development packages need. With "devOptional" it can also be in production.
-func parsePackageLock(file string, data []byte, production []string) ([]model.Component, error) {
+func parsePackageLock(file string, data []byte) ([]model.Component, error) {
 	var lock packageLock
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
@@ -50,7 +49,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 			name = entry.Name // installed under an alias
 		}
 		if component, ok := pkg(model.EcosystemNPM, name, entry.Version, file, 0); ok {
-			component.Scope = scopeOf(entry.Dev, npmDevelopment, production)
+			component.Scope = scopeOf(entry.Dev)
 			components = append(components, component)
 		}
 	}
@@ -66,7 +65,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 				name, value, _ = strings.CutLast(alias, "@")
 			}
 			if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
-				component.Scope = scopeOf(entry.Dev, npmDevelopment, production)
+				component.Scope = scopeOf(entry.Dev)
 				components = append(components, component)
 			}
 			visit(entry.Dependencies)
@@ -119,7 +118,7 @@ func (d *pnpmDependency) UnmarshalYAML(decode func(any) error) error {
 //
 // The file is split here and each document is decoded on its own, because the
 // decoder stops at an empty document and so hides the ones after it.
-func parsePnpmLock(file string, data []byte, production []string) ([]model.Component, error) {
+func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
 	var components []model.Component
 	for _, document := range yamlDocuments(data) {
 		parsed, err := yamlparser.ParseBytes(document, 0)
@@ -135,7 +134,7 @@ func parsePnpmLock(file string, data []byte, production []string) ([]model.Compo
 		if err := yaml.NodeToValue(parsed.Docs[0].Body, &lock); err != nil {
 			return nil, fmt.Errorf("invalid YAML: %w", err)
 		}
-		scopes := lock.scopes(production)
+		scopes := lock.scopes()
 		for key, entry := range lock.Packages {
 			name, value := pnpmPackage(key)
 			component, ok := pkg(model.EcosystemNPM, name, value, file, 0)
@@ -144,7 +143,7 @@ func parsePnpmLock(file string, data []byte, production []string) ([]model.Compo
 			}
 			component.Scope = scopes[name+"@"+value]
 			if entry.Dev != nil {
-				component.Scope = scopeOf(*entry.Dev, npmDevelopment, production)
+				component.Scope = scopeOf(*entry.Dev)
 			}
 			components = append(components, component)
 		}
@@ -230,7 +229,7 @@ func pnpmPackage(key string) (name, value string) {
 }
 
 // scopes returns the scope of each package by name and version.
-func (l pnpmLock) scopes(production []string) map[string]model.Scope {
+func (l pnpmLock) scopes() map[string]model.Scope {
 	// find returns the snapshot for a dependency. An alias names the real
 	// package in its version.
 	find := func(name, value string) (string, bool) {
@@ -255,11 +254,7 @@ func (l pnpmLock) scopes(production []string) map[string]model.Scope {
 		}
 		add(&runtime, importer.Dependencies)
 		add(&runtime, importer.Optional)
-		if slices.Contains(production, npmDevelopment) {
-			add(&runtime, importer.Development)
-		} else {
-			add(&development, importer.Development)
-		}
+		add(&development, importer.Development)
 	}
 	if !complete {
 		return nil
@@ -305,12 +300,12 @@ type bunDependencies struct {
 	Peers        map[string]string `json:"peerDependencies"`
 }
 
-func parseBunLock(file string, data []byte, production []string) ([]model.Component, error) {
+func parseBunLock(file string, data []byte) ([]model.Component, error) {
 	var lock bunLock
 	if err := json.Unmarshal(stripTrailingCommas(data), &lock); err != nil {
 		return nil, err
 	}
-	scopes := lock.scopes(production)
+	scopes := lock.scopes()
 	var components []model.Component
 	for key, entry := range lock.Packages {
 		var identifier string
@@ -328,7 +323,7 @@ func parseBunLock(file string, data []byte, production []string) ([]model.Compon
 
 // scopes returns the scope of each entry by its key. A key such as vitest/vite
 // is the vite that only vitest uses.
-func (l bunLock) scopes(production []string) map[string]model.Scope {
+func (l bunLock) scopes() map[string]model.Scope {
 	// needs lists the entries for some dependencies of the package at a key. Only
 	// optional and peer dependencies may be missing.
 	needs := func(key string, dependencies bunDependencies) ([]string, bool) {
@@ -357,11 +352,7 @@ func (l bunLock) scopes(production []string) map[string]model.Scope {
 		foundTools, allTools := needs(key, tools)
 		complete = complete && all && allTools
 		runtime = append(runtime, found...)
-		if slices.Contains(production, npmDevelopment) {
-			runtime = append(runtime, foundTools...)
-		} else {
-			development = append(development, foundTools...)
-		}
+		development = append(development, foundTools...)
 	}
 	if !complete {
 		return nil

@@ -94,7 +94,7 @@ func parseGemfileLock(file string, data []byte) ([]model.Component, error) {
 	return components, nil
 }
 
-func parseComposerLock(file string, data []byte, production []string) ([]model.Component, error) {
+func parseComposerLock(file string, data []byte) ([]model.Component, error) {
 	type entry struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
@@ -122,6 +122,6 @@ func parseComposerLock(file string, data []byte, production []string) ([]model.C
 		}
 	}
 	add(lock.Packages, model.ScopeRuntime)
-	add(lock.PackagesDev, scopeOf(true, "require-dev", production))
+	add(lock.PackagesDev, model.ScopeDevelopment)
 	return components, nil
 }

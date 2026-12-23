@@ -49,33 +49,33 @@ type Options struct {
 // parser reads the components declared in one file.
 type parser func(name string, data []byte) ([]model.Component, error)
 
-// groupParsers read files that tell development packages apart. They count the
-// production groups as part of the project.
+// groupParsers read lockfiles with groups that the project names itself. They
+// count the production groups as part of the project.
 var groupParsers = map[string]func(name string, data []byte, production []string) ([]model.Component, error){
-	"package-lock.json":   parsePackageLock,
-	"npm-shrinkwrap.json": parsePackageLock,
-	"pnpm-lock.yaml":      parsePnpmLock,
-	"bun.lock":            parseBunLock,
-	"uv.lock":             parseUvLock,
-	"poetry.lock":         parsePoetryLock,
-	"pdm.lock":            parsePoetryLock,
-	"Pipfile.lock":        parsePipfileLock,
-	"composer.lock":       parseComposerLock,
+	"uv.lock":     parseUvLock,
+	"poetry.lock": parsePoetryLock,
+	"pdm.lock":    parsePoetryLock,
 }
 
 var parsersByName = map[string]parser{
-	"yarn.lock":       parseYarnLock,
-	"go.mod":          parseGoMod,
-	"Cargo.lock":      parseCargoLock,
-	"Gemfile.lock":    parseGemfileLock,
-	".nvmrc":          versionFile("node"),
-	".node-version":   versionFile("node"),
-	".python-version": versionFile("python"),
-	".ruby-version":   versionFile("ruby"),
-	".php-version":    versionFile("php"),
-	".java-version":   versionFile("java"),
-	".go-version":     versionFile("go"),
-	".tool-versions":  parseToolVersions,
+	"package-lock.json":   parsePackageLock,
+	"npm-shrinkwrap.json": parsePackageLock,
+	"pnpm-lock.yaml":      parsePnpmLock,
+	"yarn.lock":           parseYarnLock,
+	"bun.lock":            parseBunLock,
+	"Pipfile.lock":        parsePipfileLock,
+	"composer.lock":       parseComposerLock,
+	"go.mod":              parseGoMod,
+	"Cargo.lock":          parseCargoLock,
+	"Gemfile.lock":        parseGemfileLock,
+	".nvmrc":              versionFile("node"),
+	".node-version":       versionFile("node"),
+	".python-version":     versionFile("python"),
+	".ruby-version":       versionFile("ruby"),
+	".php-version":        versionFile("php"),
+	".java-version":       versionFile("java"),
+	".go-version":         versionFile("go"),
+	".tool-versions":      parseToolVersions,
 }
 
 var (
@@ -150,7 +150,7 @@ func Project(dir string, options Options) (Result, error) {
 		}
 		parse := parserFor(name, options.Production)
 		if entry.Name() == "yarn.lock" { // its scopes are in the package.json files around it
-			parse = yarnLock(packageFilesIn(root, options.Exclude), options.Production)
+			parse = yarnLock(packageFilesIn(root, options.Exclude))
 		}
 		if parse != nil {
 			result.read(root, name, parse)
@@ -161,6 +161,7 @@ func Project(dir string, options Options) (Result, error) {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
 	result.reportUnlocked(root, asking, present)
+	result.deploy(options.Production)
 	result.finish()
 	return result, nil
 }

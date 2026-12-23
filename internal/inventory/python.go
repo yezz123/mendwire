@@ -177,13 +177,13 @@ func poetryScope(groups, production []string) model.Scope {
 
 // parsePipfileLock leaves the scope open for a category that the project named
 // itself, because it can be for anything.
-func parsePipfileLock(file string, data []byte, production []string) ([]model.Component, error) {
+func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 	var lock map[string]json.RawMessage
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
 	}
 	delete(lock, "_meta") // everything else is a category
-	scopes := map[string]model.Scope{"default": model.ScopeRuntime, "develop": scopeOf(true, "dev-packages", production)}
+	scopes := map[string]model.Scope{"default": model.ScopeRuntime, "develop": model.ScopeDevelopment}
 	var components []model.Component
 	for category, text := range lock {
 		var packages map[string]struct {

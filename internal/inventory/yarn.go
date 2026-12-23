@@ -80,14 +80,14 @@ func parseYarnLock(file string, data []byte) ([]model.Component, error) {
 
 // yarnLock returns a parser that also reads the scopes from the package.json
 // files of the project.
-func yarnLock(files packageFiles, production []string) parser {
+func yarnLock(files packageFiles) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		components, entries, err := readYarnLock(file, data)
 		if err != nil {
 			return nil, err
 		}
 		if members, ok := yarnMembers(path.Dir(file), entries, files); ok {
-			scopes := yarnScopes(entries, members, production)
+			scopes := yarnScopes(entries, members)
 			for i, entry := range entries {
 				if entry.component >= 0 {
 					components[entry.component].Scope = scopes[i]
@@ -425,7 +425,7 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 // entries from the package.json of every member: what their dependencies
 // reach runs with the project, and what only their development dependencies
 // reach does not.
-func yarnScopes(entries []yarnEntry, members []packageJSON, production []string) map[int]model.Scope {
+func yarnScopes(entries []yarnEntry, members []packageJSON) map[int]model.Scope {
 	bySpecifier, byName := map[string][]int{}, map[string][]int{}
 	for i, entry := range entries {
 		for _, specifier := range entry.specifiers {
@@ -488,11 +488,7 @@ func yarnScopes(entries []yarnEntry, members []packageJSON, production []string)
 		tools, allTools := find(requests(member.DevDependencies))
 		complete = complete && all && allTools
 		runtime = append(append(runtime, found...), optional...)
-		if slices.Contains(production, npmDevelopment) {
-			runtime = append(runtime, tools...)
-		} else {
-			development = append(development, tools...)
-		}
+		development = append(development, tools...)
 	}
 	if !complete {
 		return nil

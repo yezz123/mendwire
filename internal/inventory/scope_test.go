@@ -162,6 +162,10 @@ func TestScopes(t *testing.T) {
 			"@s/color@1.0.0(?) chai@5.0.0(?) next@16.0.1(?) react@19.0.0(?) real@1.0.0(?) shared@1.0.0(?) vitest@3.0.0(?)",
 		},
 		{
+			"pnpm, all in production, a tool lacks a dependency", "pnpm-lock.yaml", strings.Replace(pnpmLock9, "{chai: 5.0.0, shared: 1.0.0}", "{chai: 5.0.0, gone: 1.0.0}", 1),
+			[]string{"devDependencies"}, "@s/color@1.0.0 chai@5.0.0 next@16.0.1 react@19.0.0 real@1.0.0 shared@1.0.0 vitest@3.0.0",
+		},
+		{
 			"pnpm, two documents", "pnpm-lock.yaml", pnpmOwn + pnpmLock9, nil, // chai is in both, so it is not known as development
 			"@pnpm/exe@12.30.1(?) @s/color@1.0.0 chai@5.0.0(?) next@16.0.1 pnpm@12.30.1(?) react@19.0.0 real@1.0.0(dev) shared@1.0.0 vitest@3.0.0(dev)",
 		},
@@ -176,6 +180,10 @@ func TestScopes(t *testing.T) {
 		{
 			"bun, a dependency is missing", "bun.lock", strings.Replace(bunLockText, `{"shared": "1.0.0"}`, `{"gone": "1.0.0"}`, 1), nil,
 			"@v/run@3.0.0(?) color@1.0.0(?) color@2.0.0(?) deep@1.0.0(?) next@16.0.1(?) shared@1.0.0(?) vitest@3.0.0(?)",
+		},
+		{
+			"bun, all in production, a tool lacks a dependency", "bun.lock", strings.Replace(bunLockText, `"shared": "^1.0.0", "@v/run"`, `"gone": "^1.0.0", "@v/run"`, 1),
+			[]string{"devDependencies"}, "@v/run@3.0.0 color@1.0.0 color@2.0.0 deep@1.0.0 next@16.0.1 shared@1.0.0 vitest@3.0.0",
 		},
 		{"yarn without a package.json", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
 		{"uv", "uv.lock", uvLockText, nil, "celery@5.0(dev) pytest@8.0(dev) web@1.0"},
@@ -263,7 +271,7 @@ func TestPnpmDocuments(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(tt.text), nil)
+			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(tt.text))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -297,7 +305,7 @@ func TestPnpmUnreadableDocument(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(text), nil)
+			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(text))
 			if err == nil || !strings.HasPrefix(err.Error(), "invalid YAML") || len(components) > 0 {
 				t.Errorf("components %v, error %v", describe(components), err)
 			}

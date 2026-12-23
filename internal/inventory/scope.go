@@ -1,19 +1,39 @@
 package inventory
 
 import (
+	"path"
 	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// npmDevelopment is what package.json calls the group of development packages.
-const npmDevelopment = "devDependencies"
+// developmentGroups name the development packages of the lockfiles that have
+// only one group of them.
+var developmentGroups = map[string]string{
+	"package-lock.json":   "devDependencies",
+	"npm-shrinkwrap.json": "devDependencies",
+	"pnpm-lock.yaml":      "devDependencies",
+	"yarn.lock":           "devDependencies",
+	"bun.lock":            "devDependencies",
+	"Pipfile.lock":        "dev-packages",
+	"composer.lock":       "require-dev",
+}
+
+// deploy makes development packages part of what runs with the project when
+// their group is one that runs in production.
+func (r *Result) deploy(production []string) {
+	for i, component := range r.Components {
+		group, known := developmentGroups[path.Base(component.Path)]
+		if known && component.Scope == model.ScopeDevelopment && slices.Contains(production, group) {
+			r.Components[i].Scope = model.ScopeRuntime
+		}
+	}
+}
 
 // scopeOf returns the scope of a package when its lockfile says whether only
-// development needs it. The group of those packages can run in production all
-// the same.
-func scopeOf(development bool, group string, production []string) model.Scope {
-	if development && !slices.Contains(production, group) {
+// development needs it.
+func scopeOf(development bool) model.Scope {
+	if development {
 		return model.ScopeDevelopment
 	}
 	return model.ScopeRuntime
