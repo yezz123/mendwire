@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -41,6 +42,21 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 		if got := s.publish(s.news(item)); got.ChecksFail || pull.Draft || len(s.server.PullComments[1]) != 2 {
 			t.Errorf("after the checks pass: %+v, draft = %v, comments = %q", got, pull.Draft, s.server.PullComments[1])
 		}
+	}
+}
+
+// If the record said that people know, no later run would tell them.
+func TestACommentThatFailsIsWrittenLater(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	s.publish(item)
+	news := s.news(item, ci.Check{Name: "test"})
+	s.server.Refuse = func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/comments") }
+	s.want(s.publish(news), StatusFailed, "403")
+	s.server.Refuse = nil
+	if got := s.publish(news); got.Status != StatusUnchanged || !got.ChecksFail || len(s.server.PullComments[1]) != 1 {
+		t.Errorf("result = %+v, comments = %q", got, s.server.PullComments[1])
 	}
 }
 
