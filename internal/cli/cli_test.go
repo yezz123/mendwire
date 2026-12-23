@@ -391,11 +391,21 @@ func TestOutsideTextCannotCommandTheRunner(t *testing.T) {
 	}
 }
 
+func TestCommandsSayWhatIsMissing(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"run"}, {"publish"}, {"digest"}, {"triage", "--issue", "1"}, {"config", "validate"}} {
+		contains(t, newApp(t).do(ExitError, args...), "there is no mendwire.yml in this folder")
+	}
+	file := filepath.Join(project(t, map[string]string{"package-lock.json": lockfile("1.0.0")}), "package-lock.json")
+	for _, command := range []string{"check", "fix", "triage"} {
+		contains(t, newApp(t).do(ExitError, command, file), "is a file: name the folder of the project")
+	}
+}
+
 func TestConfigValidateAndVersion(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)
 	contains(t, app.do(ExitOK, "config", "validate", settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")), "Mode: report, repositories: 1")
-	contains(t, app.do(ExitError, "config", "validate"), "no mendwire.yml found in this directory")
 	contains(t, app.do(ExitError, "config", "validat"), `unknown command "validat"`)
 	contains(t, app.do(ExitOK, "config"), "Check a configuration file")
 	contains(t, app.do(ExitOK), "For one project:\n  check ", "For many repositories:\n  digest ")

@@ -62,7 +62,7 @@ func (a *App) runCommand() *cobra.Command {
 
 // centralConfig loads a configuration that lists repositories.
 func centralConfig(path string, only []string) (config.Config, error) {
-	cfg, _, err := loadConfig(path, ".")
+	cfg, _, err := ownConfig(path)
 	if err != nil {
 		return cfg, err
 	}

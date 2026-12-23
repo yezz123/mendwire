@@ -19,7 +19,7 @@ func (a *App) digestCommand() *cobra.Command {
 			writeTokenVariable + ".",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			cfg, _, err := loadConfig(configPath, ".")
+			cfg, _, err := ownConfig(configPath)
 			if err != nil {
 				return err
 			}

@@ -23,18 +23,25 @@ func (a *App) configCommand() *cobra.Command {
 		Short: "Check a configuration file and list every problem",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			cfg, path, err := loadConfig(strings.Join(args, ""), ".")
+			cfg, path, err := ownConfig(strings.Join(args, ""))
 			if err != nil {
 				return err
-			}
-			if path == "" {
-				return errors.New("no mendwire.yml found in this directory")
 			}
 			_, err = fmt.Fprintf(a.Stdout, "%s is valid. Mode: %s, repositories: %d.\n", path, cfg.Mode, len(cfg.Repositories))
 			return err
 		},
 	})
 	return command
+}
+
+// ownConfig reads the named file, or the one in the current folder. There has to
+// be one.
+func ownConfig(path string) (config.Config, string, error) {
+	cfg, path, err := loadConfig(path, ".")
+	if err == nil && path == "" {
+		err = errors.New("there is no mendwire.yml in this folder")
+	}
+	return cfg, path, err
 }
 
 // loadConfig reads the named file, or looks for one in dir when path is empty.

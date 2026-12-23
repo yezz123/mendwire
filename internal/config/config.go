@@ -427,6 +427,11 @@ func countDocuments(data []byte) int {
 // Discover loads the first configuration file found in dir, or returns the
 // defaults with an empty path when there is none.
 func Discover(dir string) (Config, string, error) {
+	if info, err := os.Stat(dir); err != nil {
+		return Config{}, "", err
+	} else if !info.IsDir() {
+		return Config{}, "", fmt.Errorf("%s is a file: name the folder of the project", dir)
+	}
 	for _, name := range FileNames {
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
