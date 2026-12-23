@@ -29,7 +29,8 @@ type tool struct {
 	finish step
 	// sync rewrites the lockfile after someone edited the manifest.
 	sync step
-	env  []string
+	// env returns the variables for a command.
+	env func(args []string) []string
 }
 
 // Install scripts stay off: updating a lockfile must not run package code.
@@ -61,7 +62,7 @@ var tools = map[string]tool{
 		attempts: []step{goGet},
 		finish:   goTidy,
 		sync:     goTidy,
-		env:      []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
+		env:      goSettings,
 	},
 	"Cargo.lock": {
 		program:  "cargo",

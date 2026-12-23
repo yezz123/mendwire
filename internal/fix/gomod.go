@@ -34,16 +34,29 @@ func isReplaced(r request) bool {
 	})
 }
 
-// goTidy also brings a vendor folder in line, or go refuses to build. That of a
-// workspace is next to go.work.
+// goTidy also brings vendor folders in line, or go refuses to build. A module can
+// have its own, and a workspace can have one next to go.work.
 func goTidy(r request) ([][]string, error) {
-	commands := [][]string{{"mod", "tidy"}}
 	const vendored = "vendor/modules.txt"
-	switch {
-	case bytes.HasPrefix(readFile(r.nearest("go.work"), vendored), []byte("## workspace")):
-		commands = append(commands, []string{"work", "vendor"})
-	case r.has(vendored):
+	ofWorkspace := func(folder string) bool {
+		return bytes.HasPrefix(readFile(folder, vendored), []byte("## workspace"))
+	}
+	commands := [][]string{{"mod", "tidy"}}
+	if r.has(vendored) && !ofWorkspace(r.folder()) {
 		commands = append(commands, []string{"mod", "vendor"})
 	}
+	if ofWorkspace(r.nearest("go.work")) {
+		commands = append(commands, []string{"work", "vendor"})
+	}
 	return commands, nil
+}
+
+// goSettings turns a workspace off for all but go work. The other commands are
+// for one module, and go mod vendor refuses to run in a workspace.
+func goSettings(args []string) []string {
+	settings := []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"}
+	if args[0] != "work" {
+		settings = append(settings, "GOWORK=off")
+	}
+	return settings
 }

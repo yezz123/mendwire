@@ -14,7 +14,8 @@ import (
 
 const (
 	quietNPM  = " --package-lock-only --ignore-scripts --no-audit --no-fund"
-	goEnv     = "GOFLAGS=-mod=mod GOTOOLCHAIN=auto "
+	goWorkEnv = "GOFLAGS=-mod=mod GOTOOLCHAIN=auto "
+	goEnv     = goWorkEnv + "GOWORK=off "
 	npmLock   = `{"packages":{"node_modules/ui":{"version":"1.0.0"}}}`
 	pnpmLock  = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      ui: {specifier: 1.0.0, version: 1.0.0}\npackages:\n  ui@1.0.0: {}\n"
 	tomlLock  = "[[package]]\nname = \"ui\"\nversion = \"1.0.0\"\n"
@@ -165,7 +166,17 @@ func TestCommands(t *testing.T) {
 		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
 		{"Go, a workspace with a vendor folder", "go.mod", goMod, map[string]string{"../go.work": "go 1.0\n\nuse ./app\n", "../vendor/modules.txt": "## workspace\n# example.com/ui v1.0.0\n"}, []string{
 			goEnv + "go get example.com/ui@v1.1.0",
-		}, []string{goEnv + "go mod tidy", goEnv + "go work vendor"}},
+		}, []string{goEnv + "go mod tidy", goWorkEnv + "go work vendor"}},
+		{"Go, a workspace whose module has a vendor folder too", "go.mod", goMod, map[string]string{
+			"../go.work": "go 1.0\n\nuse ./app\n", "../vendor/modules.txt": "## workspace\n", "vendor/modules.txt": "# example.com/ui v1.0.0\n",
+		}, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor", goWorkEnv + "go work vendor"}},
+		{"Go, a workspace with its vendor folder next to the module", "go.mod", goMod, map[string]string{
+			"go.work": "go 1.0\n\nuse .\nuse ./lib\n", "vendor/modules.txt": "## workspace\n# example.com/ui v1.0.0\n",
+		}, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy", goWorkEnv + "go work vendor"}},
 		{"Go, a vendor folder of its own in a workspace", "go.mod", goMod, map[string]string{"go.work": "go 1.0\n\nuse .\n", "vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
 			goEnv + "go get example.com/ui@v1.1.0",
 		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},

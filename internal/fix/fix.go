@@ -143,7 +143,10 @@ func (f *Fixer) run(ctx context.Context, manager tool, next step, wanted request
 	var ran []string
 	var problems []error
 	for _, args := range commands {
-		command := execx.Command{Dir: wanted.folder(), Name: manager.program, Args: args, Env: manager.env}
+		command := execx.Command{Dir: wanted.folder(), Name: manager.program, Args: args}
+		if manager.env != nil {
+			command.Env = manager.env(args)
+		}
 		line := command.String()
 		if folder := path.Dir(wanted.file); folder != "." {
 			line = folder + "$ " + line
