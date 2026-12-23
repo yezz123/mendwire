@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
@@ -343,6 +344,36 @@ func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
 			}
 			if len(s.server.Branches) != 0 {
 				t.Errorf("branches = %v", s.server.Branches)
+			}
+		})
+	}
+}
+
+// Preparing a commit takes a while. What a person does with the pull request in
+// the meantime must not get lost.
+func TestAPersonCanBeFaster(t *testing.T) {
+	t.Parallel()
+	const branch = "mendwire/npm/acme-next"
+	for name, act := range map[string]func(*scenario){
+		"pushes": func(s *scenario) { s.server.Branches[branch], s.server.Pulls[0].Head.SHA = "theirs", "theirs" },
+		"closes": func(s *scenario) { s.server.Pulls[0].State = "closed" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			s.publish(s.update("2.0.0"))
+			item := s.update("2.0.1")
+			var before github.PullRequest
+			s.server.Refuse = func(r *http.Request) bool {
+				if r.URL.Path == "/graphql" { // which makes the commit
+					act(s)
+					before = *s.server.Pulls[0]
+				}
+				return false
+			}
+			s.want(s.publish(item), StatusSkipped, "someone else has worked on this pull request")
+			if after := *s.server.Pulls[0]; after != before || s.server.Branches[branch] != before.Head.SHA || len(s.server.Branches) != 1 {
+				t.Errorf("before: %+v\nafter: %+v, branches = %v", before, after, s.server.Branches)
 			}
 		})
 	}

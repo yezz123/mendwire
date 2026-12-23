@@ -68,6 +68,9 @@ const (
 	StatusFailed    Status = "failed"
 )
 
+// errEdited means that a pull request is not only Mendwire's any more.
+var errEdited = errors.New("someone else has worked on this pull request")
+
 // Publish handles every update in the bundle. Problems with one update are
 // recorded in its result and do not stop the others.
 func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bundle) ([]Result, error) {
@@ -198,7 +201,12 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	next.Base = commit.Parent
 	if isOpen {
 		result.Status = StatusUpdated
-		return p.update(ctx, commit, item, answers, existing, next)
+		err := p.update(ctx, commit, item, answers, existing, next)
+		if errors.Is(err, errEdited) {
+			result.Status, result.Reason = StatusSkipped, err.Error()
+			return nil
+		}
+		return err
 	}
 	created, err := p.open(ctx, commit, base, item, answers, next)
 	if err != nil {
@@ -213,7 +221,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 func leaveAlone(item bundle.Fix, status proposal.Status) string {
 	switch {
 	case status == proposal.Edited:
-		return "someone else has worked on this pull request"
+		return errEdited.Error()
 	case status == proposal.Declined:
 		return "a pull request for this version was closed"
 	case status == proposal.Merged:
@@ -330,15 +338,25 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 // When a run stops before that, the record in the text says so, and the next run
 // does everything again.
 func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundle.Fix, answers []triage.Answer, existing proposal.Proposal, next proposal.Record) error {
-	name, branch, pull := commit.Repository, proposal.Branch(item.Plan), existing.PullRequest
+	name, branch := commit.Repository, proposal.Branch(item.Plan)
 	head, err := p.stage(ctx, commit, branch)
 	if err != nil {
 		return err
 	}
 	defer p.unstage(ctx, name, branch)
 
+	// All this took a while, so look again. A gap of about a second is left: what
+	// somebody pushes between this and the move of the branch gets lost.
+	pull, err := p.GitHub.PullRequest(ctx, name, existing.PullRequest.Number)
+	if err != nil {
+		return err
+	}
+	if pull.State != "open" || pull.Head.SHA != existing.PullRequest.Head.SHA {
+		return errEdited
+	}
+
 	next.Head = head
-	next = follow(existing, next, item)
+	next = follow(existing.Record, next, item, pull.Draft)
 	text, err := marker.Append(body(item, answers), next)
 	if err != nil {
 		return err
@@ -363,11 +381,10 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	return err
 }
 
-// follow completes the record of a version that replaces the one in an open pull
-// request.
-func follow(existing proposal.Proposal, next proposal.Record, item bundle.Fix) proposal.Record {
-	last := existing.Record
-	next.Broken = broken(item.Tests) && (drafted(last) || !existing.PullRequest.Draft)
+// follow completes the record of a version that replaces the last one in an open
+// pull request.
+func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Record {
+	next.Broken = broken(item.Tests) && (drafted(last) || !draft)
 	if item.Checks != nil {
 		next.Repairs = last.Repairs + 1
 	}
