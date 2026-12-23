@@ -190,7 +190,8 @@ jobs:
           only-new: "true"
 
   # Uses both actions on a project with old versions. The check must fail, and
-  # its outputs must say why.
+  # its outputs must say why. A job can use it twice, and have its own settings
+  # for Go.
   action:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -198,6 +199,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    env:
+      GOFLAGS: -mod=vendor
+      GOWORK: ${{ github.workspace }}/old/go.work
     defaults:
       run:
         shell: bash
@@ -205,7 +209,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: mkdir old && echo 'jinja2==2.10' > old/requirements.txt
+          fetch-depth: 2 # for only-new
+      - run: mkdir old && echo 'jinja2==2.10' > old/requirements.txt && echo 'go 1.27.0' > old/go.work
       - uses: ./
         id: old
         continue-on-error: true
@@ -225,6 +230,22 @@ jobs:
           [ "$SARIF" = reports/old.sarif ]
           [ -s "$SARIF" ]
           [ -s "$JSON" ]
+      - uses: ./
+        id: again
+        continue-on-error: true
+        with:
+          directory: old # not in the branch, so all of it is new
+          only-new: "true"
+      - name: Compare the outputs of the second use
+        env:
+          RESULT: ${{ steps.again.outputs.result }}
+          JSON: ${{ steps.again.outputs.json-file }}
+          FIRST: ${{ steps.old.outputs.json-file }}
+        run: |
+          echo "$RESULT, $JSON"
+          [ "$RESULT" = failed ]
+          [ -s "$JSON" ]
+          [ "$JSON" != "$FIRST" ]
       - uses: ./setup
         id: setup
       - env:
