@@ -70,6 +70,25 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			},
 		},
 		{
+			"Node.js names only the last affected release, as in CVE-2025-59466", "node",
+			[]string{`{"vendor":"nodejs","product":"node","defaultStatus":"unaffected","versions":[
+				{"version":"19.0","status":"affected","lessThan":"19.*"},
+				{"version":"20.19.6","status":"affected","lessThanOrEqual":"20.19.6"},
+				{"version":"22.21.1","status":"affected","lessThanOrEqual":"22.21.1"}]}`},
+			map[string]string{
+				"18.20.0": "safe", "19.5.0": "affected, no fix", "20.18.0": "by hand", "20.19.5": "by hand", "20.19.6": "affected, no fix",
+				"20.20.0": "safe", "22.21.0": "by hand", "24.0.0": "safe",
+			},
+			map[string]string{"18": "safe", "20": "by hand", "20.18": "by hand", "20.20": "safe"},
+		},
+		{
+			"MongoDB names old lines without their releases, as in CVE-2025-14847", "mongodb",
+			[]string{`{"product":"MongoDB Server","versions":[
+				{"version":"7.0","status":"affected","lessThan":"7.0.28"},{"version":"4.2","status":"affected"}]}`},
+			map[string]string{"4.2.24": "by hand", "4.4.1": "safe", "7.0.27": "affected, 7.0.28", "7.0.28": "safe"},
+			map[string]string{"4.2": "by hand", "4.4": "safe"},
+		},
+		{
 			"a flaw without a fix", "node",
 			[]string{`{"product":"node","versions":[{"version":"26.0.0","status":"affected","lessThan":"*"}]}`},
 			map[string]string{"24.9.0": "safe", "26.1.0": "affected, no fix", "27.0.0": "affected, no fix"},

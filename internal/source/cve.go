@@ -40,16 +40,21 @@ type cveAffected struct {
 }
 
 type cveVersion struct {
-	Version         string `json:"version"`
-	LessThan        string `json:"lessThan"`
-	LessThanOrEqual string `json:"lessThanOrEqual"`
-	Status          string `json:"status"`
-	Type            string `json:"versionType"`
-	Changes         []struct {
-		At     string `json:"at"`
-		Status string `json:"status"`
-	} `json:"changes"`
+	Version         string      `json:"version"`
+	LessThan        string      `json:"lessThan"`
+	LessThanOrEqual string      `json:"lessThanOrEqual"`
+	Status          string      `json:"status"`
+	Type            string      `json:"versionType"`
+	Changes         []cveChange `json:"changes"`
 }
+
+// cveChange gives the versions of a range another status from one of them on.
+type cveChange struct {
+	At     string `json:"at"`
+	Status string `json:"status"`
+}
+
+func (c cveChange) safe() bool { return c.Status == "unaffected" }
 
 // name returns the name of the product in lower case. Go writes itself into the
 // vendor, and the package with the flaw into the product.
@@ -76,39 +81,55 @@ func (r cveRecord) about(products []string) []cveAffected {
 	})
 }
 
-// affectedRanges returns the affected versions of one product. It reports false
-// when the record does not settle the question for every version: when it names
-// a version that cannot be read, or only exact versions, as Oracle does for the
-// releases it still supports.
-func affectedRanges(parts []cveAffected) (ranges version.Ranges, conclusive bool) {
-	conclusive = true
-	for _, affected := range parts {
-		if strings.EqualFold(affected.DefaultStatus, "affected") {
-			conclusive = false // the list names the versions that are safe
+// everything is the answer for a record that leaves the question open.
+var everything = version.Ranges{{}}
+
+// affectedRanges returns the affected versions of one product, and those for
+// which the record leaves the question open.
+func affectedRanges(parts []cveAffected) (affected, unclear version.Ranges) {
+	for _, part := range parts {
+		if strings.EqualFold(part.DefaultStatus, "affected") {
+			unclear = everything // the list names the versions that are safe
 		}
-		for _, entry := range affected.Versions {
-			for _, change := range entry.Changes {
-				conclusive = conclusive && change.Status == "unaffected" // else the flaw came back
-			}
-			if entry.Status != "affected" || entry.Type == "git" { // a commit has no place among releases
-				continue
-			}
-			read, err := entry.ranges()
-			if err != nil {
-				conclusive = false
-				continue
-			}
-			ranges = append(ranges, read...)
+		for _, entry := range part.Versions {
+			inside, open := entry.ranges()
+			affected, unclear = append(affected, inside...), append(unclear, open...)
 		}
 	}
-	if !slices.ContainsFunc(ranges, func(span version.Range) bool { return !span.IsExact() }) {
-		conclusive = false
+	if !slices.ContainsFunc(affected, func(span version.Range) bool { return !span.IsExact() }) {
+		unclear = everything // Oracle leaves out the releases that it no longer supports
 	}
-	return ranges, conclusive
+	return affected, unclear
 }
 
-// ranges returns the versions that the entry describes.
-func (v cveVersion) ranges() (version.Ranges, error) {
+// ranges returns the affected versions of the entry, and those for which it
+// leaves the question open.
+func (v cveVersion) ranges() (affected, unclear version.Ranges) {
+	for _, change := range v.Changes {
+		if !change.safe() {
+			unclear = everything // the flaw came back
+		}
+	}
+	if v.Status != "affected" || v.Type == "git" { // a commit has no place among releases
+		return nil, unclear
+	}
+	affected, err := v.parse()
+	if err != nil {
+		return nil, everything
+	}
+	for _, span := range affected {
+		if span.IsExact() {
+			// Node.js names only the last affected release of a line, and MongoDB
+			// only the line. Both mean other releases too.
+			line := version.Major(span.Introduced)
+			unclear = append(unclear, version.Range{Introduced: line, LastAffected: version.EndOf(span.LastAffected)})
+		}
+	}
+	return affected, unclear
+}
+
+// parse reads the versions that the entry describes.
+func (v cveVersion) parse() (version.Ranges, error) {
 	upper := cmp.Or(v.LessThan, v.LessThanOrEqual)
 	if upper == "" || rangeOperator.MatchString(v.Version) {
 		return version.ParseRanges(v.Version)
@@ -136,7 +157,7 @@ func (v cveVersion) ranges() (version.Ranges, error) {
 func (v cveVersion) fixes() []string {
 	var fixes []string
 	for _, change := range v.Changes {
-		if change.Status == "unaffected" {
+		if change.safe() {
 			fixes = append(fixes, change.At)
 		}
 	}

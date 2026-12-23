@@ -186,13 +186,14 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 			continue // about another product, such as a bundled library
 		}
 		mentioned = true
-		ranges, conclusive := affectedRanges(parts)
+		ranges, unclear := affectedRanges(parts)
 		for _, component := range components {
 			place := place(component)
 			if component.Floating {
 				line, affected := ranges.Line(component.Version)
+				_, open := unclear.Line(component.Version)
 				fixes[place] = append(fixes[place], line...)
-				unsettled[place] = unsettled[place] || len(line) == 0 && (affected || !conclusive)
+				unsettled[place] = unsettled[place] || len(line) == 0 && (affected || open)
 				continue
 			}
 			span, affected := ranges.Affected(component.Version)
@@ -200,7 +201,8 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 				fixed := version.NearestFix(component.Kind, component.Version, span.Fixes())
 				matches = append(matches, Match{Component: component, Advisory: record.advisory(item), Fixed: fixed})
 			}
-			unsettled[place] = unsettled[place] || !affected && !conclusive
+			_, open := unclear.Affected(component.Version)
+			unsettled[place] = unsettled[place] || !affected && open
 		}
 	}
 
