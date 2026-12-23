@@ -46,7 +46,8 @@ type Commit struct {
 // Issue is an issue with its labels.
 type Issue struct {
 	github.Issue
-	Names []string
+	Names    []string
+	Comments []github.Comment
 }
 
 // New starts a server that stops with the test.
@@ -219,8 +220,33 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 		Labels             []string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if id, found := strings.CutPrefix(rest, "comments/"); found {
+		number, _ := strconv.Atoi(id)
+		for _, issue := range s.Issues {
+			for i := range issue.Comments {
+				if issue.Comments[i].ID == int64(number) {
+					issue.Comments[i].Body = body.Body
+				}
+			}
+		}
+		reply(w, http.StatusOK, struct{}{})
+		return
+	}
+	if id, below, found := strings.Cut(rest, "/"); found {
+		number, _ := strconv.Atoi(id)
+		s.underIssue(w, r, s.Issues[number-1], below, body.Body)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
+		if number, err := strconv.Atoi(rest); err == nil {
+			if number > len(s.Issues) {
+				http.NotFound(w, r)
+				return
+			}
+			reply(w, http.StatusOK, s.Issues[number-1].Issue)
+			return
+		}
 		found := []github.Issue{}
 		for _, issue := range s.Issues {
 			if slices.Contains(issue.Names, r.URL.Query().Get("labels")) {
@@ -251,5 +277,22 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 			}
 		}
 		reply(w, http.StatusOK, issue.Issue)
+	}
+}
+
+func (s *Server) underIssue(w http.ResponseWriter, r *http.Request, issue *Issue, below, text string) {
+	label, isLabel := strings.CutPrefix(below, "labels/")
+	switch {
+	case isLabel && slices.Contains(issue.Names, label):
+		issue.Names = slices.DeleteFunc(issue.Names, func(name string) bool { return name == label })
+		reply(w, http.StatusOK, issue.Names)
+	case below == "comments" && r.Method == http.MethodGet:
+		reply(w, http.StatusOK, append([]github.Comment{}, issue.Comments...))
+	case below == "comments":
+		id := issue.Number*1000 + len(issue.Comments)
+		issue.Comments = append(issue.Comments, github.Comment{ID: int64(id), Body: text, URL: fmt.Sprintf("%s#comment-%d", issue.URL, id)})
+		reply(w, http.StatusCreated, issue.Comments[len(issue.Comments)-1])
+	default:
+		http.NotFound(w, r)
 	}
 }
