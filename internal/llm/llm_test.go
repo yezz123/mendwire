@@ -67,11 +67,20 @@ func TestCostIsAlwaysKnown(t *testing.T) {
 		want         float64
 		unknown      bool
 	}{
-		"reported":              {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, false},
-		"from the price":        {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, false},
-		"free":                  {"free", `null`, 0, false},
-		"nobody says":           {"other", `{"prompt_tokens":1000}`, 0, true},
-		"priced, but no tokens": {"priced", `null`, 0, true},
+		"reported":                {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, false},
+		"from the price":          {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, false},
+		"free":                    {"free", `null`, 0, false},
+		"free, and counted":       {"free", `{"prompt_tokens":1000}`, 0, false},
+		"reported as free":        {"other", `{"prompt_tokens":1000,"cost":0}`, 0, false},
+		"nobody says":             {"other", `{"prompt_tokens":1000}`, 0, true},
+		"less than nothing":       {"other", `{"prompt_tokens":1000,"cost":-1}`, 0, true},
+		"priced, but no usage":    {"priced", `null`, 0, true},
+		"priced, but no tokens":   {"priced", `{}`, 0, true},
+		"your own key":            {"other", `{"cost":0,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, false},
+		"your own key, and a fee": {"other", `{"cost":0.02,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, false},
+		"your own key, silently":  {"priced", `{"prompt_tokens":100000,"completion_tokens":1000,"cost":0}`, 0.21, false},
+		"the gateway's key":       {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":null}}`, 0.5, false},
+		"other details":           {"other", `{"cost":0.5,"cost_details":"none"}`, 0.5, false},
 	} {
 		client, model, _, _ := server(t, `{`+message+`,"usage":`+tt.usage+`}`)
 		model.ID = tt.model

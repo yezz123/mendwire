@@ -128,10 +128,11 @@ type reply struct {
 		Finish  string          `json:"finish_reason"`
 		Error   json.RawMessage `json:"error"`
 	} `json:"choices"`
-	Usage *struct {
-		Input  float64  `json:"prompt_tokens"`
-		Output float64  `json:"completion_tokens"`
-		Cost   *float64 `json:"cost"`
+	Usage struct {
+		Input   float64  `json:"prompt_tokens"`
+		Output  float64  `json:"completion_tokens"`
+		Cost    *float64 `json:"cost"`
+		Details any      `json:"cost_details"` // its form differs between providers
 	} `json:"usage"`
 	Error json.RawMessage `json:"error"`
 }
@@ -210,16 +211,24 @@ func Free(model config.Model) bool {
 // cost returns what the provider charges, or works it out from the configured
 // price. The estimate ignores discounts, so it is rather too high.
 func (c *Conversation) cost(answer reply) (float64, error) {
-	price := c.model.Price()
-	switch {
-	case answer.Usage != nil && answer.Usage.Cost != nil && *answer.Usage.Cost >= 0:
-		return *answer.Usage.Cost, nil
-	case Free(c.model):
-		return 0, nil
-	case price == nil || answer.Usage == nil:
-		return 0, fmt.Errorf("%s: %w", c.model, ErrCost)
+	usage, price := answer.Usage, c.model.Price()
+	reported := usage.Cost != nil && *usage.Cost >= 0
+	if reported {
+		// With your own key, a gateway charges only a fee, which can be 0. The
+		// provider behind it charges the rest.
+		details, _ := usage.Details.(map[string]any)
+		upstream, _ := details["upstream_inference_cost"].(float64)
+		if charged := max(*usage.Cost, upstream); charged > 0 {
+			return charged, nil
+		}
 	}
-	return (answer.Usage.Input*price.Input + answer.Usage.Output*price.Output) / perMillion, nil
+	switch {
+	case price != nil && usage.Input+usage.Output > 0:
+		return (usage.Input*price.Input + usage.Output*price.Output) / perMillion, nil
+	case reported, Free(c.model):
+		return 0, nil
+	}
+	return 0, fmt.Errorf("%s: %w", c.model, ErrCost)
 }
 
 // read takes the text and the calls out of the message. Providers differ in
