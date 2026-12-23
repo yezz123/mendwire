@@ -81,8 +81,8 @@ func (c Config) checkExcludePaths(p *problems) {
 
 func (c Config) checkIgnore(p *problems) {
 	for i, ignore := range c.Ignore {
-		p.check(ignore.ID != "", "ignore[%d]: id is required", i)
-		p.check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		p.check(!blank(ignore.ID), "ignore[%d]: id is required", i)
+		p.check(!blank(ignore.Reason), "ignore[%d]: reason is required, so the decision can be reviewed later", i)
 		rule := strings.Contains(ignore.ID, "/") // such as zizmor/artipacked
 		p.check(ignore.Path == "" || rule, "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
 		if ignore.Path != "" {

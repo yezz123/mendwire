@@ -68,6 +68,8 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
 		"same for GitHub":    {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
+		"blank reason":       {"version: 1\nignore: [{id: CVE-2026-1, reason: ' '}]\n", "reason is required"},
+		"blank id":           {"version: 1\nignore: [{id: ' ', reason: x}]\n", "id is required"},
 		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
 		"path of a rule":     {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
 		"excluded path":      {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
