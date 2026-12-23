@@ -13,19 +13,17 @@ var toolNames = map[string]string{
 	"golang": "go", "go": "go", "java": "java",
 }
 
-// toolNumber matches a version that stands alone, or behind the name of a build
-// that counts like the runtime itself.
-var toolNumber = regexp.MustCompile(`^(?:(?:node|c?python|ruby|php|go|` +
-	`(?:(?:adopt)?openjdk|corretto|liberica|microsoft|oracle|temurin)(?:64)?)[-@]?)?v?(\d[0-9A-Za-z.]*)`)
+var (
+	// sameNumbers matches the name of a build that counts like the runtime itself.
+	sameNumbers = regexp.MustCompile(`^(node|c?python|ruby|php|go|((adopt)?openjdk|corretto|liberica|microsoft|oracle|temurin)(64)?)[-@]?`)
+	toolNumber  = regexp.MustCompile(`^v?\d[0-9A-Za-z.]*(-(alpha|beta|dev|ea|nightly|preview|rc)[0-9A-Za-z.]*)?`)
+)
 
 // toolVersion returns the version in a text such as 3.4.1 or ruby-3.4.1. There is
 // none in an alias such as lts/iron, nor in jruby-9.4.5.0 or zulu-21.38.21, which
 // have numbers of their own.
 func toolVersion(text string) string {
-	if match := toolNumber.FindStringSubmatch(text); match != nil {
-		return match[1]
-	}
-	return ""
+	return toolNumber.FindString(sameNumbers.ReplaceAllString(text, ""))
 }
 
 // versionFile returns a parser for files such as .nvmrc that hold one version

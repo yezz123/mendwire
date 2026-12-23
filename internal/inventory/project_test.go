@@ -146,7 +146,10 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"3.13.1/envs/app\ncpython-3.12.3-macos-aarch64-none\npypy3.10-7.3.12\nminiconda3-4.7.12\nenv2\n",
 			[]string{"python@3.12.3:02", "python@3.13.1:01", "~python:03", "~python:04", "~python:05"},
 		},
-		{"ruby version", ".ruby-version", "ruby-3.4.1@app\njruby-9.4.5.0\n", []string{"ruby@3.4.1:01", "~ruby:02"}},
+		{
+			"ruby version", ".ruby-version", "ruby-3.4.1@app\njruby-9.4.5.0\n3.5.0-preview1\n3.5.0-dev\n",
+			[]string{"ruby@3.4.1:01", "ruby@3.5.0-dev:04", "ruby@3.5.0-preview1:03", "~ruby:02"},
+		},
 		{"java version", ".java-version", "17.0.7\nopenjdk64-17.0.2\ngraalvm64-22.3.0\n", []string{"java@17.0.2:02", "java@17.0.7:01", "~java:03"}},
 		{"go version", ".go-version", "go1.27.1\n", []string{"go@1.27.1:01"}},
 		{
