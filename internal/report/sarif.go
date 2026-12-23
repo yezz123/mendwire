@@ -86,49 +86,58 @@ var sarifLevels = map[model.Severity]struct{ level, score string }{
 
 // SARIF writes a report for GitHub code scanning.
 func SARIF(w io.Writer, report Report) error {
-	run := sarifRun{
-		Tool: sarifTool{sarifDriver{
-			Name: "Mendwire", InformationURI: "https://github.com/yezz123/mendwire", Version: report.Tool, Rules: []sarifRule{},
-		}},
-		Invocations: []sarifInvocation{{report.Decided(), notifications(report)}},
-		Results:     []sarifResult{},
-	}
+	rules, results := []sarifRule{}, []sarifResult{}
 	known := map[string]bool{}
 	for _, finding := range report.Findings {
-		advisory, component := finding.Advisory, finding.Component
-		level := sarifLevels[advisory.Severity]
-		if !known[advisory.ID] {
-			known[advisory.ID] = true
-			tags := []string{"security", "dependency"}
-			if advisory.Exploited != nil {
-				tags = append(tags, "known-exploited")
-			}
-			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRule{
-				ID: advisory.ID, HelpURI: advisory.URL,
-				ShortDescription: sarifText{cmp.Or(Plain(advisory.Summary), advisory.ID)},
-				Properties:       sarifProperties{SecuritySeverity: level.score, Tags: tags},
-			})
+		if id := finding.Advisory.ID; !known[id] {
+			known[id] = true
+			rules = append(rules, newRule(finding.Advisory))
 		}
-		message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)
-		if finding.FixedVersion != "" {
-			message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
-		}
-		if known := threat(advisory); known != "" {
-			message += fmt.Sprintf(" Known about attacks: %s.", known)
-		}
-		run.Results = append(run.Results, sarifResult{
-			RuleID: advisory.ID, Level: level.level, Message: sarifText{Plain(message)},
-			Locations: []sarifLocation{{sarifPhysical{
-				Artifact: sarifArtifact{component.Path}, Region: sarifRegion{max(component.Line, 1)},
-			}}},
-			Fingerprints: map[string]string{"mendwire/v1": advisory.ID + ":" + component.Key() + ":" + component.Path},
-		})
+		results = append(results, newResult(finding))
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(sarifLog{
-		Schema: "https://json.schemastore.org/sarif-2.1.0.json", Version: "2.1.0", Runs: []sarifRun{run},
+		Schema: "https://json.schemastore.org/sarif-2.1.0.json", Version: "2.1.0",
+		Runs: []sarifRun{{
+			Tool: sarifTool{sarifDriver{
+				Name: "Mendwire", InformationURI: "https://github.com/yezz123/mendwire", Version: report.Tool, Rules: rules,
+			}},
+			Invocations: []sarifInvocation{{report.Decided(), notifications(report)}},
+			Results:     results,
+		}},
 	})
+}
+
+// newRule describes an advisory, which can have many results.
+func newRule(advisory model.Advisory) sarifRule {
+	tags := []string{"security", "dependency"}
+	if advisory.Exploited != nil {
+		tags = append(tags, "known-exploited")
+	}
+	return sarifRule{
+		ID: advisory.ID, HelpURI: advisory.URL,
+		ShortDescription: sarifText{cmp.Or(Plain(advisory.Summary), advisory.ID)},
+		Properties:       sarifProperties{SecuritySeverity: sarifLevels[advisory.Severity].score, Tags: tags},
+	}
+}
+
+func newResult(finding model.Finding) sarifResult {
+	advisory, component := finding.Advisory, finding.Component
+	message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)
+	if finding.FixedVersion != "" {
+		message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
+	}
+	if known := threat(advisory); known != "" {
+		message += fmt.Sprintf(" Known about attacks: %s.", known)
+	}
+	return sarifResult{
+		RuleID: advisory.ID, Level: sarifLevels[advisory.Severity].level, Message: sarifText{Plain(message)},
+		Locations: []sarifLocation{{sarifPhysical{
+			Artifact: sarifArtifact{component.Path}, Region: sarifRegion{max(component.Line, 1)},
+		}}},
+		Fingerprints: map[string]string{"mendwire/v1": advisory.ID + ":" + component.Key() + ":" + component.Path},
+	}
 }
 
 // notifications says what is missing in a report. A note is about a gap that
