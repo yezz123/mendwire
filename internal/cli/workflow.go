@@ -42,10 +42,11 @@ func (w workflow) addSummary(markdown string) error {
 	return appendFile(w.summaryFile, shorten(markdown))
 }
 
-// fail shows a message at the top of the run, and in the pull request.
-func (w workflow) fail(message string) {
+// annotate shows a message on the page of the run, and in the pull request. The
+// level is "error", "warning" or "notice".
+func (w workflow) annotate(level, message string) {
 	escaped := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
-	fmt.Fprintf(w.log, "::error title=Mendwire::%s\n", escaped)
+	fmt.Fprintf(w.log, "::%s title=Mendwire::%s\n", level, escaped)
 }
 
 // quote prints text from outside. Until it is done, GitHub takes lines such as

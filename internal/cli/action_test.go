@@ -108,6 +108,10 @@ func TestAction(t *testing.T) {
 			with:  map[string]string{"allow-partial": "true"},
 			want:  map[string]string{"result": "passed"},
 		},
+		"nothing to check": {
+			want: map[string]string{"result": "passed", "findings": "0"},
+			log:  "::warning title=Mendwire::Nothing to check: no supported",
+		},
 		"two things to check": {
 			with: map[string]string{"rootfs": t.TempDir()},
 			code: ExitError,
@@ -275,7 +279,7 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 		"in a merge queue":                {queue, filepath.Join(merged, "old"), "passed", "1 vulnerability in the baseline too"},
 		"a merge queue adds the folder":   {queue, filepath.Join(merged, "new"), "failed", "Found 1 vulnerability"},
 		// Also after a pull request was merged, where the commit before can have a part of it.
-		"another event":        {event("refs/heads/main", ""), filepath.Join(merged, "old"), "failed", "only-new has no effect here"},
+		"another event":        {event("refs/heads/main", ""), filepath.Join(merged, "old"), "failed", "::notice title=Mendwire::only-new has no effect here"},
 		"too little history":   {pull, clone("1"), "error", "set fetch-depth: 2 in actions/checkout"},
 		"not the merged state": {pull, clone("2", "--branch", "change"), "error", "leave ref out of actions/checkout"},
 		// Its last commit is a merge too, but the commit before that has the vulnerability already.

@@ -52,7 +52,7 @@ func TestWorkflowDoesNotObeyOutsideText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.fail("50% of\n::warning::them")
+	w.annotate("error", "50% of\n::warning::them")
 	want := regexp.MustCompile(`^::stop-commands::(\w{20,})\n::warning::from a package\n::(\w{20,})::\n::error title=Mendwire::50%25 of%0A::warning::them\n$`)
 	if got := want.FindStringSubmatch(log.String()); got == nil || got[1] != got[2] {
 		t.Errorf("log = %q", log.String())

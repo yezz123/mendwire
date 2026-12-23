@@ -7,9 +7,14 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// Verdict says in two sentences what was found, and how much of it counts. It
+// Verdict says in a sentence or two what was found, and how much of it counts. It
 // holds no text from outside.
-func Verdict(report Report) string { return summary(report) + " " + counting(report) }
+func Verdict(report Report) string {
+	if len(report.Findings) == 0 {
+		return summary(report)
+	}
+	return summary(report) + " " + counting(report)
+}
 
 // summary describes the result in one sentence.
 func summary(report Report) string {

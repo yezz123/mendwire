@@ -67,7 +67,7 @@ func (a *App) action(ctx context.Context) error {
 		result = resultFailed
 	case err != nil:
 		result = resultError
-		a.workflow().fail(err.Error())
+		a.workflow().annotate("error", err.Error())
 		err = errShown
 	}
 	outputs = append([]output{{"result", result}, {"version", Version()}}, outputs...)
@@ -113,8 +113,11 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 		return outputs, err
 	}
 	err = verdict(checked, options.allowPartial)
-	if errors.Is(err, errFindings) {
-		a.workflow().fail(report.Verdict(checked))
+	switch {
+	case errors.Is(err, errFindings):
+		a.workflow().annotate("error", report.Verdict(checked))
+	case err == nil && checked.Components == 0 && len(checked.Findings) == 0: // maybe the wrong folder
+		a.workflow().annotate("warning", report.Verdict(checked))
 	}
 	return outputs, err
 }
@@ -190,7 +193,7 @@ func (a *App) beforeChange(ctx context.Context, options checkOptions, tree strin
 	}
 	older := a.withoutChange()
 	if older == "" {
-		fmt.Fprintln(a.Stdout, "only-new has no effect here, because this run tests no pull request. Everything counts.")
+		a.workflow().annotate("notice", "only-new has no effect here, because this run tests no pull request. Everything counts.")
 		return "", func() {}, nil
 	}
 	repository := gitx.Open(a.Runner, options.dir)
