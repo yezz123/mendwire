@@ -54,8 +54,8 @@ func (t *Trivy) About(components []model.Component) *Trivy {
 	results := slices.Clone(t.results)
 	for i, report := range results {
 		results[i].Vulnerabilities = slices.DeleteFunc(slices.Clone(report.Vulnerabilities), func(entry trivyVulnerability) bool {
-			_, found := sameComponent(components, report.component(entry))
-			return !found
+			wanted := report.component(entry)
+			return !slices.ContainsFunc(components, func(component model.Component) bool { return sameVersion(component, wanted) })
 		})
 	}
 	return &Trivy{results: results, before: t.before}
@@ -178,18 +178,18 @@ func trivyVersion(kind model.Kind, value string) string {
 	return strings.TrimPrefix(value, "v")
 }
 
+// sameVersion reports whether the inventory's component is the one in a report,
+// in whatever file. Trivy names distributions differently, so packages of the
+// operating system are compared by name and version alone.
+func sameVersion(component, wanted model.Component) bool {
+	sameEcosystem := component.Ecosystem == wanted.Ecosystem || wanted.Kind == model.KindOS
+	return component.Kind == wanted.Kind && sameEcosystem && component.Name == wanted.Name && component.Version == wanted.Version
+}
+
 // sameComponent finds the inventory's component for the one in a report: the
-// one in the same file, or else the only one with that name and version. Trivy
-// names distributions differently, so operating system packages are matched by
-// name and version alone.
+// one in the same file, or else the only one with that name and version.
 func sameComponent(components []model.Component, wanted model.Component) (model.Component, bool) {
-	var candidates []model.Component
-	for _, component := range components {
-		sameEcosystem := component.Ecosystem == wanted.Ecosystem || wanted.Kind == model.KindOS
-		if component.Kind == wanted.Kind && sameEcosystem && component.Name == wanted.Name && component.Version == wanted.Version {
-			candidates = append(candidates, component)
-		}
-	}
+	candidates := slices.DeleteFunc(slices.Clone(components), func(component model.Component) bool { return !sameVersion(component, wanted) })
 	slices.SortFunc(candidates, model.CompareComponents)
 	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == wanted.Path }); index >= 0 {
 		return candidates[index], true

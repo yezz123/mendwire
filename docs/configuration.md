@@ -106,7 +106,7 @@ A finding fails a check when its severity is at or above `fail_on`, when nobody 
 
 ### Only what a change adds
 
-`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version.
+`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
 
 ```bash
 git worktree add ../before main

@@ -208,6 +208,11 @@ func TestTrivyAboutAnotherVersion(t *testing.T) {
 	if got := ids(trivy.About([]model.Component{same, newer}), same, newer); got != "CVE-1" {
 		t.Errorf("about the other version: %q", got)
 	}
+	left, right := same, same // where they were before two projects moved
+	left.Path, right.Path = "a/uv.lock", "b/uv.lock"
+	if got := ids(trivy.About([]model.Component{left, right})); got != "CVE-1" {
+		t.Errorf("about the version with other folders: %q", got)
+	}
 	if got := ids(trivy, same); got != "CVE-1 CVE-2 CVE-3" {
 		t.Errorf("the report itself has changed: %q", got)
 	}
