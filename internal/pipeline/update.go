@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -197,6 +198,13 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	}
 	if len(files) == 0 { // a feed took the vulnerability back since the first scan
 		result.Outcome.Detail = cmp.Or(result.Outcome.Detail, "the update changed no file")
+		return nil
+	}
+	if touched := bundle.Protected(files); len(touched) > 0 { // the publisher would refuse the change
+		result.Outcome = fix.Outcome{
+			Status: fix.StatusUnsupported, Remaining: result.Plan.Findings,
+			Detail: "a person has to make this update, because it changes " + report.Shorten(strings.Join(touched, ", "), 300),
+		}
 		return nil
 	}
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
