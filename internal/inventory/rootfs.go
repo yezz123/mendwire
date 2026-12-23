@@ -49,7 +49,7 @@ func RootFS(dir string) (Result, error) {
 		}
 		if entry.Type().IsRegular() && name != self {
 			if err := result.readInstalled(root, name, entry); err != nil {
-				result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+				result.problem(name, err)
 			}
 		}
 		return nil
@@ -239,7 +239,7 @@ func (r *Result) readPackageDatabases(root *os.Root) {
 			r.addDistribution(name, release, parseApk(name, data))
 			break // the two paths are the same file on a merged /usr
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+			r.problem(name, err)
 		}
 	}
 
@@ -255,7 +255,7 @@ func (r *Result) readPackageDatabases(root *os.Root) {
 		if data, err := readFile(root, name); err == nil {
 			r.addDistribution(name, release, parseDpkg(name, data))
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+			r.problem(name, err)
 		}
 	}
 

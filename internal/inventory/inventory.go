@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -128,7 +129,7 @@ func Project(dir string, options Options) (Result, error) {
 	present := map[string]bool{}
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+			result.problem(name, err)
 			return skipUnreadable(entry)
 		}
 		if name != "." && glob.MatchAny(options.Exclude, name) {
@@ -175,6 +176,11 @@ func (r *Result) read(root *os.Root, name string, parse parser) {
 			return
 		}
 	}
+	r.problem(name, err)
+}
+
+// problem records why a file or folder could not be read.
+func (r *Result) problem(name string, err error) {
 	r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
 }
 
@@ -196,7 +202,7 @@ func (r *Result) finish() {
 			unpinned[component.Path]++
 		}
 	}
-	for _, name := range slices.Sorted(mapsKeys(unpinned)) {
+	for _, name := range slices.Sorted(maps.Keys(unpinned)) {
 		r.Notices = append(r.Notices, model.Notice{
 			Title:  "Some dependencies are not pinned",
 			Detail: fmt.Sprintf("%s leaves %d without an exact version, so they were not checked.", name, unpinned[name]),
@@ -262,16 +268,6 @@ func skipUnreadable(entry fs.DirEntry) error {
 		return fs.SkipDir
 	}
 	return nil
-}
-
-func mapsKeys[V any](values map[string]V) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for key := range values {
-			if !yield(key) {
-				return
-			}
-		}
-	}
 }
 
 // pkg builds a package component, or reports false for versions that do not
