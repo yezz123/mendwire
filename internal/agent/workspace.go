@@ -8,12 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/llm"
@@ -99,53 +97,6 @@ func (w *workspace) do(call llm.Call) string {
 		return failed + err.Error()
 	}
 	return output
-}
-
-// private lists files that usually hold passwords or keys. They are not in a
-// good repository, but may lie in a folder on somebody's computer.
-var private = []string{
-	"**/.env", "**/.env.*", "**/.envrc", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/.pgpass", "**/.git-credentials", "**/.git",
-	"**/.aws/credentials", "**/.docker/config.json", "**/.kube/config", "**/.ssh",
-	"**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ecdsa_sk", "**/id_ed25519", "**/id_ed25519_sk",
-	"**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore",
-}
-
-var harmless = []string{"**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist"}
-
-func hidden(name string) bool {
-	name = strings.ToLower(name)
-	return glob.MatchAny(private, name) && !glob.MatchAny(harmless, name)
-}
-
-// inside cleans up a path that the model gave. It refuses links and other names
-// for a file, which could lead to one that has to stay closed.
-func (w *workspace) inside(name string) (string, error) {
-	clean := path.Clean(filepath.ToSlash(strings.TrimSpace(name)))
-	if name == "" || clean == "." || !filepath.IsLocal(clean) {
-		return "", fmt.Errorf("%q is not a file of the project; paths start at its top folder, for example src/app.py", name)
-	}
-	if hidden(clean) {
-		return "", fmt.Errorf("%s may hold passwords or keys, so it stays closed", clean)
-	}
-	for part := clean; part != "."; part = path.Dir(part) {
-		info, err := w.root.Lstat(part)
-		switch {
-		case err != nil: // it may become a new file
-		case info.Mode()&fs.ModeSymlink != 0:
-			return "", fmt.Errorf("%s is a link; use the file it points to", part)
-		case !w.listed(part):
-			return "", fmt.Errorf("there is no file %s; use the exact names that %s shows", part, listTool)
-		}
-	}
-	return clean, nil
-}
-
-// listed reports whether a folder has a file under exactly this name. macOS and
-// Windows also open it under others, such as id_rſa for id_rsa, and the rules
-// for private and protected files would not know those.
-func (w *workspace) listed(name string) bool {
-	entries, _ := fs.ReadDir(w.root.FS(), path.Dir(name)) // a folder that cannot be read has no names
-	return slices.ContainsFunc(entries, func(entry fs.DirEntry) bool { return entry.Name() == path.Base(name) })
 }
 
 // each calls visit for every file that the pattern in files matches. When there
@@ -315,101 +266,6 @@ func (w *workspace) load(name string) (string, error) {
 		return "", fmt.Errorf("%s is not a text", name)
 	}
 	return string(data), nil
-}
-
-func (w *workspace) replace(name, old, replacement string) (string, error) {
-	name, err := w.changeable(name)
-	if err != nil {
-		return "", err
-	}
-	data, err := w.load(name)
-	if err != nil {
-		return "", err
-	}
-	text, old := unixLines(data), unixLines(old) // read_file does not show how a line ends
-	switch count := strings.Count(text, old); {
-	case old == "":
-		return "", errors.New("old is empty")
-	case old == unixLines(replacement):
-		return "", errors.New("old and new are the same")
-	case count == 0:
-		return "", fmt.Errorf("%s does not contain the old text; read the file and copy the text exactly", name)
-	case count > 1:
-		return "", fmt.Errorf("%s contains the old text %d times; add lines around it until it is unique", name, count)
-	}
-	start := strings.Index(text, old)
-	before, after := data[:place(data, start)], data[place(data, start+len(old)):]
-	return w.save(name, data, before+linesLike(data, replacement)+after)
-}
-
-// unixLines ends every line of a text in \n.
-func unixLines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
-
-// linesLike ends the lines of a text in the same way as most lines of a file.
-func linesLike(file, text string) string {
-	text = unixLines(text)
-	if windows := strings.Count(file, "\r\n"); 2*windows > strings.Count(file, "\n") {
-		text = strings.ReplaceAll(text, "\n", "\r\n")
-	}
-	return text
-}
-
-// place returns where the byte n of unixLines(data) is in data.
-func place(data string, n int) int {
-	at := 0
-	for range n {
-		if strings.HasPrefix(data[at:], "\r\n") {
-			at++
-		}
-		at++
-	}
-	return at
-}
-
-func (w *workspace) write(name, content string) (string, error) {
-	name, err := w.changeable(name)
-	if err != nil {
-		return "", err
-	}
-	before, err := w.load(name)
-	if _, missing := w.root.Lstat(name); err != nil && !errors.Is(missing, fs.ErrNotExist) {
-		return "", err // a model must not replace what it cannot read
-	}
-	if before != "" {
-		content = linesLike(before, content)
-	}
-	if err := w.root.MkdirAll(path.Dir(name), 0o750); err != nil {
-		return "", fmt.Errorf("the folder of %s cannot be created", name)
-	}
-	return w.save(name, before, content)
-}
-
-func (w *workspace) save(name, before, content string) (string, error) {
-	switch {
-	case len(content) > maxFile:
-		return "", errors.New("the text is too long")
-	case strings.Count(content, redact.Removed) > strings.Count(before, redact.Removed):
-		return "", fmt.Errorf("%s stands for a key that you cannot see, and saving it would delete the key; use %s around it", redact.Removed, editTool)
-	}
-	if err := w.root.WriteFile(name, []byte(content), 0o600); err != nil {
-		return "", fmt.Errorf("%s cannot be written", name)
-	}
-	return "saved " + name, nil
-}
-
-// changeable refuses files that would only get the whole change discarded.
-func (w *workspace) changeable(name string) (string, error) {
-	name, err := w.inside(name)
-	if err != nil {
-		return "", err
-	}
-	if len(bundle.Protected([]string{name})) > 0 {
-		return "", fmt.Errorf("%s is protected; leave it as it is", name)
-	}
-	if triage.Lockfile(name) {
-		return "", fmt.Errorf("%s is made by a program; change the file it is made from", name)
-	}
-	return name, nil
 }
 
 func cut(line string) string {
