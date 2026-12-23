@@ -231,6 +231,11 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
+
+	tracker.Config.Repositories[0].Name = "Acme/Web" // the issue still says acme/web
+	if request, err = tracker.Request(context.Background(), issue.Number); err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
+		t.Errorf("request = %+v, %v", request, err)
+	}
 }
 
 func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {

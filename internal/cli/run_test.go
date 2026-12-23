@@ -141,8 +141,12 @@ func TestRunOnlySomeRepositories(t *testing.T) {
 	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n  - name: acme/api\n")
 	results := filepath.Join(t.TempDir(), "results")
 	contains(t, app.do(ExitError, "run", "-c", config, "-o", results), "acme/api")
-	if text := app.do(ExitOK, "run", "-c", config, "-o", results, "--repository", "acme/web"); strings.Contains(text, "acme/api") {
-		t.Error(text)
+	for _, name := range []string{"acme/web", "Acme/Web"} { // GitHub takes both
+		text := app.do(ExitOK, "run", "-c", config, "-o", results, "--repository", name)
+		contains(t, text, "acme/web")
+		if strings.Contains(text, "acme/api") {
+			t.Error(text)
+		}
 	}
 	contains(t, app.do(ExitError, "run", "-c", config, "-o", results, "--repository", "acme/app"), "acme/app is not in the configuration")
 	contains(t, app.do(ExitError, "run", "-c", settings(t, "version: 1\n"), "-o", results), "the configuration lists no repositories")

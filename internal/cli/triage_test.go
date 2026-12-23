@@ -183,7 +183,7 @@ ignore:
 	app, claude := newApp(t), &fakeClaude{answer: saysAffected}
 	app.Runner = claude
 
-	answers := app.do(ExitOK, "triage", dir, "-c", config, "--repository", "acme/web", "--format", "json")
+	answers := app.do(ExitOK, "triage", dir, "-c", config, "--repository", "Acme/Web", "--format", "json")
 	if len(claude.prompts) != 1 || !strings.Contains(claude.prompts[0], "Only our own staff can open this page.") {
 		t.Fatalf("prompts: %q", claude.prompts)
 	}

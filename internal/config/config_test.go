@@ -272,7 +272,7 @@ func TestDeadlinesAndOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Owner("a/b") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
+	if cfg.Owner("a/b") != "sam" || cfg.Owner("A/B") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
 		t.Error("wrong owners")
 	}
 	for _, tt := range []struct {

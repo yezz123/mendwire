@@ -72,7 +72,9 @@ func centralConfig(path string, only []string) (config.Config, error) {
 		}
 	}
 	if len(only) > 0 {
-		cfg.Repositories = slices.DeleteFunc(cfg.Repositories, func(r config.Repository) bool { return !slices.Contains(only, r.Name) })
+		cfg.Repositories = slices.DeleteFunc(cfg.Repositories, func(r config.Repository) bool {
+			return !slices.ContainsFunc(only, func(name string) bool { return strings.EqualFold(name, r.Name) })
+		})
 	}
 	if len(cfg.Repositories) == 0 {
 		return cfg, errors.New("the configuration lists no repositories")

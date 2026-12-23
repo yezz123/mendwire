@@ -96,10 +96,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	}
 	slices.Sort(request.IDs)
 	request.IDs = slices.Compact(request.IDs)
-	request.Repositories = slices.DeleteFunc(request.Repositories, func(name string) bool {
-		_, configured := t.Config.Repository(name)
-		return !configured
-	})
+	request.Repositories = t.configured(request.Repositories)
 	if len(request.Repositories) == 0 { // the text names none, so look everywhere
 		for _, repository := range t.Config.Repositories {
 			request.Repositories = append(request.Repositories, repository.Name)
@@ -108,6 +105,18 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	slices.Sort(request.Repositories)
 	request.Repositories = slices.Compact(request.Repositories)
 	return request, nil
+}
+
+// configured returns those repositories that the configuration lists, as it
+// writes their names.
+func (t *Tracker) configured(names []string) []string {
+	var listed []string
+	for _, name := range names {
+		if repository, known := t.Config.Repository(name); known {
+			listed = append(listed, repository.Name)
+		}
+	}
+	return listed
 }
 
 // Covers reports whether the request is about a finding. When the text names no

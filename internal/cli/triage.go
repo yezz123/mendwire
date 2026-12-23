@@ -147,7 +147,7 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 		return triageReport{}, err
 	}
 	engine := a.engine(cfg)
-	engine.Ignore = cfg.IgnoredIn(options.repository)
+	engine.Ignore = cfg.IgnoredIn(repository.Name)
 	triager, err := a.triager(cfg, engine, nil)
 	if err != nil {
 		return triageReport{}, err
@@ -164,7 +164,7 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 		return triageReport{}, incomplete(result.Undecided)
 	}
 	answers, err := triager.Run(ctx, triage.Request{
-		Repository: options.repository, Dir: options.dir, Findings: wanted, Asked: options.asks(),
+		Repository: repository.Name, Dir: options.dir, Findings: wanted, Asked: options.asks(),
 		Notes: repository.Facts, Accepted: result.Ignored,
 	})
 	if err != nil {

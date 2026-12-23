@@ -249,7 +249,7 @@ func (d Deadlines) Days(priority model.Severity, exploited bool) int {
 
 // Repository returns the settings of a configured repository.
 func (c Config) Repository(name string) (Repository, bool) {
-	index := slices.IndexFunc(c.Repositories, func(known Repository) bool { return known.Name == name })
+	index := slices.IndexFunc(c.Repositories, func(known Repository) bool { return strings.EqualFold(known.Name, name) })
 	if index < 0 {
 		return Repository{}, false
 	}
