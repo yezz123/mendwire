@@ -100,8 +100,8 @@ func (r Result) Severities() map[model.Severity]int {
 // Without returns the result without the findings that an older version of the
 // project has too. A vulnerability counts as known when the same package had it,
 // whatever its version or file was: a change that only moves it adds nothing.
-// Problems with the older version are kept, because then a known vulnerability
-// could look new.
+// Problems with the older version are kept when something is left, because it
+// could be known then. A change that repairs a broken lockfile can pass.
 func (r Result) Without(older Result) Result {
 	type key struct{ advisory, ecosystem, name string }
 	of := func(finding model.Finding) key {
@@ -116,6 +116,7 @@ func (r Result) Without(older Result) Result {
 	r.Known = all - len(r.Findings)
 	if len(r.Findings) == 0 {
 		r.Undecided = nil // nothing is left that a gap could make count
+		return r
 	}
 	for _, problem := range older.Problems {
 		if problem = "baseline: " + problem; !slices.Contains(r.Problems, problem) {

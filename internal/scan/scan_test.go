@@ -334,6 +334,10 @@ func TestWithout(t *testing.T) {
 	if len(now.Findings) != 3 || now.Findings[0].Advisory.ID != "CVE-1" {
 		t.Error("the result itself was changed")
 	}
+	// Nothing can be known already when nothing was found.
+	if got := (Result{Problems: []string{"npm: down"}}).Without(older); !slices.Equal(got.Problems, []string{"npm: down"}) {
+		t.Errorf("problems = %q, want only its own", got.Problems)
+	}
 }
 
 func TestFailing(t *testing.T) {

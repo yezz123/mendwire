@@ -115,7 +115,9 @@ func TestCheckAgainstABaseline(t *testing.T) {
 		"added":           {[]string{vulnerable, "--baseline", clean}, ExitFindings, "Found 1 vulnerability"},
 		"was there":       {[]string{vulnerable, "--baseline", vulnerable}, ExitOK, "No new vulnerabilities in 1 component in 1 file.\n1 vulnerability in the baseline too"},
 		"removed":         {[]string{clean, "--baseline", vulnerable}, ExitOK, "No known vulnerabilities"},
-		"broken baseline": {[]string{clean, "--baseline", broken}, ExitError, "baseline: "},
+		"broken baseline": {[]string{vulnerable, "--baseline", broken}, ExitError, "baseline: "},
+		"repaired":        {[]string{clean, "--baseline", broken}, ExitOK, "No known vulnerabilities"},
+		"broken now":      {[]string{broken, "--baseline", clean}, ExitError, "incomplete"},
 		"no baseline":     {[]string{clean, "--baseline", filepath.Join(clean, "missing")}, ExitError, "--baseline: "},
 		"container":       {[]string{"--rootfs", clean, "--baseline", clean}, ExitError, "does not work with --rootfs"},
 	} {
