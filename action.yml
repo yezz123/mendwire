@@ -13,9 +13,9 @@ inputs:
   rootfs:
     description: Folder with the unpacked files of a container image, to check that and not a project.
   config:
-    description: Configuration file. By default mendwire.yml in the folder of the project, if there is one.
+    description: Configuration file. By default mendwire.yml in the folder of the project, if there is one. With rootfs there is no default.
   trivy-report:
-    description: JSON report by Trivy, to add what it found.
+    description: JSON report by Trivy about the same folder, to add what it found.
 
   # What fails the job.
   fail-on:

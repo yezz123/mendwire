@@ -28,8 +28,8 @@ All of them are optional.
 | **What to check** | | |
 | `directory` | `.` | The folder of the project. |
 | `rootfs` | | The folder with the unpacked files of an image, to check that and not a project. |
-| `config` | `mendwire.yml` in the folder, if there is one | The [configuration](configuration.md) file. |
-| `trivy-report` | | A JSON report by Trivy, to add what it found. |
+| `config` | `mendwire.yml` in the folder, if there is one; with `rootfs` none | The [configuration](configuration.md) file. |
+| `trivy-report` | | A JSON report by Trivy about the same folder, to add what it found. |
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
@@ -129,6 +129,7 @@ The image is never started. Its files are only copied out:
           mkdir "$RUNNER_TEMP/rootfs"
           docker create --name to-check nginx:1.29
           docker export to-check | tar -x -C "$RUNNER_TEMP/rootfs"
+          docker rm to-check
       - uses: yezz123/mendwire@v0.2.0
         with:
           rootfs: ${{ runner.temp }}/rootfs
@@ -150,6 +151,7 @@ The image is never started. Its files are only copied out:
 
 - One use checks the whole repository, also one with many projects. When a job uses the action more than once, give each upload to code scanning its own `category`.
 - All paths start at the top of the workspace, whatever `working-directory` says.
+- A job container needs `bash`. For `only-new` it also needs `git`, before `actions/checkout` runs.
 - A pull request can also change `mendwire.yml`, and accept a vulnerability there. [Code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) can protect the file.
 - `pull_request` is the right event for forks too, because the action needs no secrets. With `pull_request_target`, GitHub checks out the branch and not the change.
 - With `only-new`, a git submodule has no older version to compare with. What it has counts as new, unless the rest of the project had it before.
