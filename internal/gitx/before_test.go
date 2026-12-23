@@ -12,7 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 )
 
-func TestBeforeMerge(t *testing.T) {
+func TestBefore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	source := origin(t, map[string]string{"web/a.txt": "one\n"})
@@ -30,8 +30,7 @@ func TestBeforeMerge(t *testing.T) {
 			t.Fatal(err)
 		}
 		git("add", "--all")
-		// Lines of a message that look like those of a merge.
-		git("commit", "--quiet", "--message", "change\n\nparent 1\nparent 2")
+		git("commit", "--quiet", "--message", "change")
 	}
 	git("switch", "--quiet", "--create", "change")
 	write("web/a.txt", "two\n")
@@ -55,42 +54,44 @@ func TestBeforeMerge(t *testing.T) {
 		return commit
 	}
 
-	merged := at("trunk", "2")
+	merged := at("trunk", "3")
 	merge := head(merged)
 	inside := Open(execx.System{}, filepath.Join(merged.Dir, "web"))
 	tree := filepath.Join(t.TempDir(), "before")
-	dir, err := inside.BeforeMerge(ctx, merge, tree)
-	if err != nil || dir != filepath.Join(tree, "web") {
-		t.Fatalf("folder = %q, %v", dir, err)
-	}
-	if text, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(text) != "one\n" {
-		t.Errorf("a.txt = %q, %v", text, err)
-	}
-	if text, err := os.ReadFile(filepath.Join(inside.Dir, "a.txt")); err != nil || string(text) != "three\n" {
-		t.Errorf("the checkout changed: a.txt = %q, %v", text, err)
-	}
-	if err := inside.RemoveTree(ctx, tree); err != nil {
-		t.Error(err)
-	}
-	if _, err := os.Stat(tree); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the second tree is still there: %v", err)
+	for older, want := range map[string]string{"HEAD^1": "one\n", "HEAD^2^1": "two\n"} {
+		dir, err := inside.Before(ctx, merge, older, tree)
+		if err != nil || dir != filepath.Join(tree, "web") {
+			t.Fatalf("%s: folder = %q, %v", older, dir, err)
+		}
+		if text, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(text) != want {
+			t.Errorf("%s: a.txt = %q, %v", older, text, err)
+		}
+		if text, err := os.ReadFile(filepath.Join(inside.Dir, "a.txt")); err != nil || string(text) != "three\n" {
+			t.Errorf("the checkout changed: a.txt = %q, %v", text, err)
+		}
+		if err := inside.RemoveTree(ctx, tree); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Stat(tree); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the second tree is still there: %v", err)
+		}
 	}
 
-	change := at("change", "3")
+	change := head(at("change", "1"))
 	for name, tt := range map[string]struct {
-		repo  *Repo
-		merge string
-		want  error
+		repo        *Repo
+		head, older string
+		want        error
 	}{
-		"one parent":          {change, head(change), ErrNoMerge},
-		"another commit":      {merged, head(change), ErrNoMerge},
-		"parents not fetched": {at("trunk", "1"), merge, ErrShallow},
+		"another commit":            {merged, change, "HEAD^1", ErrOtherCommit},
+		"the parent is not fetched": {at("trunk", "1"), merge, "HEAD^1", ErrShallow},
+		"the commit is not fetched": {at("trunk", "1"), merge, change, ErrShallow},
 	} {
-		if _, err := tt.repo.BeforeMerge(ctx, tt.merge, filepath.Join(t.TempDir(), "before")); !errors.Is(err, tt.want) {
+		if _, err := tt.repo.Before(ctx, tt.head, tt.older, filepath.Join(t.TempDir(), "before")); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", name, err, tt.want)
 		}
 	}
-	if _, err := Open(execx.System{}, t.TempDir()).BeforeMerge(ctx, merge, tree); err == nil || !strings.Contains(err.Error(), "not a git repository") {
+	if _, err := Open(execx.System{}, t.TempDir()).Before(ctx, merge, "HEAD^1", tree); err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("no repository: %v", err)
 	}
 }

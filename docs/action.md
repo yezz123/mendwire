@@ -33,7 +33,7 @@ All of them are optional.
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
-| `only-new` | `false` | With `true`, only [what a pull request adds](configuration.md#only-what-a-change-adds) is reported. It needs `fetch-depth: 2` and no `ref` in `actions/checkout`. Other events check everything. |
+| `only-new` | `false` | With `true`, only [what a pull request adds](configuration.md#only-what-a-change-adds) is reported. It needs `fetch-depth: 2` and no `ref` in `actions/checkout`. It also works [in a merge queue](#check-a-merge-queue). Other events check everything. |
 | `allow-partial` | `false` | With `true`, the job also passes when a file or a source could not be read. |
 | **Where the report goes** | | |
 | `summary` | `true` | Shows the report on the page of the run. |
@@ -84,6 +84,23 @@ permissions:
 ```
 
 Code scanning is free for public repositories. A private one needs GitHub Code Security.
+
+### Check a merge queue
+
+A required check also has to run for the queue. There, `only-new` needs the whole history, because a change can have many commits:
+
+```yaml
+on: [pull_request, merge_group]
+```
+
+```yaml
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: yezz123/mendwire@v0.2.0
+        with:
+          only-new: "true"
+```
 
 ### Report without failing the job
 

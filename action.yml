@@ -23,7 +23,7 @@ inputs:
   ignore-unfixed:
     description: With true, a vulnerability that has no fix yet does not fail the job. By default the configuration decides, or else it is false.
   only-new:
-    description: With true, only what a pull request adds is reported. Needs fetch-depth 2 and no ref in actions/checkout. Other events check everything.
+    description: With true, only what a pull request adds is reported. Needs fetch-depth 2 (0 for a merge queue) and no ref in actions/checkout. Other events check everything.
     default: "false"
   allow-partial:
     description: With true, the job also passes when a file or a source could not be read.
@@ -133,5 +133,6 @@ runs:
       shell: bash
       env:
         INPUTS: ${{ toJSON(inputs) }}
+        MERGE_QUEUE_BASE: ${{ github.event.merge_group.base_sha }} # only set in a merge queue
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: '"$RUNNER_TEMP/mendwire-check/mendwire" action'

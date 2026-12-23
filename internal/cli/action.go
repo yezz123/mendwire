@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -95,8 +96,8 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 	if err != nil {
 		return nil, err
 	}
-	if onlyNew && a.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
-		before, remove, err := a.beforePullRequest(ctx, options, filepath.Join(folder, "before"))
+	if onlyNew {
+		before, remove, err := a.beforeChange(ctx, options, filepath.Join(folder, "before"))
 		if err != nil {
 			return nil, fmt.Errorf("only-new: %w", err)
 		}
@@ -165,22 +166,37 @@ func isTrue(name, value string) (bool, error) {
 	return false, fmt.Errorf("the input %s is %q: use true or false", name, value)
 }
 
-// beforePullRequest checks out the project as it is without the pull request, in
-// the folder tree. GitHub merges a pull request into its branch to test it, so
-// that is the commit before the merge. No other merge will do: in the branch of the
-// pull request, the commit before a merge has a part of the change already. It
-// returns "" for a project that the pull request adds.
-func (a *App) beforePullRequest(ctx context.Context, options checkOptions, tree string) (dir string, remove func(), err error) {
+// withoutChange names the commit without the change that this run tests, or
+// returns "" when it tests none. GitHub merges a pull request into its branch to
+// test it, so that is the commit before the merge. No other merge will do: in the
+// branch of the pull request, the commit before a merge has a part of the change
+// already. A merge queue names the commit itself.
+func (a *App) withoutChange() string {
+	if merged, _ := path.Match("refs/pull/*/merge", a.Getenv("GITHUB_REF")); merged {
+		return "HEAD^1"
+	}
+	return a.Getenv("MERGE_QUEUE_BASE")
+}
+
+// beforeChange checks out the project as it is without the change that this run
+// tests, in the folder tree. It returns "" when there is no change, and for a
+// project that the change adds.
+func (a *App) beforeChange(ctx context.Context, options checkOptions, tree string) (dir string, remove func(), err error) {
 	if options.rootFS != "" {
 		return "", nil, errors.New("this compares two versions of a project, so it does not work with rootfs")
 	}
+	older := a.withoutChange()
+	if older == "" {
+		fmt.Fprintln(a.Stdout, "only-new has no effect here, because this run tests no pull request. Everything counts.")
+		return "", func() {}, nil
+	}
 	repository := gitx.Open(a.Runner, options.dir)
-	dir, err = repository.BeforeMerge(ctx, a.Getenv("GITHUB_SHA"), tree)
+	dir, err = repository.Before(ctx, a.Getenv("GITHUB_SHA"), older, tree)
 	switch {
 	case errors.Is(err, gitx.ErrShallow):
-		return "", nil, errors.New("set fetch-depth: 2 in actions/checkout, so that it also gets the branch without the pull request")
-	case errors.Is(err, gitx.ErrNoMerge):
-		return "", nil, errors.New("leave ref out of actions/checkout, so that it gets this pull request merged into its branch")
+		return "", nil, errors.New("set fetch-depth: 2 in actions/checkout, or 0 for a merge queue, so that it also gets the branch without the change")
+	case errors.Is(err, gitx.ErrOtherCommit):
+		return "", nil, errors.New("leave ref out of actions/checkout, so that it gets the change merged into its branch")
 	case err != nil:
 		return "", nil, err
 	}
