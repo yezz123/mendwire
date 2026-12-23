@@ -225,4 +225,9 @@ jobs:
           [ -s "$SARIF" ]
           [ -s "$JSON" ]
       - uses: ./setup
-      - run: mendwire --version && mendwire config validate examples/central/mendwire.yml
+        id: setup
+      - env:
+          PROGRAM: ${{ steps.setup.outputs.path }}
+        run: |
+          mendwire config validate examples/central/mendwire.yml
+          "$PROGRAM" --version

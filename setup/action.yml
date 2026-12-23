@@ -51,4 +51,4 @@ runs:
         if [ -n "$JOB_GO" ]; then echo "$JOB_GO" >> "$GITHUB_PATH"; fi
         echo "$folder" >> "$GITHUB_PATH"
         echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
-        echo "path=$folder/mendwire" >> "$GITHUB_OUTPUT"
+        echo "path=$folder/mendwire$(go env GOEXE)" >> "$GITHUB_OUTPUT"
