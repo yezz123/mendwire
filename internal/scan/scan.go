@@ -63,12 +63,13 @@ type Ignored struct {
 func (r Result) Complete() bool { return len(r.Problems) == 0 }
 
 // Failing returns the findings that count against a check: those at or above
-// the threshold, those nobody has rated, and those with a Zero Wire briefing.
+// the threshold, those nobody has rated, those with a Zero Wire briefing, and
+// those that attackers are known to use.
 func (r Result) Failing(threshold model.Severity, ignoreUnfixed bool) []model.Finding {
 	var failing []model.Finding
 	for _, finding := range r.Findings {
-		severity := finding.Advisory.Severity
-		urgent := severity >= threshold || severity == model.SeverityUnknown || finding.Advisory.Briefing != ""
+		advisory := finding.Advisory
+		urgent := advisory.Severity >= threshold || advisory.Severity == model.SeverityUnknown || advisory.Briefing != "" || advisory.Exploited != nil
 		if urgent && (finding.FixedVersion != "" || !ignoreUnfixed) {
 			failing = append(failing, finding)
 		}
