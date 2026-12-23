@@ -86,7 +86,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
 	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its notes and ignore entries")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
-	flags.IntVar(&options.issue, "issue", 0, "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
+	flags.Var((*issueNumber)(&options.issue), "issue", "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
 	for _, name := range []string{"repository", "expect", "package", "id", "format"} {

@@ -40,7 +40,7 @@ func (a *App) publishCommand() *cobra.Command {
 	}
 	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
-	command.Flags().IntVar(&issue, "issue", 0, "only answer this issue in tracker.repository")
+	command.Flags().Var((*issueNumber)(&issue), "issue", "only answer this issue in tracker.repository")
 	return command
 }
 

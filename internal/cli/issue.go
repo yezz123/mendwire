@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -18,6 +19,21 @@ import (
 // A person can ask about an issue in tracker.repository. Two jobs answer:
 // `mendwire triage --issue` asks the agent and saves what it says, and
 // `mendwire publish --issue` writes the comment.
+
+// issueNumber is the value of --issue. It refuses 0, which stands for no issue.
+type issueNumber int
+
+func (n *issueNumber) String() string { return strconv.Itoa(int(*n)) }
+func (n *issueNumber) Type() string   { return "number" }
+
+func (n *issueNumber) Set(text string) error {
+	number, err := strconv.Atoi(text)
+	if err != nil || number < 1 {
+		return errors.New("this must be the number of an issue")
+	}
+	*n = issueNumber(number)
+	return nil
+}
 
 // triageIssue looks at what an issue asks, and saves the results for publish.
 // It only reads from GitHub. A failure is saved too, so that publish can say so
