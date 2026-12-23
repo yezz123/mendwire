@@ -108,6 +108,12 @@ func TestAction(t *testing.T) {
 			with:  map[string]string{"allow-partial": "true"},
 			want:  map[string]string{"result": "passed"},
 		},
+		"two things to check": {
+			with: map[string]string{"rootfs": t.TempDir()},
+			code: ExitError,
+			want: map[string]string{"result": "error"},
+			log:  "use either directory or rootfs, not both",
+		},
 		"no such folder": {
 			with: map[string]string{"directory": "missing"},
 			code: ExitError,

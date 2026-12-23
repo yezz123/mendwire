@@ -140,6 +140,9 @@ func (i actionInputs) options() (checkOptions, error) {
 	options := checkOptions{
 		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, configPath: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
 	}
+	if options.rootFS != "" && options.dir != "." {
+		return options, errors.New("use either directory or rootfs, not both")
+	}
 	var err error
 	if options.allowPartial, err = isTrue("allow-partial", i.AllowPartial); err != nil {
 		return options, err
