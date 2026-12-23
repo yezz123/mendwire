@@ -61,12 +61,13 @@ func JSON(w io.Writer, report Report) error {
 	return encoder.Encode(report)
 }
 
+// Verdict says in two sentences what was found, and how much of it counts. It
+// holds no text from outside.
+func Verdict(report Report) string { return summary(report) + " " + counting(report) }
+
 // summary describes the result in one sentence.
 func summary(report Report) string {
-	counts := map[model.Severity]int{}
-	for _, finding := range report.Findings {
-		counts[finding.Advisory.Severity]++
-	}
+	counts := report.Severities()
 	var parts []string
 	for _, severity := range []model.Severity{
 		model.SeverityCritical, model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown,

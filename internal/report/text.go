@@ -77,10 +77,14 @@ func Table(w io.Writer, report Report) error {
 	return err
 }
 
+func counting(report Report) string {
+	return fmt.Sprintf("%d of them count against this check (%s or worse, unrated, or urgent).", report.Failing, report.Threshold)
+}
+
 func footnotes(report Report) []string {
 	var lines []string
 	if len(report.Findings) > 0 {
-		lines = append(lines, fmt.Sprintf("%d of them count against this check (%s or worse, unrated, or urgent).", report.Failing, report.Threshold))
+		lines = append(lines, counting(report))
 	}
 	if line := scopes(report.Findings); line != "" {
 		lines = append(lines, line)

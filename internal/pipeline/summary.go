@@ -23,10 +23,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 			fmt.Fprintf(&out, "| %s | could not be checked | | | | | |\n", report.Escape(repository.Name))
 			continue
 		}
-		counts := map[model.Severity]int{}
-		for _, finding := range repository.Scan.Findings {
-			counts[finding.Advisory.Severity]++
-		}
+		counts := repository.Scan.Severities()
 		ready := 0
 		for _, item := range repository.Fixes {
 			if item.Patch != "" {

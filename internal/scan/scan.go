@@ -87,6 +87,15 @@ func (r Result) Failing(threshold model.Severity, ignoreUnfixed bool) []model.Fi
 	return failing
 }
 
+// Severities counts the findings of each severity.
+func (r Result) Severities() map[model.Severity]int {
+	counts := map[model.Severity]int{}
+	for _, finding := range r.Findings {
+		counts[finding.Advisory.Severity]++
+	}
+	return counts
+}
+
 // Without returns the result without the findings that an older version of the
 // project has too. A vulnerability counts as known when the same package had it,
 // whatever its version or file was: a change that only moves it adds nothing.
