@@ -222,7 +222,7 @@ func TestSavePatch(t *testing.T) {
 	tip := git("rev-parse", "HEAD")
 
 	path := filepath.Join(t.TempDir(), "p.patch")
-	if err := repo.SavePatch(ctx, "mendwire/npm/ui", tip, "", path); err != nil {
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", tip, "", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Apply(ctx, path); err != nil {
@@ -231,7 +231,7 @@ func TestSavePatch(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(repo.Dir, "a.txt")); string(data) != "two\n" {
 		t.Errorf("a.txt = %q", data)
 	}
-	if err := repo.SavePatch(ctx, "mendwire/npm/ui", strings.Repeat("0", 40), "", path); err == nil {
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", strings.Repeat("0", 40), "", path); err == nil {
 		t.Error("a branch at another commit was accepted")
 	}
 }

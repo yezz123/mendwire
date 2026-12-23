@@ -48,7 +48,11 @@ func Inside(dir string) string {
 // Clone makes a shallow clone of one branch, or of the default branch when
 // branch is empty. The token may be empty for public repositories.
 func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir string) (*Repo, error) {
-	args := []string{"clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags"}
+	return cloneWith(ctx, runner, url, branch, token, dir, "--depth", "1")
+}
+
+func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir string, options ...string) (*Repo, error) {
+	args := slices.Concat([]string{"clone", "--quiet", "--single-branch", "--no-tags"}, options)
 	if branch != "" {
 		args = append(args, "--branch", branch)
 	}
@@ -169,28 +173,32 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 	return err
 }
 
-// SavePatch writes what a commit at the tip of another branch changes. It fails
-// when the branch is at another commit.
-func (r *Repo) SavePatch(ctx context.Context, branch, commit, token, path string) error {
+// SavePatch writes what the commit at the tip of a branch changes. It fails when
+// the branch is at another commit. It uses a clone of its own, because it needs
+// the token: project code can change the settings of a checkout it ran in, and
+// make git start any program.
+func SavePatch(ctx context.Context, runner execx.Runner, url, branch, commit, token, path string) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	output, err := r.runner.Run(ctx, execx.Command{
-		Dir: r.Dir, Name: "git", Args: []string{"fetch", "--quiet", "--depth", "2", "--no-tags", "origin", "refs/heads/" + branch},
-		Env: environment(token), Timeout: networkTimeout,
-	})
-	if err != nil {
-		return fmt.Errorf("fetch %s: %w%s", branch, err, detail(output))
-	}
-	tip, err := r.git(ctx, "rev-parse", "FETCH_HEAD")
+	dir, err := os.MkdirTemp("", "mendwire-branch-")
 	if err != nil {
 		return err
 	}
-	if tip = strings.TrimSpace(tip); tip != commit {
+	defer os.RemoveAll(dir)
+	repo, err := cloneWith(ctx, runner, url, branch, token, dir, "--bare", "--depth", "2")
+	if err != nil {
+		return err
+	}
+	tip, err := repo.Head(ctx)
+	if err != nil {
+		return err
+	}
+	if tip != commit {
 		return fmt.Errorf("%s is at %s, not at %s", branch, tip, commit)
 	}
-	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, commit + "^", commit})...)
+	_, err = repo.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, "HEAD^", "HEAD"})...)
 	return err
 }
 

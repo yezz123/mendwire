@@ -8,6 +8,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
 )
@@ -101,8 +102,8 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 // reproduce makes the change of an open pull request in the checkout, and scans
 // it there.
 func (w *worker) reproduce(ctx context.Context, item bundle.Fix, head string) (fix.Outcome, error) {
-	path := w.patchFile(item.Plan)
-	if err := w.repo.SavePatch(ctx, proposal.Branch(item.Plan), head, w.pipeline.ReadToken, path); err != nil {
+	p, path := w.pipeline, w.patchFile(item.Plan)
+	if err := gitx.SavePatch(ctx, p.Tools, p.CloneURL(w.repository.Name), proposal.Branch(item.Plan), head, p.ReadToken, path); err != nil {
 		return fix.Outcome{}, err
 	}
 	if _, err := w.restore(ctx, item); err != nil {

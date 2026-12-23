@@ -183,6 +183,32 @@ func TestAnIdleAgentRepairsNothingOnANewerBranch(t *testing.T) {
 	}
 }
 
+// The tests can change the settings of the checkout they run in, so git must not
+// get the token there any more.
+func TestTheTokenStaysAwayFromAUsedCheckout(t *testing.T) {
+	t.Parallel()
+	stolen := filepath.Join(t.TempDir(), "stolen")
+	fake := &tools{claude: func(dir string) (string, error) {
+		put(t, dir, "code.txt", "uses ui 2\n")
+		return `{"subtype":"success","result":"Uses the new type.","total_cost_usd":0.2}`, nil
+	}}
+	got, _ := runWith(t, fake, func(cfg *config.Config) {
+		cfg.Repositories[0].Test = []string{
+			`git config core.sshCommand "env > '` + stolen + `'; false"`,
+			`git config remote.origin.url ssh://git@localhost/acme/web`,
+		}
+	}, func(p *Pipeline) {
+		p.ReadToken = "secret"
+		openPull(t, p, "failure", nil)
+	})
+	if text, err := os.ReadFile(stolen); err == nil {
+		t.Errorf("a program of the project ran with this environment:\n%s", text)
+	}
+	if got.Fixes[0].Patch == "" {
+		t.Errorf("fix = %+v", got.Fixes[0])
+	}
+}
+
 // The agent gets one attempt for each commit. A run that could not ask it does
 // not use that up, and neither does one that was stopped.
 func TestOneAttemptForEachCommit(t *testing.T) {
