@@ -105,19 +105,17 @@ func removeAll(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-func (p *Pipeline) repository(ctx context.Context, repository config.Repository, checkout, bundleDir string) (bundle.Repository, error) {
-	repo, outcome, check, err := p.checkout(ctx, repository, checkout)
+func (p *Pipeline) repository(ctx context.Context, repository config.Repository, dir, bundleDir string) (bundle.Repository, error) {
+	repo, outcome, check, err := p.checkout(ctx, repository, dir)
 	if err != nil {
 		return outcome, err
 	}
-	weaknesses, closed, waits := p.weaknesses(ctx, repository, checkout)
+	weaknesses, closed, waits := p.weaknesses(ctx, repository, dir)
 	outcome.Weaknesses = weaknesses
 	if p.Triager != nil && waits != nil {
 		outcome.Triage.Problems = append(outcome.Triage.Problems, waits.Error())
 	} else if p.Triager != nil && outcome.Scan.Complete() {
-		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
-			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed,
-		})
+		outcome.Triage, err = p.Triager.Run(ctx, question(repository, dir, outcome.Scan, closed))
 		if err != nil { // the findings are still good without answers
 			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
 		}
@@ -204,18 +202,7 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
-		dir := filepath.Join(work, strconv.Itoa(i))
-		_, outcome, _, err := p.checkout(ctx, repository, dir)
-		var closed []string
-		if err == nil {
-			_, closed, err = p.weaknesses(ctx, repository, dir)
-		}
-		if err == nil {
-			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
-			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
-				Repository: repository.Name, Dir: dir, Findings: covered, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed, Report: text,
-			})
-		}
+		outcome, err := p.look(ctx, repository, filepath.Join(work, strconv.Itoa(i)), text, covers)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -225,6 +212,30 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 		results = append(results, outcome)
 	}
 	return results, nil
+}
+
+func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, text string, covers func(model.Finding) bool) (bundle.Repository, error) {
+	_, outcome, _, err := p.checkout(ctx, repository, dir)
+	if err != nil {
+		return outcome, err
+	}
+	_, closed, err := p.weaknesses(ctx, repository, dir)
+	if err != nil {
+		return outcome, err
+	}
+	request := question(repository, dir, outcome.Scan, closed)
+	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
+	request.Report = text
+	outcome.Triage, err = p.Triager.Run(ctx, request)
+	return outcome, err
+}
+
+// question asks about everything that a scan of the checkout in dir found.
+func question(repository config.Repository, dir string, found scan.Result, closed []string) triage.Request {
+	return triage.Request{
+		Repository: repository.Name, Dir: dir, Findings: found.Findings,
+		Notes: repository.Facts, Accepted: found.Ignored, Closed: closed,
+	}
 }
 
 type checker func(ctx context.Context, dir string) (scan.Result, error)
