@@ -1,0 +1,112 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/ci"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
+)
+
+// followUp looks after an update that needs no new pull request. When one is
+// open and the project's own CI fails on it, the agent may try to repair it.
+// Otherwise the publisher tells people about it.
+func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) (bundle.Fix, error) {
+	result := bundle.Fix{Plan: plan, Skipped: decided.reason}
+	if decided.open == nil {
+		return result, nil
+	}
+	record := decided.open.Record
+	checks, err := ci.Look(ctx, w.pipeline.GitHub, w.repository.Name, record.Head, record.Base)
+	if err != nil {
+		w.pipeline.Log.Warn("could not read the checks of a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		return result, ctx.Err()
+	}
+	switch {
+	case checks.Status == ci.Passed && record.Told == record.Head:
+		result.Checks = &bundle.Checks{Commit: record.Head}
+		return result, nil
+	case checks.Status != ci.Failed:
+		return result, nil
+	}
+	result.Skipped = "the project's own checks fail on the open pull request"
+	result.Checks = &bundle.Checks{Commit: record.Head, Failed: checks.Failed}
+	if !w.canRepair(plan, record, checks.Log) {
+		return result, nil
+	}
+	w.pipeline.Memory.giveUp(w.repairKey(record)) // one attempt for each commit
+	repaired, err := w.repair(ctx, plan, record, checks.Log)
+	if ctx.Err() != nil {
+		return result, ctx.Err()
+	}
+	result.Agent = repaired.Agent
+	if err != nil {
+		w.pipeline.Log.Warn("the agent could not repair a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		return result, w.discard(repaired.Patch)
+	}
+	repaired.Checks = result.Checks
+	return repaired, nil
+}
+
+func (w *worker) repairKey(record proposal.Record) string {
+	return w.repository.Name + " checks " + record.Head
+}
+
+func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bool {
+	settings := w.pipeline.Config
+	return w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
+		w.agentRuns < settings.Limits.AgentRuns && record.Repairs < settings.Agent.Attempts && !w.pipeline.Memory.gaveUp(w.repairKey(record))
+}
+
+// repair starts from what the pull request changes now, and shows the agent what
+// the CI said. The result has to be a different change that passes the test
+// commands. Whether the CI agrees shows in a later run.
+func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Record, log string) (bundle.Fix, error) {
+	earlier := bundle.Fix{Plan: plan, Patch: w.patchName(plan)}
+	path, err := bundle.PatchPath(w.bundleDir, earlier.Patch)
+	if err != nil {
+		return bundle.Fix{}, err
+	}
+	baseline, err := w.testBaseline(ctx)
+	if err != nil {
+		return bundle.Fix{}, err
+	}
+	earlier.Tests = bundle.Tests{Before: baseline.status, After: bundle.TestsFailed, Output: log}
+	if err := w.repo.SavePatch(ctx, proposal.Branch(plan), record.Head, w.pipeline.ReadToken, path); err != nil {
+		return bundle.Fix{}, err
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		return earlier, err
+	}
+	if err := w.repo.Reset(ctx); err != nil {
+		return earlier, err
+	}
+	if err := w.repo.Apply(ctx, path); err != nil {
+		return earlier, err
+	}
+	if earlier.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, plan, w.before); err != nil {
+		return earlier, err
+	}
+	repaired, err := w.askAgent(ctx, earlier)
+	if err != nil {
+		return repaired, err
+	}
+	after, err := os.ReadFile(path)
+	switch {
+	case err != nil:
+		return repaired, err
+	case repaired.Agent.Error != "":
+		return repaired, errors.New(repaired.Agent.Error)
+	case slices.Equal(before, after):
+		return repaired, errors.New("the agent changed nothing that helps")
+	case repaired.Tests.After == bundle.TestsFailed && baseline.status != bundle.TestsFailed:
+		return repaired, errors.New("the tests fail after the repair")
+	}
+	return repaired, nil
+}

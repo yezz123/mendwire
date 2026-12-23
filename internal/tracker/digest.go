@@ -29,9 +29,17 @@ func (t *Tracker) Digest(ctx context.Context) (title, text string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	costs, _, err := t.costs(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	weaknesses, err := t.weaknessIssues(ctx)
+	if err != nil {
+		return "", "", err
+	}
 	now := t.Now().UTC()
 	year, number := now.ISOWeek()
-	return fmt.Sprintf("Mendwire week %d-W%02d", year, number), digest(issues, now), nil
+	return fmt.Sprintf("Mendwire week %d-W%02d", year, number), t.digest(issues, costs, now) + weaknessDigest(weaknesses, now), nil
 }
 
 // Post publishes the digest as an issue and closes the earlier ones.
@@ -67,11 +75,12 @@ type openItem struct {
 	issue  github.Issue
 	state  record
 	places []project
+	late   int // days after the deadline
 }
 
-func digest(issues []github.Issue, now time.Time) string {
+func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time) string {
 	var open []openItem
-	var found, resolved, waitingForReview, withoutFix, unconfirmed int
+	var found, resolved, waitingForReview, withoutFix, unconfirmed, late int
 	var ages []time.Duration // from publication to resolution, over a month
 	for _, issue := range issues {
 		var state record
@@ -109,7 +118,14 @@ func digest(issues []github.Issue, now time.Time) string {
 			}) {
 				unconfirmed++
 			}
-			open = append(open, openItem{issue, state, places})
+			item := openItem{issue: issue, state: state, places: places}
+			for _, p := range places {
+				item.late = max(item.late, p.late(now))
+			}
+			if item.late > 0 {
+				late++
+			}
+			open = append(open, item)
 		}
 	}
 	slices.SortStableFunc(open, func(a, b openItem) int {
@@ -119,12 +135,15 @@ func digest(issues []github.Issue, now time.Time) string {
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(b.state.urgent().Priority, a.state.urgent().Priority), urgent(a)-urgent(b), a.state.Published.Compare(b.state.Published))
+		return cmp.Or(lateFirst(a, b), cmp.Compare(b.state.urgent().Priority, a.state.urgent().Priority), urgent(a)-urgent(b), a.state.Published.Compare(b.state.Published))
 	})
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "| | |\n| --- | ---: |\n")
 	fmt.Fprintf(&out, "| Open vulnerabilities | %d |\n", len(open))
+	if late > 0 {
+		fmt.Fprintf(&out, "| **Late: the deadline has passed** | **%d** |\n", late)
+	}
 	fmt.Fprintf(&out, "| Found in a project this week | %d |\n", found)
 	fmt.Fprintf(&out, "| Resolved in a project this week | %d |\n", resolved)
 	fmt.Fprintf(&out, "| Waiting for a review | %d |\n", waitingForReview)
@@ -136,21 +155,35 @@ func digest(issues []github.Issue, now time.Time) string {
 		slices.Sort(ages)
 		fmt.Fprintf(&out, "| Median time from publication to resolution, last 30 days | %s |\n", days(ages[len(ages)/2]))
 	}
+	if spent := costs.since(now.Add(-month)); spent > 0 {
+		fmt.Fprintf(&out, "| Cost of the agent, last 30 days | $%.2f |\n", spent)
+	}
 	if len(open) == 0 {
-		out.WriteString("\nNothing is open.\n")
+		out.WriteString("\nNo vulnerability is open.\n")
 		return out.String()
 	}
-	out.WriteString("\n### Open, most urgent first\n\n| Vulnerability | Priority | Published | Projects |\n| --- | --- | --- | --- |\n")
+	heading := "Open, most urgent first"
+	if late > 0 {
+		heading = "Open, late ones first"
+	}
+	fmt.Fprintf(&out, "\n### %s\n\n| Vulnerability | Priority | Due | Published | Projects |\n| --- | --- | --- | --- | --- |\n", heading)
 	for i, item := range open {
 		if i == digestLimit {
 			fmt.Fprintf(&out, "\nand %d more in the open issues.\n", len(open)-i)
 			break
 		}
 		var places []string
+		var due time.Time
 		for _, p := range item.places {
+			if !p.Due.IsZero() && (due.IsZero() || p.Due.Before(due)) {
+				due = p.Due
+			}
 			place := report.Escape(p.Repository)
 			if p.PullRequest != "" {
 				place = report.Link(p.Repository, p.PullRequest)
+			}
+			if owner := t.Config.Owner(p.Repository); owner != "" {
+				place += " (" + report.Escape(owner) + ")"
 			}
 			if !slices.Contains(places, place) {
 				places = append(places, place)
@@ -167,9 +200,20 @@ func digest(issues []github.Issue, now time.Time) string {
 		if item.state.Briefing != "" {
 			priority += ", " + report.Link("urgent", item.state.Briefing)
 		}
-		fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", report.Link(item.issue.Title, item.issue.URL), priority, published, strings.Join(places, ", "))
+		deadline := ""
+		if !due.IsZero() {
+			deadline = due.Format(time.DateOnly)
+		}
+		if item.late > 0 {
+			deadline = "**" + days(time.Duration(item.late)*24*time.Hour) + " late**"
+		}
+		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n", report.Link(item.issue.Title, item.issue.URL), priority, deadline, published, strings.Join(places, ", "))
 	}
 	return out.String()
+}
+
+func lateFirst(a, b openItem) int {
+	return cmp.Compare(min(b.late, 1), min(a.late, 1))
 }
 
 func days(duration time.Duration) string {

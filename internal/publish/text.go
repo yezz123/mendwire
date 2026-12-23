@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -138,6 +139,47 @@ func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n### What the agent changed\n\nThis change was written by %s. Review it with care.\n\n> %s\n", author(item.Agent), report.Escape(item.Agent.Summary))
 	}
 	out.WriteString("\nClose this pull request if you do not want a workaround.\n")
+	return out.String()
+}
+
+// failingText tells people that they have to look at a pull request.
+func failingText(item bundle.Fix, repairs int, draft bool) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "This project's own checks fail on this pull request, and Mendwire's tests did not show it:\n\n%s\n", checkList(item.Checks.Failed))
+	switch {
+	case item.Plan.Workaround:
+	case item.Agent != nil:
+		out.WriteString("An agent tried to repair it and found no change that helps. ")
+	case repairs > 0:
+		fmt.Fprintf(&out, "An agent has changed this pull request %s, and it still fails. ", plural(repairs, "time", "times"))
+	}
+	out.WriteString("A person has to look at it. ")
+	if draft {
+		out.WriteString("Until the checks pass, this is a draft. ")
+	}
+	out.WriteString("If you push to the branch, Mendwire leaves it to you. If you close the pull request, Mendwire skips this version.\n")
+	return out.String()
+}
+
+// repairedText explains a new version of a pull request.
+func repairedText(item bundle.Fix) string {
+	text := fmt.Sprintf("This project's own checks failed on the last version of this pull request:\n\n%s\n", checkList(item.Checks.Failed))
+	text += "So an agent changed it. " + testSentence(item.Tests) + " The project's checks now run again.\n"
+	if item.Agent != nil && item.Agent.Summary != "" {
+		text += "\n> " + report.Escape(item.Agent.Summary) + "\n"
+	}
+	return text
+}
+
+func checkList(failed []ci.Check) string {
+	var out strings.Builder
+	for i, check := range failed {
+		if i == maxListed {
+			fmt.Fprintf(&out, "- and %d more\n", len(failed)-i)
+			break
+		}
+		fmt.Fprintf(&out, "- %s\n", report.Link(check.Name, check.URL))
+	}
 	return out.String()
 }
 

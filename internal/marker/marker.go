@@ -33,3 +33,11 @@ func Read(text string, record any) bool {
 	data, _, found := strings.Cut(text[start+len(prefix):], suffix)
 	return found && json.Unmarshal([]byte(data), record) == nil
 }
+
+// Strip returns a text without its record.
+func Strip(text string) string {
+	if start := strings.LastIndex(text, prefix); start >= 0 {
+		return text[:start]
+	}
+	return text
+}

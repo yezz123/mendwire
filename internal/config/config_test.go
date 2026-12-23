@@ -109,3 +109,55 @@ func TestIgnoreMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestDeadlinesAndOwners(t *testing.T) {
+	t.Parallel()
+	cfg, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: sam}, {name: a/c}]\ntracker: {deadlines: {critical: 5, high: 0}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Owner("a/b") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
+		t.Error("wrong owners")
+	}
+	for _, tt := range []struct {
+		priority  model.Severity
+		exploited bool
+		want      int
+	}{{model.SeverityCritical, true, 3}, {model.SeverityHigh, true, 3}, {model.SeverityCritical, false, 5}, {model.SeverityHigh, false, 0}, {model.SeverityMedium, false, 0}} {
+		if got := cfg.Tracker.Deadlines.Days(tt.priority, tt.exploited); got != tt.want {
+			t.Errorf("%s, exploited %v: %d days, want %d", tt.priority, tt.exploited, got, tt.want)
+		}
+	}
+	if _, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: '@sam'}]\ntracker: {deadlines: {high: -1}}\n")); err == nil ||
+		!strings.Contains(err.Error(), "without @") || !strings.Contains(err.Error(), "deadlines cannot be negative") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestNotes(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "central")
+	write := func(name, text string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("notes/web.md", "Only staff can reach it.\n")
+	write("notes/long.md", strings.Repeat("x", maxNotes+1))
+	write("../outside.md", "secret")
+	cfg, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: notes/web.md}, {name: a/api}]\n"))
+	if err != nil || cfg.Repositories[0].Facts != "Only staff can reach it." || cfg.Repositories[1].Facts != "" {
+		t.Errorf("repositories = %+v, %v", cfg.Repositories, err)
+	}
+	for _, name := range []string{"notes/gone.md", "notes/long.md", "../outside.md"} {
+		if _, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: "+name+"}]\n")); err == nil || !strings.Contains(err.Error(), "repositories[0]: notes: ") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

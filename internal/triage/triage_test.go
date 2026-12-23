@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 type fakeAsker struct {
@@ -229,5 +230,59 @@ func TestTamperedMemoryIsNotTrusted(t *testing.T) {
 	result, err := triager(asker, memory, &now).Run(context.Background(), request)
 	if err != nil || result.Answers[0].Verdict != Affected || len(asker.asked) != 2 {
 		t.Errorf("%+v, %v", result, err)
+	}
+}
+
+func TestWhatTheTeamKnows(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	asker, memory := &fakeAsker{answer: good}, &fakeMemory{saved: map[string]Answer{}}
+	accepted := func(name, id, reason string) scan.Ignored {
+		return scan.Ignored{Finding: finding(name, id), Reason: reason}
+	}
+	run := func(notes string, decisions ...scan.Ignored) Result {
+		t.Helper()
+		result, err := triager(asker, memory, &now).Run(context.Background(), Request{
+			Repository: "acme/web", Dir: dir, Findings: []model.Finding{finding("starlette", "CVE-1")}, Notes: notes, Accepted: decisions,
+		})
+		if err != nil || len(result.Answers) != 1 {
+			t.Fatalf("result = %+v, %v", result, err)
+		}
+		return result
+	}
+	notes := "Only our own staff can reach this service. The key is ghp_abcdefghijklmnopqrstuvwxyz."
+	other := accepted("other", "CVE-3", "Not about this package.")
+	steps := []struct {
+		name  string
+		run   func()
+		asked int
+	}{
+		{"without notes", func() { run("") }, 1},
+		{"with notes", func() { run(notes) }, 2},
+		{"the same notes", func() { run(notes) }, 2},
+		{"a decision about another package", func() { run(notes, other) }, 2},
+		{"a decision about this package", func() { run(notes, other, accepted("starlette", "CVE-2", "Only used in tests.")) }, 3},
+		{"other notes", func() { run("Anyone can reach it.") }, 4},
+	}
+	for _, step := range steps {
+		if step.run(); len(asker.asked) != step.asked {
+			t.Fatalf("%s: asked %d times, want %d", step.name, len(asker.asked), step.asked)
+		}
+	}
+	question := asker.asked[2]
+	if !strings.HasPrefix(question.Notes, "Only our own staff") || strings.Contains(question.Notes, "ghp_") {
+		t.Errorf("notes = %q", question.Notes)
+	}
+	if len(question.Accepted) != 1 || question.Accepted[0] != (Accepted{"CVE-2", "Only used in tests."}) {
+		t.Errorf("accepted = %+v", question.Accepted)
+	}
+
+	// Notes do not replace a proof.
+	asker.answer = func(Question, string) Answer {
+		return Answer{Verdict: NotAffected, Reason: "The notes say so.", Proof: []Proof{{File: "app.py", Line: 1, Text: "nobody uses it"}}}
+	}
+	if got := run("StaticFiles is never used.").Answers[0]; got.Verdict != NotSure {
+		t.Errorf("answer = %+v", got)
 	}
 }

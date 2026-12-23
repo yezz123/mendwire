@@ -6,11 +6,13 @@ Mendwire runs from one repository, which holds `mendwire.yml` and the workflow. 
 
 Nothing to set up. List your repositories in `mendwire.yml` and start the **Mendwire** workflow by hand, or wait for the next timed run. The result is in the run's summary.
 
-For private repositories, add a secret named `MENDWIRE_READ_TOKEN`: a fine-grained personal access token for those repositories, with read access to **Contents** and **Pull requests** and nothing else.
+For private repositories, add a secret named `MENDWIRE_READ_TOKEN`: a fine-grained personal access token for those repositories, with read access to **Contents**, **Pull requests** and **Actions**, and nothing else. For public repositories it is optional. Without it, Mendwire sees when their CI fails on a pull request, but cannot read the log, so the agent cannot repair the update.
 
 ## 2. Tracking issues
 
 Nothing to set up. Mendwire keeps one issue for each vulnerability in `tracker.repository`, and posts a summary on Mondays. It uses the token that GitHub gives every workflow. That token only works in the repository that runs the workflow, so `tracker.repository` has to be this one.
+
+Give each repository an `owner`, who gets its new issues. That person needs access to this repository. [Configuration](configuration.md#owners-and-deadlines) also explains the deadlines, and how to turn on [other tools](configuration.md#other-tools) that look for leaked secrets and unsafe workflows.
 
 ## 3. Pull requests
 
@@ -73,11 +75,21 @@ agent:
 
 By default one repository can cost at most $6 in a run: 3 attempts of $2. An update that the agent could not solve is left alone for a week.
 
+The agent gives better answers when it knows what the code does not say. Write that into [a file with notes](configuration.md#notes-about-a-project).
+
 To try triage on your own computer first, run it in a checkout. Models from Anthropic use the login of the `claude` command if there is no key:
 
 ```bash
 mendwire triage --max-cost 1
 ```
+
+To use the notes and `ignore` entries of a project in your central file, name both:
+
+```bash
+mendwire triage path/to/web --config mendwire.yml --repository acme/web
+```
+
+Here no tool looks for secrets first, so the agent may read a file that holds one.
 
 ## Working with the pull requests
 
@@ -87,6 +99,7 @@ mendwire triage --max-cost 1
 | push to the branch | leaves the branch to you |
 | close it | does not propose that version again, but does propose a newer one |
 | never want it | add the vulnerability to `ignore`, with a reason |
+| do nothing, and the project's CI fails | lets the agent repair the update, or makes the pull request a draft and says why |
 | merge a workaround | keeps the issue open until the real update, and does not propose the workaround again |
 
 Mendwire updates an open pull request when a newer fix or another vulnerability appears, or when it no longer merges cleanly.

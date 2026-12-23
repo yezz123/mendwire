@@ -4,7 +4,7 @@
 
 Mendwire finds vulnerable dependencies, runtimes and container images in many repositories, and proposes tested fixes as pull requests. A person always decides what gets merged.
 
-It reads [OSV.dev](https://osv.dev), the advisories that projects publish in their own repositories, and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) with the CVE records behind it. Zero Wire often names an urgent flaw before the shared databases list the affected versions. Each finding also says whether attackers already use it, from [CISA's catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), and how likely attacks are, from [EPSS](https://www.first.org/epss/).
+It reads [OSV.dev](https://osv.dev), the advisories that projects publish in their own repositories, and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) with the CVE records behind it. Zero Wire often names an urgent flaw before the shared databases list the affected versions. Each finding also says whether attackers already use it, from [CISA's catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), and how likely attacks are, from [EPSS](https://www.first.org/epss/). If you want, it also runs [Trivy, Gitleaks and zizmor](docs/configuration.md#other-tools), to get a second opinion and to find leaked secrets and unsafe workflows.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ bin/mendwire check path/to/project
 ## Look after many repositories
 
 1. List your repositories in [`mendwire.yml`](mendwire.yml).
-2. The [Mendwire workflow](.github/workflows/mendwire.yml) checks them twice a day. It starts in report mode, which writes a summary and keeps an issue for each vulnerability.
+2. The [Mendwire workflow](.github/workflows/mendwire.yml) checks them twice a day. It starts in report mode, which writes a summary and keeps an issue for each vulnerability, with an owner and a deadline.
 3. When you trust the results, [add a token](docs/setup.md#3-pull-requests) and change `mode` to `pull-request`.
 4. To see what matters first, [turn on triage](docs/setup.md#4-the-agent-if-you-want-it). An agent then says for each vulnerability whether it affects the project, and shows the proof.
 

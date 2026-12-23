@@ -64,9 +64,10 @@ func (h Host) ready(name string, login bool) error {
 // job is one piece of work for a model.
 type job struct {
 	model, dir string
-	skill      string // the name of the instructions
-	data       any    // the task itself, which goes through JSON
-	edit       bool   // whether the model may change files
+	skill      string   // the name of the instructions
+	data       any      // the task itself, which goes through JSON
+	edit       bool     // whether the model may change files
+	closed     []string // files with secrets, which the model must not see
 	budgetUSD  float64
 	timeout    time.Duration
 	// schema asks for an answer in this JSON Schema, and accept reads it. Without
@@ -81,11 +82,16 @@ type result struct {
 	costUSD float64
 }
 
-func (h Host) do(ctx context.Context, work job) (result, error) {
+func (h Host) do(ctx context.Context, work job) (done result, err error) {
 	model, err := h.Config.FindModel(work.model)
 	if err != nil {
 		return result{}, fmt.Errorf("the model %w", err)
 	}
+	reopen, err := closeFiles(work.dir, work.closed)
+	if err != nil {
+		return result{}, err
+	}
+	defer func() { err = errors.Join(err, reopen()) }()
 	if model.Provider.Name == config.Anthropic {
 		return h.runClaude(ctx, model.ID, work)
 	}
@@ -120,17 +126,19 @@ type Result struct {
 }
 
 // change lets the agent edit a checkout once.
-func (a *Agent) change(ctx context.Context, dir, skill string, data any) (Result, error) {
+func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
 	settings := a.Config.Agent
 	done, err := a.do(ctx, job{
-		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
+		model: settings.Model, dir: dir, closed: closed, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
 	})
 	return Result{Summary: triage.Redact(done.text), CostUSD: done.costUSD}, err
 }
 
 // Task is an update that did not work.
 type Task struct {
-	Dir     string
+	Dir string
+	// Closed lists files with secrets, which the agent must not see.
+	Closed  []string
 	Plan    fix.Plan
 	Outcome fix.Outcome
 	// Failure is the output of the command that failed.
@@ -167,13 +175,14 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, task.Dir, skills.Repair, data)
+	return a.change(ctx, task.Dir, task.Closed, skills.Repair, data)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
 type WorkaroundTask struct {
-	Dir  string
-	Plan fix.Plan
+	Dir    string
+	Closed []string
+	Plan   fix.Plan
 	// Answer says how the vulnerability affects the project.
 	Answer triage.Answer
 	// Failure is the output of the tests after the agent's last attempt.
@@ -183,7 +192,7 @@ type WorkaroundTask struct {
 // Workaround lets the agent make a small temporary change.
 func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, error) {
 	finding := task.Plan.Findings[0]
-	return a.change(ctx, task.Dir, skills.Workaround, struct {
+	return a.change(ctx, task.Dir, task.Closed, skills.Workaround, struct {
 		Vulnerability, Summary, Package string
 		Versions                        []string
 		HowItAffectsTheProject          string

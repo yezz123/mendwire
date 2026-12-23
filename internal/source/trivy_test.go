@@ -1,7 +1,9 @@
 package source
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,4 +138,38 @@ func FuzzTrivy(f *testing.F) {
 		}
 		_, _ = trivy.Find(t.Context(), []model.Component{pypi("starlette", "0.49.3", "uv.lock")})
 	})
+}
+
+func TestTrivyAfterAChange(t *testing.T) {
+	t.Parallel()
+	report := `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
+		{"VulnerabilityID":"CVE-1","PkgName":"ui","InstalledVersion":"1.0.0"}]},
+		{"Target":"docs/pom.xml","Class":"lang-pkgs","Type":"pom","Vulnerabilities":[{"VulnerabilityID":"CVE-2","PkgName":"a:b","InstalledVersion":"1.0"}]}]}`
+	trivy, err := NewTrivy([]byte(report))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(version string) []model.Component {
+		return []model.Component{{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: version, Path: "package-lock.json"}}
+	}
+	for _, tt := range []struct {
+		name       string
+		trivy      *Trivy
+		components []model.Component
+		want       string
+	}{
+		{"before", trivy, at("1.0.0"), "CVE-1 CVE-2"},
+		{"not updated", trivy.After(at("1.0.0")), at("1.0.0"), "CVE-1 CVE-2"},
+		{"updated", trivy.After(at("1.0.0")), at("2.0.0"), "CVE-2"},
+		{"without docs", trivy.Without(func(path string) bool { return strings.HasPrefix(path, "docs/") }), at("1.0.0"), "CVE-1"},
+	} {
+		result, err := tt.trivy.Find(context.Background(), tt.components)
+		var ids []string
+		for _, match := range result.Matches {
+			ids = append(ids, match.Advisory.ID)
+		}
+		if err != nil || strings.Join(ids, " ") != tt.want {
+			t.Errorf("%s: %v, %v", tt.name, ids, err)
+		}
+	}
 }

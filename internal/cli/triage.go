@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -34,6 +35,7 @@ type triageOptions struct {
 	format     string
 	expect     string
 	maxCost    float64
+	repository string
 	issue      int
 	memory     string
 	output     string
@@ -74,10 +76,12 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
+	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its notes and ignore entries")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
 	flags.IntVar(&options.issue, "issue", 0, "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
+	command.MarkFlagsMutuallyExclusive("issue", "repository")
 	command.MarkFlagsMutuallyExclusive("issue", "expect")
 	command.MarkFlagsMutuallyExclusive("issue", "package")
 	command.MarkFlagsMutuallyExclusive("issue", "id")
@@ -106,6 +110,14 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			return err
 		}
 	}
+	repository := config.Repository{}
+	if options.repository != "" {
+		known := slices.IndexFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == options.repository })
+		if known < 0 {
+			return fmt.Errorf("%s is not in the configuration", options.repository)
+		}
+		repository = cfg.Repositories[known]
+	}
 	var expected []triage.Answer
 	if options.expect != "" {
 		if expected, err = readExpected(options.expect); err != nil {
@@ -123,11 +135,12 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if err := reader.ReadyHere(); err != nil {
 		return err
 	}
-	found, err := inventory.Project(options.dir, cfg.ExcludePaths)
+	found, err := inventory.Project(options.dir, cfg.Reading(repository))
 	if err != nil {
 		return err
 	}
 	engine := a.engine(cfg)
+	engine.Ignore = cfg.IgnoredIn(options.repository)
 	result := engine.Scan(ctx, found)
 	if !result.Complete() {
 		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
@@ -136,7 +149,9 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		wrongID := len(options.ids) > 0 && !slices.ContainsFunc(options.ids, func(id string) bool { return hasID(finding, id) })
 		return wrongID || len(options.packages) > 0 && !slices.ContainsFunc(options.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
 	})
-	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{Dir: options.dir, Findings: findings})
+	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{
+		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: repository.Facts, Accepted: result.Ignored,
+	})
 	if err != nil {
 		return err
 	}
@@ -216,6 +231,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 	remembered := pipeline.LoadMemory(memory)
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: engine, Tools: a.Runner, Triager: a.triager(cfg, engine, reader, remembered),
+		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
 		CloneURL: a.cloneURL, ReadToken: a.Getenv(readTokenVariable), Log: a.logger(),
 	}
 	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })

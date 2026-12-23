@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 )
@@ -58,35 +59,25 @@ func (c *Client) CreateCommit(ctx context.Context, commit Commit) (string, error
 		deletions = append(deletions, deletion{path})
 	}
 	headline, body, _ := strings.Cut(commit.Message, "\n")
-	request := map[string]any{
-		"query": `mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }`,
-		"variables": map[string]any{"input": map[string]any{
-			"branch":          map[string]string{"repositoryNameWithOwner": commit.Repository, "branchName": commit.Branch},
-			"expectedHeadOid": commit.Parent,
-			"message":         map[string]string{"headline": headline, "body": strings.TrimSpace(body)},
-			"fileChanges":     map[string]any{"additions": additions, "deletions": deletions},
-		}},
+	input := map[string]any{
+		"branch":          map[string]string{"repositoryNameWithOwner": commit.Repository, "branchName": commit.Branch},
+		"expectedHeadOid": commit.Parent,
+		"message":         map[string]string{"headline": headline, "body": strings.TrimSpace(body)},
+		"fileChanges":     map[string]any{"additions": additions, "deletions": deletions},
 	}
 	var response struct {
-		Data struct {
-			Create struct {
-				Commit struct {
-					OID string `json:"oid"`
-				} `json:"commit"`
-			} `json:"createCommitOnBranch"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+		Create struct {
+			Commit struct {
+				OID string `json:"oid"`
+			} `json:"commit"`
+		} `json:"createCommitOnBranch"`
 	}
-	if err := c.call(ctx, http.MethodPost, "/graphql", nil, request, &response); err != nil {
-		return "", err
+	const query = `mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }`
+	if err := c.graphql(ctx, query, input, &response); err != nil {
+		return "", fmt.Errorf("create commit: %w", err)
 	}
-	if len(response.Errors) > 0 {
-		return "", errors.New("create commit: " + response.Errors[0].Message)
-	}
-	if response.Data.Create.Commit.OID == "" {
+	if response.Create.Commit.OID == "" {
 		return "", errors.New("create commit: GitHub returned no commit")
 	}
-	return response.Data.Create.Commit.OID, nil
+	return response.Create.Commit.OID, nil
 }

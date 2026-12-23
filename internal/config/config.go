@@ -14,11 +14,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-yaml"
 
 	"github.com/yezz123/mendwire/internal/glob"
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -50,7 +52,10 @@ type Config struct {
 	// PrivatePackages are never sent to an outside service.
 	PrivatePackages []string `yaml:"private_packages"`
 	ExcludePaths    []string `yaml:"exclude_paths"`
-	Ignore          []Ignore `yaml:"ignore"`
+	// ProductionGroups names groups of development packages that run in
+	// production all the same.
+	ProductionGroups []string `yaml:"production_groups"`
+	Ignore           []Ignore `yaml:"ignore"`
 
 	Repositories []Repository `yaml:"repositories"`
 	Limits       Limits       `yaml:"limits"`
@@ -59,6 +64,14 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Tracker   Tracker    `yaml:"tracker"`
+	Scanners  Scanners   `yaml:"scanners"`
+}
+
+// Scanners turns on other tools for `mendwire run`. They need Docker.
+type Scanners struct {
+	Trivy    bool `yaml:"trivy"`    // more about known vulnerabilities
+	Gitleaks bool `yaml:"gitleaks"` // secrets in the files
+	Zizmor   bool `yaml:"zizmor"`   // unsafe GitHub Actions workflows
 }
 
 // Sources switches advisory feeds on and off.
@@ -82,6 +95,9 @@ type Watch struct {
 type Ignore struct {
 	ID      string `yaml:"id"`
 	Package string `yaml:"package"`
+	// Path limits an entry for a scanner's rule, such as zizmor/artipacked, to
+	// some files.
+	Path string `yaml:"path"`
 	// Repository limits the entry to one of the configured repositories.
 	Repository string `yaml:"repository"`
 	Reason     string `yaml:"reason"`
@@ -91,7 +107,7 @@ type Ignore struct {
 // Matches reports whether the entry covers a finding on the given day. The
 // entry still applies on its last day.
 func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
-	if !i.Until.IsZero() && !now.Before(i.Until.AddDate(0, 0, 1)) {
+	if i.expired(now) {
 		return false
 	}
 	if i.Package != "" && !glob.Match(i.Package, finding.Component.Name) {
@@ -103,6 +119,24 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+func (i Ignore) expired(now time.Time) bool {
+	return !i.Until.IsZero() && !now.Before(i.Until.AddDate(0, 0, 1))
+}
+
+// Covers reports whether the entry accepts a weakness on the given day.
+func (i Ignore) Covers(weakness model.Weakness, now time.Time) bool {
+	return !i.expired(now) && i.ID == weakness.ID() && (i.Path == "" || glob.Match(i.Path, weakness.File))
+}
+
+// Reading returns how to read the files of a repository. Its own settings add to
+// those for all repositories.
+func (c Config) Reading(repository Repository) inventory.Options {
+	return inventory.Options{
+		Exclude:    slices.Concat(c.ExcludePaths, repository.ExcludePaths),
+		Production: slices.Concat(c.ProductionGroups, repository.ProductionGroups),
+	}
 }
 
 // IgnoredIn returns the entries that apply to a repository. Without a name, it
@@ -121,9 +155,17 @@ func (c Config) IgnoredIn(repository string) []Ignore {
 type Repository struct {
 	Name   string `yaml:"name"`
 	Branch string `yaml:"branch"`
+	// Owner is the GitHub user who looks after new issues about the project.
+	Owner string `yaml:"owner"`
+	// Notes is a text file with facts about the project for the agent. Its path
+	// starts at the folder of this configuration.
+	Notes string `yaml:"notes"`
+	// Facts is what the notes say. Load reads them.
+	Facts string `yaml:"-"`
 	// Test holds shell commands that must pass before a fix is proposed.
-	Test         []string `yaml:"test"`
-	ExcludePaths []string `yaml:"exclude_paths"`
+	Test             []string `yaml:"test"`
+	ExcludePaths     []string `yaml:"exclude_paths"`
+	ProductionGroups []string `yaml:"production_groups"`
 }
 
 // Limits caps what one run may do.
@@ -183,7 +225,40 @@ type Tracker struct {
 	// repositories are still vulnerable.
 	AllowPublic bool `yaml:"allow_public"`
 	// NewIssues is the most issues opened in one run, most urgent first.
-	NewIssues int `yaml:"new_issues"`
+	NewIssues int       `yaml:"new_issues"`
+	Deadlines Deadlines `yaml:"deadlines"`
+}
+
+// Deadlines says in how many days a vulnerability has to be out of a project.
+// Zero means that there is no deadline.
+type Deadlines struct {
+	// Exploited is for vulnerabilities that attackers already use.
+	Exploited int `yaml:"exploited"`
+	Critical  int `yaml:"critical"`
+	High      int `yaml:"high"`
+}
+
+// Days returns the days that a priority allows, or 0 without a deadline.
+func (d Deadlines) Days(priority model.Severity, exploited bool) int {
+	switch {
+	case exploited:
+		return d.Exploited
+	case priority == model.SeverityCritical:
+		return d.Critical
+	case priority == model.SeverityHigh:
+		return d.High
+	}
+	return 0
+}
+
+// Owner returns who looks after a repository, or "".
+func (c Config) Owner(repository string) string {
+	for _, known := range c.Repositories {
+		if known.Name == repository {
+			return known.Owner
+		}
+	}
+	return ""
 }
 
 // Date is a calendar day written as YYYY-MM-DD.
@@ -225,7 +300,7 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
 		},
-		Tracker: Tracker{NewIssues: 20},
+		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
 
@@ -236,7 +311,41 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read configuration: %w", err)
 	}
-	return Parse(path, data)
+	config, err := Parse(path, data)
+	if err != nil {
+		return Config{}, err
+	}
+	var problems []error
+	for i := range config.Repositories {
+		if err := config.Repositories[i].readNotes(filepath.Dir(path)); err != nil {
+			problems = append(problems, fmt.Errorf("%s: repositories[%d]: notes: %w", path, i, err))
+		}
+	}
+	return config, errors.Join(problems...)
+}
+
+// maxNotes keeps the notes short, because the agent reads them with every
+// question.
+const maxNotes = 4000
+
+func (r *Repository) readNotes(dir string) error {
+	if r.Notes == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(dir) // the file has to be next to the configuration, or below
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(filepath.FromSlash(r.Notes))
+	switch {
+	case err != nil:
+		return err
+	case len(data) > maxNotes:
+		return fmt.Errorf("%s has %d bytes, and the limit is %d", r.Notes, len(data), maxNotes)
+	}
+	r.Facts = strings.TrimSpace(string(data))
+	return nil
 }
 
 // Parse decodes and validates the contents of a file.
@@ -268,7 +377,10 @@ func Discover(dir string) (Config, string, error) {
 	return Default(), "", nil
 }
 
-var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+var (
+	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+)
 
 // ValidRepository reports whether the text has the form owner/name.
 func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
@@ -296,6 +408,7 @@ func (c Config) Validate() error {
 	for i, ignore := range c.Ignore {
 		check(ignore.ID != "", "ignore[%d]: id is required", i)
 		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
 		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
 	seen := map[string]bool{}
@@ -303,6 +416,7 @@ func (c Config) Validate() error {
 		check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
 		check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
 		seen[repository.Name] = true
+		check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
 	}
 	check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
 	check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
@@ -326,6 +440,7 @@ func (c Config) Validate() error {
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
+	check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
 	return errors.Join(problems...)
 }
 

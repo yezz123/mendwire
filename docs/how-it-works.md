@@ -2,10 +2,10 @@
 
 ## A run
 
-1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In `uv.lock` it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs.
-2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. `check --trivy-report` also reads a report that [Trivy](https://trivy.dev) wrote with `--format json`. Run Trivy on the same directory, so that the paths agree: each entry then joins the component Mendwire found in the same file, and a vulnerability that both report is one finding. When a feed reports it too, the report only adds Trivy to its sources; its severity, fix and text never replace the feed's. Entries for files Mendwire does not read, such as Java or .NET, are kept as Trivy wrote them. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
+1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In the lockfiles of uv, npm, pnpm and Bun it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs. If a lockfile does not tell, the package counts as running with the project.
+2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. [Trivy](#other-tools) can add a second opinion. `check --trivy-report` reads a report that you made with `--format json`; run Trivy on the same directory, so that the paths agree. Each entry joins the component Mendwire found in the same file, and a vulnerability that both report is one finding. When a feed reports it too, the report only adds Trivy to its sources; its severity, fix and text never replace the feed's. Entries for files Mendwire does not read, such as Java or .NET, are kept as Trivy wrote them. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
 3. **Triage,** if it is on. An agent reads the code to find out whether each vulnerability affects the project. [More below](#triage).
-4. **Look for decisions.** An update is left alone when its pull request is open and still good, when someone else pushed to it, or when a person closed it.
+4. **Look for decisions.** An update is left alone when its pull request is open and still good, when someone else pushed to it, or when a person closed it. If the project's own CI fails on an open one, Mendwire [reacts](#when-the-projects-ci-fails).
 5. **Update.** The project's own package manager moves the vulnerable package to a fixed version, and the pull request names the version it chose. A new scan has to confirm that the vulnerability is gone.
 6. **Test.** The project's tests run before and after, so a pull request can tell a broken update from tests that were broken already.
 7. **Ask the agent,** if it is on, and only when an update breaks the tests or cannot be made. If there is still no update, it may prepare a [workaround](#workarounds).
@@ -35,6 +35,24 @@ Mendwire keeps an answer for 30 days, or 7 days for `not sure`. It asks again ea
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. Whoever approves that pull request has confirmed it, and Git keeps the record. The entry ends after six months, and then the question comes back.
 
 **Ask again.** Write what you know in the issue, for example a log, and add the label `triage`. The agent reads it, looks at the code again and answers in a comment. This works in any issue of the tracking repository that names a vulnerability or a package. Mendwire hides common kinds of keys before the agent sees the text, but do not rely on that: leave secrets out of issues.
+
+## When the project's CI fails
+
+A project's CI often checks more than the commands in `test`. In each run, Mendwire reads the result of GitHub Actions on its open pull requests:
+
+1. Jobs that also fail without the update are not its problem, so it leaves them out.
+2. For the others, the agent gets the end of the log and changes the update. The result has to pass the commands in `test`, and then goes into the same pull request.
+3. If that does not help after `agent.attempts`, or the agent is off, the pull request becomes a draft, if GitHub allows drafts there. A comment and the tracking issue say which checks fail.
+
+Mendwire leaves a pull request alone after a person has pushed to it.
+
+## Other tools
+
+Trivy, [Gitleaks](https://gitleaks.io) and [zizmor](https://docs.zizmor.sh) run in containers right after the clone, before any code of the project runs. In March 2026, attackers published a malicious Trivy release and moved the tags of its GitHub Action. So Mendwire names each image by its checksum in [one file](../internal/scanner/Dockerfile), which Dependabot updates in a pull request. The containers get no network, no token and no way to change the project. Only one step has network: it downloads Trivy's list of vulnerabilities, before any project is there.
+
+If Trivy fails, the scan counts as incomplete: no update is made and no issue is closed.
+
+**Secrets stay secret.** Gitleaks hides them in its report, and Mendwire reads only the rule, the file and the line. The agent does not see a file with a secret either: while it works, a short notice takes the place of the file. If Gitleaks is on but fails, the agent does not start. This has two limits. Gitleaks can miss a secret. And when a test fails, its output goes to the agent and into the pull request; there Mendwire hides only common kinds of keys.
 
 ## Workarounds
 
@@ -73,11 +91,14 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update |
+| ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
 | Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
 
 ## Limits
 
-- Mendwire never runs Trivy, it only reads the report. In March 2026 attackers published a malicious Trivy release and moved the tags of its GitHub Action, so pin Trivy to an exact version or digest, and run it without tokens.
+- If you run Trivy yourself for `check --trivy-report`, name it by an exact version or checksum, and run it without tokens.
+- Gitleaks looks at the current files. A secret that was deleted is still in Git's history, and still has to be revoked.
+- Mendwire reads only GitHub Actions, not the results of other CI services.
 - Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked.
 - Some briefings and advisories name no versions that a program can compare. They are listed as notes to check by hand.
 - Base images outside the list in the [README](../README.md#what-it-understands) are not matched by their tag. Checking the built image with `--rootfs` covers the packages in them.
@@ -89,6 +110,7 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | --- | --- |
 | `internal/inventory` | reads projects and container filesystems |
 | `internal/source`, `internal/scan` | ask the sources, and merge the answers |
+| `internal/scanner` | runs Trivy, Gitleaks and zizmor |
 | `internal/version` | compares versions and reads version ranges |
 | `internal/report` | writes tables, JSON, Markdown and SARIF |
 | `internal/triage` | asks about findings, checks the proofs and sets the priorities |
@@ -97,5 +119,6 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | `internal/llm`, `internal/trial` | talk to models of any provider, and test whether they are good enough |
 | `internal/pipeline`, `internal/bundle` | handle many repositories, and save the results |
 | `internal/proposal`, `internal/publish` | find, open and update pull requests |
-| `internal/tracker` | keeps the issues and the weekly summary |
+| `internal/ci` | reads what a project's own CI says |
+| `internal/tracker` | keeps the issues, the deadlines and the weekly summary |
 | `internal/cli` | the commands |

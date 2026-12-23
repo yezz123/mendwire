@@ -27,10 +27,25 @@ var trivyEcosystems = map[string]string{
 }
 
 // Trivy reads a report that Trivy wrote with --format json, so its findings
-// join Mendwire's own. Mendwire never runs Trivy: the report is read as
-// untrusted input.
+// join Mendwire's own. The report is read as untrusted input.
 type Trivy struct {
 	results []trivyResult
+	before  []model.Component
+}
+
+// Without leaves out the files for which skip returns true.
+func (t *Trivy) Without(skip func(path string) bool) *Trivy {
+	return &Trivy{
+		results: slices.DeleteFunc(slices.Clone(t.results), func(result trivyResult) bool { return skip(result.Target) }),
+		before:  t.before,
+	}
+}
+
+// After returns the report for later scans of the same checkout. Trivy wrote it
+// before anything changed, so an entry about one of these components no longer
+// counts once that component is gone.
+func (t *Trivy) After(before []model.Component) *Trivy {
+	return &Trivy{results: t.results, before: before}
 }
 
 type trivyResult struct {
@@ -87,6 +102,9 @@ func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, e
 			}
 			name, installed := trivyName(ecosystem, entry.Name), trivyVersion(kind, entry.InstalledVersion)
 			component, found := trivyComponent(components, kind, ecosystem, name, installed, report.Target)
+			if _, known := trivyComponent(t.before, kind, ecosystem, name, installed, report.Target); known && !found {
+				continue
+			}
 			if !found {
 				component = model.Component{Kind: kind, Ecosystem: ecosystem, Name: name, Version: installed, Path: report.Target}
 				if len(entry.Locations) > 0 && entry.Locations[0].StartLine > 0 {

@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/registry"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -102,6 +103,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
+		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
 	}
@@ -141,7 +143,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	}
 	var failed []string
 	for _, repository := range results.Repositories {
-		if repository.Error != "" || !repository.Scan.Complete() {
+		if repository.Error != "" || !repository.Scan.Complete() || len(repository.Weaknesses.Problems) > 0 {
 			failed = append(failed, repository.Name)
 		}
 	}
@@ -214,7 +216,7 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	if err != nil {
 		return errors.Join(err, issues.Answer(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
 	}
-	if err := issues.Reply(ctx, request, results.Repositories); err != nil {
+	if err := errors.Join(issues.Reply(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD())); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d.\n", issue)
@@ -274,7 +276,7 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	if summary.OnlyInTools > 0 {
 		fmt.Fprintf(a.Stdout, "%d more vulnerabilities get no issue, because only development tools have them.\n", summary.OnlyInTools)
 	}
-	return err
+	return errors.Join(err, issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
 }
 
 // tracker connects to the issues. GitHub gives every workflow a token for its

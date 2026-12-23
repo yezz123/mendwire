@@ -52,6 +52,8 @@ type Result struct {
 	Workaround string `json:"workaround,omitempty"`
 	// Change is the text of a workaround that got no pull request.
 	Change string `json:"change,omitempty"`
+	// ChecksFail says that the project's own CI fails on the pull request.
+	ChecksFail bool `json:"checks_fail,omitempty"`
 }
 
 // Status is the result of publishing one update.
@@ -165,7 +167,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return nil
 	case item.Patch == "" && item.Skipped != "" && existing.Status == proposal.Open:
 		result.Status = StatusUnchanged
-		return nil
+		return p.tell(ctx, name, item, existing, result)
 	case item.Patch == "":
 		result.Status, result.Reason = StatusSkipped, nothingToPropose(item)
 		return nil
@@ -192,6 +194,11 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	commit.Repository, commit.Message = name, commitMessage(item)
+	next.Base = commit.Parent
+	repair := isOpen && item.Checks != nil
+	if repair {
+		next.Repairs = existing.Record.Repairs + 1
+	}
 	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
 		return err
 	}
@@ -201,7 +208,16 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	}
 	if isOpen {
 		result.Status = StatusUpdated
-		return p.GitHub.UpdatePullRequest(ctx, name, existing.PullRequest.Number, title(item), text)
+		if err := p.GitHub.UpdatePullRequest(ctx, name, existing.PullRequest.Number, title(item), text); err != nil {
+			return err
+		}
+		if existing.Record.Drafted { // the checks start again, so this is a new chance
+			p.setDraft(ctx, name, existing.PullRequest, false)
+		}
+		if repair {
+			_, err = p.GitHub.CreateComment(ctx, name, existing.PullRequest.Number, repairedText(item))
+		}
+		return err
 	}
 	request := github.NewPullRequest{
 		Title: title(item), Body: text, Head: branch, Base: base,

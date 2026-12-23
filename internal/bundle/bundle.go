@@ -13,9 +13,11 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -33,6 +35,20 @@ type Bundle struct {
 	Repositories []Repository `json:"repositories"`
 }
 
+// CostUSD is what the agent cost in the whole run.
+func (b Bundle) CostUSD() float64 {
+	sum := 0.0
+	for _, repository := range b.Repositories {
+		sum += max(0, repository.Triage.CostUSD)
+		for _, item := range repository.Fixes {
+			if item.Agent != nil {
+				sum += max(0, item.Agent.CostUSD)
+			}
+		}
+	}
+	return sum
+}
+
 // Repository is the outcome for one project.
 type Repository struct {
 	Name   string `json:"name"`
@@ -42,7 +58,9 @@ type Repository struct {
 	Error  string        `json:"error,omitempty"`
 	Scan   scan.Result   `json:"scan"`
 	Triage triage.Result `json:"triage,omitzero"`
-	Fixes  []Fix         `json:"fixes,omitempty"`
+	// Weaknesses are in the project's own files.
+	Weaknesses scanner.Weaknesses `json:"weaknesses,omitzero"`
+	Fixes      []Fix              `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`
@@ -61,6 +79,18 @@ type Fix struct {
 	// propose.
 	Patch string   `json:"patch,omitempty"`
 	Files []string `json:"files,omitempty"`
+	// Checks is set when the project's own CI has news about the open pull
+	// request.
+	Checks *Checks `json:"checks,omitempty"`
+}
+
+// Checks says what the project's CI found on an open pull request.
+type Checks struct {
+	// Commit is what the CI looked at.
+	Commit string `json:"commit"`
+	// Failed lists the jobs that fail because of the change. Empty means that
+	// the checks pass again.
+	Failed []ci.Check `json:"failed,omitempty"`
 }
 
 // Tests compares the project's tests before and after an update.
@@ -144,6 +174,9 @@ func Read(dir string) (Bundle, error) {
 		for _, item := range repository.Fixes {
 			if len(item.Plan.Findings) == 0 && item.Plan.Workaround {
 				problems = append(problems, errors.New("a workaround names no vulnerability"))
+			}
+			if item.Checks != nil && !commitID.MatchString(item.Checks.Commit) {
+				problems = append(problems, fmt.Errorf("invalid commit %q", item.Checks.Commit))
 			}
 			if item.Patch == "" {
 				continue

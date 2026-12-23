@@ -1,0 +1,90 @@
+package publish
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/ci"
+	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/proposal"
+)
+
+func (s *scenario) news(item bundle.Fix, failed ...ci.Check) bundle.Fix {
+	return bundle.Fix{Plan: item.Plan, Skipped: "open", Checks: &bundle.Checks{Commit: s.server.Pulls[0].Head.SHA, Failed: failed}}
+}
+
+func TestFailingChecksAreToldOnce(t *testing.T) {
+	t.Parallel()
+	for _, noDrafts := range []bool{false, true} {
+		s := newScenario(t)
+		item := s.update("2.0.0")
+		s.want(s.publish(item), StatusCreated, "")
+		s.server.NoDrafts = noDrafts
+		pull := s.server.Pulls[0]
+		before := marker.Strip(pull.Body)
+		failing := ci.Check{Name: "test @octocat", URL: "https://github.com/acme/web/job/1"}
+
+		for range 2 {
+			if got := s.publish(s.news(item, failing)); got.Status != StatusUnchanged || !got.ChecksFail {
+				t.Errorf("result = %+v", got)
+			}
+		}
+		comments := s.server.PullComments[1]
+		if len(comments) != 1 || !strings.Contains(comments[0], "](https://github.com/acme/web/job/1)") || strings.Contains(comments[0], "@octocat") {
+			t.Fatalf("comments = %q", comments)
+		}
+		if pull.Draft == noDrafts || strings.Contains(comments[0], "this is a draft") == noDrafts || marker.Strip(pull.Body) != before {
+			t.Errorf("draft = %v, comment: %s", pull.Draft, comments[0])
+		}
+
+		if got := s.publish(s.news(item)); got.ChecksFail || pull.Draft || len(s.server.PullComments[1]) != 2 {
+			t.Errorf("after the checks pass: %+v, draft = %v, comments = %q", got, pull.Draft, s.server.PullComments[1])
+		}
+	}
+}
+
+func TestOldNewsAboutChecksIsDropped(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	s.publish(item)
+	news := s.news(item, ci.Check{Name: "test"})
+	news.Checks.Commit = strings.Repeat("9", 40)
+	if got := s.publish(news); got.ChecksFail || len(s.server.PullComments) != 0 {
+		t.Errorf("result = %+v, comments = %v", got, s.server.PullComments)
+	}
+}
+
+func TestARepairIsANewVersion(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	first := s.update("2.0.0")
+	s.publish(first)
+	failing := ci.Check{Name: "test", URL: "https://github.com/acme/web/job/1"}
+	s.publish(s.news(first, failing)) // the agent was off
+	pull := s.server.Pulls[0]
+	if !pull.Draft {
+		t.Fatal("not a draft")
+	}
+
+	repaired := s.update("2.0.0")
+	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0","mode":"new"}`+"\n") })
+	repaired.Agent = &bundle.Agent{Summary: "Moved to the new mode."}
+	repaired.Checks = s.news(first, failing).Checks
+	head := pull.Head.SHA
+	s.want(s.publish(repaired), StatusUpdated, "")
+
+	var record proposal.Record
+	if !marker.Read(pull.Body, &record) || record.Repairs != 1 || record.Told != "" || record.Base == "" || record.Head == head || pull.Draft {
+		t.Errorf("record = %+v, draft = %v", record, pull.Draft)
+	}
+	if comments := s.server.PullComments[1]; len(comments) != 2 || !strings.Contains(comments[1], "> Moved to the new mode.") {
+		t.Errorf("comments = %q", comments)
+	}
+	s.want(s.publish(s.update("2.0.1")), StatusUpdated, "") // a newer fix starts to count again
+	record = proposal.Record{}
+	if marker.Read(pull.Body, &record); record.Repairs != 0 {
+		t.Errorf("record = %+v", record)
+	}
+}

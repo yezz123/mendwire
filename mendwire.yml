@@ -10,6 +10,7 @@ fail_on: high
 
 repositories:
   - name: yezz123/authx
+    owner: yezz123 # gets the new issues
     test:
       - uv sync --group test --all-extras
       - uv run bash scripts/test.sh
@@ -18,10 +19,21 @@ repositories:
 # stay private, because the issues show which projects are vulnerable.
 tracker:
   repository: yezz123/mendwire
+  deadlines: # in days
+    exploited: 3 # attackers already use it
+    critical: 7
+    high: 30
 
-# Both need an API key. `mendwire models` lists models for model:, and
-# docs/agent.md explains how to choose one.
+# Other tools, in containers without network.
+scanners:
+  trivy: true    # a second opinion about vulnerable packages
+  gitleaks: true # passwords and keys in the files
+  zizmor: true   # unsafe GitHub Actions workflows
+
+# Both need an API key, saved as a secret of this repository. `mendwire models`
+# lists models for model:, and docs/agent.md explains how to choose one.
 agent:
   enabled: false
 triage:
-  mode: "off" # then watch, suggest, lead
+  mode: watch # the answers are only in the run's summary; then suggest, lead
+  model: claude-sonnet-5-6

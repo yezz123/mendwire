@@ -15,7 +15,6 @@ import (
 // Summary writes an overview of a run in Markdown.
 func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
-	cost := 0.0
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
 		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
 	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
@@ -33,16 +32,12 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 			if item.Patch != "" {
 				ready++
 			}
-			if item.Agent != nil {
-				cost += item.Agent.CostUSD
-			}
 		}
-		cost += repository.Triage.CostUSD
 		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow],
 			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
 	}
-	if cost > 0 {
+	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
 	}
 	for _, repository := range results.Repositories {
@@ -65,15 +60,22 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		return
 	}
 	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems) == 0 {
+	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems)+
+		len(repository.Weaknesses.Found)+len(repository.Weaknesses.Problems) == 0 {
 		return
 	}
 	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))
 	for _, problem := range repository.Scan.Problems {
 		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
 	}
+	for _, problem := range repository.Weaknesses.Problems {
+		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
+	}
 	for _, gap := range repository.Scan.Gaps {
 		fmt.Fprintf(out, "- **Not added:** %s\n", report.Escape(gap))
+	}
+	if len(repository.Weaknesses.Found) > 0 {
+		fmt.Fprintf(out, "In the project's own files:\n\n%s\n", report.Weaknesses(repository.Name, repository.Commit, repository.Weaknesses.Found))
 	}
 	writeTriage(out, repository)
 	if len(repository.Fixes) > 0 {

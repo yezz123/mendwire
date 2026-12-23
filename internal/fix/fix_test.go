@@ -40,7 +40,7 @@ func (f fakeImages) Digest(_ context.Context, image, tag string) (string, bool, 
 // vulnerable reports every named component below a version.
 func vulnerable(fixes map[string]string) func(context.Context, string) (scan.Result, error) {
 	return func(_ context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, nil)
+		found, err := inventory.Project(dir, inventory.Options{})
 		result := scan.Result{Files: found.Files, Problems: found.Problems}
 		for _, component := range found.Components {
 			if fixed := fixes[component.Name]; fixed != "" && !component.Floating && version.Compare(component.Version, fixed) < 0 {

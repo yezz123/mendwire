@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,6 +110,9 @@ func (r *Repo) Changed(ctx context.Context) ([]string, error) {
 	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
 }
 
+// diffArguments make a patch complete and the same on every machine.
+var diffArguments = []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
+
 // WritePatch saves every change as a patch. It goes through a file because
 // command output is limited in size, and a cut patch would be a wrong patch.
 func (r *Repo) WritePatch(ctx context.Context, path string) error {
@@ -119,7 +123,32 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
 		return err
 	}
-	_, err = r.git(ctx, "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--output="+absolute, "HEAD")
+	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, "HEAD"})...)
+	return err
+}
+
+// SavePatch writes what a commit at the tip of another branch changes. It fails
+// when the branch is at another commit.
+func (r *Repo) SavePatch(ctx context.Context, branch, commit, token, path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	output, err := r.runner.Run(ctx, execx.Command{
+		Dir: r.Dir, Name: "git", Args: []string{"fetch", "--quiet", "--depth", "2", "--no-tags", "origin", "refs/heads/" + branch},
+		Env: environment(token), Timeout: networkTimeout,
+	})
+	if err != nil {
+		return fmt.Errorf("fetch %s: %w%s", branch, err, detail(output))
+	}
+	tip, err := r.git(ctx, "rev-parse", "FETCH_HEAD")
+	if err != nil {
+		return err
+	}
+	if tip = strings.TrimSpace(tip); tip != commit {
+		return fmt.Errorf("%s is at %s, not at %s", branch, tip, commit)
+	}
+	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, commit + "^", commit})...)
 	return err
 }
 

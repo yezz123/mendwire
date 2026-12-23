@@ -34,18 +34,28 @@ private_packages: ["@acme/internal-*"]
 
 exclude_paths: ["examples/**"]
 
+# uv dependency groups that you deploy. All others count as development, like
+# devDependencies in npm, pnpm and Bun.
+production_groups: [worker]
+
 ignore:
   - id: CVE-2026-12345
     package: lodash     # optional
     repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
+  - id: zizmor/artipacked # a rule of Gitleaks or zizmor
+    path: .github/workflows/docs.yml # optional, only for such rules
+    reason: This workflow has no secrets.
 
 repositories:
   - name: acme/web
     branch: main        # default: the repository's default branch
     test: [npm ci, npm test]
+    owner: sam          # GitHub user who gets the new issues
+    notes: notes/web.md # facts for the agent; see "Notes about a project"
     exclude_paths: []
+    production_groups: []
 
 limits:
   pull_requests: 5      # open or new, per repository
@@ -78,6 +88,15 @@ tracker:
   repository: ""        # for example acme/security; empty turns tracking off
   allow_public: false   # public issues would show which projects are vulnerable
   new_issues: 20        # per run, most urgent first
+  deadlines:            # in days; 0 means none
+    exploited: 3        # attackers already use it
+    critical: 7
+    high: 30
+
+scanners:               # other tools for `mendwire run`; they need Docker
+  trivy: false          # a second opinion about vulnerable packages
+  gitleaks: false       # passwords and keys in the files
+  zizmor: false         # unsafe GitHub Actions workflows
 ```
 
 A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
@@ -93,6 +112,37 @@ A finding counts against a check when its severity is at or above `fail_on`, whe
 
 An answer never hides a vulnerability. Even with `lead`, one that is "not affected" still gets its update, only later. To accept it, add it to `ignore` in a pull request. The tracking issue has the text to copy.
 
+## Notes about a project
+
+The agent only sees the code. Write down what the code does not say, for example who can reach the service:
+
+```markdown
+- The admin pages are only reachable inside our VPN.
+- Users can upload images, but no other files.
+```
+
+Save this next to `mendwire.yml` and name the file in `notes`. It can have up to 4,000 bytes. Keep it out of the project itself, where a stranger could propose a change to it, and leave out passwords. When you change the file, the agent answers again. Notes do not prove anything alone: the agent still has to show proof in the code.
+
+The agent also sees the reasons in `ignore` for other vulnerabilities of the same package.
+
+## Owners and deadlines
+
+A new issue is assigned to the `owner` of each project in it. The owner needs access to `tracker.repository`; otherwise the issue stays without one. If a person changes the assignment, it stays that way.
+
+The deadline counts from the day Mendwire first saw the vulnerability in the project. If the priority goes up later, it counts from that day, but the date never moves back. Late issues come first in the weekly summary.
+
+## Other tools
+
+With `scanners`, each timed run also starts these tools, each in its own container:
+
+| Tool | Finds | Its results |
+| --- | --- | --- |
+| [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
+| [Gitleaks](https://gitleaks.io) | passwords and keys in the current files, not in old commits | one issue for each project |
+| [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
+
+Issues open from the rating in `fail_on`. If a tool cannot run, the run fails and says so, and no issue is closed because of it. `ignore` accepts a single rule, and `path` limits that to some files. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
+
 ## Environment variables
 
 | Variable | Used by | For |
@@ -100,7 +150,7 @@ An answer never hides a vulnerability. Even with `lead`, one that is "not affect
 | `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit for public advisories; needs no permissions |
 | the same | `publish`, `digest` | the issues in `tracker.repository`; needs **Issues** write |
 | the same | `triage --issue` | reading the issue; needs **Issues** read |
-| `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories and reading their pull requests |
+| `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and what CI says about them |
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
 | `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic; on your own computer, `triage` can also use the login of the `claude` command |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |

@@ -143,3 +143,40 @@ func TestTokenStaysOutOfArgumentsAndErrors(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+func TestSavePatch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	repo := clone(t, source)
+	git := func(args ...string) string {
+		t.Helper()
+		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+		command.Dir = source
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	git("switch", "--quiet", "--create", "mendwire/npm/ui")
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "--quiet", "-am", "update")
+	tip := git("rev-parse", "HEAD")
+
+	path := filepath.Join(t.TempDir(), "p.patch")
+	if err := repo.SavePatch(ctx, "mendwire/npm/ui", tip, "", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Apply(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(repo.Dir, "a.txt")); string(data) != "two\n" {
+		t.Errorf("a.txt = %q", data)
+	}
+	if err := repo.SavePatch(ctx, "mendwire/npm/ui", strings.Repeat("0", 40), "", path); err == nil {
+		t.Error("a branch at another commit was accepted")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -28,6 +29,8 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -49,7 +52,9 @@ type Pipeline struct {
 	GitHub *github.Client
 	// Memory may be nil.
 	Memory *Memory
-	Log    *slog.Logger
+	// Scanner runs other tools. It may be nil.
+	Scanner *scanner.Scanner
+	Log     *slog.Logger
 }
 
 // Run checks every configured repository and writes a bundle to dir. One
@@ -65,6 +70,8 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 			p.Log.Warn("could not delete the checkouts", "error", err)
 		}
 	}()
+
+	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
 	var group errgroup.Group
 	group.SetLimit(p.Config.Limits.Parallel)
@@ -102,13 +109,18 @@ func removeAll(dir string) error {
 }
 
 func (p *Pipeline) repository(ctx context.Context, repository config.Repository, checkout, bundleDir string) (bundle.Repository, error) {
-	check := p.checker(repository)
-	repo, outcome, err := p.checkout(ctx, repository, checkout, check)
+	repo, outcome, check, err := p.checkout(ctx, repository, checkout)
 	if err != nil {
 		return outcome, err
 	}
-	if p.Triager != nil && outcome.Scan.Complete() {
-		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings})
+	weaknesses, closed, waits := p.weaknesses(ctx, repository, checkout)
+	outcome.Weaknesses = weaknesses
+	if p.Triager != nil && waits != nil {
+		outcome.Triage.Problems = append(outcome.Triage.Problems, waits.Error())
+	} else if p.Triager != nil && outcome.Scan.Complete() {
+		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
+			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed,
+		})
 		if err != nil { // the findings are still good without answers
 			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
 		}
@@ -126,7 +138,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	plans := fix.Plans(triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true))
 	worker := &worker{
-		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir,
+		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
 		fixer: &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
 	}
 	ready := 0
@@ -137,12 +149,16 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 			outcome.Postponed = len(plans) - i
 			break
 		}
-		skipped, occupied := worker.decided(ctx, plan)
-		if skipped != "" {
-			outcome.Fixes = append(outcome.Fixes, bundle.Fix{Plan: plan, Skipped: skipped})
-			if occupied {
+		decided := worker.decided(ctx, plan)
+		if decided.reason != "" {
+			if decided.occupied {
 				ready++
 			}
+			result, err := worker.followUp(ctx, plan, decided)
+			if err != nil {
+				return outcome, err
+			}
+			outcome.Fixes = append(outcome.Fixes, result)
 			continue
 		}
 		prepared, err := worker.prepare(ctx, plan)
@@ -157,7 +173,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		}
 		outcome.Fixes = append(outcome.Fixes, prepared)
 	}
-	if !p.Config.Triage.Mode.Leads() || !p.agentReady() {
+	if !p.Config.Triage.Mode.Leads() || !worker.agentReady() {
 		return outcome, nil
 	}
 	made, err := worker.workarounds(ctx, outcome, p.Config.Limits.PullRequests-ready)
@@ -167,7 +183,24 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 
 // agentReady reports whether the agent may change code. The command refuses to
 // start when the agent is turned on but cannot run.
-func (p *Pipeline) agentReady() bool { return p.Agent != nil && p.Agent.Ready() == nil }
+func (w *worker) agentReady() bool {
+	return !w.agentWaits && w.pipeline.Agent != nil && w.pipeline.Agent.Ready() == nil
+}
+
+// weaknesses looks for secrets and unsafe workflows. It also returns the files
+// that hold a secret, which the agent must not see, even when the configuration
+// leaves them out. A person can accept one, and that opens the file. If nobody
+// could look for secrets, waits says why the agent must not start.
+func (p *Pipeline) weaknesses(ctx context.Context, repository config.Repository, dir string) (found scanner.Weaknesses, closed []string, waits error) {
+	found = p.Scanner.Weaknesses(ctx, dir)
+	found.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
+	closed = found.Secrets()
+	found.Exclude(p.Config.Reading(repository).Exclude)
+	if p.Config.Scanners.Gitleaks && !slices.Contains(found.Checked, scanner.Gitleaks) {
+		waits = errors.New("the agent did not start, because nothing could check for secrets that it must not see")
+	}
+	return found, closed, waits
+}
 
 // Look checks some repositories and asks the agent about the findings that a
 // person's report covers. It changes nothing.
@@ -177,13 +210,20 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 		return nil, err
 	}
 	defer os.RemoveAll(work)
+	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
 		dir := filepath.Join(work, strconv.Itoa(i))
-		_, outcome, err := p.checkout(ctx, repository, dir, p.checker(repository))
+		_, outcome, _, err := p.checkout(ctx, repository, dir)
+		var closed []string
+		if err == nil {
+			_, closed, err = p.weaknesses(ctx, repository, dir)
+		}
 		if err == nil {
 			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
-			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: dir, Findings: covered, Report: text})
+			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
+				Repository: repository.Name, Dir: dir, Findings: covered, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed, Report: text,
+			})
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -198,13 +238,17 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 
 type checker func(ctx context.Context, dir string) (scan.Result, error)
 
-// checker returns how to scan a repository, with the settings that apply to it.
-func (p *Pipeline) checker(repository config.Repository) checker {
+// checker returns how to scan a repository, with the settings that apply to it
+// and what Trivy reported about it.
+func (p *Pipeline) checker(repository config.Repository, trivy *source.Trivy) checker {
 	engine := *p.Engine
+	if trivy != nil {
+		engine.Reports = append(slices.Clone(engine.Reports), trivy)
+	}
 	engine.Ignore = p.Config.IgnoredIn(repository.Name)
-	excluded := slices.Concat(p.Config.ExcludePaths, repository.ExcludePaths)
+	reading := p.Config.Reading(repository)
 	return func(ctx context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, excluded)
+		found, err := inventory.Project(dir, reading)
 		if err != nil {
 			return scan.Result{}, err
 		}
@@ -212,21 +256,31 @@ func (p *Pipeline) checker(repository config.Repository) checker {
 	}
 }
 
-// checkout clones a repository and scans it.
-func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string, check checker) (*gitx.Repo, bundle.Repository, error) {
+// checkout clones a repository and scans it. None of the project's own code has
+// run then. It also returns how to scan the checkout again after a change.
+func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string) (*gitx.Repo, bundle.Repository, checker, error) {
 	outcome := bundle.Repository{Name: repository.Name}
 	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
 	if err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
 	if outcome.Commit, err = repo.Head(ctx); err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
 	if outcome.Branch, err = repo.Branch(ctx); err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
-	outcome.Scan, err = check(ctx, dir)
-	return repo, outcome, err
+	trivy, trivyErr := p.Scanner.Vulnerabilities(ctx, dir, p.Config.Reading(repository).Exclude)
+	if outcome.Scan, err = p.checker(repository, trivy)(ctx, dir); err != nil {
+		return nil, outcome, nil, err
+	}
+	if trivyErr != nil { // without its answer, finding nothing would mean little
+		outcome.Scan.Problems = append(outcome.Scan.Problems, trivyErr.Error())
+	}
+	if trivy != nil {
+		trivy = trivy.After(outcome.Scan.Found)
+	}
+	return repo, outcome, p.checker(repository, trivy), nil
 }
 
 // worker prepares updates in one checkout, one after the other.
@@ -237,17 +291,26 @@ type worker struct {
 	fixer      *fix.Fixer
 	before     scan.Result
 	bundleDir  string
+	closed     []string // files that the agent must not see
+	agentWaits bool     // because nobody knows which files these are
 
 	baseline  *testRun
 	agentRuns int
 }
 
-// decided reports why an update needs no work, and whether it takes one of the
-// places for open pull requests.
-func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occupied bool) {
+// decision says why an update needs no new pull request.
+type decision struct {
+	reason   string // empty when there is work to do
+	occupied bool   // it takes one of the places for open pull requests
+	// open is the pull request, when only Mendwire has worked on it.
+	open *proposal.Proposal
+}
+
+// decided looks at what already happened to an update.
+func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 	client := w.pipeline.GitHub
 	if client == nil {
-		return "", false
+		return decision{}
 	}
 	existing, err := proposal.Find(ctx, client, w.repository.Name, plan)
 	current := false
@@ -257,19 +320,19 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occ
 	if err != nil {
 		// The publisher looks again with its own token, so this only costs time.
 		w.pipeline.Log.Warn("could not read pull requests; preparing the update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
-		return "", false
+		return decision{}
 	}
 	switch {
 	case existing.Status == proposal.Edited:
-		return "someone else has worked on the pull request", true
+		return decision{reason: "someone else has worked on the pull request", occupied: true}
 	case existing.Status == proposal.Declined:
-		return "a pull request for this version was closed", false
+		return decision{reason: "a pull request for this version was closed"}
 	case existing.Status == proposal.Merged:
-		return "the workaround is in the project already", false
+		return decision{reason: "the workaround is in the project already"}
 	case current:
-		return "a pull request is open", true
+		return decision{reason: "a pull request is open", occupied: true, open: &existing}
 	}
-	return "", false
+	return decision{}
 }
 
 type testRun struct {
@@ -356,7 +419,7 @@ func (w *worker) patchName(plan fix.Plan) string {
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {
 	limits := w.pipeline.Config
-	if !w.pipeline.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
+	if !w.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
 		return false
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
@@ -407,7 +470,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 		previous = string(data)
 	}
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
-		Dir: w.repo.Dir, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
+		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
 	})
 	record.CostUSD += answer.CostUSD
 	if err != nil {
@@ -480,6 +543,7 @@ func (w *worker) test(ctx context.Context) testRun {
 		})
 		if err != nil {
 			const maxOutput = 8000
+			output = triage.Redact(output) // before cutting, which could split a key
 			output = strings.ToValidUTF8(output[max(0, len(output)-maxOutput):], "")
 			return testRun{bundle.TestsFailed, fmt.Sprintf("$ %s\n%s\n%v", line, strings.TrimSpace(output), err)}
 		}
