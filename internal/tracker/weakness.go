@@ -207,14 +207,11 @@ func (r weaknessRecord) write() (string, error) {
 	}
 }
 
-// maxTable leaves room in the issue for the other text and for the record.
-const maxTable = 40_000
-
 // table lists the problems, the most severe ones first, as long as they fit.
 func (r weaknessRecord) table() string {
 	shown := r.Found
 	table := report.Weaknesses(r.Project.Repository, r.Commit, shown)
-	for len(table) > maxTable {
+	for len(table) > maxList {
 		shown = shown[:len(shown)/2]
 		table = report.Weaknesses(r.Project.Repository, r.Commit, shown)
 	}
@@ -264,11 +261,11 @@ func weaknessDigest(known []weaknessIssue, now time.Time) string {
 	slices.SortStableFunc(open, func(a, b weaknessIssue) int {
 		return cmp.Or(cmp.Compare(b.state.Project.late(now), a.state.Project.late(now)), cmp.Compare(b.state.Project.Priority, a.state.Project.Priority))
 	})
-	var out strings.Builder
-	out.WriteString("\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n")
+	var rows []string
 	for _, item := range open {
 		project := item.state.Project
-		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), max(item.state.Count, len(item.state.Found)), deadline(project.Due, project.late(now)))
+		rows = append(rows, fmt.Sprintf("| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), max(item.state.Count, len(item.state.Found)), deadline(project.Due, project.late(now))))
 	}
-	return out.String()
+	table, left := fit(rows, maxList/3) // the vulnerabilities are above it
+	return "\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n" + table + others(left)
 }

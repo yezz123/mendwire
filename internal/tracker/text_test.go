@@ -7,6 +7,8 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -103,6 +105,38 @@ func TestTooManyPlacesAreAClearError(t *testing.T) {
 	}
 	if got != (Summary{Created: 1, OnlyInTools: 1}) || len(server.Issues) != 1 {
 		t.Errorf("the other vulnerabilities: %+v", got)
+	}
+}
+
+func TestADigestOfManyProjectsFits(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	for i := range 2 * digestLimit {
+		known := record{ID: fmt.Sprintf("CVE-2026-%04d", i)}
+		for j := range 90 {
+			name := fmt.Sprintf("acme/%s-%03d", strings.Repeat("a-long-name", 5), j)
+			known.Places = append(known.Places, place{Repository: name, FirstSeen: at.now, Fixed: "1.0.1", Priority: model.SeverityHigh, PullRequest: "https://github.com/" + name + "/pull/7"})
+		}
+		keep(t, server, "open", known)
+	}
+	for i := range 400 {
+		known := weaknessRecord{Tool: "zizmor", Project: place{Repository: fmt.Sprintf("acme/project-%03d", i)}}
+		text, err := marker.Append("", known)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.Issues = append(server.Issues, &githubtest.Issue{Number: 100 + i, Title: known.title(), Body: text, State: "open", Names: []string{weaknessLabel}})
+	}
+	title, text, err := tracker.Digest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tracker.Post(t.Context(), title, text); err != nil {
+		t.Errorf("%d bytes: %v", len(text), err)
+	}
+	requireText(t, text, "-009](https://github.com/acme/", ", and 80 more |\n", " more in the open issues.\n")
+	if strings.Contains(text, "-010](") || strings.Count(text, " more in the open issues.\n") != 2 {
+		t.Errorf("digest:\n%s", text)
 	}
 }
 

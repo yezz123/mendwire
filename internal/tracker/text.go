@@ -18,8 +18,12 @@ func issueTitle(state record) string {
 	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority)
 }
 
-// maxIssue is a little below the longest text that GitHub accepts.
-const maxIssue = 65_000
+const (
+	// maxIssue is a little below the longest text that GitHub accepts.
+	maxIssue = 65_000
+	// maxList is for the longest list in it, and leaves room for the rest.
+	maxList = 40_000
+)
 
 // render writes the text of an issue. Each step leaves out more, until GitHub
 // accepts the length.
@@ -63,6 +67,27 @@ func (r *record) dropPast() {
 		r.Places = []place{most}
 	}
 	r.Answers = slices.DeleteFunc(r.Answers, func(a answer) bool { return !r.counts(a) })
+}
+
+// fit joins the first texts that stay below a size, and counts the others.
+func fit(texts []string, size int) (joined string, left int) {
+	count := 0
+	for count < len(texts) && len(texts[count]) <= size {
+		size -= len(texts[count])
+		count++
+	}
+	return strings.Join(texts[:count], ""), len(texts) - count
+}
+
+// maxNames is how many projects one line names.
+const maxNames = 10
+
+// some joins the first names, and counts the others.
+func some(names []string) string {
+	if more := len(names) - maxNames; more > 0 {
+		names = append(names[:maxNames:maxNames], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(names, ", ")
 }
 
 // write puts everything into one text, with the record at the end.

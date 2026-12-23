@@ -197,16 +197,22 @@ func (t *Tracker) openDigest(open []openItem, now time.Time) string {
 	if open[0].late > 0 {
 		heading = "Open, late ones first"
 	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "\n### %s\n\n| Vulnerability | Priority | Due | Published | Projects |\n| --- | --- | --- | --- | --- |\n", heading)
+	var rows []string
 	for _, item := range open[:min(len(open), digestLimit)] {
-		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n",
-			report.Link(item.issue.Title, item.issue.URL), item.priority(), deadline(item.due(), item.late), item.published(now), t.projects(item.places))
+		rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s | %s |\n",
+			report.Link(item.issue.Title, item.issue.URL), item.priority(), deadline(item.due(), item.late), item.published(now), t.projects(item.places)))
 	}
-	if more := len(open) - digestLimit; more > 0 {
-		fmt.Fprintf(&out, "\nand %d more in the open issues.\n", more)
+	table, left := fit(rows, maxList)
+	return fmt.Sprintf("\n### %s\n\n| Vulnerability | Priority | Due | Published | Projects |\n| --- | --- | --- | --- | --- |\n", heading) +
+		table + others(len(open)-len(rows)+left)
+}
+
+// others points to the issues that a table has no room for.
+func others(count int) string {
+	if count == 0 {
+		return ""
 	}
-	return out.String()
+	return fmt.Sprintf("\nand %d more in the open issues.\n", count)
 }
 
 func (i openItem) priority() string {
@@ -254,7 +260,7 @@ func (t *Tracker) projects(places []place) string {
 			names = append(names, name)
 		}
 	}
-	return strings.Join(names, ", ")
+	return some(names)
 }
 
 // deadline says when something is due, or how late it is.
