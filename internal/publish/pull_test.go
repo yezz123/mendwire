@@ -73,7 +73,7 @@ func TestLineEndsStayAsGitStoresThem(t *testing.T) {
 	item := s.update("2.0.0")
 	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0"}`+"\r\n") })
 	s.want(s.publish(item), StatusCreated, "")
-	if text := s.server.Commits[s.server.Pulls[0].Head.SHA].Files["package.json"]; string(text) != `{"next":"2.0.0"}`+"\n" {
+	if text := s.server.Commits[s.server.Pulls[0].Head.SHA].Files["package.json"]; text != `{"next":"2.0.0"}`+"\n" {
 		t.Errorf("package.json = %q", text)
 	}
 }

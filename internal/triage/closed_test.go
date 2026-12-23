@@ -70,7 +70,7 @@ func TestALargeClosedFileIsNotSearched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer project.Close()
+	t.Cleanup(func() { _ = project.Close() })
 	if err := project.absent("StaticFiles"); err != nil {
 		t.Error(err)
 	}
