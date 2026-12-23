@@ -15,12 +15,90 @@ var (
 	yarnResolution = regexp.MustCompile(`^  resolution:\s+"(.+)@(npm|workspace):([^"]+)"\s*$`)
 )
 
-// yarnEntry is one block of yarn.lock.
+// yarnLock returns a parser that takes the scopes from the package.json files
+// of the project.
+func yarnLock(files packageFiles) parser {
+	return func(file string, data []byte) ([]model.Component, error) {
+		blocks, err := yarnBlocks(string(data))
+		if err != nil {
+			return nil, err
+		}
+		entries := make([]yarnEntry, len(blocks))
+		for i, block := range blocks {
+			entries[i] = block.read(file)
+		}
+		var scopes map[int]model.Scope
+		if members, ok := yarnMembers(path.Dir(file), entries, files); ok {
+			scopes = yarnScopes(entries, members)
+		}
+		var components []model.Component
+		for i, entry := range entries {
+			if entry.component != nil {
+				entry.component.Scope = scopes[i]
+				components = append(components, *entry.component)
+			}
+		}
+		return components, nil
+	}
+}
+
+// yarnBlock is an entry of yarn.lock as it is written: the requests in its key,
+// and the indented lines below.
+type yarnBlock struct {
+	specifiers []string
+	lines      []yarnLine
+}
+
+type yarnLine struct {
+	number int
+	text   string
+}
+
+// yarnBlocks reads both the classic format and the YAML of later versions,
+// which share the same shape line by line. A line outside an entry that is
+// not understood is an error: reading on would attach the fields that follow
+// to the wrong entry, and a package would be missing without a word.
+func yarnBlocks(text string) ([]yarnBlock, error) {
+	var blocks []yarnBlock
+	lines := strings.Split(text, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if line[0] == ' ' {
+			if last := len(blocks) - 1; last >= 0 {
+				blocks[last].lines = append(blocks[last].lines, yarnLine{i + 1, line})
+			}
+			continue
+		}
+		key, found := strings.CutSuffix(strings.TrimRight(line, " \t"), ":")
+		if explicit, ok := strings.CutPrefix(line, "? "); ok {
+			// YAML asks for this form when a key is longer than 1024
+			// characters. A line with only ":" has to follow.
+			if i++; i == len(lines) {
+				return nil, errors.New("not a yarn.lock we understand: it ends after a key that starts with \"?\"")
+			}
+			if strings.TrimRight(strings.TrimSuffix(lines[i], "\r"), " \t") != ":" {
+				return nil, fmt.Errorf("line %d: not a yarn.lock line we understand: a key that starts with \"?\" needs a line with only \":\" after it", i+1)
+			}
+			key, found = strings.TrimRight(explicit, " \t"), true
+		}
+		specifiers, ok := yarnSpecifiers(key)
+		if !found || !ok {
+			return nil, fmt.Errorf("line %d: not a yarn.lock line we understand", i+1)
+		}
+		blocks = append(blocks, yarnBlock{specifiers: specifiers})
+	}
+	return blocks, nil
+}
+
+// yarnEntry is what a block of yarn.lock says.
 type yarnEntry struct {
 	// specifiers are the "name@range" requests that the entry answers.
 	specifiers []string
-	// component is the index of the entry's component, or -1 without one.
-	component int
+	// component is the package, or nil when the entry names no release.
+	component *model.Component
 	// workspace is the directory of a workspace member, which only later
 	// versions of Yarn list.
 	workspace string
@@ -33,112 +111,51 @@ type yarnEntry struct {
 	peers []string
 }
 
-// yarnLock returns a parser that takes the scopes from the package.json files
-// of the project.
-func yarnLock(files packageFiles) parser {
-	return func(file string, data []byte) ([]model.Component, error) {
-		components, entries, err := readYarnLock(file, data)
-		if err != nil {
-			return nil, err
+// read returns what the fields of the block say.
+func (b yarnBlock) read(file string) yarnEntry {
+	entry := yarnEntry{specifiers: b.specifiers}
+	name := yarnPackageName(b.specifiers[0])
+	field := "" // the one that the deeper lines belong to
+	for _, line := range b.lines {
+		switch {
+		case strings.HasPrefix(line.text, "     "): // deeper than a dependency
+			continue
+		case strings.HasPrefix(line.text, "   "):
+			entry.addDependency(field, line.text)
+			continue
 		}
-		if members, ok := yarnMembers(path.Dir(file), entries, files); ok {
-			scopes := yarnScopes(entries, members)
-			for i, entry := range entries {
-				if entry.component >= 0 {
-					components[entry.component].Scope = scopes[i]
-				}
+		field = strings.TrimSuffix(strings.TrimSpace(line.text), ":")
+		if match := yarnVersion.FindStringSubmatch(line.text); match != nil && entry.component == nil {
+			if component, ok := pkg(model.EcosystemNPM, name, match[1], file, line.number); ok {
+				entry.component = &component
 			}
 		}
-		return components, nil
+		match := yarnResolution.FindStringSubmatch(line.text)
+		switch {
+		case match == nil:
+		case match[2] == "workspace": // a member can answer the request for a release
+			entry.workspace, entry.component = match[3], nil
+		case entry.component != nil:
+			entry.component.Name = match[1] // resolves aliases
+		}
 	}
+	return entry
 }
 
-// readYarnLock reads both the classic format and the YAML of later versions,
-// which share the same shape line by line. A line outside an entry that is
-// not understood is an error: reading on would attach the fields that follow
-// to the wrong entry, and a package would be missing without a word.
-func readYarnLock(file string, data []byte) ([]model.Component, []yarnEntry, error) {
-	var components []model.Component
-	var entries []yarnEntry
-	var name string
-	block := "" // the field whose indented lines are being read
-	// explicit is the key of a `? key` line, which YAML asks for when a key
-	// is longer than 1024 characters. A line with only ":" has to follow.
-	explicit, waiting := "", false
-	for number, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		header := ""
-		switch {
-		case waiting:
-			if strings.TrimRight(line, " \t") != ":" {
-				return nil, nil, fmt.Errorf("line %d: not a yarn.lock line we understand: a key that starts with \"?\" needs a line with only \":\" after it", number+1)
-			}
-			header, waiting = explicit, false
-		case line == "" || line[0] == '#':
-			continue
-		case line[0] == ' ':
-		case strings.HasPrefix(line, "? "):
-			explicit, waiting = strings.TrimRight(line[2:], " \t"), true
-			continue
-		default:
-			key, found := strings.CutSuffix(strings.TrimRight(line, " \t"), ":")
-			if !found {
-				return nil, nil, fmt.Errorf("line %d: not a yarn.lock line we understand", number+1)
-			}
-			header = key
-		}
-		switch {
-		case header != "":
-			specifiers, ok := yarnSpecifiers(header)
-			if !ok {
-				return nil, nil, fmt.Errorf("line %d: not a yarn.lock line we understand", number+1)
-			}
-			name = yarnPackageName(header)
-			entries = append(entries, yarnEntry{specifiers: specifiers, component: -1})
-			block = ""
-		case line[0] != ' ': // a ":" without a key, or a "?" without one
-			return nil, nil, fmt.Errorf("line %d: not a yarn.lock line we understand", number+1)
-		case len(entries) == 0:
-		case !strings.HasPrefix(line, "   "): // a field of the entry
-			entry := &entries[len(entries)-1]
-			block = strings.TrimSuffix(strings.TrimSpace(line), ":")
-			if match := yarnVersion.FindStringSubmatch(line); match != nil && entry.component < 0 {
-				if component, ok := pkg(model.EcosystemNPM, name, match[1], file, number+1); ok {
-					entry.component = len(components)
-					components = append(components, component)
-				}
-			} else if match := yarnResolution.FindStringSubmatch(line); match != nil {
-				if match[2] == "workspace" {
-					entry.workspace = match[3]
-					if entry.component >= 0 { // a request for a release that a member answers
-						components, entry.component = components[:entry.component], -1
-					}
-				} else if entry.component >= 0 {
-					components[entry.component].Name = match[1] // resolves aliases
-				}
-			}
-		case strings.HasPrefix(line, "     "): // deeper than a dependency
-		case block == "dependencies" || block == "optionalDependencies" || block == "peerDependencies":
-			// Lines are `name "^1.0.0"` in the classic format and
-			// `name: "npm:^1.0.0"` later.
-			dependency, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-			dependency = strings.Trim(strings.TrimSuffix(dependency, ":"), `"`)
-			request := dependency + "@" + strings.Trim(value, `" `)
-			entry := &entries[len(entries)-1]
-			switch block {
-			case "dependencies":
-				entry.dependencies = append(entry.dependencies, request)
-			case "optionalDependencies":
-				entry.optional = append(entry.optional, request)
-			default:
-				entry.peers = append(entry.peers, dependency)
-			}
-		}
+// addDependency reads a line below a field. It is `name "^1.0.0"` in the
+// classic format and `name: "npm:^1.0.0"` later.
+func (e *yarnEntry) addDependency(field, line string) {
+	name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+	name = strings.Trim(strings.TrimSuffix(name, ":"), `"`)
+	request := name + "@" + strings.Trim(value, `" `)
+	switch field {
+	case "dependencies":
+		e.dependencies = append(e.dependencies, request)
+	case "optionalDependencies":
+		e.optional = append(e.optional, request)
+	case "peerDependencies":
+		e.peers = append(e.peers, name)
 	}
-	if waiting {
-		return nil, nil, errors.New("not a yarn.lock we understand: it ends after a key that starts with \"?\"")
-	}
-	return components, entries, nil
 }
 
 // yarnSpecifiers splits the key of an entry, such as
@@ -160,15 +177,13 @@ func yarnSpecifiers(key string) ([]string, bool) {
 	return specifiers, true
 }
 
-// yarnPackageName reads the package from the key of an entry.
-func yarnPackageName(header string) string {
-	first, _, _ := strings.Cut(header, ",")
-	first = strings.Trim(first, `" `)
-	name, specifier, found := cutSpecifier(first)
-	if !found || strings.HasPrefix(specifier, "workspace:") {
+// yarnPackageName returns the package that a request asks for.
+func yarnPackageName(specifier string) string {
+	name, value, found := cutSpecifier(specifier)
+	if !found || strings.HasPrefix(value, "workspace:") {
 		return ""
 	}
-	if alias, ok := strings.CutPrefix(specifier, "npm:"); ok {
+	if alias, ok := strings.CutPrefix(value, "npm:"); ok {
 		if target, _, found := strings.CutLast(alias, "@"); found && target != "" {
 			return target
 		}
