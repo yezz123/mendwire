@@ -180,19 +180,23 @@ func TestAgentFailures(t *testing.T) {
 	t.Parallel()
 	exit := errors.New("claude: exit status 1")
 	for name, tt := range map[string]struct {
-		runner fakeRunner
-		want   string
+		runner      fakeRunner
+		want        string
+		unavailable bool // the model did no work
 	}{
-		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "did not finish: Reached maximum budget ($2)"},
-		"no reason":         {fakeRunner{output: `{"subtype":"error_during_execution"}`}, "did not finish: error_during_execution"},
-		"a wrong key":       {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Invalid API key ` + token + `"}`, err: exit}, "stopped early: Invalid API key [removed]"},
-		"another object":    {fakeRunner{output: `{"plugin":"x"}`}, "did not finish: its answer could not be read"},
-		"an old version":    {fakeRunner{messages: "Update it.\nerror: unknown option '--restricted'\n", err: exit}, "exit status 1: error: unknown option '--restricted'"},
-		"a key in messages": {fakeRunner{messages: "wrong key " + token, err: exit}, "exit status 1: wrong key [removed]"},
-		"exit code":         {fakeRunner{output: `{"subtype":"success","result":"Done."}`, err: exit}, "run the agent: claude: exit status 1"},
-		"unreadable text":   {fakeRunner{output: "hello"}, "did not finish: its answer could not be read"},
+		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "did not finish: Reached maximum budget ($2)", false},
+		"a crash":           {fakeRunner{output: `{"subtype":"error_during_execution"}`}, "did not finish: error_during_execution", false},
+		"a wrong key":       {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Invalid API key ` + token + `"}`, err: exit}, "cannot be used now: Invalid API key [removed]", true},
+		"no reason":         {fakeRunner{output: `{"is_error":true,"subtype":"success","result":""}`, err: exit}, "cannot be used now: it did not say why", true},
+		"down after a time": {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Overloaded","total_cost_usd":0.5}`, err: exit}, "stopped early: Overloaded", false},
+		"another object":    {fakeRunner{output: `{"plugin":"x"}`}, "did not finish: its answer could not be read", false},
+		"an old version":    {fakeRunner{messages: "Update it.\nerror: unknown option '--restricted'\n", err: exit}, "cannot be used now: claude: exit status 1: error: unknown option '--restricted'", true},
+		"a key in messages": {fakeRunner{messages: "wrong key " + token, err: exit}, "exit status 1: wrong key [removed]", true},
+		"exit code":         {fakeRunner{output: `{"subtype":"success","result":"Done."}`, err: exit}, "claude: exit status 1", false},
+		"unreadable text":   {fakeRunner{output: "hello"}, "did not finish: its answer could not be read", false},
 	} {
-		if _, err := (&Agent{host(&tt.runner, "k")}).Run(context.Background(), task(t)); err == nil || !strings.Contains(err.Error(), tt.want) {
+		_, err := (&Agent{host(&tt.runner, "k")}).Run(context.Background(), task(t))
+		if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, ErrUnavailable) != tt.unavailable {
 			t.Errorf("%s: %v, want %q", name, err, tt.want)
 		}
 	}

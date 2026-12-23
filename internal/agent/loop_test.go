@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,15 +240,43 @@ func TestOneTurnCannotFillTheConversation(t *testing.T) {
 	}
 }
 
-func TestLoopNeedsToKnowTheCost(t *testing.T) {
+// A failure counts as an attempt only when the model did some work before.
+func TestAModelThatCannotBeUsed(t *testing.T) {
 	t.Parallel()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":5}}`))
-	}))
-	defer server.Close()
-	host, _ := provider(t, "")
-	host.Config.Providers[0].URL = server.URL
-	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 1); err == nil || !strings.Contains(err.Error(), "add its price") || errors.Is(err, triage.ErrUnfinished) {
-		t.Errorf("error = %v", err)
+	look := fmt.Sprintf(`{"choices":[{"message":%s}],"usage":{"cost":0.1}}`, calls(listTool, in{}))
+	const down = `{"error":{"message":"overloaded"}}`
+	for name, tt := range map[string]struct {
+		replies     []string // an error status, or the body of an answer
+		want        string
+		cost        float64
+		unavailable bool
+	}{
+		"a wrong key":         {[]string{"401"}, "401", 0, true},
+		"down":                {[]string{down}, "overloaded", 0, true},
+		"no price":            {[]string{`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":5}}`}, "add its price", 0, true},
+		"down after a turn":   {[]string{look, down}, "overloaded", 0.1, false},
+		"down, but not free":  {[]string{`{"choices":[{"finish_reason":"error"}],"usage":{"cost":0.1}}`}, "stopped in the middle", 0.1, false},
+		"refused in the talk": {[]string{look, "401"}, "401", 0.1, false},
+	} {
+		replies := tt.replies
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reply := replies[0]
+			replies = replies[1:]
+			if status, err := strconv.Atoi(reply); err == nil {
+				w.WriteHeader(status)
+				return
+			}
+			_, _ = io.WriteString(w, reply)
+		}))
+		host, _ := provider(t, "")
+		host.Config.Providers[0].URL = server.URL
+		reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 1)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || reply.CostUSD != tt.cost || len(replies) > 0 {
+			t.Errorf("%s: $%v, %v, want %q", name, reply.CostUSD, err, tt.want)
+		}
+		if errors.Is(err, ErrUnavailable) != tt.unavailable || errors.Is(err, triage.ErrUnfinished) {
+			t.Errorf("%s: %v", name, err)
+		}
+		server.Close()
 	}
 }

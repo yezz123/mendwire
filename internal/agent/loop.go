@@ -76,16 +76,18 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 	for turn := 1; ctx.Err() == nil; turn++ {
 		answer, err := s.talk.Next(ctx)
 		s.done.costUSD += answer.CostUSD
-		if err != nil {
-			switch {
-			case ctx.Err() != nil:
-				if !llm.Free(model) {
-					s.done.costUSD = work.budgetUSD // nobody knows what the last request cost
-				}
-				err = context.Cause(ctx)
-			case answer.Message != nil: // the model would say the same again
-				err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			if !llm.Free(model) {
+				s.done.costUSD = work.budgetUSD // nobody knows what the last request cost
 			}
+			return s.done, context.Cause(ctx)
+		case answer.Message != nil: // the model would say the same again
+			return s.done, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+		case turn == 1 && answer.CostUSD == 0:
+			return s.done, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		default:
 			return s.done, err
 		}
 		finished, problem := s.take(answer)

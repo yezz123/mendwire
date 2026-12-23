@@ -30,6 +30,10 @@ import (
 // KeyVariable is the environment variable with the API key for Anthropic.
 const KeyVariable = "ANTHROPIC_API_KEY"
 
+// ErrUnavailable is in the error of a model that did no work, for example
+// because its provider is down or refuses the key.
+var ErrUnavailable = errors.New("the model cannot be used now")
+
 // Host is what a model needs to run.
 type Host struct {
 	// Config says which model does what, and who runs it.

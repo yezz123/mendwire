@@ -41,9 +41,15 @@ func (r claudeReply) problem() error {
 		return nil
 	}
 	why := redact.LastLine(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype))
+	if why == "success" {
+		why = "it did not say why"
+	}
 	limit := strings.HasPrefix(r.Subtype, "error_max_") // for example its money, or its tries to keep to the form
-	if limit || r.crashed() {
+	switch {
+	case limit || r.crashed():
 		return fmt.Errorf("%w: %s", triage.ErrUnfinished, why)
+	case r.Cost == 0:
+		return fmt.Errorf("%w: %s", ErrUnavailable, why)
 	}
 	return fmt.Errorf("the agent stopped early: %s", why)
 }
@@ -105,23 +111,12 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
 		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
 	})
-	switch {
-	case errors.Is(err, execx.ErrTimeout) || killed(err):
+	if errors.Is(err, execx.ErrTimeout) || killed(err) {
 		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
-	case err != nil:
-		err = fmt.Errorf("run the agent: %w", err)
 	}
 	var reply claudeReply
 	if json.Unmarshal(printed.Bytes(), &reply) != nil || reply.Subtype == "" {
-		err = cmp.Or(err, fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished))
-		var done result
-		if errors.Is(err, triage.ErrUnfinished) {
-			done.costUSD = work.budgetUSD // it did work, but nobody knows for how much
-		}
-		if last := redact.LastLine(messages); last != "" {
-			err = fmt.Errorf("%w: %s", err, last)
-		}
-		return done, err
+		return work.withoutReply(err, redact.LastLine(messages))
 	}
 	done := result{strings.TrimSpace(reply.Result), reply.Cost}
 	if reply.crashed() {
@@ -140,4 +135,20 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		return done, fmt.Errorf("%w: its answer could not be read: %w", triage.ErrUnfinished, err)
 	}
 	return done, nil
+}
+
+// withoutReply describes a run that left no reply. If the model did some work,
+// nobody knows what it cost, so the whole limit counts.
+func (j job) withoutReply(err error, message string) (result, error) {
+	done := result{costUSD: j.budgetUSD}
+	switch {
+	case err == nil:
+		err = fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished)
+	case !errors.Is(err, triage.ErrUnfinished): // Claude Code did not even start
+		done.costUSD, err = 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if message != "" {
+		err = fmt.Errorf("%w: %s", err, message)
+	}
+	return done, err
 }
