@@ -225,6 +225,20 @@ func TestOSVKeepsWhatItCouldRead(t *testing.T) {
 	}
 }
 
+func TestOSVKeepsRecordsItCannotRate(t *testing.T) {
+	t.Parallel()
+	url := serve(t, map[string]string{
+		"/v1/querybatch":   `{"results":[{"vulns":[{"id":"GO-1"}]}]}`,
+		"/v1/vulns/GO-1":   `{"id":"GO-1","aliases":["GHSA-1"]}`,
+		"/v1/vulns/GHSA-1": `<html>`,
+	})
+	result, err := NewOSV(httpx.New("test"), url).Find(t.Context(), []model.Component{runtime("go", "1.27.1", false)})
+	expect(t, describe(result.Matches), []string{"go@1.27.1 GO-1 unknown "})
+	if err == nil {
+		t.Error("a rating that cannot be read was ignored")
+	}
+}
+
 func TestOSVRejectsShortAnswers(t *testing.T) {
 	t.Parallel()
 	url := serve(t, map[string]string{"/v1/querybatch": `{"results":[]}`})

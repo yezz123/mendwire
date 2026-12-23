@@ -210,10 +210,9 @@ func (o *OSV) query(ctx context.Context, queries []osvQuery) ([][]string, error)
 	return found, nil
 }
 
-// records fetches advisories by ID, filling in missing severities from an
-// alias, because the Go and distribution databases do not rate their entries.
-// One that OSV names but does not have is an error that leaves the others
-// alone. Any other failure stops the rest, so that an outage ends soon.
+// records fetches advisories by ID. One that OSV names but does not have is an
+// error that leaves the others alone. Any other failure stops the rest, so that
+// an outage ends soon.
 func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, error) {
 	records := make(map[string]osvRecord, len(ids))
 	missing := make([]error, len(ids))
@@ -230,31 +229,40 @@ func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, 
 			if err != nil {
 				return err
 			}
-			if record.severity() == model.SeverityUnknown && !record.isBulletin() {
-				for _, alias := range ratedAliases(record) {
-					other, err := o.record(groupContext, alias)
-					if httpx.HasStatus(err, http.StatusNotFound) {
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					if rated := other.severity(); rated != model.SeverityUnknown {
-						record.Severity = []osvSeverity{{Type: "named", Score: rated.String()}}
-						break
-					}
-				}
-			}
+			rated, err := o.rated(groupContext, record)
 			mu.Lock()
 			defer mu.Unlock()
-			records[id] = record
-			return nil
+			records[id] = rated
+			return err
 		})
 	}
 	if err := group.Wait(); err != nil {
 		return records, err
 	}
 	return records, cmp.Or(missing...)
+}
+
+// rated fills in a missing severity from an alias, because the Go and
+// distribution databases do not rate their entries. An unrated record counts
+// too, so it is returned next to an error.
+func (o *OSV) rated(ctx context.Context, record osvRecord) (osvRecord, error) {
+	if record.severity() != model.SeverityUnknown || record.isBulletin() {
+		return record, nil
+	}
+	for _, alias := range ratedAliases(record) {
+		other, err := o.record(ctx, alias)
+		if httpx.HasStatus(err, http.StatusNotFound) {
+			continue
+		}
+		if err != nil {
+			return record, err
+		}
+		if severity := other.severity(); severity != model.SeverityUnknown {
+			record.Severity = []osvSeverity{{Type: "named", Score: severity.String()}}
+			break
+		}
+	}
+	return record, nil
 }
 
 // ratedAliases lists aliases likely to carry a severity, best first.
