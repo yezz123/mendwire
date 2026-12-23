@@ -13,6 +13,7 @@ type SecurityAdvisory struct {
 	CVE             string    `json:"cve_id"`
 	URL             string    `json:"html_url"`
 	Summary         string    `json:"summary"`
+	Description     string    `json:"description"`
 	Severity        string    `json:"severity"`
 	PublishedAt     time.Time `json:"published_at"`
 	Vulnerabilities []struct {

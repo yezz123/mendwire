@@ -46,6 +46,10 @@ type Result struct {
 	// Gaps lists what could not be added to the findings, such as whether
 	// attackers use them. The findings themselves are complete.
 	Gaps []string `json:"gaps,omitempty"`
+	// Undecided lists the gaps that can change whether a check passes, such as
+	// an unread list of the vulnerabilities that attackers use. They are in
+	// Gaps too, and they do not stop updates.
+	Undecided []string `json:"undecided,omitempty"`
 	// Known counts findings that Without left out.
 	Known int `json:"known,omitempty"`
 	// Private counts components that were not checked because they match
@@ -63,6 +67,10 @@ type Ignored struct {
 
 // Complete reports whether every file was read and every source answered.
 func (r Result) Complete() bool { return len(r.Problems) == 0 }
+
+// Decided reports whether the result is enough to pass or fail a check: it is
+// complete, and no gap can change which findings count.
+func (r Result) Decided() bool { return r.Complete() && len(r.Undecided) == 0 }
 
 // Failing returns the findings that count against a check: those at or above
 // the threshold, those nobody has rated, those with a Zero Wire briefing, and
@@ -105,7 +113,7 @@ func (r Result) Without(older Result) Result {
 }
 
 // Scan checks the inventory. A source that fails is recorded as a problem and
-// does not stop the others.
+// does not stop the others. An enricher that fails is recorded as a gap.
 func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	now := time.Now
 	if e.Now != nil {
@@ -163,7 +171,11 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	if len(findings) > 0 {
 		for _, enricher := range e.Enrichers {
 			if err := enricher.Enrich(ctx, findings); err != nil {
-				result.Gaps = append(result.Gaps, fmt.Sprintf("%s: %v", enricher.Name(), err))
+				gap := fmt.Sprintf("%s: %v", enricher.Name(), err)
+				result.Gaps = append(result.Gaps, gap)
+				if enricher.Decides() {
+					result.Undecided = append(result.Undecided, gap)
+				}
 			}
 		}
 	}
@@ -175,6 +187,9 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 			continue
 		}
 		result.Findings = append(result.Findings, finding)
+	}
+	if len(result.Findings) == 0 {
+		result.Undecided = nil // nothing is left that a gap could make count
 	}
 	return result
 }

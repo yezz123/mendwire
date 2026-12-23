@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -246,13 +247,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 // runs.
 func (a *App) triager(cfg config.Config, engine *scan.Engine, asker triage.Asker, memory triage.Memory) *triage.Triager {
 	triager := &triage.Triager{Asker: asker, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD), Memory: memory, Now: time.Now}
-	for _, feed := range engine.Sources {
-		if osv, ok := feed.(interface {
-			Details(context.Context, model.Advisory) (string, error)
-		}); ok {
-			triager.Details = osv.Details
-		}
-	}
+	triager.Details = source.Details(engine.Sources)
 	return triager
 }
 

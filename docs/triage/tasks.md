@@ -35,7 +35,7 @@ In this order.
 2. **How fast do we fix critical and high findings?** Yasser chose 3 days if attackers already use it, 7 days for critical and 30 days for high. The numbers are in `mendwire.yml`.
 3. **Which model, and how much may it cost each month?** We start with `claude-sonnet-5-6`. Triage with it cost 4 to 5 cents for each vulnerability in authx, so we expect about $3 a month. In a small test, `claude-haiku-5-5` cost less than a tenth of that. The test set from A4 tells us whether that is good enough. The limit is $2 in each run, and there are two runs a day.
 
-One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating.
+One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating. A check that could not read the KEV list is incomplete, so it never passes silently.
 
 Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `skills`, `internal/agent`, `internal/llm`, `internal/trial`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There are exceptions for Ali to review: `internal/source/details.go`, which gives the agent the full text of an advisory, and the parts of A1, A2 and A5 that Yasser added.
 
@@ -182,21 +182,30 @@ Mendwire runs the test commands from `mendwire.yml`. The project's CI often chec
 
 ### A4. Test set
 
-- [ ] Pick 20 authx findings: some affected, some not, some unclear.
-- [ ] Decide the answers yourself, before you look at the agent's. Otherwise the test only repeats its mistakes.
-- [ ] Write them into one file, in the format from Y2: `{ "findings": [ ... ] }`. Do not put it into authx, because that repository is public.
-- [ ] Compare them with the agent. The command fails when an answer is wrong, and counts every wrong "not affected":
+- [x] Pick 20 authx findings: some affected, some not, some unclear. 3 are affected, 2 are unclear, and 15 are not affected. authx has only these three that are clearly affected, so only five answers can catch a wrong "not affected".
+- [x] Decide the answers yourself, before you look at the agent's. Otherwise the test only repeats its mistakes. Two answers are not independent: CVE-2026-48710 is on the board, and CVE-2026-48818 is the example in Y2.
+- [x] Write them into one file, in the format from Y2: `{ "findings": [ ... ] }`. Do not put it into authx, because that repository is public. They are in [authx-answers.json](authx-answers.json), for authx at commit `aea8fdc`. Every proof passes Mendwire's own checks.
+- [x] Compare them with the agent. The command fails when an answer is wrong, and counts every wrong "not affected":
 
 ```bash
-mendwire triage path/to/authx --expect answers.json
+mendwire triage path/to/authx --expect docs/triage/authx-answers.json
 ```
 
 - [ ] Yasser reviews them.
-- [ ] Run it with two or three models, for example a large and a small one, and pick the cheapest that makes no dangerous mistake:
+- [x] Run it with two or three models, for example a large and a small one, and pick the cheapest that makes no dangerous mistake:
 
 ```bash
-mendwire triage path/to/authx --expect answers.json --model llmgateway/glm-5.4
+mendwire triage path/to/authx --expect docs/triage/authx-answers.json --model claude-haiku-5-5 --max-cost 1
 ```
+
+On 23 December 2026:
+
+| Model | Same | Not sure | Different | Wrongly "not affected" | Cost |
+| --- | --- | --- | --- | --- | --- |
+| `claude-haiku-5-5` | 15 | 4 | 1 | 0 | $0.06 |
+| `claude-sonnet-5-6` | 19 | 0 | 1 | 0 | $1.05 |
+
+Both differences are answers we marked "not sure" and a model called "affected": Haiku on CVE-2026-34180 in cryptography, and Sonnet on CVE-2026-155940 in starlette. Sonnet got only the summary of that advisory, because OSV did not have it yet. Haiku is the cheapest that made no dangerous mistake, but it answers "not sure" more often, which leaves more for a person. A question needs at least $0.30 of the limit, so `--max-cost` below that answers nothing.
 
 **Done when:** we both agree on all 20.
 

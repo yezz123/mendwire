@@ -46,7 +46,7 @@ Most findings in a fresh image come from the base image:
 - Remove package managers from the final image. The npm in the Node.js images brings more than 100 packages, and some of them are often vulnerable.
 - `--ignore-unfixed` leaves out what nobody can fix yet. Debian images have many of those.
 
-A check that cannot reach a source fails with exit code 2. If you prefer a build that continues, add `--allow-partial`.
+A check that cannot reach a source or the CISA list of exploited vulnerabilities fails with exit code 2. If you prefer a build that continues, add `--allow-partial`.
 
 ## Check an image you already have
 
