@@ -350,7 +350,7 @@ func (r osvRecord) severity() model.Severity {
 
 // fix returns the version that ends the affected range the component falls in.
 func (r osvRecord) fix(component model.Component) string {
-	target, compare := osvTarget(component), version.Order(component.Kind)
+	target, compare := osvTarget(component), version.Order(component)
 	var fixes []string
 	for _, affected := range r.Affected {
 		if affected.Package.Ecosystem != target.Ecosystem || !sameName(target.Ecosystem, affected.Package.Name, target.Name) {
@@ -374,7 +374,7 @@ func (r osvRecord) fix(component model.Component) string {
 			}
 		}
 	}
-	return version.NearestFix(component.Kind, component.Version, fixes)
+	return version.NearestFix(component, fixes)
 }
 
 func sameName(ecosystem, a, b string) bool {

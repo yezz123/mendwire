@@ -237,7 +237,7 @@ func (t zeroWireThreat) judge(component model.Component, flaws []zeroWireFlaw) R
 		span, affected := flaw.affected.Affected(component.Version)
 		_, unclear := flaw.unclear.Affected(component.Version)
 		if affected {
-			fixed := version.NearestFix(component.Kind, component.Version, span.Fixes())
+			fixed := version.NearestFix(component, span.Fixes())
 			result.Matches = append(result.Matches, Match{Component: component, Advisory: flaw.advisory, Fixed: fixed})
 		}
 		byHand = byHand || !affected && unclear

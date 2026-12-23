@@ -3,18 +3,25 @@ package version
 import (
 	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// Order returns how to compare the versions of a kind of component. The
-// packages of Linux distributions have rules of their own.
-func Order(kind model.Kind) func(a, b string) int {
-	if kind == model.KindOS {
-		return compareSystem
+// Order returns how to compare the versions of a component. The packages of
+// Linux distributions have rules of their own.
+func Order(component model.Component) func(a, b string) int {
+	if component.Kind != model.KindOS {
+		return Compare
 	}
-	return Compare
+	distribution, _, _ := strings.Cut(strings.ToLower(component.Ecosystem), ":")
+	switch distribution {
+	case "debian", "echo", "ubuntu", "alpine", "chainguard", "minimos", "wolfi":
+		return compareSystem
+	default: // only a Trivy report has the others, and they use rpm
+		return compareRPM
+	}
 }
 
 // alpinePreRelease finds what Alpine writes for Debian's "~rc1".
@@ -24,13 +31,51 @@ var alpinePreRelease = regexp.MustCompile(`_(alpha|beta|pre|rc)`)
 // numbers of a version take turns, and the revision behind the last "-" counts
 // last.
 func compareSystem(a, b string) int {
+	return compareBy(compareTurns, alpinePreRelease.ReplaceAllString(a, "~$1"), alpinePreRelease.ReplaceAllString(b, "~$1"))
+}
+
+// rpmPart finds what counts for rpm: numbers, words, "~" and "^".
+var rpmPart = regexp.MustCompile(`[0-9]+|[A-Za-z]+|[~^]`)
+
+// compareRPM orders versions the way rpm does.
+func compareRPM(a, b string) int { return compareBy(compareParts, a, b) }
+
+func compareParts(a, b string) int {
+	// An empty part marks the end, which comes after "~" and before the rest.
+	left, right := append(rpmPart.FindAllString(a, -1), ""), append(rpmPart.FindAllString(b, -1), "")
+	return slices.CompareFunc(left, right, func(a, b string) int {
+		order := cmp.Compare(rankPart(a), rankPart(b))
+		if order == 0 && isDigits(a) {
+			return compareNumbers(a, b)
+		}
+		return cmp.Or(order, strings.Compare(a, b))
+	})
+}
+
+func rankPart(part string) int {
+	switch {
+	case part == "~":
+		return 0
+	case part == "":
+		return 1
+	case part == "^":
+		return 2
+	case isLetter(part[0]):
+		return 3
+	default:
+		return 4
+	}
+}
+
+// compareBy compares the epoch, then the version, then the revision.
+func compareBy(compare func(a, b string) int, a, b string) int {
 	epochA, upstreamA, revisionA := splitSystem(a)
 	epochB, upstreamB, revisionB := splitSystem(b)
-	return cmp.Or(compareNumbers(epochA, epochB), compareTurns(upstreamA, upstreamB), compareTurns(revisionA, revisionB))
+	return cmp.Or(compareNumbers(epochA, epochB), compare(upstreamA, upstreamB), compare(revisionA, revisionB))
 }
 
 func splitSystem(value string) (epoch, upstream, revision string) {
-	epoch, rest := splitEpoch(alpinePreRelease.ReplaceAllString(value, "~$1"))
+	epoch, rest := splitEpoch(value)
 	if upstream, revision, found := strings.CutLast(rest, "-"); found {
 		return epoch, upstream, revision
 	}

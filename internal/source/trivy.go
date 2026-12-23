@@ -129,7 +129,7 @@ func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, e
 				advisory.Published = published.UTC()
 			}
 			result.Matches = append(result.Matches, Match{
-				Component: component, Advisory: advisory, Fixed: nearestFix(wanted.Kind, entry.FixedVersion, wanted.Version),
+				Component: component, Advisory: advisory, Fixed: nearestFix(wanted, entry.FixedVersion),
 			})
 		}
 	}
@@ -204,17 +204,17 @@ func sameComponent(components []model.Component, wanted model.Component) (model.
 // above the installed version. Trivy knows more ways to compare versions, so
 // when none looks higher here, the highest one Trivy named is kept rather than
 // none.
-func nearestFix(kind model.Kind, fixed, installed string) string {
+func nearestFix(component model.Component, fixed string) string {
 	var fixes []string
 	for candidate := range strings.SplitSeq(fixed, ",") {
-		if candidate = trivyVersion(kind, candidate); candidate != "" {
+		if candidate = trivyVersion(component.Kind, candidate); candidate != "" {
 			fixes = append(fixes, candidate)
 		}
 	}
 	if len(fixes) == 0 {
 		return ""
 	}
-	return cmp.Or(version.NearestFix(kind, installed, fixes), slices.MaxFunc(fixes, version.Order(kind)))
+	return cmp.Or(version.NearestFix(component, fixes), slices.MaxFunc(fixes, version.Order(component)))
 }
 
 // httpsURL returns the address when it is an absolute HTTPS URL, or "".

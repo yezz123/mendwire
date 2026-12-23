@@ -138,7 +138,7 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 				matches = append(matches, Match{
 					Component: component,
 					Advisory:  vendorAdvisory(advisory),
-					Fixed:     version.NearestFix(component.Kind, component.Version, fixes),
+					Fixed:     version.NearestFix(component, fixes),
 				})
 			}
 		}

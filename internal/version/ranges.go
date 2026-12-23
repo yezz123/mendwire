@@ -159,13 +159,13 @@ func (r Range) Patched(value string, fixes []string) bool {
 	return false
 }
 
-// NearestFix returns the smallest candidate newer than the version, which is on
-// the same release line when that line has a fix. It returns "" when none is
+// NearestFix returns the smallest candidate newer than the component, which is
+// on the same release line when that line has a fix. It returns "" when none is
 // newer.
-func NearestFix(kind model.Kind, value string, candidates []string) string {
-	compare, nearest := Order(kind), ""
+func NearestFix(component model.Component, candidates []string) string {
+	compare, nearest := Order(component), ""
 	for _, candidate := range candidates {
-		if candidate != "" && compare(candidate, value) > 0 && (nearest == "" || compare(candidate, nearest) < 0) {
+		if candidate != "" && compare(candidate, component.Version) > 0 && (nearest == "" || compare(candidate, nearest) < 0) {
 			nearest = candidate
 		}
 	}

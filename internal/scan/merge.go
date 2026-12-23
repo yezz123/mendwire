@@ -169,7 +169,7 @@ func combine(matches []source.Match) model.Finding {
 	}
 	slices.SortStableFunc(matches, func(a, b source.Match) int { return compareIDs(a.Advisory.ID, b.Advisory.ID) })
 	finding := model.Finding{Component: matches[0].Component, Advisory: matches[0].Advisory}
-	compare := version.Order(finding.Component.Kind)
+	compare := version.Order(finding.Component)
 	merged := &finding.Advisory
 	merged.Sources = nil
 	var ids []string

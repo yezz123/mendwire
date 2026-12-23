@@ -115,7 +115,7 @@ func TestNearestFix(t *testing.T) {
 		{model.KindPackage, "1.0.1, 0.9", "1.0.1", "1.0.1"},
 	}
 	for _, tt := range tests {
-		if got := nearestFix(tt.kind, tt.fixed, tt.installed); got != tt.want {
+		if got := nearestFix(model.Component{Kind: tt.kind, Ecosystem: "debian", Version: tt.installed}, tt.fixed); got != tt.want {
 			t.Errorf("nearestFix(%q, %q) = %q, want %q", tt.fixed, tt.installed, got, tt.want)
 		}
 	}

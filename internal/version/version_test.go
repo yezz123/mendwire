@@ -179,11 +179,11 @@ func TestNearestFixStaysOnTheReleaseLine(t *testing.T) {
 	for value, want := range map[string]string{
 		"19.0.3": "19.0.9", "19.1.2": "19.1.10", "19.3.0": "19.3.1", "18.2.0": "19.0.9", "19.3.1": "", "20.0.0": "",
 	} {
-		if got := NearestFix(model.KindPackage, value, fixes); got != want {
+		if got := NearestFix(model.Component{Version: value}, fixes); got != want {
 			t.Errorf("NearestFix(%s) = %q, want %q", value, got, want)
 		}
 	}
-	if got := NearestFix(model.KindPackage, "1.0-rc1", []string{"1.0.2-canary.3", "1"}); got != "1" {
+	if got := NearestFix(model.Component{Version: "1.0-rc1"}, []string{"1.0.2-canary.3", "1"}); got != "1" {
 		t.Errorf("a fix with fewer parts is nearer: %q", got)
 	}
 }
