@@ -82,37 +82,51 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 		if !known {
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
-		ready := 0
-		private := p.private(ctx, repository)
-		var answers []triage.Answer
-		if private && p.Config.Triage.Mode.Shows() {
-			answers = repository.Triage.Answers
-		}
-		for _, item := range repository.Fixes {
-			if item.Patch != "" {
-				ready++
-			}
-			result := Result{Repository: repository.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
-			if item.Plan.Workaround {
-				result.Workaround = item.Plan.Findings[0].Advisory.ID
-			}
-			if ready > p.Config.Limits.PullRequests {
-				result.Status, result.Reason = StatusSkipped, "over the limit for one run"
-			} else if item.Plan.Workaround && item.Patch != "" && !private {
-				result.Status, result.Reason = StatusSkipped, "the repository is public, so the workaround is only in the tracking issue"
-				result.Change = p.change(dir, item)
-			} else if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
-				result.Status, result.Reason = StatusFailed, err.Error()
-			}
-			if err := ctx.Err(); err != nil {
-				return all, err
-			}
-			p.Log.Info("published", "repository", result.Repository, "package", result.Package,
-				"status", result.Status, "url", result.URL, "reason", result.Reason)
-			all = append(all, result)
+		made, err := p.updates(ctx, dir, configured, repository)
+		all = append(all, made...)
+		if err != nil {
+			return all, err
 		}
 	}
 	return all, nil
+}
+
+// updates handles one repository, up to the limit of pull requests.
+func (p *Publisher) updates(ctx context.Context, dir string, configured config.Repository, found bundle.Repository) ([]Result, error) {
+	private := p.private(ctx, found)
+	var answers []triage.Answer
+	if private && p.Config.Triage.Mode.Shows() {
+		answers = found.Triage.Answers
+	}
+	var made []Result
+	ready := 0
+	for _, item := range found.Fixes {
+		if item.Patch != "" {
+			ready++
+		}
+		result := Result{Repository: found.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
+		if item.Plan.Workaround {
+			result.Workaround = item.Plan.Findings[0].Advisory.ID
+		}
+		switch {
+		case ready > p.Config.Limits.PullRequests:
+			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
+		case item.Plan.Workaround && item.Patch != "" && !private:
+			result.Status, result.Reason = StatusSkipped, "the repository is public, so the workaround is only in the tracking issue"
+			result.Change = p.change(dir, item)
+		default:
+			if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
+				result.Status, result.Reason = StatusFailed, err.Error()
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return made, err
+		}
+		p.Log.Info("published", "repository", result.Repository, "package", result.Package,
+			"status", result.Status, "url", result.URL, "reason", result.Reason)
+		made = append(made, result)
+	}
+	return made, nil
 }
 
 // private reports whether pull requests may show how a vulnerability affects the
@@ -144,29 +158,20 @@ func (p *Publisher) change(dir string, item bundle.Fix) string {
 	return strings.ToValidUTF8(string(patch), "")
 }
 
+// publish decides what to do about one update, and does it.
 func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
-	name, branch := repository.Name, proposal.Branch(item.Plan)
-	existing, err := proposal.Find(ctx, p.GitHub, name, item.Plan)
+	existing, err := proposal.Find(ctx, p.GitHub, repository.Name, item.Plan)
 	if err != nil {
 		return err
 	}
 	result.URL = existing.PullRequest.URL
-	switch {
-	case existing.Status == proposal.Edited:
-		result.Status, result.Reason = StatusSkipped, "someone else has worked on this pull request"
+	if reason := leaveAlone(item, existing.Status); reason != "" {
+		result.Status, result.Reason = StatusSkipped, reason
 		return nil
-	case existing.Status == proposal.Declined:
-		result.Status, result.Reason = StatusSkipped, "a pull request for this version was closed"
-		return nil
-	case existing.Status == proposal.Merged:
-		result.Status, result.Reason = StatusSkipped, "the workaround is in the project already"
-		return nil
-	case item.Patch == "" && item.Skipped != "" && existing.Status == proposal.Open:
+	}
+	if item.Patch == "" { // the pull request is up to date, but its checks may have news
 		result.Status = StatusUnchanged
-		return p.tell(ctx, name, item, existing, result)
-	case item.Patch == "":
-		result.Status, result.Reason = StatusSkipped, nothingToPropose(item)
-		return nil
+		return p.tell(ctx, repository.Name, item, existing, result)
 	}
 
 	path, err := bundle.PatchPath(dir, item.Patch)
@@ -189,46 +194,34 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	if err != nil {
 		return err
 	}
-	commit.Repository, commit.Message = name, commitMessage(item)
+	commit.Repository, commit.Message = repository.Name, commitMessage(item)
 	next.Base = commit.Parent
-	repair := isOpen && item.Checks != nil
-	if repair {
-		next.Repairs = existing.Record.Repairs + 1
-	}
-	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
-		return err
-	}
-	text, err := marker.Append(body(item, answers), next)
-	if err != nil {
-		return err
-	}
 	if isOpen {
 		result.Status = StatusUpdated
-		if err := p.GitHub.UpdatePullRequest(ctx, name, existing.PullRequest.Number, title(item), text); err != nil {
-			return err
-		}
-		if existing.Record.Drafted { // the checks start again, so this is a new chance
-			p.setDraft(ctx, name, existing.PullRequest, false)
-		}
-		if repair {
-			_, err = p.GitHub.CreateComment(ctx, name, existing.PullRequest.Number, repairedText(item))
-		}
-		return err
+		return p.update(ctx, commit, item, answers, existing, next)
 	}
-	request := github.NewPullRequest{
-		Title: title(item), Body: text, Head: branch, Base: base,
-		Draft: item.Plan.Workaround || item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
-	}
-	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
-	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-		request.Draft = false // drafts need a paid plan in private repositories
-		created, err = p.GitHub.CreatePullRequest(ctx, name, request)
-	}
+	created, err := p.open(ctx, commit, base, item, answers, next)
 	if err != nil {
 		return err
 	}
 	result.Status, result.URL = StatusCreated, created.URL
 	return nil
+}
+
+// leaveAlone says why there is nothing to do for an update, or returns an empty
+// text when there is.
+func leaveAlone(item bundle.Fix, status proposal.Status) string {
+	switch {
+	case status == proposal.Edited:
+		return "someone else has worked on this pull request"
+	case status == proposal.Declined:
+		return "a pull request for this version was closed"
+	case status == proposal.Merged:
+		return "the workaround is in the project already"
+	case item.Patch == "" && (item.Skipped == "" || status != proposal.Open):
+		return nothingToPropose(item)
+	}
+	return ""
 }
 
 func nothingToPropose(item bundle.Fix) string {
@@ -302,36 +295,99 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 	return commit, base, nil
 }
 
-// push creates the commit on a temporary branch and then points the pull
-// request's branch at it. Resetting that branch first would make GitHub close
-// the pull request.
-func (p *Publisher) push(ctx context.Context, commit github.Commit, branch string, exists bool) (id string, err error) {
-	temporary := branch + "-next"
+// open makes a new pull request.
+func (p *Publisher) open(ctx context.Context, commit github.Commit, base string, item bundle.Fix, answers []triage.Answer, next proposal.Record) (github.PullRequest, error) {
+	name, branch := commit.Repository, proposal.Branch(item.Plan)
+	head, err := p.stage(ctx, commit, branch)
+	if err != nil {
+		return github.PullRequest{}, err
+	}
+	defer p.unstage(ctx, name, branch)
+	err = p.GitHub.CreateBranch(ctx, name, branch, head)
+	if httpx.HasStatus(err, http.StatusUnprocessableEntity) {
+		// The branch of an earlier pull request that is closed or merged.
+		err = p.GitHub.MoveBranch(ctx, name, branch, head)
+	}
+	if err != nil {
+		return github.PullRequest{}, err
+	}
+
+	next.Head = head
+	text, err := marker.Append(body(item, answers), next)
+	if err != nil {
+		return github.PullRequest{}, err
+	}
+	request := github.NewPullRequest{
+		Title: title(item), Body: text, Head: branch, Base: base,
+		Draft: item.Plan.Workaround || item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
+	}
+	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
+	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
+		request.Draft = false // drafts need a paid plan in private repositories
+		created, err = p.GitHub.CreatePullRequest(ctx, name, request)
+	}
+	return created, err
+}
+
+// update puts a new version into an open pull request.
+func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundle.Fix, answers []triage.Answer, existing proposal.Proposal, next proposal.Record) error {
+	name, branch, pull := commit.Repository, proposal.Branch(item.Plan), existing.PullRequest
+	head, err := p.stage(ctx, commit, branch)
+	if err != nil {
+		return err
+	}
+	defer p.unstage(ctx, name, branch)
+	if err := p.GitHub.MoveBranch(ctx, name, branch, head); err != nil {
+		return err
+	}
+
+	next.Head = head
+	if item.Checks != nil {
+		next.Repairs = existing.Record.Repairs + 1
+	}
+	text, err := marker.Append(body(item, answers), next)
+	if err != nil {
+		return err
+	}
+	if err := p.GitHub.UpdatePullRequest(ctx, name, pull.Number, title(item), text); err != nil {
+		return err
+	}
+	if existing.Record.Drafted { // the checks start again, so this is a new chance
+		p.setDraft(ctx, name, pull, false)
+	}
+	if item.Checks == nil {
+		return nil
+	}
+	_, err = p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item))
+	return err
+}
+
+// stage creates the commit on a temporary branch, which unstage deletes. The
+// pull request's own branch can then move to it in one step. Resetting that
+// branch first would make GitHub close the pull request.
+func (p *Publisher) stage(ctx context.Context, commit github.Commit, branch string) (string, error) {
 	name := commit.Repository
-	if err := p.GitHub.CreateBranch(ctx, name, temporary, commit.Parent); err != nil {
-		if !httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-			return "", fmt.Errorf("create branch: %w", err)
-		}
-		// Left behind by an interrupted run.
-		if err := p.GitHub.MoveBranch(ctx, name, temporary, commit.Parent); err != nil {
+	commit.Branch = temporary(branch)
+	switch err := p.GitHub.CreateBranch(ctx, name, commit.Branch, commit.Parent); {
+	case httpx.HasStatus(err, http.StatusUnprocessableEntity): // left behind by an interrupted run
+		if err := p.GitHub.MoveBranch(ctx, name, commit.Branch, commit.Parent); err != nil {
 			return "", fmt.Errorf("reset branch: %w", err)
 		}
+	case err != nil:
+		return "", fmt.Errorf("create branch: %w", err)
 	}
-	defer func() {
-		if cleanup := p.GitHub.DeleteBranch(context.WithoutCancel(ctx), name, temporary); cleanup != nil {
-			p.Log.Warn("could not delete a temporary branch", "repository", name, "branch", temporary, "error", cleanup)
-		}
-	}()
-	commit.Branch = temporary
-	if id, err = p.GitHub.CreateCommit(ctx, commit); err != nil {
-		return "", err
+	head, err := p.GitHub.CreateCommit(ctx, commit)
+	if err != nil {
+		p.unstage(ctx, name, branch)
 	}
-	if !exists {
-		err = p.GitHub.CreateBranch(ctx, name, branch, id)
-		if err == nil || !httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-			return id, err
-		}
-		// The branch of an earlier pull request that is closed or merged.
-	}
-	return id, p.GitHub.MoveBranch(ctx, name, branch, id)
+	return head, err
 }
+
+// unstage deletes the temporary branch, also when the run stops.
+func (p *Publisher) unstage(ctx context.Context, repository, branch string) {
+	if err := p.GitHub.DeleteBranch(context.WithoutCancel(ctx), repository, temporary(branch)); err != nil {
+		p.Log.Warn("could not delete a temporary branch", "repository", repository, "branch", temporary(branch), "error", err)
+	}
+}
+
+func temporary(branch string) string { return branch + "-next" }
