@@ -1,0 +1,135 @@
+package llm
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/httpx"
+)
+
+// server answers with the given texts, one after the other, and keeps what it
+// was asked.
+func server(t *testing.T, answers ...string) (*Client, config.Model, *[]*http.Request, *[]string) {
+	t.Helper()
+	var requests []*http.Request
+	var bodies []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests, bodies = append(requests, r), append(bodies, string(body))
+		_, _ = w.Write([]byte(answers[min(len(bodies), len(answers))-1]))
+	}))
+	t.Cleanup(fake.Close)
+	provider := config.Provider{Name: "test", URL: fake.URL + "/v1/", Prices: []config.Price{{Model: "priced", Input: 2, Output: 10}, {Model: "free"}}}
+	return New(httpx.New("test"), provider, "sk-secret"), config.Model{Provider: provider, ID: "m"}, &requests, &bodies
+}
+
+func TestConversationSendsAnswersBackUnchanged(t *testing.T) {
+	t.Parallel()
+	signed := `{"role":"assistant","content":null,"reasoning_details":[{"type":"reasoning.encrypted","data":"abc"}],"tool_calls":[{"id":"c1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.py\"}"}}]}`
+	client, model, requests, bodies := server(t,
+		`{"choices":[{"message":`+signed+`,"finish_reason":"tool_calls"}],"usage":{"cost":0.01}}`,
+		`{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":" Done"},{"type":"text","text":". "}]},"finish_reason":"stop"}],"usage":{"cost":0.02}}`)
+	talk := client.Start(model, []Tool{{Name: "read_file", Description: "d", Parameters: json.RawMessage(`{"type":"object"}`)}}, System("be good"), User("go"))
+	turn, err := talk.Next(t.Context())
+	if err != nil || turn.CostUSD != 0.01 || len(turn.Calls) != 1 || turn.Calls[0] != (Call{"c1", "read_file", `{"path":"a.py"}`}) {
+		t.Fatalf("%+v, %v", turn, err)
+	}
+	talk.Messages = append(talk.Messages, Output(turn.Calls[0], "1\timport \"x\""))
+	if turn, err = talk.Next(t.Context()); err != nil || turn.Text != "Done." || turn.CostUSD != 0.02 {
+		t.Fatalf("%+v, %v", turn, err)
+	}
+	first, second := (*requests)[0], (*requests)[1]
+	if first.URL.Path != "/v1/chat/completions" || first.Header.Get("Authorization") != "Bearer sk-secret" {
+		t.Errorf("%s %v", first.URL.Path, first.Header)
+	}
+	if id := first.Header.Get("X-Session-Id"); id == "" || id != second.Header.Get("X-Session-Id") {
+		t.Error("both requests belong to one session")
+	}
+	for _, want := range []string{signed, `{"content":"1\timport \"x\"","role":"tool","tool_call_id":"c1"}`, `"tools":[{"type":"function","function":{"name":"read_file"`} {
+		if !strings.Contains((*bodies)[1], want) {
+			t.Errorf("missing %s in\n%s", want, (*bodies)[1])
+		}
+	}
+}
+
+func TestCostIsAlwaysKnown(t *testing.T) {
+	t.Parallel()
+	const message = `"choices":[{"message":{"role":"assistant","content":"hi"}}]`
+	for name, tt := range map[string]struct {
+		model, usage string
+		want         float64
+		unknown      bool
+	}{
+		"reported":              {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, false},
+		"from the price":        {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, false},
+		"free":                  {"free", `null`, 0, false},
+		"nobody says":           {"other", `{"prompt_tokens":1000}`, 0, true},
+		"priced, but no tokens": {"priced", `null`, 0, true},
+	} {
+		client, model, _, _ := server(t, `{`+message+`,"usage":`+tt.usage+`}`)
+		model.ID = tt.model
+		turn, err := client.Start(model, nil, User("go")).Next(t.Context())
+		if turn.CostUSD != tt.want || errors.Is(err, ErrCost) != tt.unknown || !tt.unknown && err != nil {
+			t.Errorf("%s: %+v, %v", name, turn, err)
+		}
+	}
+}
+
+func TestNextReportsWhatWentWrong(t *testing.T) {
+	t.Parallel()
+	for answer, want := range map[string]string{
+		`{"error":{"message":"No credits left"},"usage":{"cost":0}}`:                                                                     "sent no answer: No credits left",
+		`{"choices":[{"message":{"refusal":"I cannot help"}}],"usage":{"cost":0.1}}`:                                                     "refused to answer: I cannot help",
+		`{"choices":[{"message":{"content":""},"finish_reason":"content_filter"}],"usage":{"cost":0.1}}`:                                 "refused to answer",
+		`{"choices":[{"message":{"content":"half a sent"},"finish_reason":"length"}],"usage":{"cost":0.1}}`:                              "was cut off",
+		`{"choices":[{"message":"what"}],"usage":{"cost":0.1}}`:                                                                          "could not be read",
+		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":{"a":1}}}]}}],"usage":{"cost":0.1}}`:         "",
+		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"1","function":{"name":"x","arguments":""}}]}}],"usage":{"cost":0.1}}`: "",
+	} {
+		client, model, _, _ := server(t, answer)
+		talk := client.Start(model, nil, User("go"))
+		turn, err := talk.Next(t.Context())
+		if want == "" {
+			if err != nil || len(turn.Calls) != 1 || !json.Valid([]byte(turn.Calls[0].Arguments)) || len(talk.Messages) != 2 {
+				t.Errorf("%s: %+v, %v", answer, turn, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) || len(talk.Messages) != 1 {
+			t.Errorf("%s: %v, want %q", answer, err, want)
+		}
+	}
+}
+
+func TestOffersLeaveOutWhatCannotWork(t *testing.T) {
+	t.Parallel()
+	client, _, requests, _ := server(t, `{"data":[
+		{"id":"z-good","context_length":1000,"pricing":{"prompt":"0.6e-6","completion":"0.0000022"},"providers":[{"tools":false},{"tools":true}],"architecture":{"output_modalities":["text"]}},
+		{"id":"a-local"},
+		{"id":"router-style","supported_parameters":["tools"],"pricing":{"prompt":"-1","completion":"?"}},
+		{"id":"no-tools","providers":[{"tools":false}]},
+		{"id":"pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["image"]}},
+		{"id":"gone","providers":[{"tools":true}],"deactivated_at":"2026-01-01T00:00:00.000Z"},
+		{"id":"leaving","providers":[{"tools":true}],"deactivated_at":"2027-01-01T00:00:00.000Z"}]}`)
+	offers, err := client.Offers(t.Context(), time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, offer := range offers {
+		names = append(names, offer.ID)
+	}
+	if got := strings.Join(names, " "); got != "a-local leaving router-style z-good" || (*requests)[0].URL.Path != "/v1/models" {
+		t.Errorf("got %s", got)
+	}
+	if good := offers[3]; good.Input < 0.599 || good.Input > 0.601 || good.Output < 2.199 || good.Output > 2.201 || good.Context != 1000 || offers[0].Input != -1 || offers[2].Output != -1 {
+		t.Errorf("%+v", offers)
+	}
+}
