@@ -70,64 +70,12 @@ func JSON(w io.Writer, report Report) error {
 	return encoder.Encode(report)
 }
 
-// Verdict says in two sentences what was found, and how much of it counts. It
-// holds no text from outside.
-func Verdict(report Report) string { return summary(report) + " " + counting(report) }
-
-// summary describes the result in one sentence.
-func summary(report Report) string {
-	counts := report.Severities()
-	var parts []string
-	for _, severity := range []model.Severity{
-		model.SeverityCritical, model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown,
-	} {
-		if counts[severity] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
-		}
-	}
-	checked := Count(report.Components, "component") + " in " + Count(len(report.Files), "file")
-	switch {
-	case len(parts) > 0:
-		found := Count(len(report.Findings), "vulnerability")
-		if report.Known > 0 {
-			found = Count(len(report.Findings), "new vulnerability")
-		}
-		return fmt.Sprintf("Found %s in %s: %s.", found, checked, strings.Join(parts, ", "))
-	case !report.Complete():
-		return fmt.Sprintf("The check is incomplete. Nothing was found in the %s that could be checked.", checked)
-	case report.Components == 0:
-		return "Nothing to check: no supported dependency files or packages were found."
-	case report.Known > 0:
-		return fmt.Sprintf("No new vulnerabilities in %s.", checked)
-	default:
-		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
-	}
-}
-
 // location renders where a component is declared.
 func location(component model.Component) string {
 	if component.Line > 0 {
 		return fmt.Sprintf("%s:%d", component.Path, component.Line)
 	}
 	return component.Path
-}
-
-// scopes counts the findings in what the project runs and those only in
-// development, or returns "" when no file told.
-func scopes(findings []model.Finding) string {
-	counts := map[model.Scope]int{}
-	for _, finding := range findings {
-		counts[finding.Component.Scope]++
-	}
-	if counts[model.ScopeRuntime]+counts[model.ScopeDevelopment] == 0 {
-		return ""
-	}
-	line := fmt.Sprintf("%d in what the project runs, %d only in tools for development, tests or docs",
-		counts[model.ScopeRuntime], counts[model.ScopeDevelopment])
-	if counts[""] > 0 {
-		line += fmt.Sprintf(", %d in files that do not say", counts[""])
-	}
-	return line + "."
 }
 
 // threat describes what is known about attacks on an advisory, or returns ""
@@ -233,4 +181,14 @@ func rows(findings []model.Finding) []*row {
 		}
 	}
 	return ordered
+}
+
+func joinNonEmpty(separator string, parts ...string) string {
+	var kept []string
+	for _, part := range parts {
+		if part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, separator)
 }
