@@ -38,7 +38,8 @@ func (c Command) String() string { return strings.Join(append([]string{c.Name}, 
 
 // Runner runs commands. Tests replace it to avoid needing the real tools.
 type Runner interface {
-	// Run returns the combined output, keeping the end when it is too long.
+	// Run returns the output and the messages mixed, and only the end of a long
+	// text. This is for people to read. To read data, set the command's Stdout.
 	Run(ctx context.Context, command Command) (string, error)
 	// Available reports whether the tool is installed.
 	Available(name string) bool
