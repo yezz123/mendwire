@@ -17,6 +17,12 @@ func run(id int64, conclusion string) github.WorkflowRun {
 	return github.WorkflowRun{ID: id, Path: ".github/workflows/ci.yml", Event: "pull_request", Status: status, Conclusion: conclusion}
 }
 
+// nightly turns a run into one of another workflow.
+func nightly(run github.WorkflowRun) github.WorkflowRun {
+	run.Path, run.Event = ".github/workflows/nightly.yml", "schedule"
+	return run
+}
+
 func job(id int64, name, conclusion string) github.Job {
 	return github.Job{ID: id, Name: name, Conclusion: conclusion, URL: "https://github.test/job/" + name}
 }
@@ -38,6 +44,9 @@ func TestLook(t *testing.T) {
 		{"one job failed before", []github.WorkflowRun{run(1, "failure")}, []github.WorkflowRun{run(2, "failure")}, Failed, "test"},
 		{"all failed before", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{run(1, "failure")}, Passed, ""},
 		{"cancelled", []github.WorkflowRun{run(1, "cancelled")}, nil, Passed, ""},
+		{"an older run hangs", []github.WorkflowRun{run(3, "success"), run(1, "")}, nil, Passed, ""},
+		{"another workflow runs on the base", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{nightly(run(4, "")), run(1, "failure")}, Passed, ""},
+		{"the workflow runs again on the base", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{run(4, ""), run(1, "failure")}, Passed, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

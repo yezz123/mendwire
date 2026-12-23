@@ -47,18 +47,22 @@ const (
 // Look reads the checks of a commit. A job that also fails for the base commit
 // does not count, because the change did not break it.
 func Look(ctx context.Context, client *github.Client, repository, commit, base string) (Result, error) {
-	failing, status, err := failures(ctx, client, repository, commit)
-	if err != nil || status != Failed {
-		return Result{Status: status}, err
+	runs, err := client.WorkflowRuns(ctx, repository, commit)
+	if err != nil || len(runs) == 0 {
+		return Result{}, err
 	}
-	if base != "" {
-		before, _, err := failures(ctx, client, repository, base)
-		if err != nil {
+	ended, running := latest(runs)
+	if len(running) > 0 {
+		return Result{Status: Waiting}, nil
+	}
+	failing, err := failures(ctx, client, repository, ended)
+	if err != nil {
+		return Result{}, err
+	}
+	if base != "" && len(failing) > 0 {
+		if failing, err = newSince(ctx, client, repository, base, failing); err != nil {
 			return Result{}, err
 		}
-		failing = slices.DeleteFunc(failing, func(job failure) bool {
-			return slices.ContainsFunc(before, func(old failure) bool { return old.workflow == job.workflow && old.Name == job.Name })
-		})
 	}
 	if len(failing) == 0 {
 		return Result{Status: Passed}, nil
@@ -78,47 +82,69 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 	return result, ctx.Err()
 }
 
+// latest returns the newest run of each workflow that has ended, and newer ones
+// that have not.
+func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
+	seen := map[string]bool{}
+	for _, run := range runs {
+		key := run.Path + "\x00" + run.Event
+		switch {
+		case seen[key]: // a newer run of the same workflow counts
+		case slices.Contains([]string{"queued", "in_progress", "requested", "pending"}, run.Status):
+			running = append(running, run)
+		default:
+			seen[key] = true
+			ended = append(ended, run)
+		}
+	}
+	return ended, running
+}
+
+// newSince leaves out the jobs that also fail for the base commit.
+func newSince(ctx context.Context, client *github.Client, repository, base string, failing []failure) ([]failure, error) {
+	runs, err := client.WorkflowRuns(ctx, repository, base)
+	if err != nil {
+		return nil, err
+	}
+	ended, _ := latest(runs) // nothing is known yet about those that still run
+	before, err := failures(ctx, client, repository, ended)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(failing, func(job failure) bool {
+		return slices.ContainsFunc(before, job.same)
+	}), nil
+}
+
+// failure is a failing job of a workflow.
 type failure struct {
 	github.Job
 	workflow string
 }
 
-func failures(ctx context.Context, client *github.Client, repository, commit string) ([]failure, Status, error) {
-	runs, err := client.WorkflowRuns(ctx, repository, commit)
-	if err != nil || len(runs) == 0 {
-		return nil, None, err
-	}
+func (f failure) same(other failure) bool {
+	return f.workflow == other.workflow && f.Name == other.Name
+}
+
+func failures(ctx context.Context, client *github.Client, repository string, runs []github.WorkflowRun) ([]failure, error) {
 	var failed []failure
-	status := Passed
-	seen := map[string]bool{}
 	for _, run := range runs {
-		key := run.Path + "\x00" + run.Event
-		if seen[key] {
-			continue // a newer run of the same workflow counts
-		}
-		seen[key] = true
-		switch {
-		case slices.Contains([]string{"queued", "in_progress", "requested", "pending"}, run.Status):
-			return nil, Waiting, nil
-		case run.Conclusion != "failure" && run.Conclusion != "timed_out":
+		if run.Conclusion != "failure" && run.Conclusion != "timed_out" {
 			continue
 		}
 		jobs, err := client.Jobs(ctx, repository, run.ID)
 		if err != nil {
-			return nil, None, err
+			return nil, err
 		}
 		for _, job := range jobs {
-			if job.Conclusion != "failure" && job.Conclusion != "timed_out" {
-				continue
-			}
+			found := failure{job, run.Path}
 			// One workflow can run for a push and for the pull request.
-			if !slices.ContainsFunc(failed, func(f failure) bool { return f.workflow == run.Path && f.Name == job.Name }) {
-				failed = append(failed, failure{job, run.Path})
+			if (job.Conclusion == "failure" || job.Conclusion == "timed_out") && !slices.ContainsFunc(failed, found.same) {
+				failed = append(failed, found)
 			}
-			status = Failed
 		}
 	}
-	return failed, status, nil
+	return failed, nil
 }
 
 var (
