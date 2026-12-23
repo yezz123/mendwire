@@ -285,3 +285,42 @@ func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {
 		t.Errorf("the issue has %d characters", len(issue.Body))
 	}
 }
+
+func TestARequestFindsItsRepositories(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	for _, name := range []string{"acme/api", "acme/web", "acme/web.js"} {
+		tracker.Config.Repositories = append(tracker.Config.Repositories, config.Repository{Name: name})
+	}
+	const all = "acme/api acme/web acme/web.js" // nothing is named
+	for text, want := range map[string]string{
+		"acme/web":                           "acme/web",
+		"Odd logs (Acme/Web)":                "acme/web",
+		"see acme/web#12":                    "acme/web",
+		"acme/web/app.js:7":                  "acme/web",
+		"It is acme/web.":                    "acme/web",
+		"acme/web, acme/api?":                "acme/api acme/web",
+		"https://github.com/acme/web/pull/3": "acme/web",
+		"https://github.com/acme/web/blob/main/app.js#L10":  "acme/web",
+		"Look at https://github.com/acme/web.\nThank you":   "acme/web",
+		"[a run](https://www.github.com/acme/web/actions/)": "acme/web",
+		"git clone https://github.com/acme/web.git":         "acme/web",
+		"git clone git@github.com:acme/web.git":             "acme/web",
+		"acme/web.js is slow":                               "acme/web.js",
+		"https://github.com/acme/web.js/issues/1":           "acme/web.js",
+
+		"acme/web-tools":                all,
+		"acme/webapp":                   all,
+		"big-acme/web":                  all,
+		"x/acme/web":                    all,
+		"https://example.test/acme/web": all,
+		"npm install @acme/web":         all, // a package
+		"acme/web.go":                   all,
+	} {
+		server.Issues = []*githubtest.Issue{{Number: 1, Title: "A question", Body: text}}
+		request, err := tracker.Request(t.Context(), 1)
+		if got := strings.Join(request.Repositories, " "); err != nil || got != want {
+			t.Errorf("%q names %s, want %s, %v", text, got, want, err)
+		}
+	}
+}

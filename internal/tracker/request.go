@@ -121,7 +121,7 @@ func (t *Tracker) about(state record, text string) []string {
 	for _, repository := range t.Config.Repositories {
 		all = append(all, repository.Name)
 		affected := slices.ContainsFunc(state.Places, func(p place) bool { return p.open() && strings.EqualFold(p.Repository, repository.Name) })
-		if affected || mentions(text, repository.Name) {
+		if affected || namesRepository(text, repository.Name) {
 			named = append(named, repository.Name)
 		}
 	}
@@ -130,6 +130,13 @@ func (t *Tracker) about(state record, text string) []string {
 	}
 	slices.Sort(named)
 	return named
+}
+
+// namesRepository also finds links to a repository, and paths of its files. A
+// name after "@" is a package.
+func namesRepository(text, name string) bool {
+	before, after := `(?i)(?:^|[^\w./@-]|\bgithub\.com/)`, `(?:\.git)?(?:$|[^\w.-]|\.(?:$|\W))`
+	return regexp.MustCompile(before + regexp.QuoteMeta(name) + after).MatchString(text)
 }
 
 // Covers reports whether the request is about a finding. When the text names no
@@ -143,7 +150,8 @@ func (r Request) Covers(finding model.Finding) bool {
 	})
 }
 
-// mentions reports whether a text contains a name as a whole word.
+// mentions reports whether a text contains the name of a package as a whole
+// word.
 func mentions(text, name string) bool {
 	text, name = strings.ToLower(text), strings.ToLower(name)
 	part := func(b byte) bool {
