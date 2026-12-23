@@ -77,7 +77,7 @@ func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Re
 	}
 	outcome, err := f.Verify(ctx, dir, plan, before)
 	outcome.Commands = commands
-	if outcome.Status != StatusFixed {
+	if outcome.Status != StatusFixed && len(details) > 0 {
 		outcome.Detail = strings.Join(details, "\n")
 	}
 	return outcome, err
@@ -207,7 +207,20 @@ func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.R
 	default:
 		outcome.Status = StatusFailed
 	}
+	if len(outcome.Remaining) > 0 {
+		outcome.Detail = "still vulnerable: " + versions(outcome.Remaining)
+	}
 	return outcome, nil
+}
+
+// versions lists what is installed where, such as "1.0 in uv.lock".
+func versions(findings []model.Finding) string {
+	var all []string
+	for _, finding := range findings {
+		all = append(all, finding.Component.Version+" in "+finding.Component.Path)
+	}
+	slices.Sort(all)
+	return strings.Join(slices.Compact(all), ", ")
 }
 
 // stillThere returns the plan's findings that a later scan still reports, at

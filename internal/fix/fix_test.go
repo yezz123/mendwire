@@ -134,7 +134,8 @@ func TestOutcomes(t *testing.T) {
 		detail    string
 	}{
 		{"every version updated", uv("13.0.0"), nil, []string{"uv"}, StatusFixed, ""},
-		{"one Python version is stuck", uv("11.3.0", "13.0.0"), nil, []string{"uv"}, StatusPartial, ""},
+		{"one Python version is stuck", uv("11.3.0", "13.0.0"), nil, []string{"uv"}, StatusPartial, "still vulnerable: 11.3.0 in uv.lock"},
+		{"no version is new enough", uv("11.4.0", "12.1.0"), nil, []string{"uv"}, StatusFailed, "still vulnerable: 11.4.0 in uv.lock, 12.1.0 in uv.lock"},
 		{"the resolver refuses", uv("11.3.0", "12.0.0"), errors.New("exit 1"), []string{"uv"}, StatusFailed, "No solution"},
 		{"tool not installed", uv("11.3.0", "12.0.0"), nil, nil, StatusUnsupported, "uv is not installed"},
 	}
