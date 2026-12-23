@@ -40,9 +40,10 @@ inputs:
   markdown-file:
     description: Path for the report as Markdown. By default a new file in the temporary folder of the job.
 
+  # What it reads with.
   github-token:
-    description: Token to read public advisories more often than GitHub allows without one. It needs no permission.
-    default: ${{ github.token }}
+    description: Token to read public advisories on github.com more often than it allows without one. It needs no permission. Empty on GitHub Enterprise Server, whose tokens github.com refuses.
+    default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
 
 # They are also set when the check fails the job. After an error, the ones that
 # are not known are empty.

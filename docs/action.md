@@ -41,7 +41,7 @@ All of them are optional.
 | `json-file` | a new temporary file | The path for the report as JSON. |
 | `markdown-file` | a new temporary file | The path for the report as Markdown. |
 | **Access** | | |
-| `github-token` | the token of the job | Reads public advisories more often than GitHub allows without a token. It needs no permission. |
+| `github-token` | the token of the job | Reads public advisories more often than GitHub allows without a token. It needs no permission. On GitHub Enterprise Server it is empty, because github.com refuses the tokens of other servers. |
 
 A misspelled input, or a value such as `yes` where only `true` and `false` work, stops the job. Otherwise a mistake could let a vulnerability pass.
 
