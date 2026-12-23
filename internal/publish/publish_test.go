@@ -187,6 +187,12 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 				s.t.Fatal(err)
 			}
 		}, "permissions"},
+		{"large", func(s *scenario, dir string) {
+			s.write(dir, "zeros", "")
+			if err := os.Truncate(filepath.Join(dir, "zeros"), maxCommitSize+1); err != nil {
+				s.t.Fatal(err)
+			}
+		}, "larger than 32 MB"}, // the patch is small, because Git packs it
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,6 +227,60 @@ func TestDeletedFilesAndMovedBase(t *testing.T) {
 	moved.write(moved.origin, "package.json", "something else\n")
 	moved.git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "second")
 	moved.want(moved.publish(item), StatusFailed, "changed since the run")
+}
+
+// The run obeys the limit, but it also ran other people's code.
+func TestPullRequestsAreLimited(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.publisher.Config.Limits.PullRequests = 1
+	first := s.update("2.0.0")
+	idle, second := first, first
+	idle.Plan.Name, idle.Patch = "@acme/idle", "" // needs no pull request, so it does not count
+	second.Plan.Name = "@acme/second"
+	results, err := s.publisher.Publish(t.Context(), s.dir, bundle.Bundle{Repositories: []bundle.Repository{
+		{Name: "acme/web", Fixes: []bundle.Fix{idle, first, second}},
+	}})
+	if err != nil || len(results) != 3 {
+		t.Fatalf("results = %+v, %v", results, err)
+	}
+	s.want(results[1], StatusCreated, "")
+	s.want(results[2], StatusSkipped, "over the limit for one run")
+	if len(s.server.Pulls) != 1 || len(s.server.Commits) != 1 {
+		t.Errorf("%d pull requests and %d commits", len(s.server.Pulls), len(s.server.Commits))
+	}
+}
+
+func TestATemporaryBranchLeftBehind(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	const temporary = "mendwire/npm/acme-next-next"
+	s.server.Branches[temporary] = strings.Repeat("9", 40)
+	s.want(s.publish(s.update("2.0.0")), StatusCreated, "")
+	commit := s.server.Commits[s.server.Pulls[0].Head.SHA]
+	if _, left := s.server.Branches[temporary]; left || commit.Parent == strings.Repeat("9", 40) {
+		t.Errorf("left behind: %v, commit = %+v", left, commit)
+	}
+}
+
+func TestNothingToPropose(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	plan := s.update("2.0.0").Plan
+	tests := map[string]bundle.Fix{
+		"npm cannot find it":                             {Outcome: fix.Outcome{Detail: "npm cannot find it\nnpm error code ETARGET"}},
+		"the project must build":                         {Outcome: fix.Outcome{Detail: "npm cannot find it"}, Skipped: "the project must build"},
+		"the update did not resolve the vulnerabilities": {},
+	}
+	for want, item := range tests {
+		item.Plan = plan
+		if got := s.publish(item); got.Status != StatusSkipped || got.Reason != want {
+			t.Errorf("result = %+v, want %q", got, want)
+		}
+	}
+	if s.server.Writes != 0 {
+		t.Errorf("%d writes reached GitHub", s.server.Writes)
+	}
 }
 
 func TestTheBundleCannotChooseRepositories(t *testing.T) {
