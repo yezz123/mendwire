@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 
@@ -11,15 +13,17 @@ import (
 // version is set by release builds with -ldflags.
 var version string
 
-// Version returns the version of this build.
+// tag is the start of a tag such as v0.2.0. A branch can start with a v too.
+var tag = regexp.MustCompile(`^v(\d)`)
+
+// Version returns the version of this build, such as 0.2.0. It comes from a
+// release, from the name after the @ of the action, or from go install.
 func Version() string {
-	if version != "" {
-		return version
+	name := version
+	if info, ok := debug.ReadBuildInfo(); ok && name == "" && info.Main.Version != "(devel)" {
+		name = info.Main.Version
 	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
-	}
-	return "dev"
+	return cmp.Or(tag.ReplaceAllString(name, "$1"), "dev")
 }
 
 func versionText() string {
