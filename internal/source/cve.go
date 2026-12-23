@@ -131,23 +131,25 @@ func (v cveVersion) ranges() (affected, unclear version.Ranges) {
 
 // parse reads the versions that the entry describes.
 func (v cveVersion) parse() (version.Ranges, error) {
-	upper := cmp.Or(v.LessThan, v.LessThanOrEqual)
+	upper := strings.TrimSpace(cmp.Or(v.LessThan, v.LessThanOrEqual))
 	if upper == "" || rangeOperator.MatchString(v.Version) {
 		return version.ParseRanges(v.Version)
 	}
-	// "8.2.*" starts at 8.2, and "*" at the first version of all.
-	span := version.Range{Introduced: strings.TrimRight(v.Version, ".*xX"), LineFixes: v.fixes()}
-	if span.Introduced == "unspecified" {
+	// "8.2.*" starts at 8.2. What is no version, such as "*", "n/a" or
+	// "unspecified", stands for the first version of all.
+	span := version.Range{Introduced: strings.TrimRight(strings.TrimSpace(v.Version), ".*xX")}
+	if span.Check() != nil {
 		span.Introduced = ""
 	}
+	span.LineFixes = v.fixes()
 	switch {
 	case upper == "*": // no end
 	case strings.HasSuffix(upper, "*"): // a whole release line, which gets no fix of its own
 		span.LastAffected = version.EndOf(upper)
 	case v.LessThan != "":
-		span.Fixed = v.LessThan
+		span.Fixed = upper
 	default:
-		span.LastAffected = v.LessThanOrEqual
+		span.LastAffected = upper
 	}
 	return version.Ranges{span}, span.Check()
 }
