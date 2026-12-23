@@ -98,6 +98,13 @@ func TestARepairIsANewVersion(t *testing.T) {
 	if comments := s.server.PullComments[1]; len(comments) != 2 || !strings.Contains(comments[1], "> Moved to the new mode.") {
 		t.Errorf("comments = %q", comments)
 	}
+
+	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0","mode":"newer"}`+"\n") })
+	repaired.Checks = s.news(first, failing).Checks
+	s.want(s.publish(repaired), StatusUpdated, "")
+	if marker.Read(pull.Body, &record); record.Repairs != 2 {
+		t.Errorf("record = %+v", record)
+	}
 	s.want(s.publish(s.update("2.0.1")), StatusUpdated, "") // a newer fix starts to count again
 	record = proposal.Record{}
 	if marker.Read(pull.Body, &record); record.Repairs != 0 {

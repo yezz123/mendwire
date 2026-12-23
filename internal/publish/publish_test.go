@@ -2,8 +2,10 @@ package publish
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +155,21 @@ func TestPullRequestLifecycle(t *testing.T) {
 	}
 }
 
+func TestTheSameChangeCanFixMore(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	s.publish(item)
+	another := item.Outcome.Resolved[0]
+	another.Advisory.ID = "CVE-2026-2"
+	item.Outcome.Resolved = append(item.Outcome.Resolved, another)
+	item.Plan.Findings = append(item.Plan.Findings, another)
+	s.want(s.publish(item), StatusUpdated, "")
+	if text := s.server.Pulls[0].Body; !strings.Contains(text, "| [CVE-2026-2]") {
+		t.Errorf("the text does not mention it:\n%s", text)
+	}
+}
+
 func TestFailingTestsMakeADraft(t *testing.T) {
 	t.Parallel()
 	for _, noDrafts := range []bool{false, true} {
@@ -251,6 +268,35 @@ func TestPullRequestsAreLimited(t *testing.T) {
 	}
 }
 
+func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
+	t.Parallel()
+	for name, stops := range map[string]bool{"GitHub refuses the commit": false, "the run stops": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			item := s.update("2.0.0")
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			s.server.Refuse = func(r *http.Request) bool {
+				if r.URL.Path != "/graphql" { // which makes the commit
+					return false
+				}
+				if stops {
+					stop()
+				}
+				return true
+			}
+			results, err := s.publisher.Publish(ctx, s.dir, bundle.Bundle{Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}}}})
+			if errors.Is(err, context.Canceled) != stops || (len(results) == 0) != stops {
+				t.Errorf("results = %+v, %v", results, err)
+			}
+			if len(s.server.Branches) != 0 {
+				t.Errorf("branches = %v", s.server.Branches)
+			}
+		})
+	}
+}
+
 func TestATemporaryBranchLeftBehind(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
@@ -273,14 +319,20 @@ func TestNothingToPropose(t *testing.T) {
 		"the update did not resolve the vulnerabilities": {},
 	}
 	for want, item := range tests {
-		item.Plan = plan
-		if got := s.publish(item); got.Status != StatusSkipped || got.Reason != want {
-			t.Errorf("result = %+v, want %q", got, want)
+		for _, workaround := range []bool{false, true} {
+			item.Plan = plan
+			item.Plan.Workaround = workaround
+			if got := s.publish(item); got.Status != StatusSkipped || got.Reason != want {
+				t.Errorf("result = %+v, want %q", got, want)
+			}
 		}
 	}
 	if s.server.Writes != 0 {
 		t.Errorf("%d writes reached GitHub", s.server.Writes)
 	}
+
+	s.want(s.publish(s.update("2.0.0")), StatusCreated, "") // an open pull request does not change the answer
+	s.want(s.publish(bundle.Fix{Plan: plan}), StatusSkipped, "the update did not resolve the vulnerabilities")
 }
 
 func TestTheBundleCannotChooseRepositories(t *testing.T) {
