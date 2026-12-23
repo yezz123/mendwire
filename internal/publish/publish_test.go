@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const patchFile = "0123456789abcdef.patch"
@@ -520,6 +521,42 @@ func TestARefusedUpdateChangesNothing(t *testing.T) {
 			}
 			s.want(s.publish(item), StatusUpdated, "")
 		})
+	}
+}
+
+// GitHub refuses a text of more than 65,536 characters. A project can have
+// hundreds of lock files, and an old package hundreds of vulnerabilities.
+func TestLongListsFitIntoAPullRequest(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.server.Private, s.publisher.Config.Triage.Mode = true, config.TriageLead
+	item := s.update("2.0.0")
+	finding := item.Outcome.Resolved[0]
+	item.Outcome.Resolved = nil
+	var answers []triage.Answer
+	for i := range 500 {
+		finding.Component.Path = fmt.Sprintf("packages/number-%d/with/a/long/name/package-lock.json", i)
+		finding.Advisory.ID = fmt.Sprintf("CVE-2026-%d", 1000+i)
+		item.Outcome.Resolved = append(item.Outcome.Resolved, finding)
+		item.Outcome.Remaining = append(item.Outcome.Remaining, finding)
+		item.Outcome.Introduced = append(item.Outcome.Introduced, finding)
+		answers = append(answers, triage.Answer{
+			Vulnerability: finding.Advisory.ID, Ecosystem: "npm", Package: "@acme/next", Verdict: triage.Affected, Reason: strings.Repeat("A reason. ", 60),
+		})
+	}
+	run := bundle.Bundle{Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}, Triage: triage.Result{Answers: answers}}}}
+	results, err := s.publisher.Publish(t.Context(), s.dir, run)
+	if err != nil || results[0].Status != StatusCreated {
+		t.Fatalf("%v, %+v", err, results)
+	}
+	text := s.server.Pulls[0].Body
+	for _, want := range []string{"/number-29/with/a/long/name/package-lock.json`, and 470 more.\n", "[CVE-2026-1029](https://osv.dev/1) in `@acme/next@1.0.0`, and 470 more.\n", "| [CVE-2026-1029]", "\nand 470 more.\n", "\n- and 470 more\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if got := strings.Count(text, "\n- CVE-2026-"); got != maxListed {
+		t.Errorf("%d answers", got)
 	}
 }
 

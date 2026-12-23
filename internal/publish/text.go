@@ -71,7 +71,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n**Not everything is fixed.** Still affected: %s.\n", codes(places(item.Outcome.Remaining)))
 	}
 	if len(item.Outcome.Introduced) > 0 {
-		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", strings.Join(links(item.Outcome.Introduced), ", "))
+		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", some(links(item.Outcome.Introduced)))
 	}
 
 	out.WriteString("\n| Vulnerability | Severity | Installed | Fixed in |\n| --- | --- | --- | --- |\n")
@@ -121,7 +121,11 @@ func writeAnswers(out *strings.Builder, findings []model.Finding, answers []tria
 		return
 	}
 	out.WriteString("\n### Does it affect this project?\n\nAn agent read the code, and Mendwire looked up its proofs. No person has confirmed this.\n\n")
-	for _, answer := range decided {
+	for i, answer := range decided {
+		if i == maxListed {
+			fmt.Fprintf(out, "- and %d more\n", len(decided)-i)
+			break
+		}
 		fmt.Fprintf(out, "- %s: **%s**, priority %s. %s\n", report.Escape(answer.Vulnerability), answer.Verdict, answer.Priority, report.Escape(answer.Reason))
 	}
 }
@@ -212,10 +216,7 @@ func unique(findings []model.Finding) []model.Finding {
 
 func links(findings []model.Finding) []string {
 	var out []string
-	for i, finding := range findings {
-		if i == maxListed {
-			return append(out, "and more")
-		}
+	for _, finding := range findings {
 		out = append(out, report.Link(finding.Advisory.ID, finding.Advisory.URL)+" in "+report.Code(finding.Component.String()))
 	}
 	return out
@@ -238,7 +239,15 @@ func codes(values []string) string {
 	for i, value := range values {
 		quoted[i] = report.Code(value)
 	}
-	return strings.Join(quoted, ", ")
+	return some(quoted)
+}
+
+// some joins the first values, and counts the others.
+func some(values []string) string {
+	if more := len(values) - maxListed; more > 0 {
+		values = append(values[:maxListed:maxListed], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(values, ", ")
 }
 
 // codeBlock shows the end of a tool's output.
