@@ -62,11 +62,6 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	var parts []string
 	if marker.Read(issue.Body, &state) && state.ID != "" { // Mendwire wrote the text itself
 		request.IDs = append(request.IDs, state.ID)
-		for _, p := range state.Places {
-			if p.open() {
-				request.Repositories = append(request.Repositories, p.Repository)
-			}
-		}
 	} else {
 		parts = append(parts, issue.Title, issue.Body)
 	}
@@ -82,42 +77,43 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 		parts[i] = report.Shorten(redact.Text(part), maxPart)
 	}
 	request.Text = report.Shorten(strings.Join(parts, "\n\n"), maxReport)
-	for _, id := range vulnerabilityID.FindAllString(request.Text, -1) {
-		if prefix, rest, _ := strings.Cut(id, "-"); strings.EqualFold(prefix, "GHSA") {
-			id = "GHSA-" + strings.ToLower(rest)
-		} else {
-			id = strings.ToUpper(id)
-		}
-		request.IDs = append(request.IDs, id)
-	}
-	for _, repository := range t.Config.Repositories {
-		if mentions(request.Text, repository.Name) {
-			request.Repositories = append(request.Repositories, repository.Name)
-		}
-	}
+	request.IDs = append(request.IDs, vulnerabilityIDs(request.Text)...)
 	slices.Sort(request.IDs)
 	request.IDs = slices.Compact(request.IDs)
-	request.Repositories = t.configured(request.Repositories)
-	if len(request.Repositories) == 0 { // the text names none, so look everywhere
-		for _, repository := range t.Config.Repositories {
-			request.Repositories = append(request.Repositories, repository.Name)
-		}
-	}
-	slices.Sort(request.Repositories)
-	request.Repositories = slices.Compact(request.Repositories)
+	request.Repositories = t.about(state, request.Text)
 	return request, nil
 }
 
-// configured returns those repositories that the configuration lists, as it
-// writes their names.
-func (t *Tracker) configured(names []string) []string {
-	var listed []string
-	for _, name := range names {
-		if repository, known := t.Config.Repository(name); known {
-			listed = append(listed, repository.Name)
+// vulnerabilityIDs returns the vulnerabilities that a text names, written in the
+// usual way.
+func vulnerabilityIDs(text string) []string {
+	ids := vulnerabilityID.FindAllString(text, -1)
+	for i, id := range ids {
+		if prefix, rest, _ := strings.Cut(id, "-"); strings.EqualFold(prefix, "GHSA") {
+			ids[i] = "GHSA-" + strings.ToLower(rest)
+		} else {
+			ids[i] = strings.ToUpper(id)
 		}
 	}
-	return listed
+	return ids
+}
+
+// about returns the configured projects that are open in a record or that a
+// text names. When there are none, it returns all of them.
+func (t *Tracker) about(state record, text string) []string {
+	var named, all []string
+	for _, repository := range t.Config.Repositories {
+		all = append(all, repository.Name)
+		affected := slices.ContainsFunc(state.Places, func(p place) bool { return p.open() && strings.EqualFold(p.Repository, repository.Name) })
+		if affected || mentions(text, repository.Name) {
+			named = append(named, repository.Name)
+		}
+	}
+	if len(named) == 0 {
+		named = all
+	}
+	slices.Sort(named)
+	return named
 }
 
 // Covers reports whether the request is about a finding. When the text names no
