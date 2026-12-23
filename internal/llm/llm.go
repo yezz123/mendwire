@@ -17,6 +17,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 const (
@@ -81,6 +82,7 @@ func encode(value any) json.RawMessage {
 
 // Turn is one answer of the model.
 type Turn struct {
+	// Message is nil when the provider sent no answer, or only a part of one.
 	Message Message
 	Text    string
 	Calls   []Call
@@ -124,6 +126,7 @@ type reply struct {
 	Choices []struct {
 		Message json.RawMessage `json:"message"`
 		Finish  string          `json:"finish_reason"`
+		Error   json.RawMessage `json:"error"`
 	} `json:"choices"`
 	Usage *struct {
 		Input  float64  `json:"prompt_tokens"`
@@ -150,14 +153,19 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 	if err != nil {
 		return Turn{}, err
 	}
-	turn := Turn{}
-	if turn.CostUSD, err = c.cost(answer); err != nil {
-		return turn, err
-	}
+	var turn Turn
+	turn.CostUSD, err = c.cost(answer) // a provider that fails may leave the cost out
 	if len(answer.Choices) == 0 {
 		return turn, fmt.Errorf("%s sent no answer%s", c.model, detail(answer.Error))
 	}
 	choice := answer.Choices[0]
+	failure := cmp.Or(detail(choice.Error), detail(answer.Error))
+	switch {
+	case choice.Finish == "error" || failure != "":
+		return turn, fmt.Errorf("%s stopped in the middle of its answer%s", c.model, failure)
+	case err != nil:
+		return turn, err
+	}
 	turn.Message = choice.Message
 	refusal, err := turn.read()
 	switch {
@@ -181,7 +189,7 @@ func detail(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &text) != nil {
 		_ = json.Unmarshal(raw, &object)
 	}
-	if text = cmp.Or(text, object.Message); text == "" {
+	if text = redact.Text(cmp.Or(text, object.Message)); text == "" {
 		return ""
 	}
 	if runes := []rune(text); len(runes) > 300 {

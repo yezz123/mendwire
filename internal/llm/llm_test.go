@@ -84,26 +84,40 @@ func TestCostIsAlwaysKnown(t *testing.T) {
 
 func TestNextReportsWhatWentWrong(t *testing.T) {
 	t.Parallel()
+	const silent, broken = "m sent no answer", "m stopped in the middle of its answer" // the provider failed
 	for answer, want := range map[string]string{
-		`{"error":{"message":"No credits left"},"usage":{"cost":0}}`:                                                                     "sent no answer: No credits left",
-		`{"choices":[{"message":{"refusal":"I cannot help"}}],"usage":{"cost":0.1}}`:                                                     "refused to answer: I cannot help",
-		`{"choices":[{"message":{"content":""},"finish_reason":"content_filter"}],"usage":{"cost":0.1}}`:                                 "refused to answer",
-		`{"choices":[{"message":{"content":"half a sent"},"finish_reason":"length"}],"usage":{"cost":0.1}}`:                              "was cut off",
-		`{"choices":[{"message":"what"}],"usage":{"cost":0.1}}`:                                                                          "could not be read",
-		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":{"a":1}}}]}}],"usage":{"cost":0.1}}`:         "",
-		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"1","function":{"name":"x","arguments":""}}]}}],"usage":{"cost":0.1}}`: "",
+		`{"error":{"message":"No credits left","code":402}}`: silent + ": No credits left",
+		`{"error":"Wrong key ghp_abcdefghijklmnopqrst"}`:     silent + ": Wrong key [removed]",
+		`{"choices":[],"usage":{"cost":0.1}}`:                silent,
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error","error":{"message":"No room"}}]}`:                   broken + ": No room",
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error"}],"error":{"message":"No room"}}`:                   broken + ": No room",
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error"}],"usage":{"cost":0.1}}`:                            broken,
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":null,"error":{"message":"No room"}}],"usage":{"cost":0.1}}`: broken + ": No room",
+		`{"choices":[{"message":{"refusal":"I cannot help"}}],"usage":{"cost":0.1}}`:                                                           "refused to answer: I cannot help",
+		`{"choices":[{"message":{"content":""},"finish_reason":"content_filter"}],"usage":{"cost":0.1}}`:                                       "refused to answer",
+		`{"choices":[{"message":{"content":"half a sent"},"finish_reason":"length"}],"usage":{"cost":0.1}}`:                                    "was cut off",
+		`{"choices":[{"message":"what"}],"usage":{"cost":0.1}}`:                                                                                "could not be read",
+		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":{"a":1}}}]}}],"usage":{"cost":0.1}}`:               "",
+		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"1","function":{"name":"x","arguments":""}}]}}],"usage":{"cost":0.1}}`:       "",
+		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x"}}]},"error":null}],"error":null,"usage":{"cost":0.1}}`:         "",
 	} {
 		client, model, _, _ := server(t, answer)
 		talk := client.Start(model, nil, User("go"))
 		turn, err := talk.Next(t.Context())
+		if strings.Contains(answer, `"cost":0.1`) != (turn.CostUSD == 0.1) {
+			t.Errorf("%s: it cost $%v", answer, turn.CostUSD)
+		}
 		if want == "" {
 			if err != nil || len(turn.Calls) != 1 || !json.Valid([]byte(turn.Calls[0].Arguments)) || len(talk.Messages) != 2 {
 				t.Errorf("%s: %+v, %v", answer, turn, err)
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), want) || len(talk.Messages) != 1 {
+		if err == nil || !strings.HasSuffix(err.Error(), want) && !strings.Contains(err.Error(), want+": ") || len(talk.Messages) != 1 {
 			t.Errorf("%s: %v, want %q", answer, err, want)
+		}
+		if failed := strings.HasPrefix(want, silent) || strings.HasPrefix(want, broken); failed != (turn.Message == nil) {
+			t.Errorf("%s: the message is %s", answer, turn.Message)
 		}
 	}
 }
