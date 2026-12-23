@@ -121,6 +121,8 @@ func (c Config) IgnoredIn(repository string) []Ignore {
 type Repository struct {
 	Name   string `yaml:"name"`
 	Branch string `yaml:"branch"`
+	// Owner is the GitHub user who looks after new issues about the project.
+	Owner string `yaml:"owner"`
 	// Test holds shell commands that must pass before a fix is proposed.
 	Test         []string `yaml:"test"`
 	ExcludePaths []string `yaml:"exclude_paths"`
@@ -183,7 +185,40 @@ type Tracker struct {
 	// repositories are still vulnerable.
 	AllowPublic bool `yaml:"allow_public"`
 	// NewIssues is the most issues opened in one run, most urgent first.
-	NewIssues int `yaml:"new_issues"`
+	NewIssues int       `yaml:"new_issues"`
+	Deadlines Deadlines `yaml:"deadlines"`
+}
+
+// Deadlines says in how many days a vulnerability has to be out of a project.
+// Zero means that there is no deadline.
+type Deadlines struct {
+	// Exploited is for vulnerabilities that attackers already use.
+	Exploited int `yaml:"exploited"`
+	Critical  int `yaml:"critical"`
+	High      int `yaml:"high"`
+}
+
+// Days returns the days that a priority allows, or 0 without a deadline.
+func (d Deadlines) Days(priority model.Severity, exploited bool) int {
+	switch {
+	case exploited:
+		return d.Exploited
+	case priority == model.SeverityCritical:
+		return d.Critical
+	case priority == model.SeverityHigh:
+		return d.High
+	}
+	return 0
+}
+
+// Owner returns who looks after a repository, or "".
+func (c Config) Owner(repository string) string {
+	for _, known := range c.Repositories {
+		if known.Name == repository {
+			return known.Owner
+		}
+	}
+	return ""
 }
 
 // Date is a calendar day written as YYYY-MM-DD.
@@ -225,7 +260,7 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
 		},
-		Tracker: Tracker{NewIssues: 20},
+		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
 
@@ -268,7 +303,10 @@ func Discover(dir string) (Config, string, error) {
 	return Default(), "", nil
 }
 
-var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+var (
+	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+)
 
 // ValidRepository reports whether the text has the form owner/name.
 func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
@@ -303,6 +341,7 @@ func (c Config) Validate() error {
 		check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
 		check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
 		seen[repository.Name] = true
+		check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
 	}
 	check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
 	check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
@@ -326,6 +365,7 @@ func (c Config) Validate() error {
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
+	check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
 	return errors.Join(problems...)
 }
 

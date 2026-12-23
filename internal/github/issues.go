@@ -86,6 +86,22 @@ func (c *Client) CreateIssue(ctx context.Context, repository, title, body string
 	return created, err
 }
 
+// Assign adds people to an issue. GitHub leaves out those who cannot see the
+// repository, without an error, so Assign returns who is assigned now.
+func (c *Client) Assign(ctx context.Context, repository string, number int, users []string) ([]string, error) {
+	var issue struct {
+		Assignees []struct {
+			Login string `json:"login"`
+		} `json:"assignees"`
+	}
+	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, &issue)
+	var assigned []string
+	for _, user := range issue.Assignees {
+		assigned = append(assigned, user.Login)
+	}
+	return assigned, err
+}
+
 // IssueChange lists the fields to change. Empty fields stay as they are.
 type IssueChange struct {
 	Title       string `json:"title,omitempty"`

@@ -109,3 +109,27 @@ func TestIgnoreMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestDeadlinesAndOwners(t *testing.T) {
+	t.Parallel()
+	cfg, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: sam}, {name: a/c}]\ntracker: {deadlines: {critical: 5, high: 0}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Owner("a/b") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
+		t.Error("wrong owners")
+	}
+	for _, tt := range []struct {
+		priority  model.Severity
+		exploited bool
+		want      int
+	}{{model.SeverityCritical, true, 3}, {model.SeverityHigh, true, 3}, {model.SeverityCritical, false, 5}, {model.SeverityHigh, false, 0}, {model.SeverityMedium, false, 0}} {
+		if got := cfg.Tracker.Deadlines.Days(tt.priority, tt.exploited); got != tt.want {
+			t.Errorf("%s, exploited %v: %d days, want %d", tt.priority, tt.exploited, got, tt.want)
+		}
+	}
+	if _, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: '@sam'}]\ntracker: {deadlines: {high: -1}}\n")); err == nil ||
+		!strings.Contains(err.Error(), "without @") || !strings.Contains(err.Error(), "deadlines cannot be negative") {
+		t.Errorf("err = %v", err)
+	}
+}

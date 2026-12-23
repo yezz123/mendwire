@@ -27,11 +27,13 @@ type Server struct {
 	// Private is the visibility of the repository.
 	Private bool
 	// NoDrafts refuses draft pull requests, as free private repositories do.
-	NoDrafts bool
-	Branches map[string]string
-	Commits  map[string]Commit
-	Pulls    []*github.PullRequest
-	Issues   []*Issue
+	// Strangers are users that GitHub does not let anyone assign.
+	Strangers []string
+	NoDrafts  bool
+	Branches  map[string]string
+	Commits   map[string]Commit
+	Pulls     []*github.PullRequest
+	Issues    []*Issue
 	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
 	// logs by job. A job without a log answers as when the token may not read it.
 	Runs map[string][]github.WorkflowRun
@@ -53,8 +55,9 @@ type Commit struct {
 // Issue is an issue with its labels.
 type Issue struct {
 	github.Issue
-	Names    []string
-	Comments []github.Comment
+	Names     []string
+	Assignees []string
+	Comments  []github.Comment
 }
 
 // New starts a server that stops with the test.
@@ -265,6 +268,7 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 	var body struct {
 		Title, Body, State string
 		Labels             []string
+		Assignees          []string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if id, found := strings.CutPrefix(rest, "comments/"); found {
@@ -284,6 +288,10 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 		if number > len(s.Issues) { // GitHub numbers pull requests like issues
 			s.PullComments[number] = append(s.PullComments[number], body.Body)
 			reply(w, http.StatusCreated, github.Comment{Body: body.Body})
+			return
+		}
+		if below == "assignees" {
+			s.assign(w, s.Issues[number-1], body.Assignees)
 			return
 		}
 		s.underIssue(w, r, s.Issues[number-1], below, body.Body)
@@ -330,6 +338,19 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 		}
 		reply(w, http.StatusOK, issue.Issue)
 	}
+}
+
+func (s *Server) assign(w http.ResponseWriter, issue *Issue, users []string) {
+	assigned := []map[string]string{}
+	for _, user := range users {
+		if !slices.Contains(s.Strangers, user) && !slices.Contains(issue.Assignees, user) {
+			issue.Assignees = append(issue.Assignees, user)
+		}
+	}
+	for _, user := range issue.Assignees {
+		assigned = append(assigned, map[string]string{"login": user})
+	}
+	reply(w, http.StatusCreated, map[string]any{"assignees": assigned})
 }
 
 func (s *Server) underIssue(w http.ResponseWriter, r *http.Request, issue *Issue, below, text string) {
