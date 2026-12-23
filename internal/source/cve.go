@@ -74,20 +74,18 @@ func fetchCVE(ctx context.Context, client *httpx.Client, baseURL, id string) (cv
 
 var rangeOperator = regexp.MustCompile(`[<>=,]`)
 
-// about returns the parts of the record about the named products.
-func (r cveRecord) about(products []string) []cveAffected {
-	return slices.DeleteFunc(slices.Clone(r.Containers.CNA.Affected), func(affected cveAffected) bool {
-		return !slices.Contains(products, affected.name())
-	})
-}
-
 // everything is the answer for a record that leaves the question open.
 var everything = version.Ranges{{}}
 
-// affectedRanges returns the affected versions of one product, and those for
-// which the record leaves the question open.
-func affectedRanges(parts []cveAffected) (affected, unclear version.Ranges) {
-	for _, part := range parts {
+// versions returns the affected versions of the named products, and those for
+// which the record leaves the question open. It reports false when the record
+// is about other products only.
+func (r cveRecord) versions(products []string) (affected, unclear version.Ranges, named bool) {
+	for _, part := range r.Containers.CNA.Affected {
+		if !slices.Contains(products, part.name()) {
+			continue
+		}
+		named = true
 		if strings.EqualFold(part.DefaultStatus, "affected") {
 			unclear = everything // the list names the versions that are safe
 		}
@@ -99,7 +97,7 @@ func affectedRanges(parts []cveAffected) (affected, unclear version.Ranges) {
 	if !slices.ContainsFunc(affected, func(span version.Range) bool { return !span.IsExact() }) {
 		unclear = everything // Oracle leaves out the releases that it no longer supports
 	}
-	return affected, unclear
+	return affected, unclear, named
 }
 
 // ranges returns the affected versions of the entry, and those for which it
