@@ -19,14 +19,14 @@ import (
 // the project and that no update resolves: there is none yet, or it failed.
 // Without tests nothing could show that such a change is harmless, so then
 // there are none.
-func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, limit int) ([]bundle.Fix, error) {
-	if len(w.repository.Test) == 0 {
+func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository) ([]bundle.Fix, error) {
+	if !w.pipeline.Config.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
 		return nil, nil
 	}
 	answers := outcome.Triage.Answers
 	var made []bundle.Fix
 	for _, plan := range workaroundPlans(outcome, w.pipeline.Config.Threshold()) {
-		if limit <= 0 || w.agentRuns >= w.pipeline.Config.Limits.AgentRuns {
+		if w.places <= 0 || w.agentRuns >= w.pipeline.Config.Limits.AgentRuns {
 			break
 		}
 		decided := w.decided(ctx, plan)
@@ -39,9 +39,6 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 				return made, err
 			}
 			made = append(made, result)
-			if decided.occupied {
-				limit--
-			}
 			continue
 		}
 		prepared, err := w.workaround(ctx, plan, triage.Find(answers, plan.Findings[0]))
@@ -59,7 +56,7 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 			w.pipeline.Memory.giveUp(w.memoryKey(plan)) // an open pull request is found before this counts
 		}
 		if prepared.Patch != "" {
-			limit--
+			w.places--
 		}
 		made = append(made, prepared)
 	}

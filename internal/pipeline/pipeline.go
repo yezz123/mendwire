@@ -134,44 +134,14 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	plans := fix.Plans(triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true))
 	worker := &worker{
 		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
-		fixer: &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
+		fixer:  &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
+		places: p.Config.Limits.PullRequests,
 	}
-	ready := 0
-	for i, plan := range plans {
-		// Open pull requests count, and so do updates that worked. Ones that
-		// never work, or that a person declined, cannot hold up the rest.
-		if ready == p.Config.Limits.PullRequests {
-			outcome.Postponed = len(plans) - i
-			break
-		}
-		decided := worker.decided(ctx, plan)
-		if decided.reason != "" {
-			if decided.occupied {
-				ready++
-			}
-			result, err := worker.followUp(ctx, plan, decided)
-			if err != nil {
-				return outcome, err
-			}
-			outcome.Fixes = append(outcome.Fixes, result)
-			continue
-		}
-		prepared, err := worker.prepare(ctx, plan)
-		if err != nil {
-			if ctx.Err() != nil {
-				return outcome, ctx.Err()
-			}
-			prepared = bundle.Fix{Plan: plan, Outcome: fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}}
-		}
-		if prepared.Patch != "" {
-			ready++
-		}
-		outcome.Fixes = append(outcome.Fixes, prepared)
+	outcome.Fixes, outcome.Postponed, err = worker.updates(ctx, plans)
+	if err != nil {
+		return outcome, err
 	}
-	if !p.Config.Triage.Mode.Leads() || !worker.agentReady() {
-		return outcome, nil
-	}
-	made, err := worker.workarounds(ctx, outcome, p.Config.Limits.PullRequests-ready)
+	made, err := worker.workarounds(ctx, outcome)
 	outcome.Fixes = append(outcome.Fixes, made...)
 	return outcome, err
 }

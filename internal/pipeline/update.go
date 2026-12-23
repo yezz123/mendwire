@@ -31,6 +31,54 @@ type worker struct {
 
 	baseline  *testRun
 	agentRuns int
+	// places is how many more pull requests may be open. Open ones count, and so
+	// do updates that worked. Ones that never work, or that a person declined,
+	// cannot hold up the rest.
+	places int
+}
+
+// updates handles the plans in order, until every place is taken. The rest
+// waits for a later run.
+func (w *worker) updates(ctx context.Context, plans []fix.Plan) (made []bundle.Fix, postponed int, err error) {
+	for i, plan := range plans {
+		if w.places <= 0 {
+			return made, len(plans) - i, nil
+		}
+		result, err := w.update(ctx, plan)
+		if err != nil {
+			return made, 0, err
+		}
+		made = append(made, result)
+	}
+	return made, 0, nil
+}
+
+// update looks after an update that is settled already, or prepares it.
+func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
+	if decided := w.decided(ctx, plan); decided.reason != "" {
+		return w.followUp(ctx, plan, decided)
+	}
+	result, err := w.prepare(ctx, plan)
+	if err != nil {
+		return w.drop(ctx, bundle.Fix{Plan: plan}, err)
+	}
+	if result.Patch != "" {
+		w.places--
+	}
+	return result, nil
+}
+
+// drop makes a result propose nothing, and says why.
+func (w *worker) drop(ctx context.Context, result bundle.Fix, reason error) (bundle.Fix, error) {
+	if ctx.Err() != nil { // somebody stopped the run
+		return result, ctx.Err()
+	}
+	if err := w.discard(result); err != nil {
+		return result, err
+	}
+	result.Patch = ""
+	result.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: result.Plan.Findings, Detail: reason.Error()}
+	return result, nil
 }
 
 // decision says why an update needs no new pull request.

@@ -17,6 +17,9 @@ import (
 // open and the project's own CI fails on it, the agent may try to repair it.
 // Otherwise the publisher tells people about it.
 func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) (bundle.Fix, error) {
+	if decided.occupied {
+		w.places--
+	}
 	result := bundle.Fix{Plan: plan, Skipped: decided.reason}
 	if decided.open == nil {
 		return result, nil
