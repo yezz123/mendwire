@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,12 @@ func pullRequest(t *testing.T, plan fix.Plan, record proposal.Record) *github.Pu
 // openPull opens a pull request that updates ui to 2.0.0. Its CI ends as given.
 func openPull(t *testing.T, p *Pipeline, conclusion string, record func(*proposal.Record)) {
 	t.Helper()
+	openPullWith(t, p, conclusion, lock("2.0.0"), record)
+}
+
+// openPullWith also says what the lock file looks like after the update.
+func openPullWith(t *testing.T, p *Pipeline, conclusion, locked string, record func(*proposal.Record)) {
+	t.Helper()
 	server := githubtest.New(t)
 	p.GitHub = server.Client()
 	p.Memory = LoadMemory("")
@@ -55,7 +62,7 @@ func openPull(t *testing.T, p *Pipeline, conclusion string, record func(*proposa
 	}
 	base := git("rev-parse", "HEAD")
 	git("switch", "--quiet", "--create", "mendwire/npm/ui")
-	put(t, origin, "package-lock.json", lock("2.0.0"))
+	put(t, origin, "package-lock.json", locked)
 	commit(t, origin)
 	head := git("rev-parse", "HEAD")
 	git("switch", "--quiet", "main")
@@ -145,6 +152,34 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 				t.Errorf("left behind: %v", left)
 			}
 		})
+	}
+}
+
+// The default branch goes on after a pull request was made. The same change then
+// makes another patch, and that is no work of the agent.
+func TestAnIdleAgentRepairsNothingOnANewerBranch(t *testing.T) {
+	t.Parallel()
+	locked := func(ui, zip string) string {
+		var others strings.Builder
+		for i := range 9 {
+			fmt.Fprintf(&others, "\"node_modules/other%d\":{\"version\":\"2.0.0\"},\n", i)
+		}
+		return "{\"packages\":{\n\"node_modules/ui\":{\"version\":\"" + ui + "\"},\n" + others.String() + "\"node_modules/zip\":{\"version\":\"" + zip + "\"}\n}}\n"
+	}
+	fake := &tools{claude: func(string) (string, error) {
+		return `{"subtype":"success","result":"I found nothing.","total_cost_usd":0.1}`, nil
+	}}
+	fake.npm = func(string) (string, error) { return "", nil }
+	got, _ := runWith(t, fake, nil, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		put(t, origin, "package-lock.json", locked("1.0.0", "2.0.0"))
+		commit(t, origin)
+		openPullWith(t, p, "failure", locked("2.0.0", "2.0.0"), nil)
+		put(t, origin, "package-lock.json", locked("1.0.0", "2.1.0"))
+		commit(t, origin)
+	})
+	if made := got.Fixes[0]; len(fake.prompts) != 1 || made.Patch != "" || made.Agent == nil || made.Agent.Changed {
+		t.Errorf("after %d questions: %+v, agent = %+v", len(fake.prompts), made, made.Agent)
 	}
 }
 

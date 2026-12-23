@@ -75,18 +75,15 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 	if err != nil {
 		return bundle.Fix{}, err
 	}
-	if err := w.repo.SavePatch(ctx, proposal.Branch(plan), record.Head, w.pipeline.ReadToken, w.patchFile(plan)); err != nil {
-		return bundle.Fix{}, err
-	}
 	earlier := bundle.Fix{
 		Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan),
 		Tests: bundle.Tests{Before: baseline.status, After: bundle.TestsFailed, Output: log},
 	}
-	before, err := w.restore(ctx, earlier)
-	if err != nil {
+	if earlier.Outcome, err = w.reproduce(ctx, earlier, record.Head); err != nil {
 		return earlier, err
 	}
-	if earlier.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, plan, w.before); err != nil {
+	before, err := w.savedPatch(plan)
+	if err != nil {
 		return earlier, err
 	}
 	repaired, err := w.askAgent(ctx, earlier, before)
@@ -99,4 +96,22 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 		return repaired, errors.New("the tests fail after the repair")
 	}
 	return repaired, nil
+}
+
+// reproduce makes the change of an open pull request in the checkout, and scans
+// it there.
+func (w *worker) reproduce(ctx context.Context, item bundle.Fix, head string) (fix.Outcome, error) {
+	path := w.patchFile(item.Plan)
+	if err := w.repo.SavePatch(ctx, proposal.Branch(item.Plan), head, w.pipeline.ReadToken, path); err != nil {
+		return fix.Outcome{}, err
+	}
+	if _, err := w.restore(ctx, item); err != nil {
+		return fix.Outcome{}, err
+	}
+	// The default branch may have moved since then. The same change makes another
+	// patch there, which must not look like work of the agent.
+	if err := w.repo.WritePatch(ctx, path); err != nil {
+		return fix.Outcome{}, err
+	}
+	return w.fixer.Verify(ctx, w.repo.Dir, item.Plan, w.before)
 }
