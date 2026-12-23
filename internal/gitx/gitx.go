@@ -61,6 +61,24 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 	return Open(runner, dir), nil
 }
 
+// Branches lists the branches of a repository, without a checkout.
+func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]string, error) {
+	var output strings.Builder
+	messages, err := runner.Run(ctx, execx.Command{
+		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Env: environment(token), Timeout: networkTimeout, Stdout: &output,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+	}
+	var branches []string
+	for line := range strings.Lines(output.String()) {
+		if _, name, found := strings.Cut(strings.TrimSpace(line), "\trefs/heads/"); found {
+			branches = append(branches, name)
+		}
+	}
+	return branches, nil
+}
+
 // environment keeps git away from prompts, hooks and personal settings.
 func environment(token string, more ...[2]string) []string {
 	settings := append([][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}, more...)

@@ -167,6 +167,25 @@ func TestApplyRefusesToLeaveTheCheckout(t *testing.T) {
 	}
 }
 
+func TestBranches(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	for _, args := range [][]string{{"branch", "mendwire/npm/ui"}, {"tag", "v1"}} {
+		command := exec.Command("git", args...)
+		command.Dir = source
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	got, err := Branches(context.Background(), execx.System{}, source, "")
+	if want := []string{"mendwire/npm/ui", "trunk"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Branches = %q, %v, want %q", got, err, want)
+	}
+	if got, err := Branches(context.Background(), execx.System{}, filepath.Join(source, "gone"), ""); err == nil {
+		t.Errorf("a repository that is not there has the branches %q", got)
+	}
+}
+
 func TestTokenStaysOutOfArgumentsAndErrors(t *testing.T) {
 	t.Parallel()
 	const token = "ghs_secret"

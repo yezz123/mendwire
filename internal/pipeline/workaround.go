@@ -25,9 +25,11 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository) ([]
 		return nil, nil
 	}
 	var made []bundle.Fix
-	for _, plan := range workaroundPlans(outcome, settings.Threshold()) {
+	plans := workaroundPlans(outcome, settings.Threshold())
+	for i, plan := range plans {
 		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
-			break
+			older, _, err := w.lookAfter(ctx, plans[i:])
+			return append(made, older...), err
 		}
 		result, err := w.workaround(ctx, plan, triage.Find(outcome.Triage.Answers, plan.Findings[0]))
 		if err != nil {

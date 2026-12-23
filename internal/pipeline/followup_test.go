@@ -259,6 +259,64 @@ func TestPeopleDecideAboutPullRequests(t *testing.T) {
 	}
 }
 
+// A more urgent update can take the last place. The checks of an older pull
+// request are still news, but there is no room for another change.
+func TestAnOpenUpdateBehindTheLimit(t *testing.T) {
+	t.Parallel()
+	fake := &tools{npm: func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }}
+	got, _ := runWith(t, fake, func(cfg *config.Config) { cfg.FailOn, cfg.Limits.PullRequests = "medium", 1 }, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		put(t, origin, "package-lock.json", lockBoth("1.0.0"))
+		commit(t, origin)
+		openPull(t, p, "failure", nil)
+		p.Engine = &scan.Engine{Sources: []source.Source{sources{}}} // zip is critical, and ui is medium
+	})
+	if len(got.Fixes) != 2 || got.Fixes[0].Plan.Name != "zip" || got.Fixes[0].Patch == "" || got.Postponed != 0 {
+		t.Fatalf("%d waiting, fixes = %+v", got.Postponed, got.Fixes)
+	}
+	if open := got.Fixes[1]; open.Plan.Name != "ui" || open.Patch != "" || open.Checks == nil || open.Checks.Failed[0].Name != "types" {
+		t.Errorf("the open update = %+v, checks = %+v", open, open.Checks)
+	}
+	if len(fake.prompts) != 0 {
+		t.Error("the agent worked on a change that cannot be published")
+	}
+}
+
+func TestAnOpenWorkaroundBehindTheLimit(t *testing.T) {
+	t.Parallel()
+	for name, limit := range map[string]func(*config.Config){
+		"of pull requests": func(cfg *config.Config) { cfg.Limits.PullRequests = 1 },
+		"of agent runs":    func(cfg *config.Config) { cfg.Limits.AgentRuns = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub := githubtest.New(t)
+			var older fix.Plan
+			run := func(change func(*config.Config)) bundle.Repository {
+				got, _ := runWith(t, claudeWrites(t, "code.txt", "uses ui 1\n# CVE-1 CVE-2\n"), func(cfg *config.Config) {
+					cfg.Triage.Mode = config.TriageLead
+					change(cfg)
+				}, func(p *Pipeline) {
+					if older.Workaround {
+						command(t, p.CloneURL("acme/web"), "branch", proposal.Branch(older))
+					}
+					p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1", "CVE-2"}}}
+					p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+					p.GitHub = hub.Client()
+				})
+				return got
+			}
+			older = run(func(*config.Config) {}).Fixes[1].Plan
+			hub.Pulls = append(hub.Pulls, pullRequest(t, older, proposal.Record{Head: "made by Mendwire"}))
+
+			got := run(limit).Fixes
+			if len(got) != 2 || got[0].Patch == "" || got[1].Skipped != "a pull request is open" {
+				t.Errorf("fixes = %+v", got)
+			}
+		})
+	}
+}
+
 func TestPassingChecksAreNewsOnlyAfterAFailure(t *testing.T) {
 	t.Parallel()
 	got, _ := runOpen(t, &tools{}, "success", nil, nil)

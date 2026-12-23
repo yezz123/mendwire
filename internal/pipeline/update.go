@@ -33,9 +33,9 @@ type worker struct {
 
 	baseline  *testRun
 	agentRuns int
-	// places is how many more pull requests may be open. Open ones count, and so
-	// do updates that worked. Ones that never work, or that a person declined,
-	// cannot hold up the rest.
+	// places is how many more updates may have a pull request, a new or an open
+	// one. The most urgent take them first. Updates that never work, or that a
+	// person declined, cannot hold up the rest.
 	places int
 }
 
@@ -44,7 +44,8 @@ type worker struct {
 func (w *worker) updates(ctx context.Context, plans []fix.Plan) (made []bundle.Fix, postponed int, err error) {
 	for i, plan := range plans {
 		if w.places <= 0 {
-			return made, len(plans) - i, nil
+			older, waiting, err := w.lookAfter(ctx, plans[i:])
+			return append(made, older...), waiting, err
 		}
 		result, err := w.update(ctx, plan)
 		if err != nil {
@@ -68,6 +69,32 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 		w.places--
 	}
 	return result, nil
+}
+
+// lookAfter handles the plans for which there is no place. It makes nothing new,
+// but an older pull request can still have news. The branches show which plans
+// have one: asking GitHub about every plan could use up its rate limit.
+func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (settled []bundle.Fix, waiting int, err error) {
+	branches, err := gitx.Branches(ctx, w.pipeline.Tools, w.pipeline.CloneURL(w.repository.Name), w.pipeline.ReadToken)
+	if err != nil {
+		w.pipeline.Log.Warn("could not look for older pull requests", "repository", w.repository.Name, "error", err)
+	}
+	for _, plan := range plans {
+		var decided decision
+		if slices.Contains(branches, proposal.Branch(plan)) {
+			decided = w.decided(ctx, plan)
+		}
+		if decided.reason == "" {
+			waiting++
+			continue
+		}
+		result, err := w.followUp(ctx, plan, decided)
+		if err != nil {
+			return settled, waiting, err
+		}
+		settled = append(settled, result)
+	}
+	return settled, waiting, nil
 }
 
 // drop makes a result propose nothing, and says why.
@@ -104,7 +131,7 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 	}
 	if err != nil {
 		// The publisher looks again with its own token, so this only costs time.
-		w.pipeline.Log.Warn("could not read pull requests; preparing the update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		w.pipeline.Log.Warn("could not read pull requests, so the update counts as new", "repository", w.repository.Name, "package", plan.Name, "error", err)
 		return decision{}
 	}
 	switch {

@@ -61,7 +61,7 @@ repositories:
     production_groups: []
 
 limits:
-  pull_requests: 5      # open or new, per repository
+  pull_requests: 5      # per repository, the most urgent first; older ones stay open
   agent_runs: 3         # per repository and run
   parallel: 4           # repositories at once
   test_timeout: 15m     # per command

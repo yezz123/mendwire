@@ -59,9 +59,11 @@ func (w *worker) repairKey(record proposal.Record) string {
 	return w.repository.Name + " checks " + record.Head
 }
 
+// canRepair reports whether the agent may work on an open pull request. Without
+// a place for it, the publisher would refuse the change.
 func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bool {
 	settings := w.pipeline.Config
-	return w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
+	return w.places >= 0 && w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
 		w.agentRuns < settings.Limits.AgentRuns && record.Repairs < settings.Agent.Attempts && !w.pipeline.Memory.gaveUp(w.repairKey(record))
 }
 
