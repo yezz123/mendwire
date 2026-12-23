@@ -73,7 +73,7 @@ var parsersByName = map[string]parser{
 var (
 	// requirementsPath matches a whole path, because a file in a folder named
 	// requirements can have any name.
-	requirementsPath = regexp.MustCompile(`(?i)(^|/)((requirements|constraints)([-_.][^/]*)?|[^/]+[-_.](requirements|constraints)|requirements/.+)\.txt$`)
+	requirementsPath = regexp.MustCompile(`(?i)(^|/)(([^/]+[-_.])?(requirements|constraints)[^/]*|requirements/.+)\.txt$`)
 	dockerfileName   = regexp.MustCompile(`(?i)^((docker|container)file([-_.].+)?|.+[-_.](docker|container)file)$`)
 	composeName      = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
 )

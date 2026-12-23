@@ -505,7 +505,7 @@ func TestProjectFindsFilesByTheirPath(t *testing.T) {
 		"api-dockerfile": true, "Containerfile": true, "dockerfile.go": true,
 		"docker.go": false, "Dockerfiles": false, "Dockerfile.dockerignore": false,
 		"requirements.txt": true, "Requirements-dev.txt": true, "dev-requirements.txt": true, "test_requirements.txt": true,
-		"api/constraints.txt": true, "requirements/base.txt": true, "api/requirements/ci/lint.txt": true,
+		"requirements3.txt": true, "dev-requirements-linux.txt": true, "api/constraints.txt": true, "requirements/base.txt": true, "api/requirements/ci/lint.txt": true,
 		"notes.txt": false, "myrequirements.txt": false, "requirements/README.md": false,
 	} {
 		writeFile(t, dir, name, "# nothing\n")
