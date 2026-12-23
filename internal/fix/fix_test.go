@@ -222,8 +222,8 @@ func TestFailedCommandsAreTold(t *testing.T) {
 		detail      string
 	}{
 		{"everything works", "", []string{get, tidy}, StatusFixed, ""},
-		{"the update fails", get, []string{get}, StatusFailed, get + ": exit status 1\ngo: this is why"},
-		{"the clean-up fails", tidy, []string{get, tidy}, StatusFixed, tidy + ": exit status 1\ngo: this is why"},
+		{"the update fails", get, []string{get}, StatusFailed, get + ": exit status 1\ngo: key [removed]"},
+		{"the clean-up fails", tidy, []string{get, tidy}, StatusFixed, tidy + ": exit status 1\ngo: key [removed]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -231,7 +231,7 @@ func TestFailedCommandsAreTold(t *testing.T) {
 			write(t, dir, "go.mod", goMod)
 			tools := &fakeTools{installed: []string{"go"}, run: func(command execx.Command) (string, error) {
 				if command.String() == tt.fails {
-					return "go: this is why", errors.New("exit status 1")
+					return "go: key ghp_" + strings.Repeat("a", 36), errors.New("exit status 1")
 				}
 				write(t, dir, "go.mod", strings.Replace(goMod, "v1.0.0", "v1.1.0", 1))
 				return "", nil

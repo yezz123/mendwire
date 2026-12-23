@@ -9,6 +9,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -149,6 +150,7 @@ func (f *Fixer) run(ctx context.Context, manager tool, next step, wanted request
 		}
 		ran = append(ran, line)
 		if output, err := f.Runner.Run(ctx, command); err != nil {
+			output = redact.Text(output) // before cutting, which could split a key
 			problems = append(problems, fmt.Errorf("%s: %w\n%s", line, err, tail(output, 30)))
 		}
 	}
