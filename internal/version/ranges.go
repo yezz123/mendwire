@@ -223,64 +223,93 @@ var spelling = strings.NewReplacer("≤", "<=", "≥", ">=", "=<", "<=", "=>", "
 func isSeparator(r rune) bool { return r == '|' || r == ';' }
 
 func parseGroup(group string) (Ranges, error) {
-	var ranges Ranges
-	current, started := Range{}, false
-	flush := func() {
-		if started {
-			ranges = append(ranges, current)
-		}
-		current, started = Range{}, false
-	}
+	var parsed groupParser
 	for _, term := range splitTerms(group) {
-		if span := spanPattern.FindStringSubmatch(term); span != nil {
-			flush()
-			ranges = append(ranges, spanBetween(span[1], span[2]))
-			continue
-		}
-		if line := linePattern.FindStringSubmatch(term); line != nil {
-			flush()
-			ranges = append(ranges, Range{Introduced: line[1], LastAffected: EndOf(line[1])})
-			continue
-		}
-		match := termPattern.FindStringSubmatch(term)
-		if match == nil {
-			return nil, fmt.Errorf("cannot read %q", term)
-		}
-		operator, value := match[1], match[2]
-		switch operator {
-		case "", "=", "==":
-			flush()
-			ranges = append(ranges, exactOrSpan(value))
-		case ">=", ">":
-			// A lower bound starts the next span, unless it completes one that
-			// was written backwards, as in "<= 2.0.5, > 2".
-			upper := current.Fixed + current.LastAffected
-			if current.Introduced != "" || upper == "" || Compare(value, upper) > 0 {
-				flush()
-			}
-			current.Introduced, current.AfterIntroduced, started = value, operator == ">", true
-		case "<":
-			if !current.Open() {
-				flush()
-			}
-			current.Fixed, started = value, true
-		case "<=":
-			if !current.Open() {
-				flush()
-			}
-			current.LastAffected, started = value, true
+		if err := parsed.add(term); err != nil {
+			return nil, err
 		}
 	}
-	flush()
-	if len(ranges) == 0 {
+	parsed.finish()
+	if len(parsed.ranges) == 0 {
 		return nil, errors.New("no versions found")
 	}
-	for _, r := range ranges {
+	for _, r := range parsed.ranges {
 		if err := r.Check(); err != nil {
 			return nil, err
 		}
 	}
-	return ranges, nil
+	return parsed.ranges, nil
+}
+
+// groupParser joins the terms of a group. A lower and an upper bound make one
+// range, so the current one stays open until a term does not belong to it.
+type groupParser struct {
+	ranges  Ranges
+	current Range
+	started bool
+}
+
+// add reads the next term.
+func (p *groupParser) add(term string) error {
+	if span := spanPattern.FindStringSubmatch(term); span != nil {
+		p.whole(spanBetween(span[1], span[2]))
+		return nil
+	}
+	if line := linePattern.FindStringSubmatch(term); line != nil {
+		p.whole(Range{Introduced: line[1], LastAffected: EndOf(line[1])})
+		return nil
+	}
+	match := termPattern.FindStringSubmatch(term)
+	if match == nil {
+		return fmt.Errorf("cannot read %q", term)
+	}
+	switch operator, value := match[1], match[2]; operator {
+	case ">=", ">":
+		p.lower(value, operator == ">")
+	case "<", "<=":
+		p.upper(value, operator == "<=")
+	default:
+		p.whole(exactOrSpan(value))
+	}
+	return nil
+}
+
+// whole adds a range that is complete by itself.
+func (p *groupParser) whole(r Range) {
+	p.finish()
+	p.ranges = append(p.ranges, r)
+}
+
+// lower adds a lower bound. It starts the next range, unless it completes one
+// that was written backwards, as in "<= 2.0.5, > 2".
+func (p *groupParser) lower(value string, after bool) {
+	upper := p.current.Fixed + p.current.LastAffected
+	if p.current.Introduced != "" || upper == "" || Compare(value, upper) > 0 {
+		p.finish()
+	}
+	p.current.Introduced, p.current.AfterIntroduced, p.started = value, after, true
+}
+
+// upper adds an upper bound to the current range, or to a new one when that has
+// one already.
+func (p *groupParser) upper(value string, included bool) {
+	if !p.current.Open() {
+		p.finish()
+	}
+	if included {
+		p.current.LastAffected = value
+	} else {
+		p.current.Fixed = value
+	}
+	p.started = true
+}
+
+// finish ends the current range.
+func (p *groupParser) finish() {
+	if p.started {
+		p.ranges = append(p.ranges, p.current)
+	}
+	p.current, p.started = Range{}, false
 }
 
 // spanBetween returns the span from the first version to the last one. Either
