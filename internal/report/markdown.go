@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/version"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 // maxMarkdownRows keeps job summaries and issues below GitHub's size limits.
@@ -29,7 +29,7 @@ func Markdown(w io.Writer, report Report) error {
 			break
 		}
 		target := "no fix yet"
-		if fix := RequiredVersion(row.findings); fix != "" {
+		if fix := scan.RequiredVersion(row.findings); fix != "" {
 			target = Code(fix)
 		}
 		where := Escape(shorten(strings.Join(row.places, ", "), 120))
@@ -85,18 +85,6 @@ func threatScore(advisory model.Advisory) string {
 		return ""
 	}
 	return "EPSS " + percent(advisory.EPSS.Score)
-}
-
-// RequiredVersion returns the version that resolves every finding that has a
-// fix, or "" when none has.
-func RequiredVersion(findings []model.Finding) string {
-	required := ""
-	for _, finding := range findings {
-		if finding.FixedVersion != "" && (required == "" || version.Compare(finding.FixedVersion, required) > 0) {
-			required = finding.FixedVersion
-		}
-	}
-	return required
 }
 
 func advisoryLinks(findings []model.Finding, limit int) string {

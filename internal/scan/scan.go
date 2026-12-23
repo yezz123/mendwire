@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // Engine asks every source about an inventory.
@@ -226,4 +227,16 @@ func openNotices(notices []model.Notice, matches []source.Match) []model.Notice 
 		seen[key] = true
 		return repeated || slices.ContainsFunc(notice.Advisories, func(id string) bool { return confirmed[id] })
 	})
+}
+
+// RequiredVersion returns the version that resolves every finding that has a
+// fix, or "" when none has.
+func RequiredVersion(findings []model.Finding) string {
+	required := ""
+	for _, finding := range findings {
+		if finding.FixedVersion != "" && (required == "" || version.Compare(finding.FixedVersion, required) > 0) {
+			required = finding.FixedVersion
+		}
+	}
+	return required
 }

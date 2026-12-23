@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -35,7 +35,7 @@ type Target struct {
 func (t Target) dir() string { return path.Dir(t.Path) }
 
 // To returns the version that resolves every finding of the plan.
-func (p Plan) To() string { return report.RequiredVersion(p.Findings) }
+func (p Plan) To() string { return scan.RequiredVersion(p.Findings) }
 
 // From lists the vulnerable versions in use.
 func (p Plan) From() []string {
@@ -104,7 +104,7 @@ func newPlan(findings []model.Finding) Plan {
 		byFile[place.Path] = append(byFile[place.Path], finding)
 	}
 	for i := range plan.Targets {
-		plan.Targets[i].To = report.RequiredVersion(byFile[plan.Targets[i].Path])
+		plan.Targets[i].To = scan.RequiredVersion(byFile[plan.Targets[i].Path])
 	}
 	return plan
 }
