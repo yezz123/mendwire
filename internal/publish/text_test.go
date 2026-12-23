@@ -1,0 +1,79 @@
+package publish
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+func vulnerability(id, component string) model.Finding {
+	return model.Finding{
+		Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: component, Version: "1.0.0", Path: "web/package-lock.json"},
+		Advisory:     model.Advisory{ID: id, Summary: "Bad", URL: "https://osv.dev/" + id, Severity: model.SeverityHigh},
+		FixedVersion: "1.0.1",
+	}
+}
+
+func TestBodySaysWhatToDecide(t *testing.T) {
+	t.Parallel()
+	ui, helper := vulnerability("CVE-1", "ui"), vulnerability("CVE-2", "helper")
+	var many []model.Finding
+	for i := range maxListed + 2 {
+		many = append(many, vulnerability(fmt.Sprintf("CVE-%d", 100+i), "ui"))
+	}
+	tests := []struct {
+		name          string
+		change        func(*bundle.Fix)
+		want, missing []string
+	}{
+		{"all is well", func(*bundle.Fix) {}, []string{
+			"Updates `ui` from `1.0.0` to `1.0.1` to fix 1 known vulnerability.\n", "Tests pass with this update.\n",
+			"| [CVE-1](https://osv.dev/CVE-1) Bad | high | `1.0.0` | `1.0.1` |\n",
+		}, []string{"without", "major version", "Not everything", "brings in", "more.", "<details>"}},
+		{"a place is left", func(item *bundle.Fix) { item.Outcome.Remaining = []model.Finding{ui, ui} }, []string{
+			"\n**Not everything is fixed.** Still affected: `ui@1.0.0 in web/package-lock.json`.\n",
+		}, nil},
+		{"something new", func(item *bundle.Fix) { item.Outcome.Introduced = []model.Finding{helper} }, []string{
+			"\n**The update brings in other known vulnerabilities:** [CVE-2](https://osv.dev/CVE-2) in `helper@1.0.0`.\n",
+		}, nil},
+		{"many vulnerabilities", func(item *bundle.Fix) { item.Outcome.Resolved = many }, []string{
+			"to fix 32 known vulnerabilities.\n", "[CVE-129]", "\nand 2 more.\n",
+		}, []string{"[CVE-130]"}},
+		{"tests that failed before", func(item *bundle.Fix) {
+			item.Tests = bundle.Tests{Before: bundle.TestsFailed, After: bundle.TestsFailed}
+		}, []string{"**Tests fail, but they also fail without this update.** So they say nothing about it.\n"}, []string{"draft"}},
+		{"tests that work again", func(item *bundle.Fix) { item.Tests.Before = bundle.TestsFailed }, []string{
+			"Tests pass with this update. They failed without it.\n",
+		}, nil},
+		{"no tests", func(item *bundle.Fix) { item.Tests = bundle.Tests{} }, []string{"**No tests were run.**"}, nil},
+		{"a long output", func(item *bundle.Fix) {
+			item.Tests.After, item.Tests.Output = bundle.TestsFailed, "the start\n"+strings.Repeat("x", maxOutput)+"\nthe end\n"
+		}, []string{"**Tests fail with this update** and pass without it, so this is a draft.\n", "x\nthe end\n```\n"}, []string{"the start"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			item := bundle.Fix{
+				Plan:    fix.Plans([]model.Finding{ui})[0],
+				Outcome: fix.Outcome{Status: fix.StatusFixed, Installed: []string{"1.0.1"}, Resolved: []model.Finding{ui}},
+				Tests:   bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsPassed},
+			}
+			tt.change(&item)
+			text := body(item, nil)
+			for _, want := range tt.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in:\n%s", want, text)
+				}
+			}
+			for _, wrong := range tt.missing {
+				if strings.Contains(text, wrong) {
+					t.Errorf("%q in:\n%s", wrong, text)
+				}
+			}
+		})
+	}
+}
