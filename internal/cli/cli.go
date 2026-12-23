@@ -66,7 +66,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetErr(a.Stderr)
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(
-		a.checkCommand(), a.fixCommand(), // for one project
+		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
 		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
 		a.configCommand(), a.versionCommand(),
 	)
