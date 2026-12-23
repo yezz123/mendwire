@@ -101,7 +101,16 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"[[package]]\nname = \"app\"\nversion = \"1.0\"\nsource = { editable = \".\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"11.3.0\"\nsource = { registry = \"x\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"12.2.0\"\nsource = { registry = \"x\" }\n",
 			[]string{"pillow@11.3.0", "pillow@12.2.0"},
 		},
-		{"poetry", "poetry.lock", "[[package]]\nname = \"Foo_Bar\"\nversion = \"1.2\"\n", []string{"foo-bar@1.2"}},
+		{
+			"poetry", "poetry.lock",
+			"[[package]]\nname = \"Foo_Bar\"\nversion = \"1.2\"\n\n[[package]]\nname = \"own\"\nversion = \"0.1.0\"\n\n[package.source]\ntype = \"directory\"\nurl = \"../own\"\n\n[[package]]\nname = \"vendored\"\nversion = \"2.0\"\n\n[package.source]\ntype = \"file\"\nurl = \"wheels/vendored-2.0-py3-none-any.whl\"\n",
+			[]string{"foo-bar@1.2", "vendored@2.0"},
+		},
+		{
+			"pdm", "pdm.lock",
+			"[[package]]\nname = \"requests\"\nversion = \"2.32.5\"\n\n[[package]]\nname = \"own\"\nversion = \"0.1.0\"\npath = \"./own\"\n\n[[package]]\nname = \"vendored\"\nversion = \"2.0\"\npath = \"./wheels/vendored-2.0.tar.gz\"\n",
+			[]string{"requests@2.32.5", "vendored@2.0"},
+		},
 		{"pipenv", "Pipfile.lock", `{"default":{"requests":{"version":"==2.32.5"}},"develop":{"pytest":{"version":"==8.4.2"}}}`, []string{"pytest@8.4.2", "requests@2.32.5"}},
 		{
 			"requirements", "requirements-dev.txt",
@@ -117,7 +126,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		{"go directive is a minimum", "go.mod", "module x\n\ngo 1.27.0\n", []string{"~go@1.27.0:03"}},
 		{"cargo", "Cargo.lock", "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\nsource = \"registry+x\"\n", []string{"serde@1.0.1"}},
 		{"bundler", "Gemfile.lock", "PATH\n  remote: .\n  specs:\n    app (1.0)\n\nGEM\n  remote: x\n  specs:\n    nokogiri (1.18.0-x86_64-linux)\n      racc (~> 1.4)\n    racc (1.8.1)\n", []string{"nokogiri@1.18.0:09", "racc@1.8.1:11"}},
-		{"composer", "composer.lock", `{"packages":[{"name":"a/b","version":"v1.2.0"}],"packages-dev":[{"name":"c/d","version":"dev-main"}]}`, []string{"a/b@1.2.0"}},
+		{
+			"composer", "composer.lock",
+			`{"packages":[{"name":"a/b","version":"v1.2.0","dist":{"type":"zip"}},{"name":"x/own","version":"1.0.0","dist":{"type":"path","url":"packages/own"}}],"packages-dev":[{"name":"c/d","version":"dev-main"}]}`,
+			[]string{"a/b@1.2.0"},
+		},
 		{"nvmrc", ".nvmrc", "v26.14.0\n", []string{"node@26.14.0:01"}},
 		{"nvmrc major", ".nvmrc", "26\n", []string{"~node@26:01"}},
 		{"nvmrc alias", ".nvmrc", "# Iron\n\nlts/iron\n", []string{"~node:03"}},

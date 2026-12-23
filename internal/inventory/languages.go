@@ -98,6 +98,9 @@ func parseComposerLock(file string, data []byte) ([]model.Component, error) {
 	type entry struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
+		Dist    struct {
+			Type string `json:"type"`
+		} `json:"dist"`
 	}
 	var lock struct {
 		Packages    []entry `json:"packages"`
@@ -108,6 +111,9 @@ func parseComposerLock(file string, data []byte) ([]model.Component, error) {
 	}
 	var components []model.Component
 	for _, item := range append(lock.Packages, lock.PackagesDev...) {
+		if item.Dist.Type == "path" {
+			continue // part of the project itself
+		}
 		if component, ok := pkg(model.EcosystemPackagist, item.Name, item.Version, file, 0); ok {
 			components = append(components, component)
 		}

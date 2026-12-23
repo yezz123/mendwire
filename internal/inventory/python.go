@@ -138,12 +138,19 @@ func uvReach(packages []uvPackage, byName map[string][]int, start []uvDependency
 	return reached
 }
 
+// packageFile matches a wheel or a source archive.
+var packageFile = regexp.MustCompile(`\.(whl|zip|tgz|tar(\.\w+)?)$`)
+
 // parsePoetryLock also reads pdm.lock, which uses the same package tables.
 func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
 	var lock struct {
 		Package []struct {
 			Name    string `toml:"name"`
 			Version string `toml:"version"`
+			Path    string `toml:"path"` // written by PDM, for a folder or a package file
+			Source  struct {
+				Type string `toml:"type"`
+			} `toml:"source"` // written by Poetry
 		} `toml:"package"`
 	}
 	if err := toml.Unmarshal(data, &lock); err != nil {
@@ -151,6 +158,9 @@ func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
 	}
 	var components []model.Component
 	for _, entry := range lock.Package {
+		if entry.Source.Type == "directory" || entry.Path != "" && !packageFile.MatchString(entry.Path) {
+			continue // part of the project itself
+		}
 		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
 			components = append(components, component)
 		}
