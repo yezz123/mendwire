@@ -35,7 +35,7 @@ private_packages: ["@acme/internal-*"]
 exclude_paths: ["examples/**"]
 
 # uv dependency groups that you deploy. All others count as development, like
-# devDependencies in npm, pnpm and Bun.
+# devDependencies in npm, pnpm, Bun and Yarn.
 production_groups: [worker]
 
 ignore:

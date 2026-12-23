@@ -393,6 +393,10 @@ func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
 func FuzzParsersDoNotPanic(f *testing.F) {
 	names := []string{"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod", "uv.lock"}
 	f.Add(uint8(0), "\"a@^1\":\n  version \"1.0\"\n")
+	f.Add(uint8(0), "? \"a@npm:^1, a@npm:^2\"\n:\n  version: 1.0.0\n")
+	f.Add(uint8(0), "a@^1:\n  version \"1.0\"\n:\n  version \"2.0\"\n")
+	f.Add(uint8(0), "a@^1:\n  version \"1.0\"\nunknown\n")
+	f.Add(uint8(0), "a@^1\n  version \"1.0\"\n? b@^2")
 	f.Add(uint8(3), "FROM a:${B:-1}\\\nRUN <<E\n")
 	f.Add(uint8(8), "[[package]]\nname = \"a\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"b\" }]\n\n[[package]]\nname = \"b\"\nversion = \"1\"\ndependencies = [{ name = \"b\", extra = [\"x\"] }]\n")
 	f.Add(uint8(6), "---\npackages:\n  a@1.0.0: {}\n---\nimporters:\n  .:\n    devDependencies:\n      b: {version: 1.0.0}\npackages:\n  b@1.0.0: {}\nsnapshots:\n  b@1.0.0: {}\n")

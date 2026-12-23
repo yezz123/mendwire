@@ -152,7 +152,7 @@ func TestScopes(t *testing.T) {
 			"bun, a dependency is missing", "bun.lock", strings.Replace(bunLockText, `{"shared": "1.0.0"}`, `{"gone": "1.0.0"}`, 1), nil,
 			"@v/run@3.0.0(?) color@1.0.0(?) color@2.0.0(?) deep@1.0.0(?) next@16.0.1(?) shared@1.0.0(?) vitest@3.0.0(?)",
 		},
-		{"yarn does not tell", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
+		{"yarn without a package.json", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
 		{"uv", "uv.lock", uvLockText, nil, "celery@5.0(dev) pytest@8.0(dev) web@1.0"},
 		{"uv, one group in production", "uv.lock", uvLockText, []string{"worker-jobs"}, "celery@5.0 pytest@8.0(dev) web@1.0"},
 	}

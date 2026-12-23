@@ -300,56 +300,6 @@ func (l pnpmLock) scopes(production []string) map[string]model.Scope {
 	return scopes
 }
 
-var (
-	yarnVersion    = regexp.MustCompile(`^\s+version:?\s+"?([^"\s]+)"?\s*$`)
-	yarnResolution = regexp.MustCompile(`^\s+resolution:\s+"(.+)@npm:([^"]+)"\s*$`)
-)
-
-// parseYarnLock reads both the classic format and the YAML of later versions,
-// which share the same shape line by line.
-func parseYarnLock(file string, data []byte) ([]model.Component, error) {
-	var components []model.Component
-	var name string
-	for number, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		switch {
-		case line == "" || line[0] == '#':
-		case line[0] != ' ':
-			name = yarnPackageName(line)
-		default:
-			if match := yarnVersion.FindStringSubmatch(line); match != nil {
-				if component, ok := pkg(model.EcosystemNPM, name, match[1], file, number+1); ok {
-					components = append(components, component)
-				}
-			} else if match := yarnResolution.FindStringSubmatch(line); match != nil && len(components) > 0 {
-				components[len(components)-1].Name = match[1] // resolves aliases
-			}
-		}
-	}
-	return components, nil
-}
-
-// yarnPackageName reads the package from an entry header such as
-// `"@babel/core@^7.0.0", "@babel/core@^7.1.0":`.
-func yarnPackageName(header string) string {
-	first, _, _ := strings.Cut(strings.TrimSuffix(header, ":"), ",")
-	first = strings.Trim(first, `" `)
-	separator := strings.Index(first[min(1, len(first)):], "@") + 1
-	if separator <= 0 {
-		return ""
-	}
-	name, specifier := first[:separator], first[separator+1:]
-	if strings.HasPrefix(specifier, "workspace:") {
-		return ""
-	}
-	if alias, ok := strings.CutPrefix(specifier, "npm:"); ok {
-		if target, _, found := cutLast(alias, "@"); found && target != "" {
-			return target
-		}
-	}
-	return name
-}
-
 type bunLock struct {
 	Workspaces map[string]struct {
 		Name string `json:"name"`
