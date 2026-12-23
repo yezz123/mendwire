@@ -118,7 +118,6 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 	if !checked {
 		lines[index], _ = replaceVersion(lines[index], place.Version, place.to)
 	}
-	image := inventory.OfficialImage(place.Name)
 	for _, reference := range references(lines) {
 		repository, tag, digest := inventory.SplitImage(reference)
 		switch {
@@ -126,13 +125,14 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 			// It did not change, or editReference checked it.
 		case digest != "":
 			return errors.New("an image tag built from a variable is pinned by digest, so changing the variable has no effect")
-		case inventory.ImageName(repository) == image: // nobody else should learn the names of private images
-			if _, err := f.requireImage(ctx, image, tag); err != nil {
+		case inventory.Runtime(repository) == place.Name: // nobody else should learn the names of private images
+			if _, err := f.requireImage(ctx, inventory.ImageName(repository), tag); err != nil {
 				return err
 			}
 			checked = true
 		}
 	}
+	image := inventory.OfficialImage(place.Name)
 	if checked || image == "" {
 		return nil
 	}

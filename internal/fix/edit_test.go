@@ -10,7 +10,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 	old, fresh := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
 	images := fakeImages{
 		"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh, "node:24.5.1": fresh,
-		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh, "eclipse-temurin:17.0.11_9": fresh,
+		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh, "eclipse-temurin:17.0.11_9": fresh, "nginx:1.29.3": fresh,
 	}
 	tests := []struct{ name, file, before, after, detail string }{
 		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS v26.14.0\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS v26.14.0\nRUN echo 26.14.0\n", ""},
@@ -26,6 +26,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", ""},
 		{"argument in a text", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", "ARG NODE=26.15.1\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", ""},
 		{"argument of a private image too", "Dockerfile", "ARG VERSION=26.14.0\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", "ARG VERSION=26.15.1\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", ""},
+		{"argument of another image with the same program", "Dockerfile", "ARG NGINX=1.29.0\nFROM nginxinc/nginx-unprivileged:${NGINX}-alpine\n", "", "nginxinc/nginx-unprivileged:1.29.3-alpine does not exist"},
 		{"environment variable", "Dockerfile", "FROM alpine:3.22\nENV NODE_VERSION 26.14.0\n", "FROM alpine:3.22\nENV NODE_VERSION 26.15.1\n", ""},
 		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
 		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
@@ -59,7 +60,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "requests": "2.33.0"})}
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "requests": "2.33.0"})}
 			outcome := apply(t, fixer, dir)
 			if tt.detail != "" {
 				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {

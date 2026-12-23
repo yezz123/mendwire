@@ -97,6 +97,10 @@ func OfficialImage(runtime string) string {
 	return ""
 }
 
+// Runtime returns the runtime that an image has a release of, or "" when
+// Mendwire does not know the image.
+func Runtime(repository string) string { return images[ImageName(repository)].runtime }
+
 // SplitImage separates a reference such as node:26-alpine@sha256:… into its
 // repository, tag and digest.
 func SplitImage(reference string) (repository, tag, digest string) {
