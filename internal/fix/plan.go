@@ -74,6 +74,8 @@ func Plans(findings []model.Finding) []Plan {
 	}
 	plans := make([]Plan, 0, len(order))
 	for _, key := range order {
+		// The same findings always make the same plan, however urgent they are.
+		slices.SortStableFunc(grouped[key], model.CompareFindings)
 		plans = append(plans, newPlan(grouped[key]))
 	}
 	return plans
