@@ -28,6 +28,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
@@ -540,7 +541,7 @@ func (w *worker) test(ctx context.Context) testRun {
 		})
 		if err != nil {
 			const maxOutput = 8000
-			output = triage.Redact(output) // before cutting, which could split a key
+			output = redact.Text(output) // before cutting, which could split a key
 			output = strings.ToValidUTF8(output[max(0, len(output)-maxOutput):], "")
 			return testRun{bundle.TestsFailed, fmt.Sprintf("$ %s\n%s\n%v", line, strings.TrimSpace(output), err)}
 		}

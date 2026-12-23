@@ -11,13 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // Verdict says whether a vulnerability affects a project.
@@ -83,23 +83,6 @@ const (
 	maxProof  = 8
 )
 
-// secret matches well-known kinds of credentials. The agent is told not to
-// repeat any, and this catches the obvious ones.
-var secret = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|` +
-	`\b(?:sk-ant-|sk_live_|gh[pousr]_|github_pat_|AKIA|xox[abpr]-)[A-Za-z0-9_-]{10,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
-
-// Redact hides well-known kinds of credentials in a text, such as a log.
-//
-// The number of lines stays the same.
-func Redact(text string) string {
-	return secret.ReplaceAllStringFunc(text, func(found string) string {
-		return Removed + strings.Repeat("\n", strings.Count(found, "\n"))
-	})
-}
-
-// Removed stands in the place of a credential.
-const Removed = "[removed]"
-
 // Validate checks the form of an answer. It is also used on answers that were
 // saved, because the file could have been changed.
 func (a Answer) Validate() error {
@@ -112,7 +95,7 @@ func (a Answer) Validate() error {
 		return errors.New("the reason is missing or too short")
 	case utf8.RuneCountInString(a.Reason) > maxReason:
 		return fmt.Errorf("the reason is longer than %d characters", maxReason)
-	case secret.MatchString(a.Reason):
+	case redact.Text(a.Reason) != a.Reason:
 		return errors.New("the reason contains something that looks like a password or key")
 	case len(a.Proof) > maxProof:
 		return fmt.Errorf("there are more than %d proofs", maxProof)

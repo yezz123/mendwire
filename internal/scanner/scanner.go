@@ -21,8 +21,8 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/source"
-	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // Names of the tools.
@@ -186,7 +186,7 @@ func says(err error, text string) bool {
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	line := []rune(strings.TrimSpace(lines[len(lines)-1]))
-	return triage.Redact(string(line[:min(len(line), 300)]))
+	return redact.Text(string(line[:min(len(line), 300)]))
 }
 
 // limited keeps a report in memory, up to a limit.

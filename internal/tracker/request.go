@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -77,7 +78,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 		parts = append(parts, comment.Body)
 	}
 	for i, part := range parts {
-		parts[i] = shorten(triage.Redact(part), maxPart)
+		parts[i] = shorten(redact.Text(part), maxPart)
 	}
 	request.Text = shorten(strings.Join(parts, "\n\n"), maxReport)
 	for _, id := range vulnerabilityID.FindAllString(request.Text, -1) {

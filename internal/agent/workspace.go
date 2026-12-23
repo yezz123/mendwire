@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -186,7 +187,7 @@ func (w *workspace) search(text, pattern string) (string, error) {
 			return nil //nolint:nilerr // too large, or not a text
 		}
 		before := found
-		for i, line := range strings.Split(triage.Redact(data), "\n") {
+		for i, line := range strings.Split(redact.Text(data), "\n") {
 			if !expression.MatchString(line) {
 				continue
 			}
@@ -220,7 +221,7 @@ func (w *workspace) read(name string, from int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(strings.TrimSuffix(triage.Redact(data), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(redact.Text(data), "\n"), "\n")
 	first := max(from, 1)
 	if first > len(lines) {
 		return "", fmt.Errorf("%s has only %d lines", name, len(lines))
@@ -297,8 +298,8 @@ func (w *workspace) save(name, before, content string) (string, error) {
 	switch {
 	case len(content) > maxFile:
 		return "", errors.New("the text is too long")
-	case strings.Count(content, triage.Removed) > strings.Count(before, triage.Removed):
-		return "", fmt.Errorf("%s stands for a key that you cannot see, and saving it would delete the key; use %s around it", triage.Removed, editTool)
+	case strings.Count(content, redact.Removed) > strings.Count(before, redact.Removed):
+		return "", fmt.Errorf("%s stands for a key that you cannot see, and saving it would delete the key; use %s around it", redact.Removed, editTool)
 	}
 	if err := w.root.WriteFile(name, []byte(content), 0o600); err != nil {
 		return "", fmt.Errorf("%s cannot be written", name)

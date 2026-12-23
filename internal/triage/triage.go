@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -210,7 +211,7 @@ func (t *topic) files() []string {
 // development tools are left out, because their priority is low whatever the
 // answer is, unless attackers use the vulnerability or a person asks.
 func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
-	request.Notes = Redact(request.Notes)
+	request.Notes = redact.Text(request.Notes)
 	project, err := Open(request.Dir)
 	if err != nil {
 		return Result{}, err
@@ -423,7 +424,7 @@ func questionAbout(request Request, open, all []*topic) Question {
 func (r Request) acceptedIn(component model.Component) []Accepted {
 	var accepted []Accepted
 	for _, ignored := range r.Accepted {
-		decision := Accepted{ignored.Advisory.ID, Redact(ignored.Reason)}
+		decision := Accepted{ignored.Advisory.ID, redact.Text(ignored.Reason)}
 		if ignored.Component.Name == component.Name && ignored.Component.Ecosystem == component.Ecosystem &&
 			!slices.Contains(accepted, decision) && len(accepted) < maxEarlier {
 			accepted = append(accepted, decision)

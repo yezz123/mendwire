@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // Status sums up the checks of one commit.
@@ -139,6 +139,6 @@ func excerpt(log string) string {
 			log = log[:end+line]
 		}
 	}
-	log = triage.Redact(strings.TrimSpace(log)) // before cutting, which could split a key
+	log = redact.Text(strings.TrimSpace(log)) // before cutting, which could split a key
 	return strings.ToValidUTF8(log[max(0, len(log)-maxLog):], "")
 }

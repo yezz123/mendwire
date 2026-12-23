@@ -134,21 +134,3 @@ func TestAnswersNeedTheRightForm(t *testing.T) {
 		}
 	}
 }
-
-func TestRedact(t *testing.T) {
-	t.Parallel()
-	const hidden = "ABCDEFGHIJ1234567890"
-	for _, text := range []string{
-		"token ghp_" + hidden, "key=sk-ant-api03-" + hidden, "AKIA" + hidden, "github_pat_" + hidden,
-		"-----BEGIN RSA PRIVATE KEY-----\n" + hidden + "\n-----END RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\n" + hidden,
-		"Bearer eyJhbGciOiJIUzI1NiJ9." + hidden + "." + hidden,
-	} {
-		if got := Redact("before " + text); strings.Contains(got, hidden) || !strings.HasPrefix(got, "before ") {
-			t.Errorf("%q became %q", text, got)
-		}
-	}
-	const harmless = "ghp_ and a task-list, CVE-2026-1"
-	if got := Redact(harmless); got != harmless {
-		t.Errorf("%q became %q", harmless, got)
-	}
-}

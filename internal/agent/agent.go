@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -132,7 +133,7 @@ func (a *Agent) change(ctx context.Context, dir string, closed []string, skill s
 	done, err := a.do(ctx, job{
 		model: settings.Model, dir: dir, closed: closed, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
 	})
-	return Result{Summary: triage.Redact(done.text), CostUSD: done.costUSD}, err
+	return Result{Summary: redact.Text(done.text), CostUSD: done.costUSD}, err
 }
 
 // Task is an update that did not work.
