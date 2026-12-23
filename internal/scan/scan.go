@@ -21,6 +21,9 @@ type Engine struct {
 	Sources []source.Source
 	// Enrichers add what other feeds know to the merged findings.
 	Enrichers []source.Enricher
+	// Reports hold findings that other tools wrote. They are read even when
+	// the inventory found nothing that Mendwire understands.
+	Reports []source.Source
 	// PrivatePackages are left out before any request is made.
 	PrivatePackages []string
 	Ignore          []config.Ignore
@@ -96,29 +99,38 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 	result.Components, result.Found = len(components), components
 
-	answers := make([]source.Result, len(e.Sources))
-	failures := make([]error, len(e.Sources))
+	feeds := slices.Clone(e.Reports)
 	if len(components) > 0 {
-		var wait sync.WaitGroup
-		for i, feed := range e.Sources {
-			wait.Go(func() { answers[i], failures[i] = feed.Find(ctx, components) })
-		}
-		wait.Wait()
+		feeds = append(slices.Clone(e.Sources), e.Reports...)
 	}
+	answers := make([]source.Result, len(feeds))
+	failures := make([]error, len(feeds))
+	var wait sync.WaitGroup
+	for i, feed := range feeds {
+		wait.Go(func() { answers[i], failures[i] = feed.Find(ctx, components) })
+	}
+	wait.Wait()
 
 	var matches []source.Match
 	briefings := map[string]string{}
-	for i, feed := range e.Sources {
+	for i, feed := range feeds {
 		if failures[i] != nil {
 			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", feed.Name(), failures[i]))
 		}
-		matches = append(matches, answers[i].Matches...)
+		report := i >= len(feeds)-len(e.Reports) // reports come last
+		for _, match := range answers[i].Matches {
+			match.Report = match.Report || report
+			matches = append(matches, match)
+		}
 		result.Notices = append(result.Notices, answers[i].Notices...)
 		for id, url := range answers[i].Briefings {
 			briefings[id] = url
 		}
 	}
 
+	matches = slices.DeleteFunc(matches, func(match source.Match) bool {
+		return match.Component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, match.Component.Name)
+	})
 	findings := Merge(matches, briefings)
 	if len(findings) > 0 {
 		for _, enricher := range e.Enrichers {
@@ -127,7 +139,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 			}
 		}
 	}
-	result.Notices = openNotices(result.Notices, findings)
+	result.Notices = openNotices(result.Notices, matches)
 	for _, finding := range findings {
 		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now()) })
 		if index >= 0 {
@@ -139,13 +151,17 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	return result
 }
 
-// openNotices drops duplicates and notices about advisories that turned out to
-// be confirmed findings. One runtime often shows up in several files, so the
-// path does not make a notice different.
-func openNotices(notices []model.Notice, findings []model.Finding) []model.Notice {
+// openNotices drops duplicates and notices about advisories that a feed
+// confirmed. A report from another tool confirms nothing here. One runtime
+// often shows up in several files, so the path does not make a notice
+// different.
+func openNotices(notices []model.Notice, matches []source.Match) []model.Notice {
 	confirmed := map[string]bool{}
-	for _, finding := range findings {
-		for _, id := range finding.Advisory.IDs() {
+	for _, match := range matches {
+		if match.Report {
+			continue
+		}
+		for _, id := range match.Advisory.IDs() {
 			confirmed[id] = true
 		}
 	}

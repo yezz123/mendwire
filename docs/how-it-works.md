@@ -3,7 +3,7 @@
 ## A run
 
 1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In `uv.lock` it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs.
-2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
+2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. `check --trivy-report` also reads a report that [Trivy](https://trivy.dev) wrote with `--format json`. Run Trivy on the same directory, so that the paths agree: each entry then joins the component Mendwire found in the same file, and a vulnerability that both report is one finding. When a feed reports it too, the report only adds Trivy to its sources; its severity, fix and text never replace the feed's. Entries for files Mendwire does not read, such as Java or .NET, are kept as Trivy wrote them. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
 3. **Look for decisions.** An update is left alone when its pull request is open and still good, when someone else pushed to it, or when a person closed it.
 4. **Update.** The project's own package manager moves the vulnerable package to a fixed version, and the pull request names the version it chose. A new scan has to confirm that the vulnerability is gone.
 5. **Test.** The project's tests run before and after, so a pull request can tell a broken update from tests that were broken already.
@@ -39,6 +39,7 @@ The agent can only read and edit files in the checkout. It has no shell, no netw
 
 ## Limits
 
+- Mendwire never runs Trivy, it only reads the report. In March 2026 attackers published a malicious Trivy release and moved the tags of its GitHub Action, so pin Trivy to an exact version or digest, and run it without tokens.
 - Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked.
 - Some briefings and advisories name no versions that a program can compare. They are listed as notes to check by hand.
 - Base images outside the list in the [README](../README.md#what-it-understands) are not matched by their tag. Checking the built image with `--rootfs` covers the packages in them.

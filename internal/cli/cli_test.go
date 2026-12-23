@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,6 +108,37 @@ func TestCheckFailsWhenASourceIsDown(t *testing.T) {
 	app.Endpoints.OSV += "/missing"
 	if got := app.Run(context.Background(), []string{"check", project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})}); got != ExitError {
 		t.Errorf("exit %d, want %d:\n%s", got, ExitError, stdout.String())
+	}
+}
+
+func TestCheckReadsATrivyReport(t *testing.T) {
+	t.Parallel()
+	report := `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
+		{"VulnerabilityID":"CVE-2026-1","VendorIDs":["GHSA-1"],"PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Severity":"HIGH"},
+		{"VulnerabilityID":"CVE-2026-2","PkgName":"right-pad","InstalledVersion":"2.0.0","Severity":"LOW"}]}]}`
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "trivy.json": report, "old.json": `{"SchemaVersion":1}`})
+
+	var stdout, stderr bytes.Buffer
+	newApp(t, &stdout, &stderr).Run(context.Background(), []string{"check", dir, "--format", "json", "--trivy-report", filepath.Join(dir, "trivy.json")})
+	var result struct {
+		Findings []struct {
+			Component struct{ Name string }
+			Advisory  struct{ Sources []string }
+		}
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatalf("%v\n%s%s", err, stdout.String(), stderr.String())
+	}
+	if len(result.Findings) != 2 || result.Findings[0].Component.Name != "left-pad" || strings.Join(result.Findings[0].Advisory.Sources, ",") != "osv,trivy" {
+		t.Errorf("both reports of left-pad must merge, and right-pad stay: %+v", result.Findings)
+	}
+
+	for _, name := range []string{"old.json", "missing.json"} {
+		stdout.Reset()
+		stderr.Reset()
+		if got := newApp(t, &stdout, &stderr).Run(context.Background(), []string{"check", dir, "--trivy-report", filepath.Join(dir, name)}); got != ExitError {
+			t.Errorf("%s: exit %d, want %d", name, got, ExitError)
+		}
 	}
 }
 
