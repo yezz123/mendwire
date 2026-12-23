@@ -139,8 +139,8 @@ func TestProtected(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, bad)
 	}
 	for _, pattern := range protected {
-		if pattern != foldCase(pattern) {
-			t.Errorf("%s never matches; write it as %s", pattern, foldCase(pattern))
+		if pattern != strings.ToLower(pattern) {
+			t.Errorf("%s never matches; write it in lower case", pattern)
 		}
 	}
 }

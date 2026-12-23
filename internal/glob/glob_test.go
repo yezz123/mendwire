@@ -34,3 +34,14 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldCase(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		".Claude/SKILL.md": ".claude/skill.md", "AGENT\u017f.md": "agents.md", "S\u212aILL.md": "skill.md", "a_b.go": "a_b.go",
+	} {
+		if got := FoldCase(name); got != want {
+			t.Errorf("FoldCase(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

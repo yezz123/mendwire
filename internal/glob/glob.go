@@ -30,6 +30,12 @@ func MatchAny(patterns []string, name string) bool {
 	return false
 }
 
+// FoldCase makes names equal that macOS and Windows take for the same file, such
+// as .Claude and .claude. Upper case comes first, because macOS also takes "ſ" for
+// "s", and only "S" is the upper case of both. A pattern for such a name has to be
+// in lower case.
+func FoldCase(name string) string { return strings.ToLower(strings.ToUpper(name)) }
+
 // compiled returns the expression of a pattern, or nil for a pattern that is not
 // valid UTF-8.
 func compiled(pattern string) *regexp.Regexp {
