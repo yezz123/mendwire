@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/yezz123/mendwire/internal/execx"
 )
 
 // diff compares the checkout with the commit, including new files.
@@ -42,21 +45,124 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 // ModeChanges lists what a commit through GitHub's API cannot hold: files that
 // become executable, links and submodules.
 func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
-	output, err := r.diff(ctx, "--raw", "-z", "--no-renames", "--abbrev=40")
+	output, err := r.diff(ctx, rawOptions...)
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
-	fields := strings.Split(output, "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		modes := strings.Fields(strings.TrimPrefix(fields[i], ":"))
-		if len(modes) < 5 {
-			return nil, fmt.Errorf("git diff: cannot read %q", fields[i])
-		}
-		from, to := modes[0], modes[1]
-		if to != "000000" && to != "100644" && from != to || to == "120000" || to == "160000" {
-			changed = append(changed, fields[i+1])
+	changes, err := readRaw(output)
+	var names []string
+	for _, c := range changes {
+		if c.to != gone && c.to != "100644" && c.from != c.to || c.to == "120000" || c.to == "160000" {
+			names = append(names, c.name)
 		}
 	}
-	return changed, nil
+	return names, err
+}
+
+// Contents returns the changed files as git stores them, and which ones are
+// gone. In the checkout, the project's attributes can ask for other line ends.
+func (r *Repo) Contents(ctx context.Context, limit int) (contents map[string][]byte, deleted []string, err error) {
+	if _, err := r.git(ctx, "add", "--all"); err != nil {
+		return nil, nil, err
+	}
+	output, err := r.git(ctx, slices.Concat([]string{"diff", "--cached"}, rawOptions, []string{"HEAD"})...)
+	if err != nil {
+		return nil, nil, err
+	}
+	changes, err := readRaw(output)
+	if err != nil {
+		return nil, nil, err
+	}
+	var names, objects []string
+	for _, c := range changes {
+		if c.to == gone {
+			deleted = append(deleted, c.name)
+			continue
+		}
+		names, objects = append(names, c.name), append(objects, c.object)
+	}
+	stored, err := r.read(ctx, objects, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	contents = map[string][]byte{}
+	for i, name := range names {
+		contents[name] = stored[i]
+	}
+	return contents, deleted, nil
+}
+
+// read returns what git stores as some objects. It looks at the sizes first,
+// because a small patch can make a huge file.
+func (r *Repo) read(ctx context.Context, objects []string, limit int) ([][]byte, error) {
+	if len(objects) == 0 {
+		return nil, nil
+	}
+	sizes, err := r.catFile(ctx, "--batch-check=%(objectsize)", objects)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	for line := range strings.FieldsSeq(sizes) {
+		size, err := strconv.Atoi(line)
+		if err != nil {
+			return nil, fmt.Errorf("git cat-file: %w", err)
+		}
+		if total += size; total > limit {
+			return nil, fmt.Errorf("the change is larger than %d MB", limit>>20)
+		}
+	}
+
+	rest, err := r.catFile(ctx, "--batch=%(objectsize)", objects)
+	if err != nil {
+		return nil, err
+	}
+	stored := make([][]byte, len(objects))
+	for i := range stored { // a line with the size, the content, and an empty line
+		line, content, _ := strings.Cut(rest, "\n")
+		size, err := strconv.Atoi(line)
+		if err != nil || size >= len(content) {
+			return nil, fmt.Errorf("git cat-file: cannot read %q", line)
+		}
+		stored[i], rest = []byte(content[:size]), content[size+1:]
+	}
+	return stored, nil
+}
+
+// catFile asks git about many objects in one call.
+func (r *Repo) catFile(ctx context.Context, option string, objects []string) (string, error) {
+	var output strings.Builder
+	messages, err := r.runner.Run(ctx, execx.Command{
+		Dir: r.Dir, Name: "git", Args: []string{"cat-file", option}, Env: environment(""),
+		Stdin: strings.Join(objects, "\n") + "\n", Stdout: &output,
+	})
+	if err != nil {
+		return "", fmt.Errorf("git cat-file: %w%s", err, detail(messages))
+	}
+	return output.String(), nil
+}
+
+// change is one file in the raw form of a diff.
+type change struct {
+	name     string
+	from, to string // the modes
+	object   string // what git stores now, when the file is staged
+}
+
+// gone is the mode of a file that is not there.
+const gone = "000000"
+
+var rawOptions = []string{"--raw", "-z", "--no-renames", "--no-abbrev"}
+
+func readRaw(output string) ([]change, error) {
+	var changes []change
+	fields := strings.Split(output, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		parts := strings.Fields(strings.TrimPrefix(fields[i], ":"))
+		if len(parts) < 5 {
+			return nil, fmt.Errorf("git diff: cannot read %q", fields[i])
+		}
+		changes = append(changes, change{name: fields[i+1], from: parts[0], to: parts[1], object: parts[3]})
+	}
+	return changes, nil
 }

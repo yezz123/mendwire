@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,8 +42,7 @@ func newScenario(t *testing.T) *scenario {
 	s.write(s.origin, "package.json", `{"next":"1"}`+"\n")
 	s.write(s.origin, "old.txt", "x\n")
 	s.git("init", "--quiet", "--initial-branch", "main")
-	s.git("add", "--all")
-	s.git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first")
+	s.commit("first")
 	cfg := config.Default()
 	cfg.Mode = config.ModePullRequest
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
@@ -73,6 +71,13 @@ func (s *scenario) git(args ...string) {
 	if output, err := command.CombinedOutput(); err != nil {
 		s.t.Fatalf("git %v: %v\n%s", args, err, output)
 	}
+}
+
+// commit adds what the project's folder holds now.
+func (s *scenario) commit(message string) {
+	s.t.Helper()
+	s.git("add", "--all")
+	s.git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message)
 }
 
 // change records an edit of the project as the bundle's patch.
@@ -305,25 +310,25 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 	}
 }
 
-// A small patch can make a huge file, which must not fill the memory first.
-func TestReadFiles(t *testing.T) {
+func TestANameThatIsNotUTF8IsRefused(t *testing.T) {
 	t.Parallel()
-	s := &scenario{t: t}
-	dir := t.TempDir()
-	s.write(dir, "small", "text")
-	s.write(dir, "huge", "")
-	if err := errors.Join(os.Truncate(filepath.Join(dir, "huge"), maxCommitSize), os.Chmod(filepath.Join(dir, "huge"), 0o200)); err != nil {
-		t.Fatal(err)
+	if err := allowed([]string{"café.txt", "caf\xe9.txt"}); err == nil || err.Error() != `the file name "caf\xe9.txt" is not UTF-8` {
+		t.Error(err)
 	}
-	contents, deleted, err := readFiles(dir, []string{"small", "gone"})
-	if err != nil || len(contents) != 1 || string(contents["small"]) != "text" || !slices.Equal(deleted, []string{"gone"}) {
-		t.Errorf("contents = %q, deleted = %q, %v", contents, deleted, err)
-	}
-	if _, _, err := readFiles(dir, []string{"caf\xe9.txt"}); err == nil || !strings.Contains(err.Error(), "is not UTF-8") {
-		t.Errorf("a name in another encoding: %v", err)
-	}
-	if _, _, err := readFiles(dir, []string{"small", "huge"}); err == nil || err.Error() != "the change is larger than 32 MB" {
-		t.Errorf("reading files that are too large together: %v", err)
+}
+
+// On disk, such a project has other line ends than in git. Its pull request must
+// not change every line.
+func TestLineEndsStayAsGitStoresThem(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.write(s.origin, ".gitattributes", "* text=auto eol=crlf\n")
+	s.commit("attributes")
+	item := s.update("2.0.0")
+	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0"}`+"\r\n") })
+	s.want(s.publish(item), StatusCreated, "")
+	if text := s.server.Commits[s.server.Pulls[0].Head.SHA].Files["package.json"]; string(text) != `{"next":"2.0.0"}`+"\n" {
+		t.Errorf("package.json = %q", text)
 	}
 }
 
@@ -344,7 +349,7 @@ func TestDeletedFilesAndMovedBase(t *testing.T) {
 	moved := newScenario(t)
 	item = moved.update("2.0.0")
 	moved.write(moved.origin, "package.json", "something else\n")
-	moved.git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "second")
+	moved.commit("second")
 	moved.want(moved.publish(item), StatusFailed, "changed since the run")
 }
 

@@ -149,6 +149,72 @@ func TestModeChanges(t *testing.T) {
 	}
 }
 
+// recorded remembers the commands that it runs.
+type recorded struct {
+	execx.System
+	commands *[]string
+}
+
+func (r recorded) Run(ctx context.Context, command execx.Command) (string, error) {
+	*r.commands = append(*r.commands, strings.Join(command.Args, " "))
+	return r.System.Run(ctx, command)
+}
+
+func TestContents(t *testing.T) {
+	t.Parallel()
+	repo := clone(t, origin(t, map[string]string{
+		".gitattributes": "* text=auto eol=crlf\nold.txt working-tree-encoding=UTF-16\n",
+		"lock.json":      "{\n}\n", "old.txt": "\xff\xfeh\x00\n\x00", "gone.txt": "x\n", "same.txt": "x\n",
+	}))
+	const strange = "a \"b\"\nc.txt"
+	put(t, repo, "lock.json", "{\r\n\"a\": 1\r\n}\r\n")
+	put(t, repo, "old.txt", "\xff\xfeh\x00i\x00\r\x00\n\x00")
+	put(t, repo, "empty", "")
+	put(t, repo, "zeros.bin", "\x00\r\n")
+	put(t, repo, "copy.bin", "\x00\r\n")
+	put(t, repo, strange, "no end")
+	if err := os.Remove(filepath.Join(repo.Dir, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	contents, deleted, err := repo.Contents(t.Context(), 100)
+	want := map[string]string{
+		"lock.json": "{\n\"a\": 1\n}\n", "old.txt": "hi\n", "empty": "", "zeros.bin": "\x00\r\n", "copy.bin": "\x00\r\n", strange: "no end",
+	}
+	if err != nil || len(contents) != len(want) || !slices.Equal(deleted, []string{"gone.txt"}) {
+		t.Fatalf("contents = %q, deleted = %q, %v", contents, deleted, err)
+	}
+	for name, text := range want {
+		if got, there := contents[name]; !there || string(got) != text {
+			t.Errorf("%q = %q, want %q", name, got, text)
+		}
+	}
+	if err := repo.Reset(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if contents, deleted, err := repo.Contents(t.Context(), 100); err != nil || len(contents)+len(deleted) != 0 {
+		t.Errorf("without a change: %q, %q, %v", contents, deleted, err)
+	}
+}
+
+// A small patch can make a huge file, which must not fill the memory.
+func TestContentsLooksAtTheSizesFirst(t *testing.T) {
+	t.Parallel()
+	repo := clone(t, origin(t, map[string]string{"a.txt": "one\n"}))
+	put(t, repo, "a.txt", strings.Repeat("a", 2<<20))
+	put(t, repo, "b.txt", "b")
+	var commands []string
+	repo.runner = recorded{commands: &commands}
+	if _, _, err := repo.Contents(t.Context(), 2<<20); err == nil || err.Error() != "the change is larger than 2 MB" {
+		t.Errorf("error = %v", err)
+	}
+	if last := commands[len(commands)-1]; !strings.HasPrefix(last, "cat-file --batch-check") {
+		t.Errorf("the last command was git %s", last)
+	}
+	if contents, _, err := repo.Contents(t.Context(), 2<<20+1); err != nil || len(contents) != 2 {
+		t.Errorf("%d files, %v", len(contents), err)
+	}
+}
+
 func TestListsHoldEveryFile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
