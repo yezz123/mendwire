@@ -629,7 +629,7 @@ func TestYarnExplicitKeys(t *testing.T) {
 			if got, want := scoped(result.Components), "left@1.0.0 lint@6.0.0(dev) pad@2.0.0 tool@3.0.0(dev)"; got != want {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}
-			components, err := parseYarnLock("yarn.lock", []byte(tt.lock))
+			components, err := yarnLock(packageFilesIn(emptyProject(t), nil))("yarn.lock", []byte(tt.lock))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -669,32 +669,29 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"a question mark alone", "?\n:\n", "line 4:"},
 		{"an explicit key in a header", "? pad@^2.0.0:\n", "line 5:"},
 	}
+	parse := yarnLock(packageFilesIn(emptyProject(t), nil))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lock := before + tt.lines + after
-			files := packageFiles{read: func(string) ([]byte, error) { return nil, fs.ErrNotExist }}
-			for _, parse := range []parser{parseYarnLock, yarnLock(files)} {
-				components, err := parse("yarn.lock", []byte(lock))
-				if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "not a yarn.lock line we understand") {
-					t.Errorf("error = %v, want one for %s", err, tt.want)
-				}
-				if len(components) != 0 {
-					t.Errorf("components = %v", components)
-				}
+			components, err := parse("yarn.lock", []byte(before+tt.lines+after))
+			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "not a yarn.lock line we understand") {
+				t.Errorf("error = %v, want one for %s", err, tt.want)
+			}
+			if len(components) != 0 {
+				t.Errorf("components = %v", components)
 			}
 		})
 	}
 	t.Run("the file ends after an explicit key", func(t *testing.T) {
 		t.Parallel()
-		if components, err := parseYarnLock("yarn.lock", []byte(before+"? pad@^2.0.0")); err == nil || len(components) != 0 {
+		if components, err := parse("yarn.lock", []byte(before+"? pad@^2.0.0")); err == nil || len(components) != 0 {
 			t.Errorf("components = %v, error = %v", components, err)
 		}
 	})
 	t.Run("what is understood still parses", func(t *testing.T) {
 		t.Parallel()
 		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n"
-		components, err := parseYarnLock("yarn.lock", []byte(lock))
+		components, err := parse("yarn.lock", []byte(lock))
 		if err != nil {
 			t.Fatal(err)
 		}

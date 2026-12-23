@@ -30,28 +30,32 @@ type uvDependency struct {
 	Extra   []string `toml:"extra"`
 }
 
-func parseUvLock(file string, data []byte, production []string) ([]model.Component, error) {
-	var lock struct {
-		Package  []uvPackage `toml:"package"`
-		Manifest struct {
-			Members []string `toml:"members"`
-		} `toml:"manifest"`
-	}
-	if err := toml.Unmarshal(data, &lock); err != nil {
-		return nil, err
-	}
-	scopes := uvScopes(lock.Package, lock.Manifest.Members, production)
-	var components []model.Component
-	for i, entry := range lock.Package {
-		if hasAnyKey(entry.Source, "editable", "virtual", "directory") {
-			continue // part of the project itself
+// uvLock returns a parser that counts the production groups as part of the
+// project.
+func uvLock(production []string) parser {
+	return func(file string, data []byte) ([]model.Component, error) {
+		var lock struct {
+			Package  []uvPackage `toml:"package"`
+			Manifest struct {
+				Members []string `toml:"members"`
+			} `toml:"manifest"`
 		}
-		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
-			component.Scope = scopes[uvStep{index: i}]
-			components = append(components, component)
+		if err := toml.Unmarshal(data, &lock); err != nil {
+			return nil, err
 		}
+		scopes := uvScopes(lock.Package, lock.Manifest.Members, production)
+		var components []model.Component
+		for i, entry := range lock.Package {
+			if hasAnyKey(entry.Source, "editable", "virtual", "directory") {
+				continue // part of the project itself
+			}
+			if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
+				component.Scope = scopes[uvStep{index: i}]
+				components = append(components, component)
+			}
+		}
+		return components, nil
 	}
-	return components, nil
 }
 
 // uvStep is a package in uv.lock by its index, or one of its extras.
@@ -131,36 +135,39 @@ func uvRoots(packages []uvPackage, members []string) []int {
 // packageFile matches a wheel or a source archive.
 var packageFile = regexp.MustCompile(`\.(whl|zip|tgz|tar(\.\w+)?)$`)
 
-// parsePoetryLock also reads pdm.lock, which uses the same package tables. PDM
-// lists extras among the groups, so there they do not tell the scope.
-func parsePoetryLock(file string, data []byte, production []string) ([]model.Component, error) {
-	var lock struct {
-		Package []struct {
-			Name    string   `toml:"name"`
-			Version string   `toml:"version"`
-			Groups  []string `toml:"groups"`
-			Path    string   `toml:"path"` // written by PDM, for a folder or a package file
-			Source  struct {
-				Type string `toml:"type"`
-			} `toml:"source"` // written by Poetry
-		} `toml:"package"`
-	}
-	if err := toml.Unmarshal(data, &lock); err != nil {
-		return nil, err
-	}
-	var components []model.Component
-	for _, entry := range lock.Package {
-		if entry.Source.Type == "directory" || entry.Path != "" && !packageFile.MatchString(entry.Path) {
-			continue // part of the project itself
+// poetryLock returns a parser that counts the production groups as part of the
+// project. It also reads pdm.lock, which uses the same package tables. PDM lists
+// extras among the groups, so there they do not tell the scope.
+func poetryLock(production []string) parser {
+	return func(file string, data []byte) ([]model.Component, error) {
+		var lock struct {
+			Package []struct {
+				Name    string   `toml:"name"`
+				Version string   `toml:"version"`
+				Groups  []string `toml:"groups"`
+				Path    string   `toml:"path"` // written by PDM, for a folder or a package file
+				Source  struct {
+					Type string `toml:"type"`
+				} `toml:"source"` // written by Poetry
+			} `toml:"package"`
 		}
-		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
-			if path.Base(file) == "poetry.lock" {
-				component.Scope = poetryScope(entry.Groups, production)
+		if err := toml.Unmarshal(data, &lock); err != nil {
+			return nil, err
+		}
+		var components []model.Component
+		for _, entry := range lock.Package {
+			if entry.Source.Type == "directory" || entry.Path != "" && !packageFile.MatchString(entry.Path) {
+				continue // part of the project itself
 			}
-			components = append(components, component)
+			if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
+				if path.Base(file) == "poetry.lock" {
+					component.Scope = poetryScope(entry.Groups, production)
+				}
+				components = append(components, component)
+			}
 		}
+		return components, nil
 	}
-	return components, nil
 }
 
 // poetryScope returns the scope of a package from the groups that need it.

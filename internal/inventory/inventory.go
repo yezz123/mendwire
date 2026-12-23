@@ -49,19 +49,11 @@ type Options struct {
 // parser reads the components declared in one file.
 type parser func(name string, data []byte) ([]model.Component, error)
 
-// groupParsers read lockfiles with groups that the project names itself. They
-// count the production groups as part of the project.
-var groupParsers = map[string]func(name string, data []byte, production []string) ([]model.Component, error){
-	"uv.lock":     parseUvLock,
-	"poetry.lock": parsePoetryLock,
-	"pdm.lock":    parsePoetryLock,
-}
-
+// parsersByName read the files that need nothing but their own text.
 var parsersByName = map[string]parser{
 	"package-lock.json":   parsePackageLock,
 	"npm-shrinkwrap.json": parsePackageLock,
 	"pnpm-lock.yaml":      parsePnpmLock,
-	"yarn.lock":           parseYarnLock,
 	"bun.lock":            parseBunLock,
 	"Pipfile.lock":        parsePipfileLock,
 	"composer.lock":       parseComposerLock,
@@ -89,15 +81,20 @@ var (
 // RequirementsFile reports whether a path names a list of requirements for pip.
 func RequirementsFile(file string) bool { return requirementsPath.MatchString(file) }
 
-func parserFor(file string, production []string) parser {
+// parserFor returns the parser for a file of the project in root, or nil when
+// the file declares nothing.
+func parserFor(file string, root *os.Root, options Options) parser {
 	name := path.Base(file)
-	if grouped, ok := groupParsers[name]; ok {
-		return func(name string, data []byte) ([]model.Component, error) { return grouped(name, data, production) }
-	}
 	if known, ok := parsersByName[name]; ok {
 		return known
 	}
 	switch {
+	case name == "yarn.lock": // its scopes are in the package.json files around it
+		return yarnLock(packageFilesIn(root, options.Exclude))
+	case name == "uv.lock":
+		return uvLock(options.Production)
+	case name == "poetry.lock", name == "pdm.lock":
+		return poetryLock(options.Production)
 	case strings.HasSuffix(name, ".dockerignore"):
 		return nil
 	case RequirementsFile(file):
@@ -148,11 +145,7 @@ func Project(dir string, options Options) (Result, error) {
 		if _, ok := manifests[entry.Name()]; ok {
 			asking = append(asking, name)
 		}
-		parse := parserFor(name, options.Production)
-		if entry.Name() == "yarn.lock" { // its scopes are in the package.json files around it
-			parse = yarnLock(packageFilesIn(root, options.Exclude))
-		}
-		if parse != nil {
+		if parse := parserFor(name, root, options); parse != nil {
 			result.read(root, name, parse)
 		}
 		return nil

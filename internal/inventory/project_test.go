@@ -25,6 +25,17 @@ func writeFile(t *testing.T, dir, name, text string) {
 	}
 }
 
+// emptyProject opens a folder without any file.
+func emptyProject(tb testing.TB) *os.Root {
+	tb.Helper()
+	root, err := os.OpenRoot(tb.TempDir())
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
 // lock takes away the right to read a file or a folder. It skips the test for a
 // user who can read everything.
 func lock(t *testing.T, name string) {
@@ -182,10 +193,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"redis@8.2.0:04", "redis@8.2.0:06", "redis@8.2.0:08", "redis@8.2.0:08"},
 		},
 	}
+	root := emptyProject(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parserFor(tt.file, nil)(tt.file, []byte(tt.text))
+			components, err := parserFor(tt.file, root, Options{})(tt.file, []byte(tt.text))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -346,7 +358,7 @@ source = { registry = "x" }
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parseUvLock("uv.lock", []byte(tt.lock), nil)
+			components, err := uvLock(nil)("uv.lock", []byte(tt.lock))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -729,8 +741,9 @@ func FuzzParsersDoNotPanic(f *testing.F) {
 	f.Add(uint8(13), `{"packages": [{"name": "a/b", "version": "v1.0", "dist": {"type": "zip"}}], "packages-dev": null}`)
 	f.Add(uint8(14), "services:\n  a:\n    image: &x node:26\n  b: {image: *x}\n")
 	f.Add(uint8(15), "ruby-3.4.1@a\njruby-9.4\n\n3.5.0-preview1 # b\n")
+	root := emptyProject(f)
 	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
 		name := names[int(choice)%len(names)]
-		_, _ = parserFor(name, nil)(name, []byte(text))
+		_, _ = parserFor(name, root, Options{})(name, []byte(text))
 	})
 }

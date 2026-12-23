@@ -72,14 +72,8 @@ type packageJSON struct {
 	Workspaces json.RawMessage `json:"workspaces"`
 }
 
-// parseYarnLock reads a yarn.lock on its own, so it cannot tell the scopes.
-func parseYarnLock(file string, data []byte) ([]model.Component, error) {
-	components, _, err := readYarnLock(file, data)
-	return components, err
-}
-
-// yarnLock returns a parser that also reads the scopes from the package.json
-// files of the project.
+// yarnLock returns a parser that takes the scopes from the package.json files
+// of the project.
 func yarnLock(files packageFiles) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		components, entries, err := readYarnLock(file, data)
