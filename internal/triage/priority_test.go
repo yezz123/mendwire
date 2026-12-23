@@ -1,0 +1,84 @@
+package triage
+
+import (
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+func TestDecide(t *testing.T) {
+	t.Parallel()
+	const (
+		low, medium, high, critical = model.SeverityLow, model.SeverityMedium, model.SeverityHigh, model.SeverityCritical
+		unknown                     = model.SeverityUnknown
+	)
+	answer := func(verdict Verdict, reach Reach) *Answer { return &Answer{Verdict: verdict, Reach: reach} }
+	easy, hard := answer(Affected, ReachEasy), answer(Affected, ReachHard)
+	tests := []struct {
+		name        string
+		rating      model.Severity
+		attacked    bool
+		development bool
+		answer      *Answer
+		want        model.Severity
+	}{
+		{"no answer keeps the rating", medium, false, false, nil, medium},
+		{"unsure keeps the rating", critical, false, false, answer(NotSure, ReachUnknown), critical},
+		{"nobody rated it", unknown, false, false, nil, high},
+		{"nobody rated it, unsure", unknown, false, false, answer(NotSure, ReachUnknown), high},
+		{"easy raises medium", medium, false, false, easy, high},
+		{"easy raises low a little", low, false, false, easy, medium},
+		{"easy keeps critical", critical, false, false, easy, critical},
+		{"easy and unrated", unknown, false, false, easy, high},
+		{"hard lowers high", high, false, false, hard, medium},
+		{"hard lowers critical", critical, false, false, hard, high},
+		{"hard keeps low", low, false, false, hard, low},
+		{"hard and unrated", unknown, false, false, hard, medium},
+		{"affected, reach unknown", high, false, false, answer(Affected, ReachUnknown), high},
+		{"not affected", critical, false, false, answer(NotAffected, ""), low},
+		{"attackers use it", medium, true, false, nil, critical},
+		{"attackers use it, hard to reach", medium, true, false, hard, critical},
+		{"attackers use it, called not affected", medium, true, false, answer(NotAffected, ""), high},
+		{"development only", critical, false, true, nil, low},
+		{"development only, attackers use it", low, true, true, nil, high},
+		{"development only, attackers use it, called not affected", low, true, true, answer(NotAffected, ""), high},
+	}
+	for _, tt := range tests {
+		finding := model.Finding{Advisory: model.Advisory{Severity: tt.rating}}
+		if tt.attacked {
+			finding.Advisory.Exploited = &model.Exploited{}
+		}
+		if tt.development {
+			finding.Component.Scope = model.ScopeDevelopment
+		}
+		if got := Decide(finding, tt.answer); got.Priority != tt.want || got.Why == "" {
+			t.Errorf("%s: %s (%s), want %s", tt.name, got.Priority, got.Why, tt.want)
+		}
+	}
+	briefed := model.Finding{Advisory: model.Advisory{Severity: low, Briefing: "https://example.test"}}
+	if got := Decide(briefed, nil); got.Priority != critical {
+		t.Errorf("a Zero Wire briefing gives %s", got.Priority)
+	}
+}
+
+func TestSortPutsAttackedFirst(t *testing.T) {
+	t.Parallel()
+	make := func(id string, severity model.Severity, epss float64) model.Finding {
+		return model.Finding{Component: model.Component{Name: "p"}, Advisory: model.Advisory{ID: id, Severity: severity, EPSS: &model.EPSS{Score: epss}}}
+	}
+	attacked := make("attacked", model.SeverityMedium, 0.1)
+	attacked.Advisory.Exploited = &model.Exploited{}
+	tool := make("tool", model.SeverityCritical, 0.9)
+	tool.Component.Scope = model.ScopeDevelopment
+	findings := []model.Finding{
+		tool, make("medium", model.SeverityMedium, 0.9), make("quiet", model.SeverityHigh, 0.1), make("likely", model.SeverityHigh, 0.7),
+		make("denied", model.SeverityCritical, 0.9), make("critical", model.SeverityCritical, 0.9), attacked,
+	}
+	Sort(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
+	want := []string{"attacked", "critical", "likely", "quiet", "medium", "denied", "tool"}
+	for i, finding := range findings {
+		if finding.Advisory.ID != want[i] {
+			t.Errorf("%d: %s, want %s", i, finding.Advisory.ID, want[i])
+		}
+	}
+}
