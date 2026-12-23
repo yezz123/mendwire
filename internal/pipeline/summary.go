@@ -135,7 +135,7 @@ func writeTriage(out *strings.Builder, repository bundle.Repository) {
 	if len(decided) > 0 {
 		out.WriteString("\n| Priority | Vulnerability | Affects the project | Why |\n| --- | --- | --- | --- |\n")
 	}
-	const limit = 30
+	const limit = 100
 	for i, item := range decided {
 		if i == limit {
 			fmt.Fprintf(out, "\nAnd %d more answers, in the run's artifact.\n", len(decided)-i)
