@@ -20,47 +20,47 @@ import (
 // Without tests nothing could show that such a change is harmless, so then
 // there are none.
 func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository) ([]bundle.Fix, error) {
-	if !w.pipeline.Config.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
+	settings := w.pipeline.Config
+	if !settings.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
 		return nil, nil
 	}
-	answers := outcome.Triage.Answers
 	var made []bundle.Fix
-	for _, plan := range workaroundPlans(outcome, w.pipeline.Config.Threshold()) {
-		if w.places <= 0 || w.agentRuns >= w.pipeline.Config.Limits.AgentRuns {
+	for _, plan := range workaroundPlans(outcome, settings.Threshold()) {
+		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
 			break
 		}
-		decided := w.decided(ctx, plan)
-		if decided.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
-			decided.reason = "the agent worked on this less than a week ago"
-		}
-		if decided.reason != "" {
-			result, err := w.followUp(ctx, plan, decided)
-			if err != nil {
-				return made, err
-			}
-			made = append(made, result)
-			continue
-		}
-		prepared, err := w.workaround(ctx, plan, triage.Find(answers, plan.Findings[0]))
-		if ctx.Err() != nil {
-			return made, ctx.Err()
-		}
+		result, err := w.workaround(ctx, plan, triage.Find(outcome.Triage.Answers, plan.Findings[0]))
 		if err != nil {
-			if err := w.discard(prepared); err != nil {
-				return made, err
-			}
-			prepared.Patch = ""
-			prepared.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}
+			return made, err
 		}
-		if prepared.Agent != nil {
-			w.pipeline.Memory.giveUp(w.memoryKey(plan)) // an open pull request is found before this counts
-		}
-		if prepared.Patch != "" {
-			w.places--
-		}
-		made = append(made, prepared)
+		made = append(made, result)
 	}
 	return made, nil
+}
+
+// workaround looks after a workaround that is settled already, or tries to make
+// one.
+func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
+	decided := w.decided(ctx, plan)
+	if decided.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
+		decided.reason = "the agent worked on this less than a week ago"
+	}
+	if decided.reason != "" {
+		return w.followUp(ctx, plan, decided)
+	}
+	result, err := w.tryWorkaround(ctx, plan, answer)
+	if err != nil {
+		if result, err = w.drop(ctx, result, err); err != nil {
+			return result, err
+		}
+	}
+	if result.Agent != nil {
+		w.pipeline.Memory.giveUp(w.memoryKey(plan)) // an open pull request is found before this counts
+	}
+	if result.Patch != "" {
+		w.places--
+	}
+	return result, nil
 }
 
 // workaroundPlans returns one plan for each vulnerability, the most urgent
@@ -94,9 +94,9 @@ func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.
 	return plans
 }
 
-// workaround lets the agent change the code, and keeps the change only when it
-// follows the rules and the tests pass.
-func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
+// tryWorkaround lets the agent change the code, and keeps the change only when
+// it follows the rules and the tests pass.
+func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
 	baseline, err := w.testBaseline(ctx)
 	if err != nil {
@@ -107,11 +107,11 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 		return result, errors.New("the tests fail without any change, so they could not check a workaround")
 	}
 
-	limits := w.pipeline.Config
-	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
+	settings := w.pipeline.Config
+	record := bundle.Agent{Model: settings.Agent.Model}
 	result.Agent = &record
 	failure := ""
-	for record.Attempts < limits.Agent.Attempts && w.agentRuns < limits.Limits.AgentRuns {
+	for record.Attempts < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns {
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
 			return result, err
 		}

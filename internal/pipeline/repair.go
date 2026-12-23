@@ -21,11 +21,11 @@ func (w *worker) agentReady() bool {
 // needsAgent reports whether the agent could improve the result and may still
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {
-	limits := w.pipeline.Config
-	if !w.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
+	settings := w.pipeline.Config
+	if !w.agentReady() || w.agentRuns >= settings.Limits.AgentRuns {
 		return false
 	}
-	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
+	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= settings.Agent.Attempts) {
 		return false
 	}
 	return w.unsolved(result)
