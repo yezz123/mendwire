@@ -6,7 +6,7 @@ Repositories checked: 6. Time: 1m23s. Mode: pull-request.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | acme/gone | could not be checked | | | | | | |
 | acme/web | 1 | 8 | 0 | 0 | 0 | 9 | 5 |
-| acme/api | 0 | 1 | 1 | 1 | 1 | 3 | 0 |
+| acme/api | 0 | 1 | 2 | 1 | 1 | 4 | 0 |
 | acme/incomplete | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/clean | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -51,6 +51,7 @@ In the project's own files:
 
 | Priority | Vulnerability | Affects the project | Why |
 | --- | --- | --- | --- |
+| high | [CVE-in-use](https://osv.dev/CVE-in-use) in `in-use` | yes | Every request calls it. |
 | low | [CVE-asked](https://osv.dev/CVE-asked) in `asked` | no, not confirmed | Nothing calls it. |
 
 No answer yet, so the official rating counts: 2 more vulnerabilities.
@@ -59,6 +60,7 @@ Needs action, without an update in this run:
 
 - low [CVE-urgent](https://osv.dev/CVE-urgent) in `urgent@1.0.0`, fixed in `2.0.0` ([urgent](https://zw.test/1))
 - high [CVE-no-update](https://osv.dev/CVE-no-update) in `no-update@1.0.0`
+- medium [CVE-in-use](https://osv.dev/CVE-in-use) in `in-use@1.0.0`
 - unknown [CVE-unrated](https://osv.dev/CVE-unrated) in `unrated@1.0.0`, fixed in `2.0.0`
 
 ### acme/incomplete

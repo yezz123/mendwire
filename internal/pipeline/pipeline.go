@@ -127,12 +127,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		return outcome, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(outcome.Scan.Problems, "; "))
 	}
 
-	var answers []triage.Answer
-	if p.Config.Triage.Mode.Leads() {
-		answers = outcome.Triage.Answers
-	}
-	urgent := triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true)
-	plans := fix.Plans(slices.DeleteFunc(urgent, inProtectedFile))
+	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, outcome, true), inProtectedFile))
 	worker := &worker{
 		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
 		fixer:  &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
@@ -145,6 +140,16 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	made, err := worker.workarounds(ctx, outcome)
 	outcome.Fixes = append(outcome.Fixes, made...)
 	return outcome, err
+}
+
+// urgent returns the findings that need action. The agent's answers can add
+// some, if the configuration lets them.
+func urgent(cfg config.Config, found bundle.Repository, ignoreUnfixed bool) []model.Finding {
+	var answers []triage.Answer
+	if cfg.Triage.Mode.Leads() {
+		answers = found.Triage.Answers
+	}
+	return triage.Urgent(found.Scan, answers, cfg.Threshold(), ignoreUnfixed)
 }
 
 // inProtectedFile reports whether only a person can update the component. The

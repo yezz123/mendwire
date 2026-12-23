@@ -70,9 +70,11 @@ func TestSummary(t *testing.T) {
 			Name: "acme/api", Commit: strings.Repeat("a", 40),
 			Scan: scan.Result{Findings: []model.Finding{
 				urgent, vulnerable("asked", model.SeverityMedium, "2.0.0"), vulnerable("no-update", model.SeverityHigh, ""), vulnerable("unrated", model.SeverityUnknown, "2.0.0"),
+				vulnerable("in-use", model.SeverityMedium, ""),
 			}},
 			Triage: triage.Result{CostUSD: 0.05, Waiting: 2, Problems: []string{"the agent ran out of time"}, Answers: []triage.Answer{
 				{Vulnerability: "CVE-asked", Ecosystem: "npm", Package: "asked", Verdict: triage.NotAffected, Reason: "Nothing calls it."},
+				{Vulnerability: "CVE-in-use", Ecosystem: "npm", Package: "in-use", Verdict: triage.Affected, Reach: triage.ReachEasy, Reason: "Every request calls it."},
 			}},
 			Weaknesses: scanner.Weaknesses{
 				Found:    []model.Weakness{secret},
@@ -89,7 +91,7 @@ func TestSummary(t *testing.T) {
 	}}
 
 	cfg := config.Default()
-	cfg.Mode = config.ModePullRequest
+	cfg.Mode, cfg.Triage.Mode = config.ModePullRequest, config.TriageLead
 	var got bytes.Buffer
 	if err := Summary(&got, cfg, results); err != nil {
 		t.Fatal(err)

@@ -35,7 +35,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 		}
 		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow], counts[model.SeverityUnknown],
-			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
+			len(urgent(cfg, repository, cfg.IgnoreUnfixed)), ready)
 	}
 	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
@@ -49,7 +49,6 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 
 // details explains one repository. It is empty when there is nothing to say.
 func details(cfg config.Config, repository bundle.Repository) string {
-	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
 	parts := []string{
 		problemList(repository),
 		weaknessTable(repository),
@@ -57,7 +56,7 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
 		updateTable(repository.Fixes),
 		left("Left for a later run", repository.Postponed, "update"),
-		findingList(withoutUpdate(failing, repository.Fixes)),
+		findingList(withoutUpdate(urgent(cfg, repository, cfg.IgnoreUnfixed), repository.Fixes)),
 	}
 	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
 	if len(parts) == 0 {
