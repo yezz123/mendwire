@@ -152,6 +152,27 @@ func TestAttackData(t *testing.T) {
 	}
 }
 
+func TestEveryBriefingIsListedOnce(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	for i := range report.Findings {
+		report.Findings[i].Advisory = report.Findings[0].Advisory
+	}
+	// Other aliases can lead to another briefing for the same advisory.
+	report.Findings[3].Advisory.Briefing = "https://zw.test/4"
+	for format, want := range map[string][]string{
+		"table":    {"  CVE-2026-3 https://zw.test/3\n", "  CVE-2026-3 https://zw.test/4\n"},
+		"markdown": {"- [CVE-2026-3](https://zw.test/3): Third\n", "- [CVE-2026-3](https://zw.test/4): Third\n"},
+	} {
+		text := render(t, format, report)
+		for _, line := range want {
+			if strings.Count(text, line) != 1 {
+				t.Errorf("%s does not have %q once:\n%s", format, line, text)
+			}
+		}
+	}
+}
+
 func TestCountWithoutUnfixed(t *testing.T) {
 	t.Parallel()
 	report := sample()

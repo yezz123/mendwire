@@ -44,9 +44,10 @@ func Markdown(w io.Writer, report Report) error {
 		out.WriteString("\n### Urgent according to Zero Wire\n\n")
 		seen := map[string]bool{}
 		for _, finding := range report.Findings {
-			if url := finding.Advisory.Briefing; url != "" && !seen[finding.Advisory.ID] {
-				seen[finding.Advisory.ID] = true
-				fmt.Fprintf(&out, "- %s: %s\n", Link(finding.Advisory.ID, url), Escape(finding.Advisory.Summary))
+			id, url := finding.Advisory.ID, finding.Advisory.Briefing
+			if url != "" && !seen[id+" "+url] {
+				seen[id+" "+url] = true
+				fmt.Fprintf(&out, "- %s: %s\n", Link(id, url), Escape(finding.Advisory.Summary))
 			}
 		}
 	}
