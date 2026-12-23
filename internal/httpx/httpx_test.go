@@ -240,13 +240,21 @@ func TestErrorsQuoteTheServer(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"message":"Bad credentials"}`: "Bad credentials", `{"error":{"message":"No such model"}}`: "No such model",
 		`{"error":"overloaded"}`: "overloaded", `{"error":{"code":5}}`: "", `<html>`: "", `["x"]`: "",
+		`{"message":"Validation Failed","errors":[{"code":"custom","field":"body","message":"body is too long"}]}`: "Validation Failed: body is too long",
+		`{"message":"Validation Failed","errors":[{"code":"already_exists","field":"name"}]}`:                      "Validation Failed: name already_exists",
+		`{"message":"Validation Failed","errors":["No commits between main and main"]}`:                            "Validation Failed: No commits between main and main",
+		`{"message":"Invalid","errors":[]}`: "Invalid", `{"message":"Invalid","errors":[[7]]}`: "Invalid",
+		`{"message":"Invalid","errors":{"name":["is missing"]}}`: "Invalid", `{"errors":["No such page"]}`: "No such page",
 	} {
 		if got := errorMessage([]byte(body)); got != want {
 			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
-	if got := errorMessage([]byte(`{"error":"` + strings.Repeat("é", 400) + `"}`)); len(got) > maxErrorMessage+3 || !strings.HasSuffix(got, "é…") {
-		t.Errorf("a long message became %q", got)
+	long := strings.Repeat("é", 400)
+	for _, body := range []string{`{"error":"` + long + `"}`, `{"message":"Invalid","errors":["` + long + `"]}`} {
+		if got := errorMessage([]byte(body)); len(got) > maxErrorMessage+3 || !strings.HasSuffix(got, "é…") {
+			t.Errorf("a long message became %q", got)
+		}
 	}
 }
 

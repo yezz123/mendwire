@@ -212,28 +212,39 @@ func retryDelay(request Request, header http.Header, err error, attempt int) (ti
 }
 
 // errorMessage extracts the "message" field most APIs use, or the one inside
-// "error" that model providers use. It is shortened so that an HTML error page
-// cannot flood a log.
+// "error" that model providers use. GitHub lists in "errors" what is wrong with
+// a request. The text is shortened so that an HTML error page cannot flood a log.
 func errorMessage(body []byte) string {
 	var decoded struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
+		Errors  any    `json:"errors"` // other services use other shapes
 	}
 	if json.Unmarshal(body, &decoded) != nil {
 		return ""
 	}
-	message := decoded.Message
-	switch inner := decoded.Error.(type) {
-	case string:
-		message = cmp.Or(message, inner)
-	case map[string]any:
-		text, _ := inner["message"].(string)
-		message = cmp.Or(message, text)
+	message := cmp.Or(decoded.Message, errorText(decoded.Error))
+	if list, _ := decoded.Errors.([]any); len(list) > 0 {
+		message = strings.Trim(message+": "+errorText(list[0]), ": ")
 	}
 	if len(message) > maxErrorMessage {
 		return strings.ToValidUTF8(message[:maxErrorMessage], "") + "…"
 	}
 	return message
+}
+
+// errorText reads an error that is a text, or an object with a "message".
+// Instead of a message, GitHub may name a "field" and a "code".
+func errorText(value any) string {
+	object, ok := value.(map[string]any)
+	if !ok {
+		text, _ := value.(string)
+		return text
+	}
+	message, _ := object["message"].(string)
+	field, _ := object["field"].(string)
+	code, _ := object["code"].(string)
+	return cmp.Or(message, strings.TrimSpace(field+" "+code))
 }
 
 // redact drops the query and user info, where credentials tend to hide.
