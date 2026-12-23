@@ -54,7 +54,7 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 			if err := w.discard(prepared); err != nil {
 				return made, err
 			}
-			prepared.Patch, prepared.Files = "", nil
+			prepared.Patch = ""
 			prepared.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}
 		}
 		if prepared.Agent != nil {

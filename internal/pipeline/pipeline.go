@@ -266,9 +266,6 @@ func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, d
 	if outcome.Commit, err = repo.Head(ctx); err != nil {
 		return nil, outcome, nil, err
 	}
-	if outcome.Branch, err = repo.Branch(ctx); err != nil {
-		return nil, outcome, nil, err
-	}
 	trivy, trivyErr := p.Scanner.Vulnerabilities(ctx, dir, p.Config.Reading(repository).Exclude)
 	if outcome.Scan, err = p.checker(repository, trivy)(ctx, dir); err != nil {
 		return nil, outcome, nil, err
@@ -379,7 +376,7 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 // record saves the current change as a patch and then tests it. The order
 // matters: tests may write files that do not belong in the patch.
 func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
-	result.Patch, result.Files = "", nil
+	result.Patch = ""
 	result.Tests.After, result.Tests.Output = bundle.TestsSkipped, ""
 	if !slices.Contains([]fix.Status{fix.StatusFixed, fix.StatusPartial, fix.StatusWorkaround}, result.Outcome.Status) {
 		return nil
@@ -388,7 +385,6 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	result.Files = files
 	result.Patch = bundle.PatchName(w.repository.Name, result.Plan)
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return err

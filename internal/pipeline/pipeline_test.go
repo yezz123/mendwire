@@ -169,7 +169,7 @@ func patch(t *testing.T, dir string, fixed bundle.Fix) string {
 func TestReportModeOnlyScans(t *testing.T) {
 	t.Parallel()
 	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Mode = config.ModeReport })
-	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || got.Branch != "main" || len(got.Commit) != 40 {
+	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || len(got.Commit) != 40 {
 		t.Errorf("result = %+v", got)
 	}
 }

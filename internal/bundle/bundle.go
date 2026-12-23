@@ -56,7 +56,6 @@ func (b Bundle) CostUSD() float64 {
 // Repository is the outcome for one project.
 type Repository struct {
 	Name   string `json:"name"`
-	Branch string `json:"branch,omitempty"`
 	Commit string `json:"commit,omitempty"`
 	// Error says why the project could not be checked at all.
 	Error  string        `json:"error,omitempty"`
@@ -81,8 +80,7 @@ type Fix struct {
 	Skipped string `json:"skipped,omitempty"`
 	// Patch is the file name of the change, or empty when there is nothing to
 	// propose.
-	Patch string   `json:"patch,omitempty"`
-	Files []string `json:"files,omitempty"`
+	Patch string `json:"patch,omitempty"`
 	// Checks is set when the project's own CI has news about the open pull
 	// request.
 	Checks *Checks `json:"checks,omitempty"`
