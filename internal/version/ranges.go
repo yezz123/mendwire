@@ -1,6 +1,7 @@
 package version
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -133,30 +134,40 @@ func NearestFix(kind model.Kind, value string, candidates []string) string {
 	return nearest
 }
 
+// versionForm finds one version. "1.0.0..1.2.0" and "3.0.0+" are not one.
+const versionForm = `[vV]?(\d+(?:[.\-+!]?[0-9A-Za-z]+)*)`
+
 var (
-	termPattern   = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*[vV]?(\d[0-9A-Za-z.\-+!]*)$`)
-	spanPattern   = regexp.MustCompile(`^[vV]?(\d\S*)\s+(?:-|to|through)\s+[vV]?(\d\S*)$`)
+	termPattern   = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*` + versionForm + `$`)
+	spanPattern   = regexp.MustCompile(`^` + versionForm + `\s+(?:-|to|through)\s+` + versionForm + `$`)
 	linePattern   = regexp.MustCompile(`^(?:=|==)?\s*[vV]?(\d+(?:\.\d+)*)\.[xX*]$`)
 	listPattern   = regexp.MustCompile(`^\d\S*(\s+\d\S*)+$`)
 	bareLower     = regexp.MustCompile(`(^|,)\s*[vV]?(\d[^\s,<>=]*)\s*(<=?)`)
 	spacedPattern = regexp.MustCompile(`(>=|<=|==|>|<|=)\s*`)
+
+	// tightSpan finds a second version behind a "-". A longer number is a date,
+	// as in the nightly build 1.0.0-20261201.1.
+	tightSpan = regexp.MustCompile(`^(\S+?)-[vV]?(\d{1,5}(?:\.\d{1,5})+(?:\D\S*)?)$`)
+	// unclear finds what may mean more than one thing, such as "1.x.0" or "16-18".
+	unclear = regexp.MustCompile(`\.[xX](\.|$)|^\d+-\d+$`)
 )
 
 // ParseRanges reads the affected-version text of a GitHub repository advisory.
 // Maintainers type this field by hand, so it accepts the forms seen in
 // practice: ">= 1.0, < 1.2", "< 1.2 || >= 2.0, < 2.1", "< 6.2; 7.0.0 < 7.2.0",
-// "1.0 - 1.5", "16.x", and plain lists of versions. Anything else is an error, because guessing could hide a
-// vulnerability.
+// "1.0 - 1.5", "1.0.0-1.5.0", "16.x", and plain lists of versions. Anything
+// else is an error, because guessing could hide a vulnerability.
 func ParseRanges(text string) (Ranges, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil, errors.New("no affected versions given")
-	}
 	if text == "*" || strings.EqualFold(text, "all") || strings.EqualFold(text, "all versions") {
 		return Ranges{{}}, nil
 	}
+	groups := strings.FieldsFunc(spelling.Replace(text), isSeparator)
+	if len(groups) == 0 {
+		return nil, errors.New("no affected versions given")
+	}
 	var ranges Ranges
-	for _, group := range strings.FieldsFunc(spelling.Replace(text), isSeparator) {
+	for _, group := range groups {
 		parsed, err := parseGroup(group)
 		if err != nil {
 			return nil, fmt.Errorf("affected versions %q: %w", text, err)
@@ -184,7 +195,7 @@ func parseGroup(group string) (Ranges, error) {
 	for _, term := range splitTerms(group) {
 		if span := spanPattern.FindStringSubmatch(term); span != nil {
 			flush()
-			ranges = append(ranges, Range{Introduced: span[1], LastAffected: span[2]})
+			ranges = append(ranges, spanBetween(span[1], span[2]))
 			continue
 		}
 		if line := linePattern.FindStringSubmatch(term); line != nil {
@@ -193,14 +204,14 @@ func parseGroup(group string) (Ranges, error) {
 			continue
 		}
 		match := termPattern.FindStringSubmatch(term)
-		if match == nil || strings.HasSuffix(strings.ToLower(match[2]), ".x") {
+		if match == nil {
 			return nil, fmt.Errorf("cannot read %q", term)
 		}
 		operator, value := match[1], match[2]
 		switch operator {
 		case "", "=", "==":
 			flush()
-			ranges = append(ranges, Exact(value))
+			ranges = append(ranges, exactOrSpan(value))
 		case ">=", ">":
 			// A lower bound starts the next span, unless it completes one that
 			// was written backwards, as in "<= 2.0.5, > 2".
@@ -225,7 +236,50 @@ func parseGroup(group string) (Ranges, error) {
 	if len(ranges) == 0 {
 		return nil, errors.New("no versions found")
 	}
+	for _, r := range ranges {
+		if err := r.check(); err != nil {
+			return nil, err
+		}
+	}
 	return ranges, nil
+}
+
+// spanBetween returns the span from the first version to the last one. Either
+// may be a whole release line, as in "1.2.x - 1.4.x".
+func spanBetween(first, last string) Range {
+	if line := linePattern.FindStringSubmatch(first); line != nil {
+		first = line[1]
+	}
+	if line := linePattern.FindStringSubmatch(last); line != nil {
+		last = EndOf(line[1])
+	}
+	return Range{Introduced: first, LastAffected: last}
+}
+
+// exactOrSpan reads "1.0.0" and "1.0.0-1.2.0". No span ends before it starts,
+// so 2.4.1-1.1 is one version.
+func exactOrSpan(value string) Range {
+	if span := tightSpan.FindStringSubmatch(value); span != nil && Compare(span[1], span[2]) <= 0 {
+		return spanBetween(span[1], span[2])
+	}
+	return Exact(value)
+}
+
+// check returns an error when a bound is unclear, or when no version fits.
+func (r Range) check() error {
+	for _, bound := range []string{r.Introduced, r.Fixed, r.LastAffected} {
+		if unclear.MatchString(bound) {
+			return fmt.Errorf("cannot read %q", bound)
+		}
+	}
+	upper := cmp.Or(r.Fixed, r.LastAffected)
+	if r.Introduced == "" || upper == "" {
+		return nil
+	}
+	if order := Compare(r.Introduced, upper); order > 0 || order == 0 && (r.Fixed != "" || r.AfterIntroduced) {
+		return fmt.Errorf("the range from %s holds no version", r.Introduced)
+	}
+	return nil
 }
 
 // nextLine returns the start of the release line after the given one, so "16"

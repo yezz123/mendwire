@@ -75,7 +75,12 @@ func TestParseRanges(t *testing.T) {
 		{"inclusive end", "<= 3.4", []string{"3.4"}, []string{"3.4.1"}},
 		{"exclusive start", "> 1.0, <= 1.2", []string{"1.1", "1.2"}, []string{"1.0", "1.3"}},
 		{"hyphen span", "16.0.0 - 16.4.0", []string{"16.0.0", "16.4.0"}, []string{"16.4.1"}},
+		{"spans without spaces", "1.0.0-1.2.0, v2.0-v2.3.1", []string{"1.0.0", "1.1.0", "1.2.0", "2.3.1"}, []string{"0.9", "1.2.1", "2.3.2"}},
+		{"span without spaces up to a pre-release", "1.0.0-beta.1-1.2.0-rc.1", []string{"1.0.0-beta.2", "1.1.0"}, []string{"1.2.0"}},
+		{"span between release lines", "1.2.x - 1.4.x, 2.0.x-2.1.x", []string{"1.2.0", "1.3.5", "1.4.9", "2.1.9"}, []string{"1.1.9", "1.5.0", "2.2.0"}},
 		{"version list", "19.0.0, 19.0.1, 19.1.0", []string{"19.0.1", "19.1.0"}, []string{"19.0.2"}},
+		{"single versions with a dash", "1.0.0-rc.1, 2.4.1-1.1, 3.0.0-20261201.1", []string{"1.0.0-rc.1", "2.4.1-1.1", "3.0.0-20261201.1"}, []string{"1.0.0", "2.4.1", "3.0.0", "4.0.0"}},
+		{"a commit of a Go module", "< 0.1.2-0.20261201120000-abcdefabcdef", []string{"0.1.1", "0.1.2-0.20261101120000-abcdefabcdef"}, []string{"0.1.2"}},
 		{"release line", "16.x, 1.9.x", []string{"16.0.0", "16.9.2", "1.9.4"}, []string{"15.9.9", "17.0.0", "1.10.0"}},
 		{"a flaw that came back", "< 2.3.1 || >= 2.3.5", []string{"2.3.0", "2.3.5", "2.3.6", "2.4.0"}, []string{"2.3.1", "2.3.4"}},
 		{"a fix on the line of an open range", ">= 2.0, < 2.3.6; >= 1.0", []string{"1.0", "2.3.5", "2.4.0"}, []string{"2.3.6", "2.3.7"}},
@@ -104,7 +109,10 @@ func TestParseRanges(t *testing.T) {
 
 func TestParseRangesRejectsProse(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"", "1.2 and earlier", "versions before the fix", ">= 16.x"} {
+	for _, text := range []string{
+		"", ";", "1.2 and earlier", "versions before the fix", "3.0.0+", "1.0.0-", "16-18", "1.0.0--1.2.0", "1.0.0..1.2.0",
+		">= 16.x", "1.x.0", "1.x.0 - 2.0", "2.0 - 1.0", ">= 2.0, < 1.9", "> 2.0, <= 2.0",
+	} {
 		if ranges, err := ParseRanges(text); err == nil {
 			t.Errorf("ParseRanges(%q) = %v, want an error", text, ranges)
 		}
@@ -228,6 +236,29 @@ func TestPatchedClosesOpenRanges(t *testing.T) {
 			t.Errorf("Patched(%s, %v) = %v, want %v", tt.value, tt.fixes, got, tt.want)
 		}
 	}
+}
+
+// Whatever a text names as affected must count as affected.
+func FuzzParseRanges(f *testing.F) {
+	for _, text := range []string{">= 1.0, < 1.2 || 2.x", "1.0.0-1.2.0; 1.2.x - 1.4.x", "< 6.28.0; 7.0.0 < 7.29.0", "<=2.0.5,>2", "1.0 1.1"} {
+		f.Add(text)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		ranges, err := ParseRanges(text)
+		if err == nil && len(ranges) == 0 {
+			t.Errorf("ParseRanges(%q) found nothing and says nothing", text)
+		}
+		for _, r := range ranges {
+			for _, bound := range []string{r.Introduced, r.LastAffected} {
+				if bound == "" || bound == r.Introduced && r.AfterIntroduced {
+					continue
+				}
+				if _, ok := ranges.Affected(bound); !ok {
+					t.Errorf("%s should be affected by %q", bound, text)
+				}
+			}
+		}
+	})
 }
 
 func FuzzCompareIsAntisymmetric(f *testing.F) {
