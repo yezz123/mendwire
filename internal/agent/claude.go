@@ -54,11 +54,15 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 	})
 	var reply claudeReply
 	if json.Unmarshal(printed.Bytes(), &reply) != nil {
+		var done result
+		if err == nil || errors.Is(err, execx.ErrTimeout) {
+			done.costUSD = work.budgetUSD // it did work, but nobody knows for how much
+		}
 		err = cmp.Or(err, errors.New("its answer could not be read"))
 		if last := redact.LastLine(messages); last != "" {
 			err = fmt.Errorf("%w: %s", err, last)
 		}
-		return result{}, fmt.Errorf("run the agent: %w", err)
+		return done, fmt.Errorf("run the agent: %w", err)
 	}
 	done := result{strings.TrimSpace(reply.Result), reply.Cost}
 	switch {

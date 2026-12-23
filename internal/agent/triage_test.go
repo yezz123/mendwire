@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -70,15 +72,24 @@ func TestReaderUsesTheLoginWithoutAKey(t *testing.T) {
 
 func TestReaderFailuresKeepTheCost(t *testing.T) {
 	t.Parallel()
-	for name, runner := range map[string]*fakeRunner{
-		"over the budget": {output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: errors.New("exit status 1")},
-		"no answer":       {output: `{"result":"I could not decide","total_cost_usd":0.5}`},
-		"nothing in it":   {output: `{"structured_output":{},"total_cost_usd":0.5}`},
-		"a wrong form":    {output: `{"structured_output":{"answers":"none"},"total_cost_usd":0.5}`},
+	exit, late := errors.New("claude: exit status 1"), fmt.Errorf("claude: %w after 10m0s", execx.ErrTimeout)
+	for name, tt := range map[string]struct {
+		runner fakeRunner
+		cost   float64
+	}{
+		"over the budget": {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: exit}, 0.5},
+		"no answer":       {fakeRunner{output: `{"result":"I could not decide","total_cost_usd":0.5}`}, 0.5},
+		"nothing in it":   {fakeRunner{output: `{"structured_output":{},"total_cost_usd":0.5}`}, 0.5},
+		"a wrong form":    {fakeRunner{output: `{"structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5},
+		"late at the end": {fakeRunner{output: `{"result":"","total_cost_usd":0.5}`, err: late}, 0.5},
+		// Nobody knows what these cost, so they count as much as they may cost.
+		"out of time":     {fakeRunner{err: late}, 0.75},
+		"unreadable text": {fakeRunner{output: "hello"}, 0.75},
+		"did not start":   {fakeRunner{messages: "unknown option", err: exit}, 0},
 	} {
-		reply, err := (&Reader{host(runner, "")}).Ask(context.Background(), "/work", question(), 1)
-		if err == nil || reply.CostUSD != 0.5 {
-			t.Errorf("%s: %+v, %v", name, reply, err)
+		reply, err := (&Reader{host(&tt.runner, "")}).Ask(context.Background(), "/work", question(), 0.75)
+		if err == nil || reply.CostUSD != tt.cost {
+			t.Errorf("%s: %+v, %v, want a cost of %v", name, reply, err, tt.cost)
 		}
 	}
 }
