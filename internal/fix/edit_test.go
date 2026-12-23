@@ -22,6 +22,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"argument with an image", "Dockerfile", "ARG BASE=node:26.14.0\nFROM ${BASE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument that a stage sets again", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nARG NODE=1\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-bookworm\nFROM node:${NODE} AS build\nFROM node:${TAG}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument only in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-alpine\nFROM node:${TAG}\n", "ARG NODE=26.15.1\nARG TAG=${NODE}-alpine\nFROM node:${TAG}\n", ""},
 		{"argument on a continued line", "Dockerfile", "arg NODE=26.14.0\r\nfrom \\\r\n  node:${NODE}-bookworm\r\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", ""},
 		{"argument in a text", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", "ARG NODE=26.15.1\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", ""},
