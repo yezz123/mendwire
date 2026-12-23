@@ -131,9 +131,9 @@ func (w *workspace) inside(name string) (string, error) {
 	return clean, nil
 }
 
-// each calls visit for every file that files names. When there is none, or visit
-// could not use any, it says why: a model would take an empty result for an
-// answer.
+// each calls visit for every file that the pattern in files matches. When there
+// is none, or visit could not use any, it says why: a model would take an empty
+// result for an answer.
 func (w *workspace) each(files string, visit func(name string) error) error {
 	pattern := path.Clean(strings.TrimSpace(files))
 	switch {
@@ -142,7 +142,7 @@ func (w *workspace) each(files string, visit func(name string) error) error {
 	case !strings.Contains(pattern, "/"):
 		pattern = "**/" + pattern // "*.py" means all of them
 	}
-	pattern = strings.TrimPrefix(pattern, "/") // the project's top folder
+	pattern = strings.TrimPrefix(pattern, "/") // "/src" starts at the project's top folder
 	used := false
 	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and code of other projects and files that may hold keys are left out", files)
 	err := fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
