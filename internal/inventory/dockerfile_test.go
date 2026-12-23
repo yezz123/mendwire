@@ -134,6 +134,16 @@ FROM registry.example.test:5000/node:20.0.0
 	}
 }
 
+// An update looks up whether the image of the new version exists.
+func TestEveryVersionVariableHasAnImage(t *testing.T) {
+	t.Parallel()
+	for name, runtime := range versionVariables {
+		if OfficialImage(runtime) == "" {
+			t.Errorf("no image for %s", name)
+		}
+	}
+}
+
 func TestImagesIn(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 600)
