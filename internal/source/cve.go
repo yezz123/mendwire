@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"regexp"
@@ -68,6 +69,7 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 				continue
 			}
 			span := version.Range{Introduced: entry.Version}
+			upper := cmp.Or(entry.LessThan, entry.LessThanOrEqual)
 			switch {
 			case rangeOperator.MatchString(entry.Version):
 				parsed, err := version.ParseRanges(entry.Version)
@@ -76,7 +78,9 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 				}
 				ranges = append(ranges, parsed...)
 				continue
-			case entry.LessThan == "*" || entry.LessThanOrEqual == "*":
+			case upper == "*": // no end
+			case strings.HasSuffix(upper, "*"): // a whole release line, which gets no fix of its own
+				span.LastAffected = version.EndOf(upper)
 			case entry.LessThan != "":
 				span.Fixed = entry.LessThan
 			case entry.LessThanOrEqual != "":

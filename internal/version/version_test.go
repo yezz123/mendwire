@@ -40,6 +40,16 @@ func TestCompareTreatsEquivalentFormsAsEqual(t *testing.T) {
 	}
 }
 
+func TestEndOfClosesALine(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{"1.9", "1.9.*", "1.9*", "1.9.x"} {
+		end := EndOf(line)
+		if !SameLine(end, "1.9", 2) || Compare(end, "1.9.20261223235959") <= 0 || Compare(end, "1.10.0-rc.1") >= 0 {
+			t.Errorf("EndOf(%q) = %q", line, end)
+		}
+	}
+}
+
 func TestParseRanges(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

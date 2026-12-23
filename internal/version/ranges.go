@@ -44,6 +44,12 @@ func (r Range) IsExact() bool { return r.LastAffected != "" && r.Introduced == r
 // Open reports whether the range has no upper bound.
 func (r Range) Open() bool { return r.Fixed == "" && r.LastAffected == "" }
 
+// EndOf returns the end of a release line such as "19" or "19.*", which sorts
+// after every version on that line. Its last number is longer than any date.
+func EndOf(line string) string {
+	return strings.TrimRight(line, ".*xX") + ".999999999999999"
+}
+
 // Ranges is the set of spans one advisory affects.
 type Ranges []Range
 
