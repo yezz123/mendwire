@@ -122,7 +122,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 		}
 		w.agentRuns++
 		record.Attempts++
-		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{Dir: w.repo.Dir, Plan: plan, Answer: *answer, Failure: failure})
+		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure})
 		record.CostUSD += reply.CostUSD
 		record.Summary = reply.Summary
 		if err != nil {

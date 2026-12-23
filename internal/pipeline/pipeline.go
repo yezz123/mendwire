@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -112,11 +113,13 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	if err != nil {
 		return outcome, err
 	}
-	outcome.Weaknesses = p.Scanner.Weaknesses(ctx, checkout, p.Config.Reading(repository).Exclude)
-	outcome.Weaknesses.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
-	if p.Triager != nil && outcome.Scan.Complete() {
+	weaknesses, closed, waits := p.weaknesses(ctx, repository, checkout)
+	outcome.Weaknesses = weaknesses
+	if p.Triager != nil && waits != nil {
+		outcome.Triage.Problems = append(outcome.Triage.Problems, waits.Error())
+	} else if p.Triager != nil && outcome.Scan.Complete() {
 		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
-			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored,
+			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed,
 		})
 		if err != nil { // the findings are still good without answers
 			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
@@ -135,7 +138,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	plans := fix.Plans(triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true))
 	worker := &worker{
-		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir,
+		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
 		fixer: &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
 	}
 	ready := 0
@@ -170,7 +173,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		}
 		outcome.Fixes = append(outcome.Fixes, prepared)
 	}
-	if !p.Config.Triage.Mode.Leads() || !p.agentReady() {
+	if !p.Config.Triage.Mode.Leads() || !worker.agentReady() {
 		return outcome, nil
 	}
 	made, err := worker.workarounds(ctx, outcome, p.Config.Limits.PullRequests-ready)
@@ -180,7 +183,24 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 
 // agentReady reports whether the agent may change code. The command refuses to
 // start when the agent is turned on but cannot run.
-func (p *Pipeline) agentReady() bool { return p.Agent != nil && p.Agent.Ready() == nil }
+func (w *worker) agentReady() bool {
+	return !w.agentWaits && w.pipeline.Agent != nil && w.pipeline.Agent.Ready() == nil
+}
+
+// weaknesses looks for secrets and unsafe workflows. It also returns the files
+// that hold a secret, which the agent must not see, even when the configuration
+// leaves them out. A person can accept one, and that opens the file. If nobody
+// could look for secrets, waits says why the agent must not start.
+func (p *Pipeline) weaknesses(ctx context.Context, repository config.Repository, dir string) (found scanner.Weaknesses, closed []string, waits error) {
+	found = p.Scanner.Weaknesses(ctx, dir)
+	found.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
+	closed = found.Secrets()
+	found.Exclude(p.Config.Reading(repository).Exclude)
+	if p.Config.Scanners.Gitleaks && !slices.Contains(found.Checked, scanner.Gitleaks) {
+		waits = errors.New("the agent did not start, because nothing could check for secrets that it must not see")
+	}
+	return found, closed, waits
+}
 
 // Look checks some repositories and asks the agent about the findings that a
 // person's report covers. It changes nothing.
@@ -195,10 +215,14 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 	for i, repository := range repositories {
 		dir := filepath.Join(work, strconv.Itoa(i))
 		_, outcome, _, err := p.checkout(ctx, repository, dir)
+		var closed []string
+		if err == nil {
+			_, closed, err = p.weaknesses(ctx, repository, dir)
+		}
 		if err == nil {
 			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
 			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
-				Repository: repository.Name, Dir: dir, Findings: covered, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Report: text,
+				Repository: repository.Name, Dir: dir, Findings: covered, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Closed: closed, Report: text,
 			})
 		}
 		if ctx.Err() != nil {
@@ -267,6 +291,8 @@ type worker struct {
 	fixer      *fix.Fixer
 	before     scan.Result
 	bundleDir  string
+	closed     []string // files that the agent must not see
+	agentWaits bool     // because nobody knows which files these are
 
 	baseline  *testRun
 	agentRuns int
@@ -393,7 +419,7 @@ func (w *worker) patchName(plan fix.Plan) string {
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {
 	limits := w.pipeline.Config
-	if !w.pipeline.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
+	if !w.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
 		return false
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
@@ -444,7 +470,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 		previous = string(data)
 	}
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
-		Dir: w.repo.Dir, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
+		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
 	})
 	record.CostUSD += answer.CostUSD
 	if err != nil {
@@ -517,6 +543,7 @@ func (w *worker) test(ctx context.Context) testRun {
 		})
 		if err != nil {
 			const maxOutput = 8000
+			output = triage.Redact(output) // before cutting, which could split a key
 			output = strings.ToValidUTF8(output[max(0, len(output)-maxOutput):], "")
 			return testRun{bundle.TestsFailed, fmt.Sprintf("$ %s\n%s\n%v", line, strings.TrimSpace(output), err)}
 		}

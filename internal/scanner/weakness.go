@@ -39,6 +39,22 @@ func (w *Weaknesses) Accept(entries []config.Ignore, now time.Time) {
 	})
 }
 
+// Exclude drops what is in files that the configuration leaves out.
+func (w *Weaknesses) Exclude(patterns []string) {
+	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool { return excluded(patterns, found.File) })
+}
+
+// Secrets lists the files in which Gitleaks found a secret.
+func (w *Weaknesses) Secrets() []string {
+	var files []string
+	for _, found := range w.Found {
+		if found.Tool == Gitleaks && !slices.Contains(files, found.File) {
+			files = append(files, found.File)
+		}
+	}
+	return files
+}
+
 // secrets runs Gitleaks. It hides the secrets in its report, and this code does
 // not even read the fields that would hold them.
 func (s *Scanner) secrets(ctx context.Context, dir string) ([]model.Weakness, error) {

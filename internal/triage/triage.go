@@ -57,6 +57,8 @@ type Question struct {
 	Report string `json:",omitempty"`
 	// Refused says what was wrong with the agent's last answers.
 	Refused []string `json:",omitempty"`
+	// Closed lists files with secrets, which the agent must not see.
+	Closed []string `json:"-"`
 }
 
 // Use is one place that declares the package.
@@ -164,6 +166,9 @@ type Request struct {
 	// Report is what a person wrote about these findings. With a report, the
 	// agent looks again even when it has answered before.
 	Report string
+	// Closed lists files with secrets, which the agent must not see. Mendwire
+	// still looks up proofs in them.
+	Closed []string
 }
 
 // Result holds the answers about one project.
@@ -396,7 +401,7 @@ func questionAbout(request Request, open, all []*topic) Question {
 	component := open[0].finding.Component
 	question := Question{
 		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
-		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
+		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report, Closed: request.Closed,
 	}
 	for _, item := range open {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))

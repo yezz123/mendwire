@@ -41,12 +41,15 @@ type reader struct {
 	mu    sync.Mutex
 	asked int
 	err   error
+	// closed is what the agent must not see.
+	closed []string
 }
 
 func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ float64) (triage.Reply, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.asked++
+	r.closed = question.Closed
 	if r.err != nil {
 		return triage.Reply{CostUSD: 0.01}, r.err
 	}
@@ -64,6 +67,11 @@ func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ fl
 
 func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.Config)) bundle.Repository {
 	t.Helper()
+	return runTriageWith(t, asker, memory, change, func(*Pipeline) {})
+}
+
+func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*config.Config), adjust func(*Pipeline)) bundle.Repository {
+	t.Helper()
 	both := `{"packages":{"node_modules/ui":{"version":"1.0.0"},"node_modules/zip":{"version":"1.0.0"}}}`
 	fake := &tools{npm: func(string) (string, error) { return "", errors.New("offline") }}
 	got, _ := runWith(t, fake, change, func(p *Pipeline) {
@@ -76,6 +84,7 @@ func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.
 			commit(t, dir)
 			return dir
 		}
+		adjust(p)
 	})
 	return got
 }

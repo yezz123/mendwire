@@ -59,7 +59,7 @@ func (w *worker) repairKey(record proposal.Record) string {
 
 func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bool {
 	settings := w.pipeline.Config
-	return w.pipeline.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
+	return w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
 		w.agentRuns < settings.Limits.AgentRuns && record.Repairs < settings.Agent.Attempts && !w.pipeline.Memory.gaveUp(w.repairKey(record))
 }
 

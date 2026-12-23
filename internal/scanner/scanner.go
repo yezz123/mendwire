@@ -98,7 +98,7 @@ func (s *Scanner) Vulnerabilities(ctx context.Context, dir string, exclude []str
 }
 
 // Weaknesses looks for leaked secrets and unsafe workflows in dir.
-func (s *Scanner) Weaknesses(ctx context.Context, dir string, exclude []string) Weaknesses {
+func (s *Scanner) Weaknesses(ctx context.Context, dir string) Weaknesses {
 	var result Weaknesses
 	if s == nil {
 		return result
@@ -117,7 +117,7 @@ func (s *Scanner) Weaknesses(ctx context.Context, dir string, exclude []string) 
 			continue
 		}
 		result.Checked = append(result.Checked, tool.name)
-		result.Found = append(result.Found, slices.DeleteFunc(found, func(w model.Weakness) bool { return excluded(exclude, w.File) })...)
+		result.Found = append(result.Found, found...)
 	}
 	slices.SortStableFunc(result.Found, model.CompareWeaknesses)
 	return result
