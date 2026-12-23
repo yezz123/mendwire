@@ -91,13 +91,14 @@ func TestScopes(t *testing.T) {
 		{Component: component("mkdocs", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "examples/uv.lock", model.ScopeRuntime), Advisory: advisory},
+		{Component: component("jinja2", "docs/uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("idna", "requirements.txt", ""), Advisory: advisory},
 	}}
 	table := render(t, "table", report)
 	requireContains(t, table,
 		"mkdocs@1.0  uv.lock  (development only)\n",
-		"jinja2@1.0  uv.lock, examples/uv.lock\n",
-		"2 in what the project runs, 2 only in tools for development, tests or docs, 1 in files that do not say.",
+		"jinja2@1.0  uv.lock, examples/uv.lock, docs/uv.lock\n",
+		"2 in what the project runs, 3 only in tools for development, tests or docs, 1 in files that do not say.",
 	)
 	if strings.Count(table, "development only") != 1 {
 		t.Errorf("only mkdocs is development only:\n%s", table)
@@ -227,6 +228,48 @@ func TestPercent(t *testing.T) {
 	}
 }
 
+// Whatever a text from outside is used for, it must not act on the reader.
+func TestOutsideTextIsHarmlessEverywhere(t *testing.T) {
+	t.Parallel()
+	const evil = "\x1b@octocat <img>"
+	report := Report{
+		Target: evil, Problems: []string{evil}, Gaps: []string{evil},
+		Notices: []model.Notice{{Title: evil, Detail: evil, URL: evil, Path: evil}},
+		Findings: []model.Finding{{
+			Component: model.Component{Ecosystem: "npm", Name: evil, Version: evil, Path: evil},
+			Advisory: model.Advisory{
+				ID: evil, Summary: evil, URL: evil, Briefing: evil, Severity: model.SeverityHigh, Exploited: &model.Exploited{Added: evil},
+			},
+			FixedVersion: evil,
+		}},
+	}
+	if table := render(t, "table", report); strings.Contains(table, "\x1b") {
+		t.Errorf("the table can control the terminal: %q", table)
+	}
+	markdown := render(t, "markdown", report)
+	for _, title := range []string{"Urgent according to Zero Wire", "Used by attackers, according to CISA", "Check by hand", "Problems", "Not added"} {
+		requireContains(t, markdown, "\n### "+title+"\n\n- ")
+	}
+	markdown = regexp.MustCompile("`[^`\n]*`").ReplaceAllString(markdown, "") // code is shown as it is written
+	for _, bad := range []string{"\x1b", "@octocat", "<img"} {
+		if strings.Contains(markdown, bad) {
+			t.Errorf("%q survived in:\n%s", bad, markdown)
+		}
+	}
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	run := log.Runs[0]
+	texts := []sarifText{run.Tool.Driver.Rules[0].ShortDescription, run.Results[0].Message}
+	for _, notification := range run.Invocations[0].Notifications {
+		texts = append(texts, notification.Message)
+	}
+	if len(texts) != 4 || strings.Contains(fmt.Sprint(texts), "\x1b") {
+		t.Errorf("SARIF has the texts %q", texts)
+	}
+}
+
 func TestMarkdownDefusesOutsideText(t *testing.T) {
 	t.Parallel()
 	report := sample()
@@ -337,6 +380,13 @@ func TestSARIF(t *testing.T) {
 	}
 	if run.Results[1].Locations[0].Physical.Region.StartLine != 1 {
 		t.Error("a result without a line must point at line 1")
+	}
+	var scores []string
+	for _, rule := range run.Tool.Driver.Rules {
+		scores = append(scores, rule.Properties.SecuritySeverity)
+	}
+	if got := strings.Join(scores, " "); got != "9.5 8.0 2.0" { // GitHub shows critical from 9, high from 7
+		t.Errorf("severities = %s", got)
 	}
 }
 
