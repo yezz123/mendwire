@@ -14,13 +14,13 @@ const (
 )
 
 // Append adds a record to a text. JSON escapes ">" and "<", so a record can
-// never end the comment early.
+// never end the comment early. "@" is escaped too, so it mentions nobody.
 func Append(text string, record any) (string, error) {
 	data, err := json.Marshal(record)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(text, "\n") + "\n\n" + prefix + string(data) + suffix + "\n", nil
+	return strings.TrimRight(text, "\n") + "\n\n" + prefix + strings.ReplaceAll(string(data), "@", `\u0040`) + suffix + "\n", nil
 }
 
 // Read finds the record in a text. Anything unreadable counts as no record.
