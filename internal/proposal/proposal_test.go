@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,42 @@ func TestFind(t *testing.T) {
 	}
 	if found, err := Find(context.Background(), githubtest.New(t).Client(), "acme/web", wanted); err != nil || found.Status != None {
 		t.Errorf("without a pull request: %+v, %v", found, err)
+	}
+}
+
+// An update writes the text before it moves the branch, and can stop in between.
+func TestFindAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	wanted := plan("2.0.1", "CVE-1")
+	last := Record{Head: "abc", To: "2.0.0", Told: "abc", Drafted: true, Repairs: 1}
+	next := Record{Head: "def", To: "2.0.1", Plan: ID(wanted), Patch: "new", Repairs: 2}
+	written := next
+	written.Last = &last
+	body, err := marker.Append("Text", written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		state, head string
+		status      Status
+		record      Record
+	}{
+		{"open", "abc", Open, last},
+		{"open", "def", Open, next},
+		{"open", "fed", Edited, written},
+		{"closed", "abc", Declined, written}, // the person has read the new text
+	} {
+		server := githubtest.New(t)
+		pull := &github.PullRequest{Number: 1, Body: body, State: tt.state}
+		pull.Head.Ref, pull.Head.SHA = Branch(wanted), tt.head
+		server.Pulls = append(server.Pulls, pull)
+		found, err := Find(t.Context(), server.Client(), "acme/web", wanted)
+		if err != nil || found.Status != tt.status || !reflect.DeepEqual(found.Record, tt.record) {
+			t.Errorf("%s at %s: found %+v, %v", tt.state, tt.head, found, err)
+		}
+		if got, err := found.UpToDate(t.Context(), server.Client(), "acme/web", wanted); err != nil || got != (tt.head == "def") {
+			t.Errorf("%s at %s: up to date = %t, %v", tt.state, tt.head, got, err)
+		}
 	}
 }
 

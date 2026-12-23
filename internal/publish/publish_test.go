@@ -348,6 +348,103 @@ func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
 	}
 }
 
+// The next run has to finish an update, wherever the last one stopped. It must
+// not take the pull request for someone else's.
+func TestAnInterruptedUpdateIsFinishedLater(t *testing.T) {
+	t.Parallel()
+	for i := range 6 {
+		// The third write is the text, then comes the draft state, then the branch.
+		last, arrives := 3+i/2, i%2 == 1
+		t.Run(fmt.Sprintf("write %d, arrives %t", last, arrives), func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			s.publish(s.update("2.0.0"))
+
+			item := s.update("2.0.1")
+			item.Tests.After = bundle.TestsFailed
+			s.stopAt(item, last, arrives)
+			s.publish(item)
+			s.wantVersion("2.0.1")
+			if !s.server.Pulls[0].Draft {
+				t.Error("a version that breaks the tests is no draft")
+			}
+
+			item = s.update("2.0.2")
+			s.stopAt(item, last, arrives)
+			again := s.publish(item)
+			s.wantVersion("2.0.2")
+			// If the branch had moved already, a good version may stay a draft. The
+			// other order could show the bad version as ready.
+			if s.server.Pulls[0].Draft && again.Status != StatusUnchanged {
+				t.Errorf("a good version is still a draft: %+v", again)
+			}
+			s.want(s.publish(item), StatusUnchanged, "")
+			if len(s.server.Pulls) != 1 || len(s.server.Branches) != 1 {
+				t.Errorf("%d pull requests, branches = %v", len(s.server.Pulls), s.server.Branches)
+			}
+		})
+	}
+}
+
+// wantVersion checks that the text, the branch and the pull request agree.
+func (s *scenario) wantVersion(version string) {
+	s.t.Helper()
+	pull, head := s.server.Pulls[0], s.server.Branches["mendwire/npm/acme-next"]
+	if !strings.HasSuffix(pull.Title, version) || pull.Head.SHA != head || !strings.Contains(s.server.Commits[head].Files["package.json"], version) {
+		s.t.Errorf("want %s: %+v, commit = %+v", version, pull, s.server.Commits[head])
+	}
+}
+
+// stopAt publishes an update, but the run stops while it sends a certain write.
+func (s *scenario) stopAt(item bundle.Fix, last int, arrives bool) {
+	s.t.Helper()
+	ctx, stop := context.WithCancel(s.t.Context())
+	defer stop()
+	writes := 0
+	s.server.Refuse = func(r *http.Request) bool {
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		if writes != last || r.Method == http.MethodGet {
+			return false
+		}
+		stop()
+		return !arrives
+	}
+	_, err := s.publisher.Publish(ctx, s.dir, bundle.Bundle{Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}}}})
+	if !errors.Is(err, context.Canceled) {
+		s.t.Errorf("the run did not stop: %v", err)
+	}
+	s.server.Refuse = nil
+}
+
+// Some repositories forbid to replace a branch. The old text is right as long as
+// the branch has the old version.
+func TestARefusedUpdateChangesNothing(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/pulls/1", "/heads/mendwire/npm/acme-next"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			s.publish(s.update("2.0.0"))
+			before := *s.server.Pulls[0]
+			item := s.update("2.0.1")
+			item.Tests.After = bundle.TestsFailed
+			refused := false
+			s.server.Refuse = func(r *http.Request) bool {
+				now := !refused && r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, path)
+				refused = refused || now
+				return now
+			}
+			s.want(s.publish(item), StatusFailed, "403")
+			if after := *s.server.Pulls[0]; after != before {
+				t.Errorf("before: %+v\nafter: %+v", before, after)
+			}
+			s.want(s.publish(item), StatusUpdated, "")
+		})
+	}
+}
+
 func TestATemporaryBranchLeftBehind(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)

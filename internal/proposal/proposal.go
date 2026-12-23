@@ -57,6 +57,21 @@ type Record struct {
 	// Broken says that Mendwire made the pull request a draft because the
 	// update breaks the project's tests.
 	Broken bool `json:"broken,omitempty"`
+
+	// Last is the record of the version before. It counts until the branch is at
+	// Head: an update writes the text first, and can stop before it moves the
+	// branch.
+	Last *Record `json:"last,omitempty"`
+}
+
+// at returns the record for a commit, if Mendwire made it.
+func (r Record) at(commit string) (Record, bool) {
+	last := r.Last
+	r.Last = nil
+	if last != nil && last.Head == commit && r.Head != commit {
+		return *last, true
+	}
+	return r, r.Head == commit
 }
 
 // Proposal is the newest pull request for an update.
@@ -74,9 +89,10 @@ func Find(ctx context.Context, client *github.Client, repository string, plan fi
 	}
 	found := Proposal{PullRequest: all[0]}
 	known := marker.Read(found.PullRequest.Body, &found.Record)
+	record, ours := found.Record.at(found.PullRequest.Head.SHA)
 	switch {
-	case found.PullRequest.State == "open" && known && found.Record.Head == found.PullRequest.Head.SHA:
-		found.Status = Open
+	case found.PullRequest.State == "open" && known && ours:
+		found.Status, found.Record = Open, record
 	case found.PullRequest.State == "open":
 		found.Status = Edited
 	case plan.Workaround && found.PullRequest.MergedAt != nil && known && found.Record.Plan == ID(plan):
