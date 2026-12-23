@@ -324,3 +324,39 @@ func TestARequestFindsItsRepositories(t *testing.T) {
 		}
 	}
 }
+
+// Mendwire wrote the text of such an issue itself. Its words are no question
+// about the packages yaml or ignore.
+func TestARequestAboutFilesNamesNoPackage(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/web"}}
+	sync(t, tracker, files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh)))
+	issue := server.Issues[0]
+	issue.Title = "Please look at this" // by a person
+	covered := func(comments ...github.Comment) (names []string) {
+		t.Helper()
+		issue.Comments = comments
+		request, err := tracker.Request(t.Context(), issue.Number)
+		if err != nil || !slices.Equal(request.Repositories, []string{"acme/web"}) || len(request.IDs) > 0 {
+			t.Errorf("request = %+v, %v", request, err)
+		}
+		for _, name := range []string{"yaml", "ignore", "url", "commit", "lodash"} {
+			other := finding("CVE-2026-1", model.SeverityHigh)
+			if other.Component.Name = name; request.Covers(other) {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	if got := covered(); len(got) > 0 {
+		t.Errorf("the issue asks about %v", got)
+	}
+	if got := covered(github.Comment{Body: "Is lodash safe?"}); !slices.Equal(got, []string{"lodash"}) {
+		t.Errorf("the comment asks about %v", got)
+	}
+	sync(t, tracker, files()) // closes the issue
+	if got := covered(); len(got) > 0 {
+		t.Errorf("the closed issue asks about %v", got)
+	}
+}

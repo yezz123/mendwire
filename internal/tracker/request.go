@@ -60,11 +60,15 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	}
 
 	var state record
+	var aboutFiles weaknessRecord
 	var parts, written []string
-	if marker.Read(issue.Body, &state) && state.ID != "" { // Mendwire wrote the text itself
-		request.IDs = append(request.IDs, state.ID)
-	} else {
+	switch { // Mendwire wrote each text with a record itself
+	case !marker.Read(issue.Body, &state):
 		parts = append(parts, excerpt(issue.Title), excerpt(issue.Body))
+	case state.ID != "":
+		request.IDs = append(request.IDs, state.ID)
+	case marker.Read(issue.Body, &aboutFiles):
+		state.Places = []place{{Repository: aboutFiles.Project.Repository}}
 	}
 	for _, comment := range comments {
 		var record replyRecord
