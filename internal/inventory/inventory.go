@@ -40,7 +40,7 @@ type Options struct {
 	// Exclude leaves out paths that match a pattern.
 	Exclude []string
 	// Production names groups of development packages that run in production
-	// all the same: a dependency group in uv.lock, "devDependencies",
+	// all the same: a dependency group of uv or Poetry, "devDependencies",
 	// "dev-packages" for Pipenv, or "require-dev" for Composer.
 	Production []string
 }
@@ -56,14 +56,14 @@ var groupParsers = map[string]func(name string, data []byte, production []string
 	"pnpm-lock.yaml":      parsePnpmLock,
 	"bun.lock":            parseBunLock,
 	"uv.lock":             parseUvLock,
+	"poetry.lock":         parsePoetryLock,
+	"pdm.lock":            parsePoetryLock,
 	"Pipfile.lock":        parsePipfileLock,
 	"composer.lock":       parseComposerLock,
 }
 
 var parsersByName = map[string]parser{
 	"yarn.lock":       parseYarnLock,
-	"poetry.lock":     parsePoetryLock,
-	"pdm.lock":        parsePoetryLock,
 	"go.mod":          parseGoMod,
 	"Cargo.lock":      parseCargoLock,
 	"Gemfile.lock":    parseGemfileLock,

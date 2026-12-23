@@ -118,6 +118,23 @@ version = "8.0"
 name = "celery"
 version = "5.0"
 `
+	poetryLockText = `
+[[package]]
+name = "web"
+version = "1.0"
+groups = ["main", "dev"]
+[[package]]
+name = "pytest"
+version = "8.0"
+groups = ["dev", "docs"]
+[[package]]
+name = "celery"
+version = "5.0"
+groups = ["worker-jobs"]
+[[package]]
+name = "old"
+version = "1.0"
+`
 	pipenvLock = `{
 		"_meta": {"pipfile-spec": 6},
 		"default": {"requests": {"version": "==2.32.5"}, "packaging": {"version": "==25.0"}},
@@ -163,6 +180,9 @@ func TestScopes(t *testing.T) {
 		{"yarn without a package.json", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
 		{"uv", "uv.lock", uvLockText, nil, "celery@5.0(dev) pytest@8.0(dev) web@1.0"},
 		{"uv, one group in production", "uv.lock", uvLockText, []string{"worker-jobs"}, "celery@5.0 pytest@8.0(dev) web@1.0"},
+		{"poetry", "poetry.lock", poetryLockText, nil, "celery@5.0(dev) old@1.0(?) pytest@8.0(dev) web@1.0"}, // version 1 wrote no groups
+		{"poetry, one group in production", "poetry.lock", poetryLockText, []string{"Worker_jobs"}, "celery@5.0 old@1.0(?) pytest@8.0(dev) web@1.0"},
+		{"pdm, which lists extras among the groups", "pdm.lock", poetryLockText, nil, "celery@5.0(?) old@1.0(?) pytest@8.0(?) web@1.0(?)"},
 		{"pipenv", "Pipfile.lock", pipenvLock, nil, "jinja2@3.1.6(?) packaging@25.0 pytest@8.4.2(dev) requests@2.32.5"}, // docs can be for anything
 		{"pipenv, all in production", "Pipfile.lock", pipenvLock, []string{"dev-packages"}, "jinja2@3.1.6 packaging@25.0 pytest@8.4.2 requests@2.32.5"},
 		{"composer", "composer.lock", composerLock, nil, "a/b@1.2.0 phpunit/phpunit@12.0.0(dev)"},

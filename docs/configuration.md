@@ -35,8 +35,8 @@ private_packages: ["@acme/internal-*"]
 exclude_paths: ["examples/**"] # from the root of the project, without ./
 
 # Groups of development packages that you deploy. All others count as development.
-# The names are those of uv's dependency groups, devDependencies for npm, pnpm, Bun
-# and Yarn, dev-packages for Pipenv, and require-dev for Composer.
+# The names are those of the dependency groups in uv and Poetry, devDependencies for
+# npm, pnpm, Bun and Yarn, dev-packages for Pipenv, and require-dev for Composer.
 production_groups: [worker]
 
 ignore:

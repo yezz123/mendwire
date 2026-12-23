@@ -3,6 +3,7 @@ package inventory
 import (
 	"encoding/json"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func uvScopes(packages []uvPackage, members, production []string) map[int]model.
 			runtime = append(runtime, root.OptionalDependencies[extra]...)
 		}
 		for _, group := range slices.Sorted(maps.Keys(root.DevDependencies)) {
-			if slices.ContainsFunc(production, func(name string) bool { return normalizePython(name) == normalizePython(group) }) {
+			if deployed(group, production) {
 				runtime = append(runtime, root.DevDependencies[group]...)
 			} else {
 				development = append(development, root.DevDependencies[group]...)
@@ -86,6 +87,11 @@ func uvScopes(packages []uvPackage, members, production []string) map[int]model.
 		scopes[i] = model.ScopeRuntime // a package reached both ways runs with the project
 	}
 	return scopes
+}
+
+// deployed reports whether a dependency group runs in production.
+func deployed(group string, production []string) bool {
+	return slices.ContainsFunc(production, func(name string) bool { return normalizePython(name) == normalizePython(group) })
 }
 
 // uvRoots returns the workspace members, or the project at the lock's own
@@ -141,13 +147,15 @@ func uvReach(packages []uvPackage, byName map[string][]int, start []uvDependency
 // packageFile matches a wheel or a source archive.
 var packageFile = regexp.MustCompile(`\.(whl|zip|tgz|tar(\.\w+)?)$`)
 
-// parsePoetryLock also reads pdm.lock, which uses the same package tables.
-func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
+// parsePoetryLock also reads pdm.lock, which uses the same package tables. PDM
+// lists extras among the groups, so there they do not tell the scope.
+func parsePoetryLock(file string, data []byte, production []string) ([]model.Component, error) {
 	var lock struct {
 		Package []struct {
-			Name    string `toml:"name"`
-			Version string `toml:"version"`
-			Path    string `toml:"path"` // written by PDM, for a folder or a package file
+			Name    string   `toml:"name"`
+			Version string   `toml:"version"`
+			Groups  []string `toml:"groups"`
+			Path    string   `toml:"path"` // written by PDM, for a folder or a package file
 			Source  struct {
 				Type string `toml:"type"`
 			} `toml:"source"` // written by Poetry
@@ -162,10 +170,25 @@ func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
 			continue // part of the project itself
 		}
 		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
+			if path.Base(file) == "poetry.lock" {
+				component.Scope = poetryScope(entry.Groups, production)
+			}
 			components = append(components, component)
 		}
 	}
 	return components, nil
+}
+
+// poetryScope returns the scope of a package from the groups that need it.
+// Poetry writes them since version 2, and calls the project's own group "main".
+func poetryScope(groups, production []string) model.Scope {
+	if len(groups) == 0 {
+		return ""
+	}
+	if slices.ContainsFunc(groups, func(group string) bool { return group == "main" || deployed(group, production) }) {
+		return model.ScopeRuntime
+	}
+	return model.ScopeDevelopment
 }
 
 // parsePipfileLock leaves the scope open for a category that the project named
