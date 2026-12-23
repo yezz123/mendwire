@@ -28,8 +28,10 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 		before := text()
 		failing := ci.Check{Name: "test @octocat", URL: "https://github.com/acme/web/job/1"}
 
-		for range 2 {
-			if got := s.publish(s.news(item, failing)); got.Status != StatusUnchanged || !got.ChecksFail {
+		again := item // the run made the same change once more
+		again.Checks = s.news(item, failing).Checks
+		for _, news := range []bundle.Fix{s.news(item, failing), again, item} {
+			if got := s.publish(news); got.Status != StatusUnchanged || !got.ChecksFail {
 				t.Errorf("result = %+v", got)
 			}
 		}

@@ -133,7 +133,7 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		switch {
 		case again:
 			result.Status, result.Reason = StatusSkipped, "another result of this run has the same branch"
-		case ready > p.Config.Limits.PullRequests:
+		case ready > p.Config.Limits.PullRequests && item.Patch != "":
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
 		case item.Plan.Workaround && item.Patch != "" && !mayExplain:
 			err = p.hide(dir, item.Patch, &result)
@@ -222,7 +222,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	isOpen := existing.Status == proposal.Open
 	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan {
 		result.Status = StatusUnchanged
-		return nil
+		return p.tell(ctx, repository.Name, item, existing, result)
 	}
 
 	commit, base, err := p.prepare(ctx, repository, path)

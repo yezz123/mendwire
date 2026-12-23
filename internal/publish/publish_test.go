@@ -356,16 +356,19 @@ func TestPullRequestsAreLimited(t *testing.T) {
 	s.publisher.Config.Limits.PullRequests = 1
 	first := s.update("2.0.0")
 	idle, second := first, first
-	idle.Plan.Name, idle.Patch = "@acme/idle", "" // needs no pull request, so it does not count
+	idle.Plan.Name, idle.Patch, idle.Skipped = "@acme/idle", "", "npm cannot find it" // needs no pull request, so it does not count
 	second.Plan.Name = "@acme/second"
+	last := idle
+	last.Plan.Name = "@acme/last"
 	results, err := s.publisher.Publish(t.Context(), s.dir, bundle.Bundle{Repositories: []bundle.Repository{
-		{Name: "acme/web", Fixes: []bundle.Fix{idle, first, second}},
+		{Name: "acme/web", Fixes: []bundle.Fix{idle, first, second, last}},
 	}})
-	if err != nil || len(results) != 3 {
+	if err != nil || len(results) != 4 {
 		t.Fatalf("results = %+v, %v", results, err)
 	}
 	s.want(results[1], StatusCreated, "")
 	s.want(results[2], StatusSkipped, "over the limit for one run")
+	s.want(results[3], StatusSkipped, "npm cannot find it")
 	if len(s.server.Pulls) != 1 || len(s.server.Commits) != 1 {
 		t.Errorf("%d pull requests and %d commits", len(s.server.Pulls), len(s.server.Commits))
 	}
