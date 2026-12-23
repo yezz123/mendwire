@@ -4,6 +4,7 @@ package model
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -29,6 +30,17 @@ const (
 	EcosystemPackagist = "Packagist"
 	EcosystemRuntime   = "runtime"
 )
+
+var pythonSeparators = regexp.MustCompile(`[-_.]+`)
+
+// PackageName writes the name of a package the way its registry compares it. On
+// PyPI, Foo_Bar and foo-bar are one package (PEP 503).
+func PackageName(ecosystem, name string) string {
+	if ecosystem == EcosystemPyPI {
+		return strings.ToLower(pythonSeparators.ReplaceAllString(name, "-"))
+	}
+	return name
+}
 
 // Component is one thing a project uses, at one version, declared in one place.
 type Component struct {

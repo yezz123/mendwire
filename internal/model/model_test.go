@@ -64,6 +64,22 @@ func TestAdvisoryCVEPrefersCVE(t *testing.T) {
 	}
 }
 
+func TestPackageName(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ ecosystem, name, want string }{
+		{EcosystemPyPI, "Foo_Bar", "foo-bar"},
+		{EcosystemPyPI, "zope.interface", "zope-interface"},
+		{EcosystemPyPI, "a-_.b", "a-b"},
+		{EcosystemNPM, "lodash.template", "lodash.template"}, // not lodash-template
+		{EcosystemGo, "github.com/Masterminds/semver", "github.com/Masterminds/semver"},
+	}
+	for _, tt := range tests {
+		if got := PackageName(tt.ecosystem, tt.name); got != tt.want {
+			t.Errorf("PackageName(%s, %s) = %q, want %q", tt.ecosystem, tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestCompareFindingsPutsBriefingsFirst(t *testing.T) {
 	t.Parallel()
 	findings := []Finding{

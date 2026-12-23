@@ -112,7 +112,7 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 		for _, vulnerability := range advisory.Vulnerabilities {
 			affected := slices.DeleteFunc(slices.Clone(components), func(component model.Component) bool {
 				return component.Ecosystem != vendorEcosystems[vulnerability.Package.Ecosystem] ||
-					!sameName(component.Name, vulnerability.Package.Name)
+					!sameName(component.Ecosystem, component.Name, vulnerability.Package.Name)
 			})
 			if len(affected) == 0 {
 				continue

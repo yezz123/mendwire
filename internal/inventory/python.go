@@ -212,12 +212,7 @@ func parseRequirements(file string, data []byte) ([]model.Component, error) {
 	return components, nil
 }
 
-var pythonSeparators = regexp.MustCompile(`[-_.]+`)
-
-// normalizePython applies PEP 503, so Foo_Bar and foo-bar are one package.
-func normalizePython(name string) string {
-	return strings.ToLower(pythonSeparators.ReplaceAllString(name, "-"))
-}
+func normalizePython(name string) string { return model.PackageName(model.EcosystemPyPI, name) }
 
 func hasAnyKey(values map[string]any, keys ...string) bool {
 	for _, key := range keys {

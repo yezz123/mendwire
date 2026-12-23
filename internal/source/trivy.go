@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -166,15 +165,9 @@ func trivyEcosystem(report trivyResult) (string, model.Kind) {
 	return report.Type, model.KindPackage
 }
 
-var pythonSeparators = regexp.MustCompile(`[-_.]+`)
-
 // trivyName writes a package name the way the inventory does.
 func trivyName(ecosystem, name string) string {
-	name = strings.TrimSpace(name)
-	if ecosystem == model.EcosystemPyPI {
-		return strings.ToLower(pythonSeparators.ReplaceAllString(name, "-"))
-	}
-	return name
+	return model.PackageName(ecosystem, strings.TrimSpace(name))
 }
 
 // trivyVersion writes a version the way the inventory does: Trivy keeps the

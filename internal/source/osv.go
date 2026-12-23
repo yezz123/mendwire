@@ -346,7 +346,7 @@ func (r osvRecord) severity() model.Severity {
 func (r osvRecord) fix(query osvQuery) string {
 	var fixes []string
 	for _, affected := range r.Affected {
-		if affected.Package.Ecosystem != query.Package.Ecosystem || !sameName(affected.Package.Name, query.Package.Name) {
+		if affected.Package.Ecosystem != query.Package.Ecosystem || !sameName(query.Package.Ecosystem, affected.Package.Name, query.Package.Name) {
 			continue
 		}
 		for _, span := range affected.Ranges {
@@ -370,11 +370,8 @@ func (r osvRecord) fix(query osvQuery) string {
 	return version.NearestFix(query.Version, fixes)
 }
 
-func sameName(a, b string) bool {
-	fold := func(name string) string {
-		return strings.NewReplacer("_", "-", ".", "-").Replace(strings.ToLower(name))
-	}
-	return fold(a) == fold(b)
+func sameName(ecosystem, a, b string) bool {
+	return strings.EqualFold(model.PackageName(ecosystem, a), model.PackageName(ecosystem, b))
 }
 
 // firstSentence shortens a description to something that fits one line.
