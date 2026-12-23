@@ -110,7 +110,7 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 	if i.expired(now) {
 		return false
 	}
-	if i.Package != "" && !glob.Match(i.Package, finding.Component.Name) {
+	if i.Package != "" && !finding.Component.Named(i.Package) {
 		return false
 	}
 	return slices.Contains(finding.Advisory.IDs(), i.ID)

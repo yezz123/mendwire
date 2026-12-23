@@ -219,6 +219,20 @@ func TestOSVRejectsShortAnswers(t *testing.T) {
 	}
 }
 
+func TestVendorFindsPythonPackagesByAnySpelling(t *testing.T) {
+	t.Parallel()
+	url := serve(t, map[string]string{"/repos/acme/ui/security-advisories": `[
+		{"ghsa_id":"GHSA-1","severity":"high","summary":"Listed","vulnerabilities":[
+			{"package":{"ecosystem":"pip","name":"Acme_UI"},"vulnerable_version_range":"<1.0.2","patched_versions":"1.0.2"}]}]`})
+	watch := []config.Watch{{Repository: "acme/ui", Ecosystem: model.EcosystemPyPI, Packages: []string{"acme_ui"}}}
+	component := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "acme-ui", Version: "1.0.1"}
+	result, err := NewVendor(github.New(httpx.New("test"), url, ""), watch).Find(context.Background(), []model.Component{component})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, describe(result.Matches), []string{"acme-ui@1.0.1 GHSA-1 high 1.0.2"})
+}
+
 func TestVendorAdvisories(t *testing.T) {
 	t.Parallel()
 	url := serve(t, map[string]string{"/repos/acme/ui/security-advisories": `[

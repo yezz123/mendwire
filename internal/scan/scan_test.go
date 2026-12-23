@@ -253,6 +253,23 @@ func TestScanKeepsPrivatePackagesPrivate(t *testing.T) {
 	}
 }
 
+// People write Python names in many ways, and the inventory in one. A pattern
+// that is missed here sends a private name to strangers.
+func TestScanKeepsPrivatePythonPackagesPrivate(t *testing.T) {
+	t.Parallel()
+	private := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "acme-billing", Version: "1.4.0"}
+	public := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "idna", Version: "3.0"}
+	for _, pattern := range []string{"acme-billing", "acme_billing", "Acme.Billing", "acme_*", "Acme-*"} {
+		feed := &fakeSource{name: "feed"}
+		report := &fakeSource{name: "trivy", result: source.Result{Matches: []source.Match{match(private, "CVE-1", model.SeverityHigh, "1.5")}}}
+		engine := Engine{Sources: []source.Source{feed}, Reports: []source.Source{report}, PrivatePackages: []string{pattern}}
+		result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{private, public}})
+		if !slices.Equal(feed.asked, []model.Component{public}) || result.Private != 1 || len(result.Findings) != 0 {
+			t.Errorf("%s: asked about %v, private = %d, findings = %v", pattern, feed.asked, result.Private, result.Findings)
+		}
+	}
+}
+
 func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)

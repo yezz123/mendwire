@@ -11,7 +11,6 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/version"
@@ -71,7 +70,7 @@ func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result
 	for _, watch := range v.watch {
 		var used []model.Component
 		for _, component := range components {
-			if component.Ecosystem == watch.Ecosystem && !component.Floating && glob.MatchAny(watch.Packages, component.Name) {
+			if component.Ecosystem == watch.Ecosystem && !component.Floating && component.Named(watch.Packages...) {
 				used = append(used, component)
 			}
 		}

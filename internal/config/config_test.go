@@ -85,7 +85,7 @@ func TestDiscover(t *testing.T) {
 func TestIgnoreMatches(t *testing.T) {
 	t.Parallel()
 	finding := model.Finding{
-		Component: model.Component{Name: "pillow"},
+		Component: model.Component{Ecosystem: model.EcosystemPyPI, Name: "typing-extensions"},
 		Advisory:  model.Advisory{ID: "GHSA-1", Aliases: []string{"CVE-2026-1"}},
 	}
 	until := Date{time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)}
@@ -98,7 +98,8 @@ func TestIgnoreMatches(t *testing.T) {
 	}{
 		{"alias", Ignore{ID: "CVE-2026-1"}, lastDay, true},
 		{"other advisory", Ignore{ID: "CVE-2026-2"}, lastDay, false},
-		{"same package", Ignore{ID: "CVE-2026-1", Package: "pillow"}, lastDay, true},
+		{"same package", Ignore{ID: "CVE-2026-1", Package: "typing-extensions"}, lastDay, true},
+		{"same package, as people write it", Ignore{ID: "CVE-2026-1", Package: "Typing_Extensions"}, lastDay, true},
 		{"other package", Ignore{ID: "CVE-2026-1", Package: "black"}, lastDay, false},
 		{"last day", Ignore{ID: "CVE-2026-1", Until: until}, lastDay, true},
 		{"expired", Ignore{ID: "CVE-2026-1", Until: until}, dayAfter, false},

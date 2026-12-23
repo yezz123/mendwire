@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yezz123/mendwire/internal/glob"
 )
 
 // Kind says what sort of thing a component is.
@@ -80,6 +82,14 @@ func (c Component) String() string {
 		return c.Name
 	}
 	return c.Name + "@" + c.Version
+}
+
+// Named reports whether one of the patterns names the component, however people
+// write the name. "*" matches within one part of it, as in "@acme/*".
+func (c Component) Named(patterns ...string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		return glob.Match(PackageName(c.Ecosystem, pattern), PackageName(c.Ecosystem, c.Name))
+	})
 }
 
 // CompareComponents orders components by path, ecosystem, name and version.

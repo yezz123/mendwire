@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/source"
@@ -126,6 +125,11 @@ func (r Result) Without(older Result) Result {
 	return r
 }
 
+// private reports whether nobody outside may hear of the component.
+func (e *Engine) private(component model.Component) bool {
+	return component.Kind == model.KindPackage && component.Named(e.PrivatePackages...)
+}
+
 // Scan checks the inventory. A source that fails is recorded as a problem and
 // does not stop the others. An enricher that fails is recorded as a gap.
 func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
@@ -141,7 +145,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 	var components []model.Component
 	for _, component := range found.Components {
-		if component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, component.Name) {
+		if e.private(component) {
 			result.Private++
 			continue
 		}
@@ -176,9 +180,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		maps.Copy(briefings, answers[i].Briefings)
 	}
 
-	matches = slices.DeleteFunc(matches, func(match source.Match) bool {
-		return match.Component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, match.Component.Name)
-	})
+	matches = slices.DeleteFunc(matches, func(match source.Match) bool { return e.private(match.Component) })
 	findings := Merge(matches, briefings)
 	if len(findings) > 0 {
 		for _, enricher := range e.Enrichers {
