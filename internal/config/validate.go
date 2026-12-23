@@ -34,10 +34,12 @@ func (p *problems) check(ok bool, format string, args ...any) {
 }
 
 // checkPath adds a problem for a pattern that is not written like the paths it
-// is compared with. One with "./" or "/" at the start would never match.
+// is compared with. One with "./" or "/" at the start, or with the separators of
+// Windows, would never match.
 func (p *problems) checkPath(name, pattern string) {
 	path := strings.TrimSuffix(pattern, "/")
-	p.check(fs.ValidPath(path) && path != ".", "%s must look like docs/a.yml, without ./ at the start, not %q", name, pattern)
+	ok := fs.ValidPath(path) && path != "." && !strings.Contains(path, `\`)
+	p.check(ok, "%s must look like docs/a.yml, without ./ at the start, not %q", name, pattern)
 }
 
 // blank reports whether a text has nothing but spaces.

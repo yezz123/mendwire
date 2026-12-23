@@ -74,6 +74,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"path of a rule":     {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
 		"excluded path":      {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
 		"excluded root":      {"version: 1\nexclude_paths: [./]\n", `exclude_paths[0] must look like docs/a.yml`},
+		"Windows path":       {"version: 1\nexclude_paths: ['docs\\a.yml']\n", `exclude_paths[0] must look like docs/a.yml, without ./ at the start, not "docs\\a.yml"`},
 		"excluded elsewhere": {"version: 1\nrepositories: [{name: a/b, exclude_paths: [/examples]}]\n", `repositories[0].exclude_paths[0] must look like docs/a.yml`},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
