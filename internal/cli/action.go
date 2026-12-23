@@ -237,9 +237,6 @@ func (a *App) publishReport(checked report.Report, inputs actionInputs, folder s
 		if err != nil {
 			return outputs, err
 		}
-		if err := os.MkdirAll(filepath.Dir(file.path), 0o750); err != nil {
-			return outputs, err
-		}
 		if err := file.save(checked); err != nil {
 			return outputs, err
 		}

@@ -97,12 +97,12 @@ func (a *App) check(ctx context.Context, options checkOptions, format string, ou
 	if err != nil {
 		return err
 	}
+	var problems []error
 	for _, file := range files {
-		if err := file.save(checked); err != nil {
-			return err
-		}
+		problems = append(problems, file.save(checked))
 	}
-	if err := write(a.Stdout, checked); err != nil {
+	problems = append(problems, write(a.Stdout, checked)) // also when a file could not be written
+	if err := errors.Join(problems...); err != nil {
 		return err
 	}
 	return verdict(checked, options.allowPartial)
@@ -214,8 +214,17 @@ func newReportFile(format, path string) (reportFile, error) {
 	return reportFile{path, write}, err
 }
 
-func (f reportFile) save(checked report.Report) error {
-	return writeFile(f.path, func(w io.Writer) error { return f.write(w, checked) })
+// save writes the report, and makes the folder for it when there is none.
+func (f reportFile) save(checked report.Report) (err error) {
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o750); err != nil {
+		return err
+	}
+	file, err := os.Create(f.path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	return f.write(file, checked)
 }
 
 func parseOutputs(values []string) ([]reportFile, error) {
@@ -232,15 +241,6 @@ func parseOutputs(values []string) ([]reportFile, error) {
 		files = append(files, file)
 	}
 	return files, nil
-}
-
-func writeFile(path string, write func(io.Writer) error) (err error) {
-	file, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	return write(file)
 }
 
 // maxReportSize bounds a report from another tool.

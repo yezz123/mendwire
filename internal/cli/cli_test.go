@@ -47,6 +47,19 @@ func TestCheckExitCodes(t *testing.T) {
 	}
 }
 
+func TestCheckWritesReportFiles(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "taken": ""})
+	created, taken := filepath.Join(dir, "new", "folder", "mendwire.sarif"), filepath.Join(dir, "taken", "mendwire.md")
+	newApp(t).do(ExitFindings, "check", dir, "--output", "sarif="+created)
+	contains(t, read(t, created), `"version": "2.1.0"`)
+
+	// Even when a file cannot be written, people see what was found.
+	text := newApp(t).do(ExitError, "check", dir, "--output", "markdown="+taken, "--output", "json="+created)
+	contains(t, text, "Found 1 vulnerability", "not a directory")
+	contains(t, read(t, created), `"failing": 1`)
+}
+
 // An option on the command line wins over the configuration, whatever it says.
 func TestIgnoreUnfixed(t *testing.T) {
 	t.Parallel()
