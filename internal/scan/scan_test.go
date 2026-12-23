@@ -279,6 +279,24 @@ func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 	}
 }
 
+func TestWithoutIsUndecidedOnlyWhileSomethingIsNew(t *testing.T) {
+	t.Parallel()
+	gap := []string{"cisa-kev: down"}
+	found := func(ids ...string) Result {
+		result := Result{Gaps: gap, Undecided: gap}
+		for _, id := range ids {
+			result.Findings = append(result.Findings, model.Finding{Advisory: model.Advisory{ID: id}, Component: pkg("a", "1.0")})
+		}
+		return result
+	}
+	if got := found("CVE-1").Without(found("CVE-1")); !got.Decided() || !slices.Equal(got.Gaps, gap) {
+		t.Errorf("nothing new is left that the list could make count: %+v", got)
+	}
+	if got := found("CVE-1", "CVE-2").Without(found("CVE-1")); got.Decided() {
+		t.Errorf("the new finding could be on the list: %+v", got)
+	}
+}
+
 func TestWithout(t *testing.T) {
 	t.Parallel()
 	finding := func(id, name, version, path string) model.Finding {

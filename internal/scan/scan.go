@@ -104,6 +104,9 @@ func (r Result) Without(older Result) Result {
 	all := len(r.Findings)
 	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool { return known[of(finding)] })
 	r.Known = all - len(r.Findings)
+	if len(r.Findings) == 0 {
+		r.Undecided = nil // nothing is left that a gap could make count
+	}
 	for _, problem := range older.Problems {
 		if problem = "baseline: " + problem; !slices.Contains(r.Problems, problem) {
 			r.Problems = append(slices.Clone(r.Problems), problem)
