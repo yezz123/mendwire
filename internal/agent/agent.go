@@ -41,9 +41,10 @@ type Host struct {
 	Getenv func(string) string
 }
 
-// ready explains why a model cannot run, or returns nil. Claude Code may be
-// logged in on a developer's computer, and then needs no key.
-func (h Host) ready(name string, login bool) error {
+// ready explains why a model cannot run, or returns nil. On a developer's
+// computer Claude Code may be logged in, and then needs no key. In CI, where
+// every service sets the variable CI, nobody is.
+func (h Host) ready(name string) error {
 	model, err := h.Config.FindModel(name)
 	switch {
 	case err != nil:
@@ -53,7 +54,7 @@ func (h Host) ready(name string, login bool) error {
 			return fmt.Errorf("%s is not set, and %s needs it", key, model)
 		}
 		return nil
-	case !login && h.Getenv(KeyVariable) == "":
+	case h.Getenv("CI") != "" && h.Getenv(KeyVariable) == "":
 		return errors.New(KeyVariable + " is not set")
 	case !h.Runner.Available(program):
 		return errors.New("the claude command is not installed")
@@ -116,7 +117,7 @@ func (a *Agent) Ready() error {
 	if !a.Config.Agent.Enabled {
 		return errors.New("the agent is turned off")
 	}
-	return a.ready(a.Config.Agent.Model, false)
+	return a.ready(a.Config.Agent.Model)
 }
 
 // Result is what the agent reports.

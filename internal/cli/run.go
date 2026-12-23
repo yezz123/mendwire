@@ -53,7 +53,8 @@ func (a *App) runCommand() *cobra.Command {
 			"Run executes the projects' own tests, so never give it a token that can write.\n" +
 			"It reads " + readTokenVariable + " to clone private repositories, GITHUB_TOKEN to read public\n" +
 			"advisories, and the API key of the model for the optional agent, such as\n" +
-			agent.KeyVariable + " or LLM_GATEWAY_API_KEY.",
+			agent.KeyVariable + " or LLM_GATEWAY_API_KEY. On your own computer, models from\n" +
+			"Anthropic can use the login of the claude command instead.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, err := centralConfig(configPath, only)

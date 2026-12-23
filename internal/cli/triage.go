@@ -132,7 +132,7 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		cfg.Triage.MaxBudgetUSD = options.maxCost
 	}
 	reader := &agent.Reader{Host: a.host(cfg)}
-	if err := reader.ReadyHere(); err != nil {
+	if err := reader.Ready(); err != nil {
 		return err
 	}
 	found, err := inventory.Project(options.dir, cfg.Reading(repository))

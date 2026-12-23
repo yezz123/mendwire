@@ -152,7 +152,7 @@ Issues open from the rating in `fail_on`. If a tool cannot run, the run fails an
 | the same | `triage --issue` | reading the issue; needs **Issues** read |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and what CI says about them |
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
-| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic; on your own computer, `triage` can also use the login of the `claude` command |
+| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic; on your own computer, the login of the `claude` command also works |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage` | the models of that provider |
 

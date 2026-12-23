@@ -13,10 +13,7 @@ import (
 type Reader struct{ Host }
 
 // Ready explains why the reader cannot run, or returns nil.
-func (r *Reader) Ready() error { return r.ready(r.Config.Triage.Model, false) }
-
-// ReadyHere is like Ready, for a computer where Claude Code may be logged in.
-func (r *Reader) ReadyHere() error { return r.ready(r.Config.Triage.Model, true) }
+func (r *Reader) Ready() error { return r.ready(r.Config.Triage.Model) }
 
 // Ask implements triage.Asker.
 func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, budgetUSD float64) (triage.Reply, error) {

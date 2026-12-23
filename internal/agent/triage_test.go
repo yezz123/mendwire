@@ -54,8 +54,11 @@ func TestReaderUsesTheLoginWithoutAKey(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{installed: true, output: `{"structured_output":{"answers":[]}}`}
 	reader := &Reader{host(runner, "")}
-	if reader.Ready() == nil || reader.ReadyHere() != nil {
-		t.Error("a workflow needs a key, and a computer does not")
+	if err := reader.Ready(); err != nil {
+		t.Errorf("a computer needs no key: %v", err)
+	}
+	if (&Reader{inCI(reader.Host)}).Ready() == nil {
+		t.Error("a workflow needs a key")
 	}
 	if _, err := reader.Ask(context.Background(), "/work", question(), 1); err != nil {
 		t.Fatal(err)

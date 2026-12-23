@@ -87,6 +87,18 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	}
 }
 
+// inCI sets the variable that every CI service sets.
+func inCI(h Host) Host {
+	getenv := h.Getenv
+	h.Getenv = func(name string) string {
+		if name == "CI" {
+			return "true"
+		}
+		return getenv(name)
+	}
+	return h
+}
+
 func TestAgentFailures(t *testing.T) {
 	t.Parallel()
 	for name, runner := range map[string]*fakeRunner{
@@ -107,7 +119,7 @@ func TestAgentFailures(t *testing.T) {
 	other := host(ready, "k")
 	other.Config.Agent.Model = "llmgateway/glm-5.4"
 	for want, client := range map[string]Host{
-		"turned off": off, "ANTHROPIC_API_KEY is not set": host(ready, ""), "not installed": host(&fakeRunner{}, "k"),
+		"turned off": off, "ANTHROPIC_API_KEY is not set": inCI(host(ready, "")), "not installed": host(&fakeRunner{}, "k"),
 		"unknown provider": unknown, "LLM_GATEWAY_API_KEY is not set": other,
 	} {
 		if err := (&Agent{client}).Ready(); err == nil || !strings.Contains(err.Error(), want) {
