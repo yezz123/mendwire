@@ -47,7 +47,7 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) 
 	result.Agent = repaired.Agent
 	if err != nil {
 		w.pipeline.Log.Warn("the agent could not repair a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
-		return result, w.discard(repaired.Patch)
+		return result, w.discard(repaired)
 	}
 	repaired.Checks = result.Checks
 	return repaired, nil
@@ -67,11 +67,8 @@ func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bo
 // the CI said. The result has to be a different change that passes the test
 // commands. Whether the CI agrees shows in a later run.
 func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Record, log string) (bundle.Fix, error) {
-	earlier := bundle.Fix{Plan: plan, Patch: w.patchName(plan)}
-	path, err := bundle.PatchPath(w.bundleDir, earlier.Patch)
-	if err != nil {
-		return bundle.Fix{}, err
-	}
+	earlier := bundle.Fix{Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan)}
+	path := w.patchFile(plan)
 	baseline, err := w.testBaseline(ctx)
 	if err != nil {
 		return bundle.Fix{}, err

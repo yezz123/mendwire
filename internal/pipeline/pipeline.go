@@ -4,8 +4,6 @@ package pipeline
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -391,12 +389,8 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 		return err
 	}
 	result.Files = files
-	result.Patch = w.patchName(result.Plan)
-	path, err := bundle.PatchPath(w.bundleDir, result.Patch)
-	if err != nil {
-		return err
-	}
-	if err := w.repo.WritePatch(ctx, path); err != nil {
+	result.Patch = bundle.PatchName(w.repository.Name, result.Plan)
+	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return err
 	}
 	run := w.test(ctx)
@@ -407,13 +401,9 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	return ctx.Err()
 }
 
-func (w *worker) patchName(plan fix.Plan) string {
-	name := w.repository.Name + "\x00" + plan.Ecosystem + "\x00" + plan.Name
-	if plan.Workaround {
-		name += "\x00" + plan.Findings[0].Advisory.ID
-	}
-	sum := sha256.Sum256([]byte(name))
-	return hex.EncodeToString(sum[:8]) + ".patch"
+// patchFile is where the change that a plan makes is saved.
+func (w *worker) patchFile(plan fix.Plan) string {
+	return filepath.Join(w.bundleDir, bundle.PatchName(w.repository.Name, plan))
 }
 
 // needsAgent reports whether the agent could improve the result and may still
@@ -455,12 +445,9 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	if err := w.repo.Reset(ctx); err != nil {
 		return earlier, err
 	}
-	previous := ""
+	path := w.patchFile(earlier.Plan)
+	var previous []byte
 	if earlier.Patch != "" {
-		path, err := bundle.PatchPath(w.bundleDir, earlier.Patch)
-		if err != nil {
-			return earlier, err
-		}
 		if err := w.repo.Apply(ctx, path); err != nil {
 			return earlier, err
 		}
@@ -468,7 +455,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 		if err != nil {
 			return earlier, err
 		}
-		previous = string(data)
+		previous = data
 	}
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
 		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
@@ -501,8 +488,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 		return improved, nil
 	}
 	if earlier.Patch != "" { // put the better patch back
-		path, _ := bundle.PatchPath(w.bundleDir, earlier.Patch)
-		if err := os.WriteFile(path, []byte(previous), 0o600); err != nil { //nolint:gosec // PatchPath checked the name
+		if err := os.WriteFile(path, previous, 0o600); err != nil {
 			return earlier, err
 		}
 	}

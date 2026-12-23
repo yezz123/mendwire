@@ -5,6 +5,8 @@
 package bundle
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,6 +129,16 @@ var (
 	patchName = regexp.MustCompile(`^[0-9a-f]{16}\.patch$`)
 	commitID  = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 )
+
+// PatchName returns the file name for the change that a plan makes.
+func PatchName(repository string, plan fix.Plan) string {
+	name := repository + "\x00" + plan.Ecosystem + "\x00" + plan.Name
+	if plan.Workaround {
+		name += "\x00" + plan.Findings[0].Advisory.ID
+	}
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:8]) + ".patch"
+}
 
 // PatchPath returns the path of a patch inside the bundle directory. It refuses
 // names that Mendwire would not have chosen.

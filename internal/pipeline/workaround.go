@@ -51,7 +51,7 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 			return made, ctx.Err()
 		}
 		if err != nil {
-			if err := w.discard(prepared.Patch); err != nil {
+			if err := w.discard(prepared); err != nil {
 				return made, err
 			}
 			prepared.Patch, prepared.Files = "", nil
@@ -170,24 +170,16 @@ func onlyCode(plan fix.Plan, files []string) error {
 }
 
 // discard deletes a patch that was refused, so nobody applies it by mistake.
-func (w *worker) discard(patch string) error {
-	if patch == "" {
+func (w *worker) discard(result bundle.Fix) error {
+	if result.Patch == "" {
 		return nil
 	}
-	path, err := bundle.PatchPath(w.bundleDir, patch)
-	if err != nil {
-		return err
-	}
-	return os.Remove(path)
+	return os.Remove(w.patchFile(result.Plan))
 }
 
 // explained checks that a comment in the change names the vulnerability.
 func (w *worker) explained(result bundle.Fix) error {
-	path, err := bundle.PatchPath(w.bundleDir, result.Patch)
-	if err != nil {
-		return err
-	}
-	patch, err := os.ReadFile(path)
+	patch, err := os.ReadFile(w.patchFile(result.Plan))
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -60,6 +61,25 @@ func TestReadChecksTheBundle(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, tt.problem)
 			}
 		})
+	}
+}
+
+func TestPatchNames(t *testing.T) {
+	t.Parallel()
+	finding := func(id string) []model.Finding { return []model.Finding{{Advisory: model.Advisory{ID: id}}} }
+	seen := map[string]bool{}
+	for _, name := range []string{
+		PatchName("acme/web", fix.Plan{Ecosystem: "npm", Name: "ui"}),
+		PatchName("acme/api", fix.Plan{Ecosystem: "npm", Name: "ui"}),
+		PatchName("acme/web", fix.Plan{Ecosystem: "PyPI", Name: "ui"}),
+		PatchName("acme/web", fix.Plan{Ecosystem: "npm", Name: "../ui"}),
+		PatchName("acme/web", fix.Plan{Ecosystem: "npm", Name: "ui", Workaround: true, Findings: finding("CVE-1")}),
+		PatchName("acme/web", fix.Plan{Ecosystem: "npm", Name: "ui", Workaround: true, Findings: finding("CVE-2")}),
+	} {
+		if _, err := PatchPath("results", name); err != nil || seen[name] {
+			t.Errorf("%s is not a name of its own: %v", name, err)
+		}
+		seen[name] = true
 	}
 }
 
