@@ -70,24 +70,20 @@ func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bo
 // the CI said. The result has to be a different change that passes the test
 // commands. Whether the CI agrees shows in a later run.
 func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Record, log string) (bundle.Fix, error) {
-	earlier := bundle.Fix{Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan)}
-	path := w.patchFile(plan)
 	baseline, err := w.testBaseline(ctx)
 	if err != nil {
 		return bundle.Fix{}, err
 	}
-	earlier.Tests = bundle.Tests{Before: baseline.status, After: bundle.TestsFailed, Output: log}
+	path := w.patchFile(plan)
 	if err := w.repo.SavePatch(ctx, proposal.Branch(plan), record.Head, w.pipeline.ReadToken, path); err != nil {
 		return bundle.Fix{}, err
 	}
-	before, err := os.ReadFile(path)
+	earlier := bundle.Fix{
+		Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan),
+		Tests: bundle.Tests{Before: baseline.status, After: bundle.TestsFailed, Output: log},
+	}
+	before, err := w.restore(ctx, earlier)
 	if err != nil {
-		return earlier, err
-	}
-	if err := w.repo.Reset(ctx); err != nil {
-		return earlier, err
-	}
-	if err := w.repo.Apply(ctx, path); err != nil {
 		return earlier, err
 	}
 	if earlier.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, plan, w.before); err != nil {
