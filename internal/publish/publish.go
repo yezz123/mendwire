@@ -116,8 +116,12 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		answers = found.Triage.Answers
 	}
 	var made []Result
+	seen := map[string]bool{} // the branches, which have one pull request each
 	ready := 0
 	for _, item := range found.Fixes {
+		branch := proposal.Branch(item.Plan)
+		again := seen[branch]
+		seen[branch] = true
 		if item.Patch != "" {
 			ready++
 		}
@@ -127,6 +131,8 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		}
 		var err error
 		switch {
+		case again:
+			result.Status, result.Reason = StatusSkipped, "another result of this run has the same branch"
 		case ready > p.Config.Limits.PullRequests:
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
 		case item.Plan.Workaround && item.Patch != "" && !mayExplain:

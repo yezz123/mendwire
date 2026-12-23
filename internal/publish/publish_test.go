@@ -371,6 +371,28 @@ func TestPullRequestsAreLimited(t *testing.T) {
 	}
 }
 
+// Two names can have the same branch, such as @koa/router and koa-router. The
+// first one is more urgent, and must not make room for the other in the same run.
+func TestABranchHasOneResult(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	first := s.update("2.0.0")
+	second := first
+	second.Plan.Name = "acme-next"
+	for range 2 {
+		results, err := s.publisher.Publish(t.Context(), s.dir, bundle.Bundle{Repositories: []bundle.Repository{
+			{Name: "acme/web", Fixes: []bundle.Fix{first, second}},
+		}})
+		if err != nil || len(results) != 2 {
+			t.Fatalf("results = %+v, %v", results, err)
+		}
+		s.want(results[1], StatusSkipped, "another result of this run has the same branch")
+		if len(s.server.Pulls) != 1 || !strings.Contains(s.server.Pulls[0].Title, "@acme/next") || len(s.server.Commits) != 1 {
+			t.Errorf("%d commits, pull requests = %+v", len(s.server.Commits), s.server.Pulls)
+		}
+	}
+}
+
 func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
 	t.Parallel()
 	for name, stops := range map[string]bool{"GitHub refuses the commit": false, "the run stops": true} {
