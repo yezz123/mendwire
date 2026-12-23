@@ -39,8 +39,9 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err != nil {
 		return err
 	}
+	memory := pipeline.LoadMemory(options.memory)
 	results := bundle.Bundle{StartedAt: time.Now().UTC()}
-	results.Repositories, err = a.look(ctx, cfg, request, options.memory)
+	results.Repositories, err = a.look(ctx, cfg, request, memory)
 	if err != nil {
 		results.Repositories = nil
 		for _, name := range request.Repositories {
@@ -48,15 +49,14 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 		}
 	}
 	results.FinishedAt = time.Now().UTC()
-	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
+	if err := errors.Join(err, bundle.Write(options.output, results), saveMemory(memory, options.memory)); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, results.CostUSD(), options.issue)
 	return err
 }
 
-func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memoryPath string) ([]bundle.Repository, error) {
-	memory := pipeline.LoadMemory(memoryPath)
+func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory *pipeline.Memory) ([]bundle.Repository, error) {
 	runner := a.pipeline(cfg, memory)
 	triager, err := a.triager(cfg, runner.Engine, memory)
 	if err != nil {
@@ -64,11 +64,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 	}
 	runner.Triager = triager
 	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })
-	results, err := runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
-	if err == nil && memoryPath != "" {
-		err = memory.Save(memoryPath)
-	}
-	return results, err
+	return runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
 }
 
 // reply answers the issue in which a person asked the agent to look at

@@ -30,6 +30,8 @@ type fakeClaude struct {
 
 	mu      sync.Mutex
 	prompts []string
+	// answered is called after every answer. It may be nil.
+	answered func()
 }
 
 func (*fakeClaude) Available(string) bool { return true }
@@ -41,6 +43,9 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prompts = append(f.prompts, command.Stdin)
+	if f.answered != nil {
+		defer f.answered()
+	}
 	return fmt.Sprintf(`{"total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), f.answer), nil
 }
 
@@ -213,6 +218,48 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 	}
 	contains(t, hub.Issues[1].Body, "Last 30 days: **$") // the cost of the answer
 	contains(t, hub.Issues[2].Body, "### acme/web: affected")
+}
+
+// The memory only saves money. A run that cannot keep it still gives the answers
+// it paid for, and a run that ends early still keeps them.
+func TestPaidAnswersAreNotLost(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T) (*testApp, *fakeClaude, string) {
+		t.Helper()
+		app, claude, hub := newApp(t), &fakeClaude{answer: saysAffected}, githubtest.New(t)
+		app.Runner, app.Endpoints.Clone = claude, origin(t)+"/"
+		hub.Issues = []*githubtest.Issue{{Issue: github.Issue{Number: 1, Title: "Is left-pad a problem?"}, Names: []string{tracker.TriageLabel}}}
+		app.Endpoints.GitHub = hub.URL()
+		app.Getenv = environment(map[string]string{"CI": "true", "GITHUB_TOKEN": githubtest.Token, agent.KeyVariable: "test"})
+		return app, claude, settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\ntriage: {mode: suggest}\n")
+	}
+	t.Run("run without a place for the memory", func(t *testing.T) {
+		t.Parallel()
+		app, _, config := start(t)
+		dir := t.TempDir()
+		text := app.do(ExitError, "run", "-c", config, "-o", filepath.Join(dir, "results"), "--summary", filepath.Join(dir, "summary.md"), "--memory", filepath.Join(dir, "missing", "memory.json"))
+		contains(t, text, "in `left-pad` | yes |", "the next run will ask the agent again, because its answers could not be saved")
+		contains(t, read(t, filepath.Join(dir, "summary.md")), "in `left-pad` | yes |")
+	})
+	t.Run("an issue without a place for the memory", func(t *testing.T) {
+		t.Parallel()
+		app, _, config := start(t)
+		dir := t.TempDir()
+		contains(t, app.do(ExitError, "triage", "--issue", "1", "-c", config, "-o", dir, "--memory", filepath.Join(dir, "missing", "memory.json")), "its answers could not be saved")
+		contains(t, read(t, filepath.Join(dir, "result.json")), `"The page pads every name with it."`)
+	})
+	t.Run("a run that somebody stops", func(t *testing.T) {
+		t.Parallel()
+		app, claude, config := start(t)
+		ctx, stop := context.WithCancel(t.Context())
+		claude.answered = stop
+		dir := t.TempDir()
+		memory := filepath.Join(dir, "memory.json")
+		if code := app.Run(ctx, []string{"run", "-c", config, "-o", filepath.Join(dir, "results"), "--memory", memory}); code != ExitError {
+			t.Errorf("exit %d", code)
+		}
+		contains(t, read(t, memory), "The page pads every name with it.")
+	})
 }
 
 // The agent gets the full text from OSV, and from the repository that published

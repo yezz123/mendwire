@@ -100,23 +100,27 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 		}
 	}
 	results, err := runner.Run(ctx, options.output)
+	// Also when the run failed or was stopped, because the answers are paid for.
+	unsaved := saveMemory(memory, options.memory)
 	if err != nil {
-		return err
-	}
-	if options.memory != "" {
-		if err := memory.Save(options.memory); err != nil {
-			return err
-		}
+		return errors.Join(err, unsaved)
 	}
 	if options.summary != "" {
-		if err := writeFile(options.summary, func(w io.Writer) error { return pipeline.Summary(w, cfg, results) }); err != nil {
-			return err
-		}
+		err = writeFile(options.summary, func(w io.Writer) error { return pipeline.Summary(w, cfg, results) })
 	}
-	if err := pipeline.Summary(a.Stdout, cfg, results); err != nil {
-		return err
+	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results), unsaved, fullyChecked(results))
+}
+
+// saveMemory keeps what the agent answered for the next run, if there is a file
+// for it. The memory only saves money, so a failure must not cost the results.
+func saveMemory(memory *pipeline.Memory, path string) error {
+	if path == "" {
+		return nil
 	}
-	return fullyChecked(results)
+	if err := memory.Save(path); err != nil {
+		return fmt.Errorf("the next run will ask the agent again, because its answers could not be saved: %w", err)
+	}
+	return nil
 }
 
 // fullyChecked fails when a repository, or a part of one, could not be read.
