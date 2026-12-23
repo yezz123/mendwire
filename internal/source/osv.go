@@ -75,9 +75,8 @@ type osvRecord struct {
 		Ranges   []struct {
 			Type   string `json:"type"`
 			Events []struct {
-				Introduced   string `json:"introduced"`
-				Fixed        string `json:"fixed"`
-				LastAffected string `json:"last_affected"`
+				Introduced string `json:"introduced"`
+				Fixed      string `json:"fixed"`
 			} `json:"events"`
 		} `json:"ranges"`
 	} `json:"affected"`
