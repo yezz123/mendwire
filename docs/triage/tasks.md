@@ -10,10 +10,10 @@ In this order.
 
 ### Yasser
 
-- [ ] **Turn on pull requests (Y1).** Save the token with [one command](../setup.md#3-pull-requests), and set `mode: pull-request` in `mendwire.yml`. Then check that a timed run starts by itself. **Done when** one real pull request and one real issue exist.
+- [ ] **Turn on pull requests (Y1).** Save the token with [the quick way](../setup.md#3-pull-requests), and set `mode: pull-request` in `mendwire.yml`. Then check that a timed run starts by itself. **Done when** one real pull request and one real issue exist.
 - [ ] **Review the test set (A4)**, the 20 answers in [authx-answers.json](authx-answers.json). **Done when** we both agree on all 20.
 - [ ] **Show the answers (Y4).** Read them in the summaries, and then set `triage.mode` to `suggest`, and later to `lead`.
-- [ ] **Go public.** Follow [the steps](../releasing.md#go-public-once), then make release 0.2.0.
+- [ ] **Go public.** Follow [the steps](go-public.md), then make release 0.2.0.
 - [ ] **Test LLM Gateway (Y6)**, if we want to use it: `mendwire models test llmgateway/glm-5.4`, on the computer of whoever has the key.
 - [ ] **Let the agent read CI logs (Y7).** This needs `MENDWIRE_READ_TOKEN`, a token that can [only read](../setup.md#private-repositories). Then watch it on a real pull request.
 
