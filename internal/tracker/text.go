@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/report"
 )
@@ -15,7 +16,7 @@ func issueTitle(state record) string {
 	if len(state.Places) > 0 {
 		name = " in " + nameOf(state.Places[0].Component)
 	}
-	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority)
+	return report.Shorten(fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority), github.MaxTitle)
 }
 
 const (

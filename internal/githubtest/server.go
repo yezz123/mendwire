@@ -19,9 +19,12 @@ import (
 // Token is the only token the server accepts.
 const Token = "test-token"
 
-// maxText is the longest text that an issue, a pull request or a comment may
-// have, in characters.
-const maxText = 65_536
+// The longest title and the longest text that an issue, a pull request or a
+// comment may have, in characters.
+const (
+	maxTitle = 256
+	maxText  = 65_536
+)
 
 // Server holds the state of one repository, whatever name it is asked for.
 type Server struct {
@@ -213,12 +216,17 @@ func refuse(w http.ResponseWriter, code int, message string) {
 	reply(w, code, map[string]string{"message": message})
 }
 
-// tooLong refuses a text that GitHub refuses, and reports whether it did.
-func tooLong(w http.ResponseWriter, text string) bool {
-	if utf8.RuneCountInString(text) <= maxText {
+// tooLong refuses a title or a text that GitHub refuses, and reports whether it
+// did.
+func tooLong(w http.ResponseWriter, title, text string) bool {
+	field, limit := "body", maxText
+	switch {
+	case utf8.RuneCountInString(title) > maxTitle:
+		field, limit = "title", maxTitle
+	case utf8.RuneCountInString(text) <= maxText:
 		return false
 	}
-	invalid(w, problem{"Issue", "body", "custom", fmt.Sprintf("body is too long (maximum is %d characters)", maxText)})
+	invalid(w, problem{"Issue", field, "custom", fmt.Sprintf("%s is too long (maximum is %d characters)", field, limit)})
 	return true
 }
 

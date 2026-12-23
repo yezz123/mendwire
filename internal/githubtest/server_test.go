@@ -54,6 +54,12 @@ func TestTextsHaveALimit(t *testing.T) {
 	if len(server.Issues) != 2 || len(server.Pulls) != 2 || len(server.Issues[0].Comments) != 2 || len(server.PullComments[99]) != 1 {
 		t.Error("a refused text was saved")
 	}
+	for _, title := range []string{longest[:2*256], longest[:2*257]} {
+		_, err := client.CreateIssue(ctx, repository, title, "", nil)
+		if refused := httpx.HasStatus(err, http.StatusUnprocessableEntity); refused != (len(title) > 2*256) {
+			t.Errorf("a title with %d characters: %v", len(title)/2, err)
+		}
+	}
 }
 
 func TestPage(t *testing.T) {

@@ -280,6 +280,18 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 	}
 }
 
+// GitHub refuses a title with more than 256 characters.
+func TestATitleFits(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	item.Plan.Name = strings.Repeat("x", 300)
+	s.want(s.publish(item), StatusCreated, "")
+	if title := s.server.Pulls[0].Title; !strings.HasPrefix(title, "[mendwire] Fix CVE-2026-1 in x") || !strings.HasSuffix(title, "x…") {
+		t.Errorf("title = %s", title)
+	}
+}
+
 func TestANameThatIsNotUTF8IsRefused(t *testing.T) {
 	t.Parallel()
 	if err := allowed([]string{"café.txt", "caf\xe9.txt"}); err == nil || err.Error() != `the file name "caf\xe9.txt" is not UTF-8` {

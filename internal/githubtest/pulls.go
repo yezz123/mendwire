@@ -32,7 +32,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, noDrafts)
 		return
 	}
-	if tooLong(w, sent.Body) {
+	if tooLong(w, sent.Title, sent.Body) {
 		return
 	}
 	number := len(s.Pulls) + 1
@@ -57,7 +57,7 @@ func (s *Server) changePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sent := decode[struct{ Title, Body string }](r)
-	if tooLong(w, sent.Body) {
+	if tooLong(w, sent.Title, sent.Body) {
 		return
 	}
 	pull.Title, pull.Body = sent.Title, sent.Body

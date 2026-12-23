@@ -260,6 +260,21 @@ func TestWithoutAFixThereIsNothingToReview(t *testing.T) {
 }
 
 // Closed issues stay on GitHub, so after some years there are thousands.
+func TestATitleFits(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	long := finding("CVE-2026-1", model.SeverityHigh)
+	long.Component.Name = strings.Repeat("x", 300)
+	for _, want := range []Summary{{Created: 1}, {}} {
+		if got := sync(t, tracker, results(map[string][]model.Finding{"acme/web": {long}})); got != want {
+			t.Errorf("summary = %+v, want %+v", got, want)
+		}
+	}
+	if len(server.Issues) != 1 || !strings.HasSuffix(server.Issues[0].Title, "x…") {
+		t.Errorf("issues = %+v", server.Issues)
+	}
+}
+
 func TestALongHistoryDoesNotStopTheTracker(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)

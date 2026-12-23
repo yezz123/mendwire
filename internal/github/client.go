@@ -23,6 +23,10 @@ const (
 	maxPages       = 100
 )
 
+// MaxTitle is how many characters the title of an issue or a pull request may
+// have.
+const MaxTitle = 256
+
 // Client calls the API. The token may be empty for public data.
 type Client struct {
 	http    *httpx.Client

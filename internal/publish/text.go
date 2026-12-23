@@ -6,6 +6,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -17,15 +18,16 @@ const (
 )
 
 func title(item bundle.Fix) string {
-	if item.Plan.Workaround {
-		return fmt.Sprintf("[mendwire] Temporary workaround for %s in %s", item.Plan.Findings[0].Advisory.ID, item.Plan.Name)
-	}
 	ids := advisoryIDs(item.Outcome.Resolved)
 	what := fmt.Sprintf("%d vulnerabilities", len(ids))
 	if len(ids) == 1 {
 		what = ids[0]
 	}
-	return fmt.Sprintf("[mendwire] Fix %s in %s: update to %s", what, item.Plan.Name, item.Outcome.Version(item.Plan))
+	text := fmt.Sprintf("[mendwire] Fix %s in %s: update to %s", what, item.Plan.Name, item.Outcome.Version(item.Plan))
+	if item.Plan.Workaround {
+		text = fmt.Sprintf("[mendwire] Temporary workaround for %s in %s", item.Plan.Findings[0].Advisory.ID, item.Plan.Name)
+	}
+	return report.Shorten(text, github.MaxTitle)
 }
 
 func commitMessage(item bundle.Fix) string {
