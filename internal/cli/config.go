@@ -12,7 +12,13 @@ import (
 )
 
 func (a *App) configCommand() *cobra.Command {
-	command := &cobra.Command{Use: "config", Short: "Work with mendwire.yml"}
+	command := &cobra.Command{
+		Use:   "config",
+		Short: "Work with mendwire.yml",
+		// Without these two, a mistyped subcommand would print the help and pass.
+		Args: cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error { return command.Help() },
+	}
 	command.AddCommand(&cobra.Command{
 		Use:   "validate [FILE]",
 		Short: "Check a configuration file and list every problem",
