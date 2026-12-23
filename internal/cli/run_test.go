@@ -5,9 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
 )
@@ -116,6 +119,18 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 				t.Errorf("pull requests: %+v", hub.Pulls)
 			}
 		})
+	}
+}
+
+func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "summary.md")
+	broken := bundle.Repository{Name: "acme/web", Error: strings.Repeat("no network ", 10)}
+	if err := writeSummary(path, config.Default(), bundle.Bundle{Repositories: slices.Repeat([]bundle.Repository{broken}, 10_000)}); err != nil {
+		t.Fatal(err)
+	}
+	if text := read(t, path); len(text) > maxSummary+100 || !strings.HasPrefix(text, "## Mendwire run") || !strings.HasSuffix(text, "GitHub does not show longer summaries.\n") {
+		t.Errorf("%d bytes, ending with %q", len(text), text[max(0, len(text)-100):])
 	}
 }
 

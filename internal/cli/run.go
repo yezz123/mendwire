@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -106,9 +105,18 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 		return errors.Join(err, unsaved)
 	}
 	if options.summary != "" {
-		err = writeFile(options.summary, func(w io.Writer) error { return pipeline.Summary(w, cfg, results) })
+		err = writeSummary(options.summary, cfg, results)
 	}
 	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results), unsaved, fullyChecked(results))
+}
+
+// writeSummary writes as much of the summary as GitHub shows on the page of a run.
+func writeSummary(path string, cfg config.Config, results bundle.Bundle) error {
+	var text strings.Builder
+	if err := pipeline.Summary(&text, cfg, results); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(shorten(text.String())), 0o600)
 }
 
 // saveMemory keeps what the agent answered for the next run, if there is a file
