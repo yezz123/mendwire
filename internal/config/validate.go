@@ -1,0 +1,111 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+var (
+	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
+	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+)
+
+// ValidRepository reports whether the text has the form owner/name.
+func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
+
+// problems collects what is wrong with a configuration.
+type problems []error
+
+// check adds a problem unless ok is true.
+func (p *problems) check(ok bool, format string, args ...any) {
+	if !ok {
+		*p = append(*p, fmt.Errorf(format, args...))
+	}
+}
+
+// Validate reports every problem at once, so one edit can fix them all.
+func (c Config) Validate() error {
+	var found problems
+	found.check(c.Version == 1, "version must be 1, not %d", c.Version)
+	found.check(c.Mode == ModeReport || c.Mode == ModePullRequest, "mode must be %q or %q, not %q", ModeReport, ModePullRequest, c.Mode)
+	severity, err := model.ParseSeverity(c.FailOn)
+	found.check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
+	found.check(c.Sources.OSV || c.Sources.ZeroWire || c.Sources.Vendor, "sources: at least one must be enabled")
+	c.checkWatch(&found)
+	c.checkIgnore(&found)
+	c.checkRepositories(&found)
+	c.checkLimits(&found)
+	c.checkProviders(&found)
+	c.checkAgent(&found)
+	c.checkTriage(&found)
+	c.checkTracker(&found)
+	return errors.Join(found...)
+}
+
+func (c Config) checkWatch(p *problems) {
+	for i, watch := range c.Watch {
+		p.check(ValidRepository(watch.Repository), "watch[%d]: repository must look like owner/name, not %q", i, watch.Repository)
+		p.check(watch.Ecosystem != "", "watch[%d]: ecosystem is required", i)
+		p.check(len(watch.Packages) > 0, "watch[%d]: packages is required", i)
+	}
+}
+
+func (c Config) checkIgnore(p *problems) {
+	for i, ignore := range c.Ignore {
+		p.check(ignore.ID != "", "ignore[%d]: id is required", i)
+		p.check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		p.check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
+		p.check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
+	}
+}
+
+func (c Config) checkRepositories(p *problems) {
+	seen := map[string]bool{}
+	for i, repository := range c.Repositories {
+		p.check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
+		p.check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
+		seen[repository.Name] = true
+		p.check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
+	}
+}
+
+func (c Config) checkLimits(p *problems) {
+	p.check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
+	p.check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
+	p.check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
+	p.check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
+}
+
+func (c Config) checkAgent(p *problems) {
+	if !c.Agent.Enabled {
+		return
+	}
+	_, err := c.FindModel(c.Agent.Model)
+	p.check(err == nil, "agent.model: %v", err)
+	p.check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
+	p.check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
+	p.check(c.Agent.Timeout > 0, "agent.timeout must be positive")
+}
+
+func (c Config) checkTriage(p *problems) {
+	p.check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
+		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
+	if !c.Triage.Mode.Asks() {
+		return
+	}
+	_, err := c.FindModel(c.Triage.Model)
+	p.check(err == nil, "triage.model: %v", err)
+	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
+	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
+}
+
+func (c Config) checkTracker(p *problems) {
+	p.check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
+	p.check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
+	p.check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
+}

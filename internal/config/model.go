@@ -111,18 +111,18 @@ var (
 	keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*_KEY$`)
 )
 
-func (c Config) checkProviders(check func(ok bool, format string, args ...any)) {
+func (c Config) checkProviders(p *problems) {
 	seen := map[string]bool{}
 	for i, provider := range c.Providers {
-		check(providerPattern.MatchString(provider.Name), "providers[%d]: name may only have small letters, digits and hyphens, not %q", i, provider.Name)
-		check(provider.Name != Anthropic, "providers[%d]: the name %s is taken", i, Anthropic)
-		check(!seen[provider.Name], "providers[%d]: %s is listed twice", i, provider.Name)
+		p.check(providerPattern.MatchString(provider.Name), "providers[%d]: name may only have small letters, digits and hyphens, not %q", i, provider.Name)
+		p.check(provider.Name != Anthropic, "providers[%d]: the name %s is taken", i, Anthropic)
+		p.check(!seen[provider.Name], "providers[%d]: %s is listed twice", i, provider.Name)
 		seen[provider.Name] = true
-		check(safeURL(provider.URL), "providers[%d]: url must start with https://, or with http:// for this computer, and have no password or query", i)
-		check(provider.Key == "" || keyPattern.MatchString(provider.Key), "providers[%d]: key is the name of an environment variable that ends in _KEY, not the key itself", i)
+		p.check(safeURL(provider.URL), "providers[%d]: url must start with https://, or with http:// for this computer, and have no password or query", i)
+		p.check(provider.Key == "" || keyPattern.MatchString(provider.Key), "providers[%d]: key is the name of an environment variable that ends in _KEY, not the key itself", i)
 		for j, price := range provider.Prices {
-			check(price.Model != "", "providers[%d].prices[%d]: model is required", i, j)
-			check(price.Input >= 0 && price.Output >= 0, "providers[%d].prices[%d]: a price cannot be negative", i, j)
+			p.check(price.Model != "", "providers[%d].prices[%d]: model is required", i, j)
+			p.check(price.Input >= 0 && price.Output >= 0, "providers[%d].prices[%d]: a price cannot be negative", i, j)
 		}
 	}
 }

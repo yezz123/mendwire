@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -375,73 +374,6 @@ func Discover(dir string) (Config, string, error) {
 		return config, path, err
 	}
 	return Default(), "", nil
-}
-
-var (
-	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
-	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
-)
-
-// ValidRepository reports whether the text has the form owner/name.
-func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
-
-// Validate reports every problem at once, so one edit can fix them all.
-func (c Config) Validate() error {
-	var problems []error
-	check := func(ok bool, format string, args ...any) {
-		if !ok {
-			problems = append(problems, fmt.Errorf(format, args...))
-		}
-	}
-
-	check(c.Version == 1, "version must be 1, not %d", c.Version)
-	check(c.Mode == ModeReport || c.Mode == ModePullRequest, "mode must be %q or %q, not %q", ModeReport, ModePullRequest, c.Mode)
-	severity, err := model.ParseSeverity(c.FailOn)
-	check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
-	check(c.Sources.OSV || c.Sources.ZeroWire || c.Sources.Vendor, "sources: at least one must be enabled")
-
-	for i, watch := range c.Watch {
-		check(ValidRepository(watch.Repository), "watch[%d]: repository must look like owner/name, not %q", i, watch.Repository)
-		check(watch.Ecosystem != "", "watch[%d]: ecosystem is required", i)
-		check(len(watch.Packages) > 0, "watch[%d]: packages is required", i)
-	}
-	for i, ignore := range c.Ignore {
-		check(ignore.ID != "", "ignore[%d]: id is required", i)
-		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
-		check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
-		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
-	}
-	seen := map[string]bool{}
-	for i, repository := range c.Repositories {
-		check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
-		check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
-		seen[repository.Name] = true
-		check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
-	}
-	check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
-	check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
-	check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
-	check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
-	c.checkProviders(check)
-	if c.Agent.Enabled {
-		_, err := c.FindModel(c.Agent.Model)
-		check(err == nil, "agent.model: %v", err)
-		check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
-		check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
-		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
-	}
-	check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
-		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
-	if c.Triage.Mode.Asks() {
-		_, err := c.FindModel(c.Triage.Model)
-		check(err == nil, "triage.model: %v", err)
-		check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
-		check(c.Triage.Timeout > 0, "triage.timeout must be positive")
-	}
-	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
-	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
-	check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
-	return errors.Join(problems...)
 }
 
 // Threshold returns FailOn as a severity. Call it on a validated configuration.
