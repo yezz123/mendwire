@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -248,6 +249,33 @@ func TestFailuresLeaveFindingsOpen(t *testing.T) {
 	result, err := triager(asker, memory, &now).Run(context.Background(), Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
 	if err != nil || result.Waiting != 1 || len(result.Answers) != 0 || result.CostUSD != 0.05 || len(result.Problems) != 1 || len(memory.saved) != 0 {
 		t.Errorf("%+v, %v, saved %v", result, err, memory.saved)
+	}
+}
+
+func TestOneCauseIsToldOnce(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for want, packages := range map[string][]string{
+		"a: overloaded":                  {"a"},
+		"a, b, c: overloaded":            {"c", "a", "b"},
+		"a, b, c and 2 more: overloaded": {"e", "a", "d", "c", "b"},
+	} {
+		request := Request{Dir: checkout(t)}
+		for _, name := range packages {
+			for i := range perQuestion + 1 { // two questions about each package
+				request.Findings = append(request.Findings, finding(name, fmt.Sprintf("CVE-%d", i)))
+			}
+		}
+		request.Findings = append(request.Findings, finding("other", "CVE-1"))
+		result, err := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+			if question.Package == "other" {
+				return Reply{}, errors.New("cut off")
+			}
+			return Reply{}, errors.New("overloaded")
+		}), nil, &now).Run(t.Context(), request)
+		if err != nil || !slices.Equal(result.Problems, []string{want, "other: cut off"}) {
+			t.Errorf("%q, %v, want %q", result.Problems, err, want)
+		}
 	}
 }
 

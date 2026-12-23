@@ -174,7 +174,7 @@ func TestAPersonAsks(t *testing.T) {
 func TestTriageFailuresDoNotStopTheRun(t *testing.T) {
 	t.Parallel()
 	got := runTriage(t, &reader{err: errors.New("overloaded")}, LoadMemory(""), func(cfg *config.Config) { cfg.Triage.Mode, cfg.Agent.Enabled = config.TriageLead, false })
-	if got.Error != "" || packages(got) != "zip" || got.Triage.Waiting != 2 || len(got.Triage.Problems) != 2 {
+	if got.Error != "" || packages(got) != "zip" || got.Triage.Waiting != 2 || len(got.Triage.Problems) != 1 {
 		t.Errorf("result = %+v", got)
 	}
 }

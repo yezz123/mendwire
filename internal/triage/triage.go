@@ -277,19 +277,24 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 	for i, asked := range groups {
 		questions[i] = questionAbout(request, asked, topics)
 	}
+	failed := map[string][]string{} // the packages behind each problem
 	for i, asked := range groups {
 		group.Go(func() error {
 			cost, err := t.ask(ctx, project, request, questions[i], asked)
 			mu.Lock()
 			defer mu.Unlock()
 			result.CostUSD += cost
-			if err != nil && !slices.Contains(result.Problems, err.Error()) {
-				result.Problems = append(result.Problems, err.Error())
+			if err != nil {
+				failed[err.Error()] = append(failed[err.Error()], questions[i].Package)
 			}
 			return nil
 		})
 	}
 	_ = group.Wait() // problems are part of the result
+	for problem, packages := range failed {
+		result.Problems = append(result.Problems, few(packages)+": "+problem)
+	}
+	slices.Sort(result.Problems)
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -300,8 +305,18 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		}
 		result.Answers = append(result.Answers, *item.answer)
 	}
-	slices.Sort(result.Problems)
 	return result, nil
+}
+
+// few names up to three packages and counts the rest.
+func few(packages []string) string {
+	const most = 3
+	slices.Sort(packages)
+	packages = slices.Compact(packages)
+	if len(packages) <= most {
+		return strings.Join(packages, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(packages[:most], ", "), len(packages)-most)
 }
 
 // topicsOf groups the findings by package and vulnerability, most urgent first.
@@ -400,7 +415,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
 				t.giveUp(request, open, func(*topic) string { return "This has no answer yet, because " + err.Error() + "." })
 			}
-			return cost, fmt.Errorf("%s: %w", question.Package, err)
+			return cost, err
 		}
 		refused := map[*topic]string{}
 		question.Refused, question.Vulnerabilities = nil, nil
