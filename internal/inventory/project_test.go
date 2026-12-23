@@ -379,6 +379,22 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	}
 }
 
+// Each line of a file that people write is changed on its own, so none may get
+// lost. A lockfile is changed as a whole.
+func TestProjectKeepsEveryPlaceToUpdate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM node:26.14.0 AS build\nRUN make\nFROM node:26.14.0-slim\n")
+	writeFile(t, dir, "yarn.lock", "a@^1, a@^1.1:\n  version \"1.2.0\"\n\n\"a@npm:a@^1\":\n  version \"1.2.0\"\n")
+	result, err := Project(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := describe(result.Components), []string{"a@1.2.0:02", "node@26.14.0:01", "node@26.14.0:03"}; !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+}
+
 func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
 	t.Parallel()
 	outside, dir := t.TempDir(), t.TempDir()

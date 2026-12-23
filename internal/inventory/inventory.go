@@ -190,7 +190,7 @@ func (r *Result) finish() {
 	slices.SortFunc(r.Components, model.CompareComponents)
 	var kept []model.Component
 	for _, component := range r.Components {
-		if last := len(kept) - 1; last >= 0 && kept[last].Key() == component.Key() && kept[last].Path == component.Path {
+		if last := len(kept) - 1; last >= 0 && samePlace(kept[last], component) {
 			kept[last].Scope = wider(kept[last].Scope, component.Scope)
 			continue
 		}
@@ -211,6 +211,13 @@ func (r *Result) finish() {
 		})
 	}
 	slices.Sort(r.Problems)
+}
+
+// samePlace reports whether two entries are one place to update. A lockfile may
+// name a version on many lines, and its package manager changes them together.
+// In every other file, each line is changed on its own.
+func samePlace(a, b model.Component) bool {
+	return a.Key() == b.Key() && a.Path == b.Path && (a.Line == b.Line || strings.HasSuffix(a.Path, ".lock"))
 }
 
 func hasLockfile(manifest string, present map[string]bool) bool {
