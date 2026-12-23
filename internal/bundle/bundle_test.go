@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,23 +63,44 @@ func TestReadChecksTheBundle(t *testing.T) {
 	}
 }
 
-func TestReadRefusesLinksAndOtherFormats(t *testing.T) {
+func TestReadChecksTheFiles(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "0123456789abcdef.patch")); err != nil {
-		t.Skip(err)
+	const patch = "0123456789abcdef.patch"
+	link := func(path string) error {
+		return errors.Join(os.Rename(path, path+".real"), os.Symlink(path+".real", path))
 	}
-	if err := Write(dir, Bundle{Repositories: []Repository{{Name: "a/b", Fixes: []Fix{{Patch: "0123456789abcdef.patch"}}}}}); err != nil {
-		t.Fatal(err)
+	above := func(limit int64) func(string) error {
+		return func(path string) error { return os.Truncate(path, limit+1) }
 	}
-	if _, err := Read(dir); err == nil {
-		t.Error("a linked patch was accepted")
+	tests := []struct {
+		name, file string
+		change     func(path string) error
+		problem    string
+	}{
+		{"patch that is a link", patch, link, patch + " is not a regular file"},
+		{"large patch", patch, above(maxPatchSize), patch + " is not a regular file below 32 MB"},
+		{"result that is a link", resultFile, link, "result.json is not a regular file"},
+		{"large result", resultFile, above(maxResultSize), "result.json is not a regular file below 256 MB"},
+		{"missing result", resultFile, os.Remove, "no such file"},
+		{"other format", resultFile, func(path string) error { return os.WriteFile(path, []byte(`{"version":99}`), 0o600) }, "format 99"},
 	}
-	if err := os.WriteFile(filepath.Join(dir, "result.json"), []byte(`{"version":99}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Read(dir); err == nil {
-		t.Error("an unknown format was accepted")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, patch), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(dir, Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: patch}}}}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.change(filepath.Join(dir, tt.file)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Read(dir); err == nil || !strings.Contains(err.Error(), tt.problem) {
+				t.Errorf("err = %v, want %q", err, tt.problem)
+			}
+		})
 	}
 }
 

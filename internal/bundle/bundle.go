@@ -25,6 +25,7 @@ import (
 const (
 	formatVersion = 1
 	resultFile    = "result.json"
+	maxResultSize = 256 << 20
 	maxPatchSize  = 32 << 20
 )
 
@@ -148,7 +149,11 @@ func Write(dir string, bundle Bundle) error {
 
 // Read loads a bundle and checks its structure.
 func Read(dir string) (Bundle, error) {
-	data, err := os.ReadFile(filepath.Join(dir, resultFile))
+	path := filepath.Join(dir, resultFile)
+	if err := checkFile(path, maxResultSize); err != nil {
+		return Bundle{}, err
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -197,14 +202,20 @@ func Read(dir string) (Bundle, error) {
 				problems = append(problems, err)
 				continue
 			}
-			info, err := os.Lstat(path)
-			switch {
-			case err != nil:
-				problems = append(problems, err)
-			case !info.Mode().IsRegular() || info.Size() > maxPatchSize:
-				problems = append(problems, fmt.Errorf("%s is not a regular file below %d MB", item.Patch, maxPatchSize>>20))
-			}
+			problems = append(problems, checkFile(path, maxPatchSize))
 		}
 	}
 	return bundle, errors.Join(problems...)
+}
+
+// checkFile refuses links and files that are too large.
+func checkFile(path string, limit int64) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return fmt.Errorf("%s is not a regular file below %d MB", filepath.Base(path), limit>>20)
+	}
+	return nil
 }
