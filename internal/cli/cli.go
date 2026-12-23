@@ -28,8 +28,12 @@ const (
 	ExitError    = 2
 )
 
-// errFindings ends a check that worked and found something.
-var errFindings = errors.New("vulnerabilities found")
+var (
+	// errFindings ends a check that worked and found something.
+	errFindings = errors.New("vulnerabilities found")
+	// errShown ends a command that has already said what went wrong.
+	errShown = errors.New("see the message above")
+)
 
 // App holds what the commands need from the outside world. Tests replace the
 // fields.
@@ -72,6 +76,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
 		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
 		a.modelsCommand(), a.configCommand(), a.versionCommand(),
+		a.actionCommand(),
 	)
 
 	err := root.ExecuteContext(ctx)
@@ -80,6 +85,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return ExitOK
 	case errors.Is(err, errFindings):
 		return ExitFindings
+	case errors.Is(err, errShown):
+		return ExitError
 	default:
 		fmt.Fprintf(a.Stderr, "mendwire: %v\n", err)
 		return ExitError

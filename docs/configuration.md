@@ -103,7 +103,7 @@ A finding fails a check when its severity is at or above `fail_on`, when nobody 
 
 ### Only what a change adds
 
-`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In GitHub Actions, `only-new: "true"` does this for pull requests.
+`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](action.md), `only-new: "true"` does this for pull requests.
 
 ```bash
 git worktree add ../before main

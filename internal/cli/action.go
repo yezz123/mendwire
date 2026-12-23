@@ -1,0 +1,251 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/report"
+)
+
+// Values of the output "result".
+const (
+	resultPassed = "passed"
+	resultFailed = "failed" // something counts against the project
+	resultError  = "error"  // the check could not finish, so nobody knows
+)
+
+// actionInputs are the inputs of action.yml. GitHub hands them over as text, and
+// an input without a value and a default is empty.
+type actionInputs struct {
+	Directory     string `json:"directory"`
+	RootFS        string `json:"rootfs"`
+	Config        string `json:"config"`
+	TrivyReport   string `json:"trivy-report"`
+	FailOn        string `json:"fail-on"`
+	IgnoreUnfixed string `json:"ignore-unfixed"`
+	OnlyNew       string `json:"only-new"`
+	AllowPartial  string `json:"allow-partial"`
+	Summary       string `json:"summary"`
+	SARIFFile     string `json:"sarif-file"`
+	JSONFile      string `json:"json-file"`
+	MarkdownFile  string `json:"markdown-file"`
+	GitHubToken   string `json:"github-token"` // arrives as GITHUB_TOKEN too, where readToken finds it
+}
+
+// actionCommand is all that action.yml runs. It is not a script in that file, so
+// that tests cover it.
+func (a *App) actionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:    "action",
+		Short:  "Check a project with the inputs and outputs of action.yml",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE:   func(command *cobra.Command, _ []string) error { return a.action(command.Context()) },
+	}
+}
+
+// action checks a project and writes the outputs, also when the check fails or
+// cannot finish.
+func (a *App) action(ctx context.Context) error {
+	outputs, err := a.actionCheck(ctx)
+	result := resultPassed
+	switch {
+	case errors.Is(err, errFindings):
+		result = resultFailed
+	case err != nil:
+		result = resultError
+		a.workflow().fail(err.Error())
+		err = errShown
+	}
+	outputs = append([]output{{"result", result}, {"version", Version()}}, outputs...)
+	return cmp.Or(a.workflow().setOutputs(outputs), err)
+}
+
+func (a *App) actionCheck(ctx context.Context) ([]output, error) {
+	inputs, err := parseInputs(a.Getenv("INPUTS"))
+	if err != nil {
+		return nil, err
+	}
+	options, err := inputs.options()
+	if err != nil {
+		return nil, err
+	}
+	onlyNew, err := isTrue("only-new", inputs.OnlyNew)
+	if err != nil {
+		return nil, err
+	}
+	summary, err := isTrue("summary", inputs.Summary)
+	if err != nil {
+		return nil, err
+	}
+	// A new folder each time, because a job can use the action more than once.
+	folder, err := os.MkdirTemp(a.Getenv("RUNNER_TEMP"), "mendwire-")
+	if err != nil {
+		return nil, err
+	}
+	if onlyNew && a.Getenv("GITHUB_EVENT_NAME") == "pull_request" {
+		before, remove, err := a.beforePullRequest(ctx, options, filepath.Join(folder, "before"))
+		if err != nil {
+			return nil, fmt.Errorf("only-new: %w", err)
+		}
+		defer remove()
+		options.baseline = before
+	}
+	checked, err := a.examine(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	outputs, err := a.publishReport(checked, inputs, folder, summary)
+	if err != nil {
+		return outputs, err
+	}
+	err = verdict(checked, options.allowPartial)
+	if errors.Is(err, errFindings) {
+		a.workflow().fail(report.Verdict(checked))
+	}
+	return outputs, err
+}
+
+// parseInputs reads what toJSON(inputs) writes in action.yml. GitHub only warns
+// about an input that does not exist. Here it is an error, because a misspelled
+// one could make a check pass.
+func parseInputs(text string) (actionInputs, error) {
+	var inputs actionInputs
+	if text == "" {
+		return inputs, errors.New("INPUTS is empty: this command is only for action.yml, so use `mendwire check`")
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&inputs); err != nil {
+		return inputs, fmt.Errorf("inputs of the action: %w", err)
+	}
+	return inputs, nil
+}
+
+// options translates the inputs that `mendwire check` has as well.
+func (i actionInputs) options() (checkOptions, error) {
+	options := checkOptions{
+		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, config: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
+	}
+	var err error
+	if options.allowPartial, err = isTrue("allow-partial", i.AllowPartial); err != nil {
+		return options, err
+	}
+	if i.IgnoreUnfixed != "" {
+		ignore, err := isTrue("ignore-unfixed", i.IgnoreUnfixed)
+		if err != nil {
+			return options, err
+		}
+		options.ignoreUnfixed = &ignore
+	}
+	return options, nil
+}
+
+// isTrue reads an input that turns something on. A value such as "yes" is an
+// error, because it would otherwise mean false.
+func isTrue(name, value string) (bool, error) {
+	switch strings.ToLower(value) {
+	case "true":
+		return true, nil
+	case "false", "":
+		return false, nil
+	}
+	return false, fmt.Errorf("the input %s is %q: use true or false", name, value)
+}
+
+// beforePullRequest checks out the project as it is without the pull request, in
+// the folder tree. GitHub merges a pull request into its branch to test it, so
+// that is the commit before the merge. It returns "" for a project that the pull
+// request adds.
+func (a *App) beforePullRequest(ctx context.Context, options checkOptions, tree string) (dir string, remove func(), err error) {
+	if options.rootFS != "" {
+		return "", nil, errors.New("this compares two versions of a project, so it does not work with rootfs")
+	}
+	repository := gitx.Open(a.Runner, options.dir)
+	dir, err = repository.BeforeMerge(ctx, tree)
+	switch {
+	case errors.Is(err, gitx.ErrShallow):
+		return "", nil, errors.New("set fetch-depth: 2 in actions/checkout, so that it also gets the branch without the pull request")
+	case errors.Is(err, gitx.ErrNoMerge):
+		return "", nil, errors.New("leave ref out of actions/checkout, so that it gets the pull request merged into its branch")
+	case err != nil:
+		return "", nil, err
+	}
+	remove = func() {
+		if err := repository.RemoveTree(context.WithoutCancel(ctx), tree); err != nil {
+			a.logger().Warn("the older version of the project is still there", "folder", tree, "error", err)
+		}
+	}
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		dir = ""
+	}
+	return dir, remove, nil
+}
+
+// publishReport writes the report to the log, the summary and the files, and
+// returns the outputs.
+func (a *App) publishReport(checked report.Report, inputs actionInputs, folder string, summary bool) ([]output, error) {
+	outputs := counts(checked)
+	workflow := a.workflow()
+	if err := workflow.quote(func(w io.Writer) error { return report.Table(w, checked) }); err != nil {
+		return outputs, err
+	}
+	if summary {
+		var markdown strings.Builder
+		if err := report.Markdown(&markdown, checked); err != nil {
+			return outputs, err
+		}
+		if err := workflow.addSummary(markdown.String()); err != nil {
+			return outputs, err
+		}
+	}
+	for _, wanted := range []struct{ output, format, path string }{
+		{"sarif-file", "sarif", cmp.Or(inputs.SARIFFile, filepath.Join(folder, "mendwire.sarif"))},
+		{"json-file", "json", cmp.Or(inputs.JSONFile, filepath.Join(folder, "mendwire.json"))},
+		{"markdown-file", "markdown", cmp.Or(inputs.MarkdownFile, filepath.Join(folder, "mendwire.md"))},
+	} {
+		file, err := newReportFile(wanted.format, wanted.path)
+		if err != nil {
+			return outputs, err
+		}
+		if err := os.MkdirAll(filepath.Dir(file.path), 0o750); err != nil {
+			return outputs, err
+		}
+		if err := file.save(checked); err != nil {
+			return outputs, err
+		}
+		outputs = append(outputs, output{wanted.output, file.path})
+	}
+	return outputs, nil
+}
+
+func counts(checked report.Report) []output {
+	exploited := 0
+	for _, finding := range checked.Findings {
+		if finding.Advisory.Exploited != nil {
+			exploited++
+		}
+	}
+	outputs := []output{
+		{"findings", strconv.Itoa(len(checked.Findings))},
+		{"failing", strconv.Itoa(checked.Failing)},
+		{"exploited", strconv.Itoa(exploited)},
+	}
+	rated := checked.Severities()
+	for severity := model.SeverityCritical; severity >= model.SeverityUnknown; severity-- {
+		outputs = append(outputs, output{severity.String(), strconv.Itoa(rated[severity])})
+	}
+	return outputs
+}

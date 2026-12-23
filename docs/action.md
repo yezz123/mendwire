@@ -1,0 +1,128 @@
+# GitHub Action
+
+The action checks a project in a workflow, and fails the job when something serious is found. It only reads. The version after the `@` is the version of Mendwire.
+
+```yaml
+name: Mendwire
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # for only-new
+      - uses: yezz123/mendwire@v0.2.0
+        with:
+          only-new: "true"
+```
+
+## Inputs
+
+All of them are optional.
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| **What to check** | | |
+| `directory` | `.` | The folder of the project. |
+| `rootfs` | | The folder with the unpacked files of an image, to check that and not a project. |
+| `config` | `mendwire.yml` in the folder, if there is one | The [configuration](configuration.md) file. |
+| `trivy-report` | | A JSON report by Trivy, to add what it found. |
+| **What fails the job** | | |
+| `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
+| `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
+| `only-new` | `false` | With `true`, only what a pull request adds is reported. It needs `fetch-depth: 2` in `actions/checkout`. Other events check everything. |
+| `allow-partial` | `false` | With `true`, the job also passes when a file or a source could not be read. |
+| **Where the report goes** | | |
+| `summary` | `true` | Shows the report on the page of the run. |
+| `sarif-file` | a new temporary file | The path for the report as SARIF, which code scanning reads. |
+| `json-file` | a new temporary file | The path for the report as JSON. |
+| `markdown-file` | a new temporary file | The path for the report as Markdown. |
+| **Access** | | |
+| `github-token` | the token of the job | Reads public advisories more often than GitHub allows without a token. It needs no permission. |
+
+A misspelled input, or a value such as `yes` where only `true` and `false` work, stops the job. Otherwise a mistake could let a vulnerability pass.
+
+## Outputs
+
+They are also there when the check fails the job.
+
+| Output | Value |
+| --- | --- |
+| `result` | `passed`, `failed` because of what was found, or `error` because the check could not finish |
+| `findings` | how many vulnerabilities were found |
+| `failing` | how many of them count, and so fail the job |
+| `exploited` | how many of them attackers are known to use |
+| `critical`, `high`, `medium`, `low` | how many have this severity |
+| `unknown` | how many nobody has rated yet; they count too |
+| `sarif-file`, `json-file`, `markdown-file` | where the reports are |
+| `version` | the version of Mendwire |
+
+After an `error`, the numbers can be too low, and what is not known is empty. So look at `result` before you trust a 0.
+
+## Examples
+
+### Show the result in code scanning
+
+The upload has to run after a failed check too, which is what the `if` is for:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+```
+
+```yaml
+      - uses: yezz123/mendwire@v0.2.0
+        id: mendwire
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && steps.mendwire.outputs.sarif-file }}
+        with:
+          sarif_file: ${{ steps.mendwire.outputs.sarif-file }}
+```
+
+Code scanning is free for public repositories. A private one needs GitHub Code Security.
+
+### Report without failing the job
+
+`continue-on-error` lets the job go on, and the next steps can use the outputs. This one still fails when nobody knows the result:
+
+```yaml
+      - uses: yezz123/mendwire@v0.2.0
+        id: mendwire
+        continue-on-error: true
+      - if: steps.mendwire.outputs.result == 'error'
+        run: exit 1
+      - if: steps.mendwire.outputs.failing > 0
+        env:
+          FAILING: ${{ steps.mendwire.outputs.failing }}
+        run: echo "::warning::$FAILING vulnerabilities need an update"
+```
+
+### Check an image
+
+The image is never started. Its files are only copied out:
+
+```yaml
+      - run: |
+          mkdir "$RUNNER_TEMP/rootfs"
+          docker create --name to-check nginx:1.29
+          docker export to-check | tar -x -C "$RUNNER_TEMP/rootfs"
+      - uses: yezz123/mendwire@v0.2.0
+        with:
+          rootfs: ${{ runner.temp }}/rootfs
+          ignore-unfixed: "true"
+```
+
+[Docker](docker.md) shows how to check an image while it is built.
+
+### Run other commands
+
+`yezz123/mendwire/setup` only installs Mendwire, for a workflow that runs its commands. It has no inputs. Its outputs are `version` and `path`, the path of the program:
+
+```yaml
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - run: mendwire config validate
+```
