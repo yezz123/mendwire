@@ -151,6 +151,28 @@ func TestZeroWireReportsFailures(t *testing.T) {
 	}
 }
 
+func TestZeroWireKeepsWhatItCouldRead(t *testing.T) {
+	t.Parallel()
+	url := serve(t, map[string]string{
+		"/feed": `{"items":[
+			{"title":"only a reserved ID","tags":["Node.js"],"_zero_wire":{"cves":["CVE-1"]}},
+			{"title":"a reserved ID and a record","tags":["Node.js"],"_zero_wire":{"cves":["CVE-1","CVE-2"]}},
+			{"title":"a record","tags":["Node.js"],"_zero_wire":{"cves":["CVE-3"]}}]}`,
+		"/CVE-2": `{"cveMetadata":{"cveId":"CVE-2","state":"PUBLISHED"},"containers":{"cna":{"affected":[
+			{"product":"node","versions":[{"version":"26.0.0","lessThan":"26.1.1","status":"affected"}]}]}}}`,
+		"/CVE-3": `{"cveMetadata":{"cveId":"CVE-3","state":"PUBLISHED"},"containers":{"cna":{"affected":[
+			{"product":"node","versions":[{"version":"26.0.0","lessThan":"26.1.2","status":"affected"}]}]}}}`,
+	})
+	result, err := NewZeroWire(httpx.New("test"), url+"/feed", url+"/").Find(t.Context(), []model.Component{runtime("node", "26.1.0", false)})
+	if !httpx.HasStatus(err, http.StatusNotFound) {
+		t.Errorf("a missing CVE record was ignored: %v", err)
+	}
+	expect(t, describe(result.Matches), []string{"node@26.1.0 CVE-2 unknown 26.1.1", "node@26.1.0 CVE-3 unknown 26.1.2"})
+	if len(result.Notices) != 1 || result.Notices[0].Title != "only a reserved ID" {
+		t.Errorf("a briefing without any record needs a look: %+v", result.Notices)
+	}
+}
+
 // Requests end in any order, but a report must look the same on every run.
 func TestNoticesKeepTheirOrder(t *testing.T) {
 	t.Parallel()

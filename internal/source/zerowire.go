@@ -4,11 +4,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
@@ -123,40 +122,46 @@ func (z *ZeroWire) Find(ctx context.Context, components []model.Component) (Resu
 			runtimes[component.Name] = append(runtimes[component.Name], component)
 		}
 	}
-	var answers []*Result // in the order of the feed, whichever comes first
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(8)
+	type threat struct {
+		item       zeroWireItem
+		runtime    zeroWireRuntime
+		components []model.Component
+	}
+	var threats []threat
 	for _, item := range items {
 		for _, name := range slices.Sorted(maps.Keys(runtimes)) {
-			runtime, known := zeroWireRuntimes[name]
-			if !known || !item.concerns(runtime) {
-				continue
+			if runtime, known := zeroWireRuntimes[name]; known && item.concerns(runtime) {
+				threats = append(threats, threat{item, runtime, runtimes[name]})
 			}
-			answer := &Result{}
-			answers = append(answers, answer)
-			group.Go(func() (err error) {
-				answer.Matches, answer.Notices, err = z.examine(groupContext, item, runtime, runtimes[name])
-				return err
-			})
 		}
 	}
-	err = group.Wait()
+	answers := make([]Result, len(threats)) // in the order of the feed, whichever comes first
+	err = each(ctx, len(threats), 8, func(ctx context.Context, i int) (err error) {
+		answers[i].Matches, answers[i].Notices, err = z.examine(ctx, threats[i].item, threats[i].runtime, threats[i].components)
+		return err
+	})
 	for _, answer := range answers {
-		result.add(*answer)
+		result.add(answer)
 	}
 	return result, err
 }
 
-// examine compares the components with the CVE records of one threat.
+// examine compares the components with the CVE records of one threat. A record
+// that does not exist yet is an error, and the others still count.
 func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroWireRuntime, components []model.Component) ([]Match, []model.Notice, error) {
 	var matches []Match
 	var notices []model.Notice
+	var missing error
 	mentioned := false             // some record covers this runtime
 	unsettled := map[string]bool{} // places no record gives an answer for
 	fixes := map[string][]string{} // fixes on the line of a floating version
 
 	for _, id := range item.Details.CVEs {
 		record, err := z.records.get(ctx, id, func() (cveRecord, error) { return fetchCVE(ctx, z.http, z.cveURL, id) })
+		if httpx.HasStatus(err, http.StatusNotFound) {
+			missing = err
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -202,7 +207,7 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 			})
 		}
 	}
-	return matches, notices, nil
+	return matches, notices, missing
 }
 
 // aboutAnother reports whether the title names a different runtime and not this
