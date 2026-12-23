@@ -47,6 +47,8 @@ func host(t *testing.T, change func(name, answer string) string) agent.Host {
 			}
 			to := strings.NewReplacer("import parse_amount", "import Money", "moneybag.parse_amount(", "moneybag.Money.parse(", "(parse_amount(", "(Money.parse(").Replace(from)
 			message = call("edit_file", change("moneybag", fmt.Sprintf(`{"path":%q,"old":%q,"new":%q}`, file, from, to)))
+		case strings.Contains(body, "# Triage a vulnerability") && !strings.Contains(body, `"role":"tool"`):
+			message = call("list_files", "{}")
 		case strings.Contains(body, "# Triage a vulnerability"):
 			for name, answer := range answers {
 				if strings.Contains(body, `\"Package\": \"`+name+`\"`) {

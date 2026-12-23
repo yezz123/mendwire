@@ -65,9 +65,10 @@ func TestAnyModelCanAnswer(t *testing.T) {
 	written, _ := json.Marshal(answer)
 	for name, messages := range map[string][]string{
 		"handed in":         {calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
-		"written down":      {says("Here it is:\n```json\n" + string(written) + "\n```")},
-		"after a reminder":  {says("It is affected."), calls(submitTool, answer)},
-		"corrected":         {calls(submitTool, in{"answers": "none"}), calls(submitTool, in{}), calls(submitTool, answer)},
+		"written down":      {calls(listTool, in{}), says("Here it is:\n```json\n" + string(written) + "\n```")},
+		"after a reminder":  {calls(searchTool, in{"text": "old"}), says("It is affected."), calls(submitTool, answer)},
+		"after a guess":     {calls(submitTool, answer), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
+		"corrected":         {calls(listTool, in{}), calls(submitTool, in{"answers": "none"}), calls(submitTool, in{}), calls(submitTool, answer)},
 		"with unknown tool": {calls("Bash", in{"command": "id"}), calls(submitTool, answer)},
 	} {
 		host, bodies := provider(t, messages...)
@@ -125,7 +126,8 @@ func TestLoopStops(t *testing.T) {
 	}{
 		"at the cost limit":      {calls(listTool, in{}), 0.45, 0, "cost limit of $0.45", 5},
 		"when it goes in circle": {calls(listTool, in{}), 1000, 0, "within its limits", maxTurns},
-		"when it only talks":     {says("Hm."), 1000, 0, "expected form", 3},
+		"when it only talks":     {says("Hm."), 1000, 0, "Hand in your answer", 3},
+		"when it only guesses":   {calls(submitTool, in{"answers": []in{}}), 1000, 0, "not looked at the project", 3},
 		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "ran out of time", 0},
 	} {
 		host, bodies := provider(t, tt.message)

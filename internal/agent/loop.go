@@ -25,6 +25,9 @@ const (
 
 const submitTool = "submit_answer"
 
+// notLooked refuses an answer that can only be a guess.
+const notLooked = "You have not looked at the project yet. Search and read its files with your tools first."
+
 // toolNote tells a model how to work here. The skills leave that out, because
 // it differs between programs.
 const toolNote = `
@@ -63,7 +66,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 		llm.System(skills.Text(work.skill)+fmt.Sprintf(toolNote, names(tools), ending)), llm.User(work.task()),
 	)
 	done := result{}
-	left, reminders := 0, 0
+	left, reminders, looked := 0, 0, false
 	for turn := 1; ; turn++ {
 		answer, err := talk.Next(ctx)
 		done.costUSD += answer.CostUSD
@@ -77,16 +80,24 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 		for _, call := range answer.Calls {
 			if work.schema == "" || call.Name != submitTool {
 				talk.Messages = append(talk.Messages, llm.Output(call, space.do(call)))
+				looked = true
 				continue
 			}
 			err := work.accept(json.RawMessage(call.Arguments))
-			if err == nil {
+			switch {
+			case !looked:
+				problem = notLooked
+				err = errors.New("nothing was read yet")
+			case err == nil:
 				return done, nil
 			}
-			talk.Messages = append(talk.Messages, llm.Output(call, "error: the answer does not have the expected form: "+err.Error()))
+			talk.Messages = append(talk.Messages, llm.Output(call, "error: the answer was not accepted: "+err.Error()))
 		}
 		if len(answer.Calls) == 0 {
 			finished, problem = work.finish(answer.Text)
+			if finished && !looked {
+				finished, problem = false, notLooked
+			}
 		}
 		if finished {
 			done.text = answer.Text
@@ -94,7 +105,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 		}
 		if problem != "" {
 			if reminders++; reminders > maxReminders {
-				return done, errors.New("the agent gave no answer in the expected form")
+				return done, errors.New("the agent did not work as it should: " + problem)
 			}
 			talk.Messages = append(talk.Messages, llm.User(problem))
 		}
