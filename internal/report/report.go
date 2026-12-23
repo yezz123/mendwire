@@ -133,14 +133,18 @@ func scopes(findings []model.Finding) string {
 // threat describes what is known about attacks on an advisory, or returns ""
 // when nothing is.
 func threat(advisory model.Advisory) string {
-	var parts []string
-	if advisory.Exploited != nil {
-		parts = append(parts, "exploited")
+	if advisory.Exploited == nil {
+		return threatScore(advisory)
 	}
-	if advisory.EPSS != nil {
-		parts = append(parts, "EPSS "+percent(advisory.EPSS.Score))
+	return joinNonEmpty(", ", "exploited", threatScore(advisory))
+}
+
+// threatScore formats the EPSS score of an advisory, or returns "".
+func threatScore(advisory model.Advisory) string {
+	if advisory.EPSS == nil {
+		return ""
 	}
-	return strings.Join(parts, ", ")
+	return "EPSS " + percent(advisory.EPSS.Score)
 }
 
 // percent formats a share from 0 to 1.

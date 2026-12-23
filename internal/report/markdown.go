@@ -69,14 +69,6 @@ func writeList[T any](out *strings.Builder, title string, items []T, line func(T
 	}
 }
 
-// threatScore formats the EPSS score of an advisory, or returns "".
-func threatScore(advisory model.Advisory) string {
-	if advisory.EPSS == nil {
-		return ""
-	}
-	return "EPSS " + percent(advisory.EPSS.Score)
-}
-
 func advisoryLinks(findings []model.Finding, limit int) string {
 	var links []string
 	for i, finding := range findings {
