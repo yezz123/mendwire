@@ -191,3 +191,21 @@ func TestLongWorkaroundsAreLeftOutFirst(t *testing.T) {
 		t.Errorf("issue:\n%s", text)
 	}
 }
+
+// A public project has no pull request with a workaround, so the issue is the
+// only place that shows it.
+func TestAnIssueShowsEveryWorkaround(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	ui := finding("CVE-2026-1", model.SeverityHigh)
+	docs, api := ui, ui
+	docs.Component.Path, api.Component.Name = "docs/package-lock.json", "@acme/api"
+	workaround := func(name, change string) publish.Result {
+		return publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: name, Workaround: "CVE-2026-1", Change: change}
+	}
+	sync(t, tracker, checked([]model.Finding{ui, docs, api}), workaround("@acme/ui", "+no ui"), workaround("@acme/api", "+no api"))
+	text := server.Issues[0].Body
+	if strings.Count(text, "temporary workaround below") != 3 || strings.Count(text, "```diff\n+no ui\n```") != 1 || strings.Count(text, "```diff\n+no api\n```") != 1 {
+		t.Errorf("issue:\n%s", text)
+	}
+}

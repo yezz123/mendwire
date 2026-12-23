@@ -115,10 +115,10 @@ func write(state record) (string, error) {
 			out.WriteString("\n" + describe(found))
 		}
 	}
-	shown := map[string]bool{}
+	shown := map[[2]string]bool{}
 	for _, p := range state.Places {
-		if p.open() && p.Change != "" && !shown[p.Repository] {
-			shown[p.Repository] = true
+		if key := [2]string{p.Repository, p.Change}; p.open() && p.Change != "" && !shown[key] {
+			shown[key] = true
 			fmt.Fprintf(&out, "\n<details><summary>Temporary workaround for %s</summary>\n\n%s is public, so this has no pull request, which would show the weak spot. "+
 				"The tests pass with this change. Save it as a file and use <code>git apply</code>.\n\n%s\n\n</details>\n",
 				report.Escape(p.Repository), report.Escape(p.Repository), report.Block("diff", p.Change))
