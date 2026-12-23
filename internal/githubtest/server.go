@@ -3,12 +3,14 @@ package githubtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
@@ -16,6 +18,10 @@ import (
 
 // Token is the only token the server accepts.
 const Token = "test-token"
+
+// maxText is the longest text that an issue, a pull request or a comment may
+// have, in characters.
+const maxText = 65_536
 
 // Server holds the state of one repository, whatever name it is asked for.
 type Server struct {
@@ -173,6 +179,27 @@ func reply(w http.ResponseWriter, code int, value any) {
 
 func refuse(w http.ResponseWriter, code int, message string) {
 	reply(w, code, map[string]string{"message": message})
+}
+
+// tooLong refuses a text that GitHub refuses, and reports whether it did.
+func tooLong(w http.ResponseWriter, text string) bool {
+	if utf8.RuneCountInString(text) <= maxText {
+		return false
+	}
+	invalid(w, problem{"Issue", "body", "custom", fmt.Sprintf("body is too long (maximum is %d characters)", maxText)})
+	return true
+}
+
+// problem is what is wrong with one field of a request.
+type problem struct {
+	Resource string `json:"resource"`
+	Field    string `json:"field"`
+	Code     string `json:"code"`
+	Message  string `json:"message,omitempty"`
+}
+
+func invalid(w http.ResponseWriter, found problem) {
+	reply(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed", "errors": []problem{found}})
 }
 
 // fail answers a GraphQL request, whose status is 200 even when it fails.

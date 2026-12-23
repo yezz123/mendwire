@@ -31,6 +31,9 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, noDrafts)
 		return
 	}
+	if tooLong(w, sent.Body) {
+		return
+	}
 	number := len(s.Pulls) + 1
 	pull := &github.PullRequest{
 		Number: number, NodeID: fmt.Sprintf("PR_%d", number), URL: fmt.Sprintf("https://github.test/pull/%d", number),
@@ -53,6 +56,9 @@ func (s *Server) changePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sent := decode[struct{ Title, Body string }](r)
+	if tooLong(w, sent.Body) {
+		return
+	}
 	pull.Title, pull.Body = sent.Title, sent.Body
 	reply(w, http.StatusOK, pull)
 }

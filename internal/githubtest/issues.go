@@ -33,6 +33,9 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		Title, Body string
 		Labels      []string
 	}](r)
+	if tooLong(w, sent.Body) {
+		return
+	}
 	number := len(s.Issues) + 1
 	issue := &Issue{
 		Number: number, URL: fmt.Sprintf("https://github.test/issues/%d", number),
@@ -54,6 +57,9 @@ func (s *Server) changeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sent := decode[struct{ Title, Body, State string }](r)
+	if tooLong(w, sent.Body) {
+		return
+	}
 	if sent.Title != "" {
 		issue.Title = sent.Title
 	}
@@ -116,6 +122,9 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 // Here, a number above the last issue is one.
 func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
 	text := decode[struct{ Body string }](r).Body
+	if tooLong(w, text) {
+		return
+	}
 	if number, _ := strconv.Atoi(r.PathValue("number")); number > len(s.Issues) {
 		s.PullComments[number] = append(s.PullComments[number], text)
 		reply(w, http.StatusCreated, github.Comment{Body: text})
@@ -132,11 +141,15 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changeComment(w http.ResponseWriter, r *http.Request) {
+	text := decode[struct{ Body string }](r).Body
+	if tooLong(w, text) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	for _, issue := range s.Issues {
 		index := slices.IndexFunc(issue.Comments, func(c github.Comment) bool { return c.ID == id })
 		if index >= 0 {
-			issue.Comments[index].Body = decode[struct{ Body string }](r).Body
+			issue.Comments[index].Body = text
 			reply(w, http.StatusOK, issue.Comments[index])
 			return
 		}
