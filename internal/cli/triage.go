@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -47,7 +49,8 @@ func (a *App) triageCommand() *cobra.Command {
 			"`mendwire models` lists the models. Those from Anthropic run in Claude Code, with\n" +
 			agent.KeyVariable + " or the login of the claude command. All others need the key of\n" +
 			"their provider, for example LLM_GATEWAY_API_KEY.\n" +
-			"What only development tools use is left out, unless attackers use the vulnerability.",
+			"What only development tools use is left out, unless attackers use the vulnerability or\n" +
+			"you name it with --id or --package.",
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
 			"  mendwire triage --model llmgateway/glm-5.4\n" +
@@ -98,7 +101,9 @@ type triageReport struct {
 	Findings []triage.Decided `json:"findings"`
 	CostUSD  float64          `json:"cost_usd"`
 	Waiting  int              `json:"waiting"`
-	Problems []string         `json:"problems,omitempty"`
+	// Note says why the agent was not asked about something.
+	Note     string   `json:"note,omitempty"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 func (a *App) triage(ctx context.Context, options triageOptions) error {
@@ -133,14 +138,18 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if !result.Complete() {
 		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
 	}
-	findings := slices.DeleteFunc(result.Findings, func(finding model.Finding) bool { return !options.wants(finding) })
+	if err := checkNames(options.packages, result.Found); err != nil {
+		return err
+	}
+	wanted := slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool { return !options.wants(finding) })
 	answers, err := triager.Run(ctx, triage.Request{
-		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: repository.Facts, Accepted: result.Ignored,
+		Repository: options.repository, Dir: options.dir, Findings: wanted, Asked: options.asks(),
+		Notes: repository.Facts, Accepted: result.Ignored,
 	})
 	if err != nil {
 		return err
 	}
-	answered := triageReport{triage.Decisions(findings, answers.Answers), answers.CostUSD, answers.Waiting, answers.Problems}
+	answered := triageReport{triage.Decisions(wanted, answers.Answers), answers.CostUSD, answers.Waiting, options.note(result, wanted), answers.Problems}
 	write := writeDecisions
 	if options.format == "json" {
 		write = writeJSON
@@ -188,6 +197,41 @@ func (o triageOptions) apply(cfg *config.Config) {
 	}
 }
 
+// asks reports whether the command line names what to look at.
+func (o triageOptions) asks() bool { return len(o.ids)+len(o.packages) > 0 }
+
+// note says why the agent is not asked about something, or returns "".
+func (o triageOptions) note(result scan.Result, wanted []model.Finding) string {
+	tools := onlyInTools(wanted)
+	switch {
+	case tools > 0 && !o.asks():
+		return fmt.Sprintf("Not asked about %s that only development tools have. Use --id or --package to ask anyway.", report.Count(tools, "vulnerability"))
+	case len(wanted) > 0:
+		return ""
+	case len(result.Findings) > 0:
+		return "No known vulnerability matches --id and --package."
+	case len(result.Ignored) > 0:
+		return fmt.Sprintf("No known vulnerabilities, apart from %s accepted in the configuration.", report.Count(len(result.Ignored), "finding"))
+	default:
+		return "No known vulnerabilities."
+	}
+}
+
+// onlyInTools counts the vulnerabilities that the agent is only asked about when
+// a person wants it. One that also runs with the project is not among them.
+func onlyInTools(findings []model.Finding) int {
+	tools, project := map[string]bool{}, map[string]bool{}
+	for _, finding := range findings {
+		found := project
+		if triage.OnlyInTools(finding) {
+			found = tools
+		}
+		found[strings.Join([]string{finding.Component.Ecosystem, finding.Component.Name, finding.Advisory.ID}, " ")] = true
+	}
+	maps.DeleteFunc(tools, func(key string, _ bool) bool { return project[key] })
+	return len(tools)
+}
+
 // wants reports whether the command line asks for a finding. Without --id and
 // --package, it asks for all of them.
 func (o triageOptions) wants(finding model.Finding) bool {
@@ -217,6 +261,9 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 	}
 	for _, problem := range answered.Problems {
 		line("problem: ", problem)
+	}
+	if answered.Note != "" {
+		line("", answered.Note)
 	}
 	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings), answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())

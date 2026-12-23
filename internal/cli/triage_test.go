@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -196,6 +197,51 @@ ignore:
 	}
 	contains(t, app.do(ExitError, "triage", dir, "-c", config, "--repository", "acme/app"), "acme/app is not in the configuration")
 	contains(t, app.do(ExitError, "triage", dir, "--format", "xml"), `unknown format "xml"`)
+}
+
+// "0 answered" alone could mean that everything is fine, or that a name is wrong.
+func TestTriageSaysWhyItDoesNotAsk(t *testing.T) {
+	t.Parallel()
+	const (
+		tool = `{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"1.0.0","dev":true}}}`
+		left = "Not asked about 1 vulnerability that only development tools have."
+	)
+	inTools, inProject := map[string]string{"package-lock.json": tool}, map[string]string{"package-lock.json": lockfile("1.0.0")}
+	for name, tt := range map[string]struct {
+		files map[string]string
+		args  []string
+		want  int
+		asks  bool
+		text  string
+	}{
+		"a clean project":           {map[string]string{"package-lock.json": lockfile("1.0.1")}, nil, ExitOK, false, "No known vulnerabilities.\n0 answered"},
+		"another vulnerability":     {inProject, []string{"--id", "CVE-2026-9"}, ExitOK, false, "No known vulnerability matches --id and --package.\n0 answered"},
+		"another package":           {inProject, []string{"--package", "right-pad"}, ExitError, false, "right-pad is not among the packages and runtimes that were checked"},
+		"in tools":                  {inTools, nil, ExitOK, false, left + " Use --id or --package to ask anyway.\n0 answered"},
+		"in tools, for a program":   {inTools, []string{"--format", "json"}, ExitOK, false, `"note": "` + left},
+		"in tools, by its ID":       {inTools, []string{"--id", "ghsa-2"}, ExitOK, true, "1 answered"},
+		"in tools, by its name":     {inTools, []string{"--package", "Left_Pad"}, ExitOK, true, "1 answered"},
+		"in tools and in a project": {map[string]string{"package-lock.json": tool, "web/package-lock.json": lockfile("1.0.0")}, nil, ExitOK, true, "1 answered"},
+		"accepted by the team": {
+			map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nignore: [{id: GHSA-2, reason: We never pad.}]\n"},
+			nil, ExitOK, false, "No known vulnerabilities, apart from 1 finding accepted in the configuration.\n0 answered",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t) // its left-pad has a vulnerability that attackers use, so this is another one
+			app.Endpoints.OSV = osv(t, flaw{id: "GHSA-2", alias: "CVE-2026-2", ecosystem: "npm", name: "left-pad", version: "1.0.0", fixed: "1.0.1"})
+			claude := &fakeClaude{answer: saysAffected + `},{"vulnerability":"CVE-2026-2",` + saysAffected}
+			app.Runner = claude
+			files := maps.Clone(tt.files)
+			files["index.js"] = "require('left-pad')('x', 3)\n"
+			text := app.do(tt.want, append([]string{"triage", project(t, files)}, tt.args...)...)
+			contains(t, text, tt.text)
+			if asked := len(claude.prompts) > 0; asked != tt.asks || asked && strings.Contains(text, "Not asked") {
+				t.Errorf("%d questions:\n%s", len(claude.prompts), text)
+			}
+		})
+	}
 }
 
 func TestTriageRefusesOptionsWithoutEffect(t *testing.T) {

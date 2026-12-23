@@ -73,10 +73,8 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range options.packages {
-		if !slices.ContainsFunc(now.Found, func(component model.Component) bool { return sameName(name, component.Name) }) {
-			return fmt.Errorf("%s is not among the packages and runtimes that were checked", name)
-		}
+	if err := checkNames(options.packages, now.Found); err != nil {
+		return err
 	}
 	plans := options.plans(cfg, now)
 	if len(plans) == 0 {
@@ -110,6 +108,17 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	if len(plans) > 0 {
 		fmt.Fprintln(a.Stdout, "Some vulnerabilities are left.")
 		return errFindings
+	}
+	return nil
+}
+
+// checkNames refuses a package that the project does not have. The name is
+// probably a mistake, and "nothing found" would be a wrong answer to it.
+func checkNames(names []string, components []model.Component) error {
+	for _, name := range names {
+		if !slices.ContainsFunc(components, func(component model.Component) bool { return sameName(name, component.Name) }) {
+			return fmt.Errorf("%s is not among the packages and runtimes that were checked", name)
+		}
 	}
 	return nil
 }
