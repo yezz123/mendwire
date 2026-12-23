@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +69,27 @@ func TestFind(t *testing.T) {
 	}
 	if found, err := Find(context.Background(), githubtest.New(t).Client(), "acme/web", wanted); err != nil || found.Status != None {
 		t.Errorf("without a pull request: %+v, %v", found, err)
+	}
+}
+
+// A copy of what the first versions wrote into pull requests. Some are still
+// open, so do not change it together with the code.
+const oldRecord = `<!-- mendwire {"head":"1111111111111111111111111111111111111111","base":"2222222222222222222222222222222222222222","to":"2.0.0",` +
+	`"plan":"7f27a0770ee10aa7","patch":"abc","repairs":2,"told":"1111111111111111111111111111111111111111","drafted":true} -->`
+
+func TestOldRecordsStayReadable(t *testing.T) {
+	t.Parallel()
+	server, wanted := githubtest.New(t), plan("2.0.0", "CVE-1")
+	pull := &github.PullRequest{Number: 1, Body: "Old text.\n\n" + oldRecord + "\n", State: "open"}
+	pull.Head.Ref, pull.Head.SHA = "mendwire/npm/acme-ui", strings.Repeat("1", 40)
+	server.Pulls = append(server.Pulls, pull)
+	found, err := Find(t.Context(), server.Client(), "acme/web", wanted)
+	want := Record{
+		Head: strings.Repeat("1", 40), Base: strings.Repeat("2", 40), To: "2.0.0", Plan: ID(wanted), Patch: "abc",
+		Repairs: 2, Told: strings.Repeat("1", 40), Drafted: true,
+	}
+	if err != nil || found.Status != Open || found.Record != want {
+		t.Errorf("found %+v, %v, want the record %+v", found, err, want)
 	}
 }
 
