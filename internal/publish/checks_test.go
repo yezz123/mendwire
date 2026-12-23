@@ -7,6 +7,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/proposal"
 )
@@ -130,7 +131,7 @@ func TestARepairIsANewVersion(t *testing.T) {
 	}
 
 	repaired := s.update("2.0.0")
-	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0","mode":"new"}`+"\n") })
+	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0","mode":"new"}`+"\n") })
 	repaired.Agent = &bundle.Agent{Summary: "Moved to the new mode."}
 	repaired.Checks = s.news(first, failing).Checks
 	head := pull.Head.SHA
@@ -144,7 +145,7 @@ func TestARepairIsANewVersion(t *testing.T) {
 		t.Errorf("comments = %q", comments)
 	}
 
-	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0","mode":"newer"}`+"\n") })
+	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0","mode":"newer"}`+"\n") })
 	repaired.Checks = s.news(first, failing).Checks
 	s.want(s.publish(repaired), StatusUpdated, "")
 	if marker.Read(pull.Body, &record); record.Repairs != 2 {

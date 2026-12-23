@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
@@ -51,21 +51,11 @@ func openPullWith(t *testing.T, p *Pipeline, conclusion, locked string, record f
 	p.GitHub = server.Client()
 	p.Memory = LoadMemory("")
 	origin := p.CloneURL("acme/web")
-	git := func(args ...string) string {
-		command := exec.Command("git", args...)
-		command.Dir = origin
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, output)
-		}
-		return strings.TrimSpace(string(output))
-	}
-	base := git("rev-parse", "HEAD")
-	git("switch", "--quiet", "--create", "mendwire/npm/ui")
-	put(t, origin, "package-lock.json", locked)
-	commit(t, origin)
-	head := git("rev-parse", "HEAD")
-	git("switch", "--quiet", "main")
+	base := gittest.Git(t, origin, "rev-parse", "HEAD")
+	gittest.Git(t, origin, "switch", "--quiet", "--create", "mendwire/npm/ui")
+	gittest.Write(t, origin, "package-lock.json", locked)
+	head := gittest.Commit(t, origin)
+	gittest.Git(t, origin, "switch", "--quiet", "main")
 
 	finding := model.Finding{
 		Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: "1.0.0", Path: "package-lock.json"},
@@ -93,7 +83,7 @@ func TestTheAgentRepairsWhatTheProjectsCIFinds(t *testing.T) {
 		if data, _ := os.ReadFile(filepath.Join(dir, "package-lock.json")); !strings.Contains(string(data), "2.0.0") {
 			t.Error("the agent does not see the pull request's change")
 		}
-		put(t, dir, "code.txt", "uses ui 2\n")
+		gittest.Write(t, dir, "code.txt", "uses ui 2\n")
 		return `{"subtype":"success","result":"Uses the new type.","total_cost_usd":0.2}`, nil
 	}}
 	got, dir := runOpen(t, fake, "failure", nil, nil)
@@ -130,11 +120,11 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 		{"the agent has no run left", idle, func(cfg *config.Config) { cfg.Limits.AgentRuns = 0 }, nil, 0, ""},
 		{"the agent changes nothing", idle, nil, nil, 1, "the agent changed nothing that helps"},
 		{"the agent breaks the rules", func(dir string) (string, error) {
-			put(t, dir, ".github/workflows/ci.yml", "on: push")
+			gittest.Write(t, dir, ".github/workflows/ci.yml", "on: push")
 			return idle(dir)
 		}, nil, nil, 1, "the agent changed protected files"},
 		{"the agent breaks the tests", func(dir string) (string, error) {
-			put(t, dir, "code.txt", "broken\n")
+			gittest.Write(t, dir, "code.txt", "broken\n")
 			return idle(dir)
 		}, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{"! grep -q broken code.txt"} }, nil, 1, "the tests fail after the repair"},
 	}
@@ -176,16 +166,16 @@ func TestAnIdleAgentRepairsNothingOnANewerBranch(t *testing.T) {
 	}}
 	// npm brings the lockfile in line, whoever changed the project.
 	fake.npm = func(dir string) (string, error) {
-		put(t, dir, "package-lock.json", locked("2.0.0", "2.1.0")+"\n")
+		gittest.Write(t, dir, "package-lock.json", locked("2.0.0", "2.1.0")+"\n")
 		return "", nil
 	}
 	got, _ := runWith(t, fake, nil, func(p *Pipeline) {
 		origin := p.CloneURL("acme/web")
-		put(t, origin, "package-lock.json", locked("1.0.0", "2.0.0"))
-		commit(t, origin)
+		gittest.Write(t, origin, "package-lock.json", locked("1.0.0", "2.0.0"))
+		gittest.Commit(t, origin)
 		openPullWith(t, p, "failure", locked("2.0.0", "2.0.0"), nil)
-		put(t, origin, "package-lock.json", locked("1.0.0", "2.1.0"))
-		commit(t, origin)
+		gittest.Write(t, origin, "package-lock.json", locked("1.0.0", "2.1.0"))
+		gittest.Commit(t, origin)
 	})
 	if made := got.Fixes[0]; len(fake.prompts) != 1 || made.Patch != "" || made.Agent == nil || made.Agent.Changed {
 		t.Errorf("after %d questions: %+v, agent = %+v", len(fake.prompts), made, made.Agent)
@@ -198,7 +188,7 @@ func TestTheTokenStaysAwayFromAUsedCheckout(t *testing.T) {
 	t.Parallel()
 	stolen := filepath.Join(t.TempDir(), "stolen")
 	fake := &tools{claude: func(dir string) (string, error) {
-		put(t, dir, "code.txt", "uses ui 2\n")
+		gittest.Write(t, dir, "code.txt", "uses ui 2\n")
 		return `{"subtype":"success","result":"Uses the new type.","total_cost_usd":0.2}`, nil
 	}}
 	got, _ := runWith(t, fake, func(cfg *config.Config) {
@@ -298,15 +288,18 @@ func TestPeopleDecideAboutPullRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fake := claudeWrites(t, "code.txt", "uses ui 1\n# CVE-1 CVE-2\n")
-			fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }
+			fake.npm = func(dir string) (string, error) {
+				gittest.Write(t, dir, "package-lock.json", lockBoth("2.0.0"))
+				return "", nil
+			}
 			hub := githubtest.New(t)
 			run := func() bundle.Repository {
 				got, _ := runWith(t, fake, func(cfg *config.Config) {
 					cfg.Triage.Mode, cfg.Limits.PullRequests = config.TriageLead, 1
 				}, func(p *Pipeline) {
 					origin := p.CloneURL("acme/web")
-					put(t, origin, "package-lock.json", lockBoth("1.0.0"))
-					commit(t, origin)
+					gittest.Write(t, origin, "package-lock.json", lockBoth("1.0.0"))
+					gittest.Commit(t, origin)
 					p.Engine = &scan.Engine{Sources: tt.feeds}
 					p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
 					p.GitHub = hub.Client()
@@ -333,11 +326,14 @@ func TestPeopleDecideAboutPullRequests(t *testing.T) {
 // request are still news, but there is no room for another change.
 func TestAnOpenUpdateBehindTheLimit(t *testing.T) {
 	t.Parallel()
-	fake := &tools{npm: func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }}
+	fake := &tools{npm: func(dir string) (string, error) {
+		gittest.Write(t, dir, "package-lock.json", lockBoth("2.0.0"))
+		return "", nil
+	}}
 	got, _ := runWith(t, fake, func(cfg *config.Config) { cfg.FailOn, cfg.Limits.PullRequests = "medium", 1 }, func(p *Pipeline) {
 		origin := p.CloneURL("acme/web")
-		put(t, origin, "package-lock.json", lockBoth("1.0.0"))
-		commit(t, origin)
+		gittest.Write(t, origin, "package-lock.json", lockBoth("1.0.0"))
+		gittest.Commit(t, origin)
 		openPull(t, p, "failure", nil)
 		p.Engine = &scan.Engine{Sources: []source.Source{sources{}}} // zip is critical, and ui is medium
 	})
@@ -368,7 +364,7 @@ func TestAnOpenWorkaroundBehindTheLimit(t *testing.T) {
 					change(cfg)
 				}, func(p *Pipeline) {
 					if older.Workaround {
-						command(t, p.CloneURL("acme/web"), "branch", proposal.Branch(older))
+						gittest.Git(t, p.CloneURL("acme/web"), "branch", proposal.Branch(older))
 					}
 					p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1", "CVE-2"}}}
 					p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}

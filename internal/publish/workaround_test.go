@@ -9,12 +9,13 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
 func (s *scenario) workaround() bundle.Bundle {
 	item := s.update("2.0.0")
-	s.change(func(dir string) { s.write(dir, "app.js", "// Temporary workaround for CVE-2026-1.\n") })
+	s.change(func(dir string) { gittest.Write(s.t, dir, "app.js", "// Temporary workaround for CVE-2026-1.\n") })
 	findings := item.Plan.Findings
 	findings[0].FixedVersion = ""
 	item.Plan = fix.Plan{Kind: item.Plan.Kind, Ecosystem: item.Plan.Ecosystem, Name: item.Plan.Name, Findings: findings, Workaround: true}
@@ -88,7 +89,7 @@ func TestWorkaroundsForPublicRepositoriesStayPrivate(t *testing.T) {
 			s := newScenario(t)
 			s.server.Private, s.publisher.Config.Tracker.Repository = false, tt.tracker
 			run := s.workaround()
-			s.change(func(dir string) { s.write(dir, "app.js", tt.code) })
+			s.change(func(dir string) { gittest.Write(t, dir, "app.js", tt.code) })
 			results, err := s.publisher.Publish(context.Background(), s.dir, run)
 			if err != nil {
 				t.Fatal(err)

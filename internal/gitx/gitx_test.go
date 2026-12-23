@@ -4,39 +4,21 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/gittest"
 )
 
-// origin creates a repository with one commit and returns its path.
+// origin creates a repository and returns its path. Its branch is not called
+// main, because Mendwire may not count on that name.
 func origin(t *testing.T, files map[string]string) string {
 	t.Helper()
-	dir := t.TempDir()
-	for name, text := range files {
-		full := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "trunk"},
-		{"add", "--all"},
-		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
-	} {
-		command := exec.Command("git", args...)
-		command.Dir = dir
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-	}
+	dir := gittest.Repository(t, files)
+	gittest.Git(t, dir, "branch", "--move", "trunk")
 	return dir
 }
 
@@ -49,13 +31,6 @@ func clone(t *testing.T, url string) *Repo {
 	return repo
 }
 
-func put(t *testing.T, repo *Repo, name, text string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(repo.Dir, name), []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPatchRoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -64,9 +39,9 @@ func TestPatchRoundTrip(t *testing.T) {
 	if branch, err := repo.Branch(ctx); err != nil || branch != "trunk" {
 		t.Errorf("branch = %q, %v", branch, err)
 	}
-	put(t, repo, "a.txt", "two \n")
-	put(t, repo, "b.bin", "\x00\x02")
-	put(t, repo, "new file.txt", "new\n")
+	gittest.Write(t, repo.Dir, "a.txt", "two \n")
+	gittest.Write(t, repo.Dir, "b.bin", "\x00\x02")
+	gittest.Write(t, repo.Dir, "new file.txt", "new\n")
 	files, err := repo.Changed(ctx)
 	slices.Sort(files)
 	if err != nil || !slices.Equal(files, []string{"a.txt", "b.bin", "new file.txt"}) {
@@ -110,9 +85,9 @@ func TestWhatIsLeft(t *testing.T) {
 		"for another test": {func(r *Repo) error { return r.DeleteIgnored(ctx) }, []string{"a.txt: two\n", "new.txt: new"}},
 	} {
 		repo := clone(t, source)
-		put(t, repo, "a.txt", "two\n")
-		put(t, repo, "new.txt", "new")
-		put(t, repo, "test.log", "ignored")
+		gittest.Write(t, repo.Dir, "a.txt", "two\n")
+		gittest.Write(t, repo.Dir, "new.txt", "new")
+		gittest.Write(t, repo.Dir, "test.log", "ignored")
 		if err := tt.clean(repo); err != nil {
 			t.Fatal(err)
 		}
@@ -167,12 +142,12 @@ func TestContents(t *testing.T) {
 		"lock.json":      "{\n}\n", "old.txt": "\xff\xfeh\x00\n\x00", "gone.txt": "x\n", "same.txt": "x\n",
 	}))
 	const strange = "a \"b\"\nc.txt"
-	put(t, repo, "lock.json", "{\r\n\"a\": 1\r\n}\r\n")
-	put(t, repo, "old.txt", "\xff\xfeh\x00i\x00\r\x00\n\x00")
-	put(t, repo, "empty", "")
-	put(t, repo, "zeros.bin", "\x00\r\n")
-	put(t, repo, "copy.bin", "\x00\r\n")
-	put(t, repo, strange, "no end")
+	gittest.Write(t, repo.Dir, "lock.json", "{\r\n\"a\": 1\r\n}\r\n")
+	gittest.Write(t, repo.Dir, "old.txt", "\xff\xfeh\x00i\x00\r\x00\n\x00")
+	gittest.Write(t, repo.Dir, "empty", "")
+	gittest.Write(t, repo.Dir, "zeros.bin", "\x00\r\n")
+	gittest.Write(t, repo.Dir, "copy.bin", "\x00\r\n")
+	gittest.Write(t, repo.Dir, strange, "no end")
 	if err := os.Remove(filepath.Join(repo.Dir, "gone.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +175,8 @@ func TestContents(t *testing.T) {
 func TestContentsLooksAtTheSizesFirst(t *testing.T) {
 	t.Parallel()
 	repo := clone(t, origin(t, map[string]string{"a.txt": "one\n"}))
-	put(t, repo, "a.txt", strings.Repeat("a", 2<<20))
-	put(t, repo, "b.txt", "b")
+	gittest.Write(t, repo.Dir, "a.txt", strings.Repeat("a", 2<<20))
+	gittest.Write(t, repo.Dir, "b.txt", "b")
 	var commands []string
 	repo.runner = recorded{commands: &commands}
 	if _, _, err := repo.Contents(t.Context(), 2<<20); err == nil || err.Error() != "the change is larger than 2 MB" {
@@ -226,7 +201,7 @@ func TestListsHoldEveryFile(t *testing.T) {
 	var want []string
 	for i := range 2000 { // more names than an error message has room for
 		name := fmt.Sprintf("%s/file_%04d.go", folder, i)
-		put(t, repo, name, "package pkg\n")
+		gittest.Write(t, repo.Dir, name, "package pkg\n")
 		want = append(want, name)
 	}
 	if got, err := repo.Changed(ctx); err != nil || !slices.Equal(got, want) {
@@ -241,7 +216,7 @@ func TestAWarningIsNotAFile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := clone(t, origin(t, map[string]string{".gitattributes": "* text=auto\n", "a.txt": "one\n"}))
-	put(t, repo, "a.txt", "two\r\n") // git warns that it will change the line ends
+	gittest.Write(t, repo.Dir, "a.txt", "two\r\n") // git warns that it will change the line ends
 	if got, err := repo.Changed(ctx); err != nil || !slices.Equal(got, []string{"a.txt"}) {
 		t.Errorf("changed = %q, %v", got, err)
 	}
@@ -267,13 +242,8 @@ func TestApplyRefusesToLeaveTheCheckout(t *testing.T) {
 func TestBranches(t *testing.T) {
 	t.Parallel()
 	source := origin(t, map[string]string{"a.txt": "one\n"})
-	for _, args := range [][]string{{"branch", "mendwire/npm/ui"}, {"tag", "v1"}} {
-		command := exec.Command("git", args...)
-		command.Dir = source
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-	}
+	gittest.Git(t, source, "branch", "mendwire/npm/ui")
+	gittest.Git(t, source, "tag", "v1")
 	got, err := Branches(context.Background(), execx.System{}, source, "")
 	if want := []string{"mendwire/npm/ui", "trunk"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("Branches = %q, %v, want %q", got, err, want)
@@ -341,22 +311,9 @@ func TestSavePatch(t *testing.T) {
 	ctx := context.Background()
 	source := origin(t, map[string]string{"a.txt": "one\n"})
 	repo := clone(t, source)
-	git := func(args ...string) string {
-		t.Helper()
-		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
-		command.Dir = source
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-		return strings.TrimSpace(string(output))
-	}
-	git("switch", "--quiet", "--create", "mendwire/npm/ui")
-	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("two\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git("commit", "--quiet", "-am", "update")
-	tip := git("rev-parse", "HEAD")
+	gittest.Git(t, source, "switch", "--quiet", "--create", "mendwire/npm/ui")
+	gittest.Write(t, source, "a.txt", "two\n")
+	tip := gittest.Commit(t, source)
 
 	path := filepath.Join(t.TempDir(), "p.patch")
 	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", tip, "", path); err != nil {

@@ -41,7 +41,7 @@ linters:
   exclusions:
     generated: strict
     rules:
-      - path: _test\.go|githubtest/
+      - path: _test\.go|(githubtest|gittest)/
         linters: [noctx, gosec]
 
 formatters:

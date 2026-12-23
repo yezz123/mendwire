@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"maps"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/goccy/go-yaml"
+
+	"github.com/yezz123/mendwire/internal/gittest"
 )
 
 // actionRun is what one use of action.yml left behind.
@@ -268,19 +269,12 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 	origin := t.TempDir()
 	git := func(dir string, args ...string) string {
 		t.Helper()
-		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
-		command.Dir = dir
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-		return strings.TrimSpace(string(output))
+		return gittest.Git(t, dir, append([]string{"-c", "protocol.file.allow=always"}, args...)...) // for the submodule
 	}
 	commit := func(files map[string]string) {
 		t.Helper()
 		writeFiles(t, origin, files)
-		git(origin, "add", "--all")
-		git(origin, "commit", "--quiet", "--message", "change")
+		gittest.Commit(t, origin)
 	}
 	git(origin, "init", "--quiet", "--initial-branch", "main")
 	commit(map[string]string{"old/package-lock.json": lockfile("1.0.0")})
@@ -345,9 +339,8 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 	if got := useActionFor(t, pull, map[string]string{"rootfs": merged, "only-new": "true"}); !strings.Contains(got.log, "does not work with rootfs") {
 		t.Error(got.log)
 	}
-	left, err := exec.Command("git", "-C", merged, "worktree", "list").Output()
-	if err != nil || strings.Count(string(left), "\n") != 1 {
-		t.Errorf("the older version was not deleted: %v\n%s", err, left)
+	if left := git(merged, "worktree", "list"); strings.Contains(left, "\n") {
+		t.Errorf("the older version was not deleted:\n%s", left)
 	}
 }
 

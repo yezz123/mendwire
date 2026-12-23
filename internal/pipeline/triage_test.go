@@ -15,6 +15,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
@@ -95,8 +96,8 @@ func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*con
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)
-			put(t, dir, "package-lock.json", lockBoth("1.0.0"))
-			commit(t, dir)
+			gittest.Write(t, dir, "package-lock.json", lockBoth("1.0.0"))
+			gittest.Commit(t, dir)
 			return dir
 		}
 		adjust(p)
@@ -157,8 +158,8 @@ func TestTriageInReportMode(t *testing.T) {
 func TestAPersonAsks(t *testing.T) {
 	t.Parallel()
 	origin, asker := project(t), &reader{}
-	put(t, origin, "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0","dev":true},"node_modules/zip":{"version":"1.0.0"}}}`)
-	commit(t, origin)
+	gittest.Write(t, origin, "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0","dev":true},"node_modules/zip":{"version":"1.0.0"}}}`)
+	gittest.Commit(t, origin)
 	pipeline := &Pipeline{
 		Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Tools: &tools{}, Log: slog.New(slog.DiscardHandler),
 		Triager:  &triage.Triager{Asker: asker, Budget: triage.NewBudget(5), Now: time.Now},

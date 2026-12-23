@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -43,7 +44,7 @@ func TestMemory(t *testing.T) {
 func TestMemoryDoesNotFollowALink(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	put(t, dir, "other", "mine")
+	gittest.Write(t, dir, "other", "mine")
 	path := filepath.Join(dir, "memory.json")
 	if err := os.Symlink("other", path); err != nil {
 		t.Skip(err)
@@ -101,15 +102,18 @@ func TestTheAgentStartsOnlySoOften(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake := claudeWrites(t, "code.txt", "broken\n# CVE-1 CVE-2\n")
-			fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }
+			fake.npm = func(dir string) (string, error) {
+				gittest.Write(t, dir, "package-lock.json", lockBoth("2.0.0"))
+				return "", nil
+			}
 			got, _ := runWith(t, fake, func(cfg *config.Config) {
 				cfg.FailOn, cfg.Triage.Mode = "medium", config.TriageLead
 				cfg.Repositories[0].Test = []string{`! grep -q '"2' package-lock.json && ! grep -q broken code.txt`}
 				cfg.Agent.Attempts, cfg.Limits.AgentRuns = 2, 3
 			}, func(p *Pipeline) {
 				origin := p.CloneURL("acme/web")
-				put(t, origin, "package-lock.json", lockBoth("1.0.0"))
-				commit(t, origin)
+				gittest.Write(t, origin, "package-lock.json", lockBoth("1.0.0"))
+				gittest.Commit(t, origin)
 				p.Engine = &scan.Engine{Sources: []source.Source{feed}}
 				p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
 			})

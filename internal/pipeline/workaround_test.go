@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
@@ -55,7 +56,7 @@ func runWorkaround(t *testing.T, fake *tools, feed source.Source, memory *Memory
 func claudeWrites(t *testing.T, name, text string) *tools {
 	t.Helper()
 	return &tools{claude: func(dir string) (string, error) {
-		put(t, dir, name, text)
+		gittest.Write(t, dir, name, text)
 		return `{"subtype":"success","result":"Added a check.","total_cost_usd":0.25}`, nil
 	}}
 }
@@ -178,7 +179,7 @@ func TestWorkaroundsFollowTheRules(t *testing.T) {
 func TestAWorkaroundThatCannotBeSaved(t *testing.T) {
 	t.Parallel()
 	repository := &tools{claude: func(dir string) (string, error) {
-		command(t, dir, "init", "--quiet", "fixture")
+		gittest.Git(t, dir, "init", "--quiet", "fixture")
 		return `{"subtype":"success","result":"Added a check.","total_cost_usd":0.25}`, nil
 	}}
 	full := claudeWrites(t, "code.txt", goodWorkaround)

@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/gittest"
 )
 
 // foreign runs git as if the checkout belonged to somebody else, and without the
@@ -51,21 +51,10 @@ func TestBefore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	source := origin(t, map[string]string{"web/a.txt": "one\n"})
-	git := func(args ...string) {
-		t.Helper()
-		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
-		command.Dir = source
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-	}
+	git := func(args ...string) { gittest.Git(t, source, args...) }
 	write := func(name, text string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(source, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		git("add", "--all")
-		git("commit", "--quiet", "--message", "change")
+		gittest.Write(t, source, name, text)
+		gittest.Commit(t, source)
 	}
 	git("switch", "--quiet", "--create", "change")
 	write("web/a.txt", "two\n")

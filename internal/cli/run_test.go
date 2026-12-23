@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 )
 
 // fakeNPM runs git for real and lets npm always install left-pad 1.0.1.
@@ -43,17 +43,7 @@ func repository(t *testing.T, files map[string]string) string {
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme", "web.git")
 	writeFiles(t, dir, files)
-	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "main"},
-		{"add", "--all"},
-		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
-	} {
-		command := exec.Command("git", args...)
-		command.Dir = dir
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, output)
-		}
-	}
+	gittest.Init(t, dir)
 	return base
 }
 

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -38,11 +38,8 @@ type scenario struct {
 
 func newScenario(t *testing.T) *scenario {
 	t.Helper()
-	s := &scenario{t: t, server: githubtest.New(t), origin: t.TempDir(), dir: t.TempDir()}
-	s.write(s.origin, "package.json", `{"next":"1"}`+"\n")
-	s.write(s.origin, "old.txt", "x\n")
-	s.git("init", "--quiet", "--initial-branch", "main")
-	s.commit("first")
+	files := map[string]string{"package.json": `{"next":"1"}` + "\n", "old.txt": "x\n"}
+	s := &scenario{t: t, server: githubtest.New(t), origin: gittest.Repository(t, files), dir: t.TempDir()}
 	cfg := config.Default()
 	cfg.Mode = config.ModePullRequest
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
@@ -51,33 +48,6 @@ func newScenario(t *testing.T) *scenario {
 		CloneURL: func(string) string { return s.origin }, Log: slog.New(slog.DiscardHandler),
 	}
 	return s
-}
-
-func (s *scenario) write(dir, name, text string) {
-	s.t.Helper()
-	full := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		s.t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-func (s *scenario) git(args ...string) {
-	s.t.Helper()
-	command := exec.Command("git", args...)
-	command.Dir = s.origin
-	if output, err := command.CombinedOutput(); err != nil {
-		s.t.Fatalf("git %v: %v\n%s", args, err, output)
-	}
-}
-
-// commit adds what the project's folder holds now.
-func (s *scenario) commit(message string) {
-	s.t.Helper()
-	s.git("add", "--all")
-	s.git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message)
 }
 
 // change records an edit of the project as the bundle's patch.
@@ -94,7 +64,7 @@ func (s *scenario) change(edit func(dir string)) {
 }
 
 func (s *scenario) update(version string) bundle.Fix {
-	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"`+version+`"}`+"\n") })
+	s.change(func(dir string) { gittest.Write(s.t, dir, "package.json", `{"next":"`+version+`"}`+"\n") })
 	component := model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "@acme/next", Version: "1.0.0", Path: "package.json"}
 	finding := model.Finding{Component: component, FixedVersion: version, Advisory: model.Advisory{
 		ID: "CVE-2026-1", Summary: "Bad @octocat <b>", URL: "https://osv.dev/1", Severity: model.SeverityHigh, Briefing: "https://zw.test/1",
@@ -277,20 +247,20 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 		edit   func(s *scenario, dir string)
 		reason string
 	}{
-		{"workflow", func(s *scenario, dir string) { s.write(dir, ".github/workflows/x.yml", "on: push\n") }, "protected files"},
+		{"workflow", func(s *scenario, dir string) { gittest.Write(s.t, dir, ".github/workflows/x.yml", "on: push\n") }, "protected files"},
 		{"link", func(s *scenario, dir string) {
 			if err := os.Symlink("/etc/passwd", filepath.Join(dir, "x")); err != nil {
 				s.t.Skip(err)
 			}
 		}, "file types"},
 		{"executable", func(s *scenario, dir string) {
-			s.write(dir, "x.sh", "rm")
+			gittest.Write(s.t, dir, "x.sh", "rm")
 			if err := os.Chmod(filepath.Join(dir, "x.sh"), 0o755); err != nil {
 				s.t.Fatal(err)
 			}
 		}, "permissions"},
 		{"large", func(s *scenario, dir string) {
-			s.write(dir, "zeros", "")
+			gittest.Write(s.t, dir, "zeros", "")
 			if err := os.Truncate(filepath.Join(dir, "zeros"), maxCommitSize+1); err != nil {
 				s.t.Fatal(err)
 			}
@@ -322,10 +292,10 @@ func TestANameThatIsNotUTF8IsRefused(t *testing.T) {
 func TestLineEndsStayAsGitStoresThem(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
-	s.write(s.origin, ".gitattributes", "* text=auto eol=crlf\n")
-	s.commit("attributes")
+	gittest.Write(t, s.origin, ".gitattributes", "* text=auto eol=crlf\n")
+	gittest.Commit(t, s.origin)
 	item := s.update("2.0.0")
-	s.change(func(dir string) { s.write(dir, "package.json", `{"next":"2.0.0"}`+"\r\n") })
+	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0"}`+"\r\n") })
 	s.want(s.publish(item), StatusCreated, "")
 	if text := s.server.Commits[s.server.Pulls[0].Head.SHA].Files["package.json"]; string(text) != `{"next":"2.0.0"}`+"\n" {
 		t.Errorf("package.json = %q", text)
@@ -348,8 +318,8 @@ func TestDeletedFilesAndMovedBase(t *testing.T) {
 
 	moved := newScenario(t)
 	item = moved.update("2.0.0")
-	moved.write(moved.origin, "package.json", "something else\n")
-	moved.commit("second")
+	gittest.Write(t, moved.origin, "package.json", "something else\n")
+	gittest.Commit(t, moved.origin)
 	moved.want(moved.publish(item), StatusFailed, "changed since the run")
 }
 

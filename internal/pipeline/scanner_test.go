@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/scanner"
 )
 
@@ -56,9 +57,9 @@ func TestTheAgentCannotSeeFilesWithSecrets(t *testing.T) {
 				clone := p.CloneURL
 				p.CloneURL = func(name string) string {
 					dir := clone(name)
-					put(t, dir, "tests/key.txt", "a real key\n")
-					put(t, dir, "docs/example.md", "an example\n")
-					commit(t, dir)
+					gittest.Write(t, dir, "tests/key.txt", "a real key\n")
+					gittest.Write(t, dir, "docs/example.md", "an example\n")
+					gittest.Commit(t, dir)
 					return dir
 				}
 			})

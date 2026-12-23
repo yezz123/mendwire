@@ -67,7 +67,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `version` | compares versions and reads version ranges |
 | | `glob`, `marker`, `redact`, `httpx`, `execx` | match paths, keep records in issues, hide credentials, send requests, run programs |
 
-`githubtest` is a GitHub for tests.
+`githubtest` is a GitHub for tests, and `gittest` makes repositories for them.
 
 ### Where to start
 
