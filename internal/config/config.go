@@ -168,7 +168,8 @@ type Repository struct {
 
 // Limits caps what one run may do.
 type Limits struct {
-	// PullRequests is the most fixes prepared per repository in one run.
+	// PullRequests is how many updates one run proposes in a repository. The most
+	// urgent come first, and open pull requests count. Older ones stay open.
 	PullRequests int `yaml:"pull_requests"`
 	// AgentRuns is the most times the agent starts per repository in one run.
 	AgentRuns int `yaml:"agent_runs"`
