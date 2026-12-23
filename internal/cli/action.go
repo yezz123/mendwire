@@ -35,7 +35,7 @@ type actionInputs struct {
 	SARIFFile     string `json:"sarif-file"`
 	JSONFile      string `json:"json-file"`
 	MarkdownFile  string `json:"markdown-file"`
-	GitHubToken   string `json:"github-token"` // arrives as GITHUB_TOKEN too, where readToken finds it
+	GitHubToken   string `json:"github-token"` // arrives as GITHUB_TOKEN too, where githubToken finds it
 }
 
 // actionCommand is all that action.yml runs. It is not a script in that file, so

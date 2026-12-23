@@ -364,7 +364,7 @@ func TestActionFileMatchesTheCode(t *testing.T) {
 	// What the command reads, apart from the variables that GitHub sets.
 	last := file.Runs.Steps[len(file.Runs.Steps)-1]
 	if want := map[string]string{
-		"INPUTS": "${{ toJSON(inputs) }}", "GITHUB_TOKEN": "${{ inputs.github-token }}", "MERGE_QUEUE_BASE": "${{ github.event.merge_group.base_sha }}",
+		"INPUTS": "${{ toJSON(inputs) }}", "GITHUB_TOKEN": "${{ inputs.github-token }}", "GH_TOKEN": "", "MERGE_QUEUE_BASE": "${{ github.event.merge_group.base_sha }}",
 	}; last.ID != "check" || !maps.Equal(last.Env, want) {
 		t.Errorf("the step %q gets %q, want %q", last.ID, last.Env, want)
 	}

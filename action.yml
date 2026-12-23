@@ -128,4 +128,5 @@ runs:
         INPUTS: ${{ toJSON(inputs) }}
         MERGE_QUEUE_BASE: ${{ github.event.merge_group.base_sha }} # only set in a merge queue
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        GH_TOKEN: "" # the job can have one for another server
       run: '"$RUNNER_TEMP/mendwire-check/mendwire" action'
