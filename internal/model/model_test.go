@@ -65,17 +65,6 @@ func TestSeverityRoundTrip(t *testing.T) {
 	}
 }
 
-func TestAdvisoryCVEPrefersCVE(t *testing.T) {
-	t.Parallel()
-	advisory := Advisory{ID: "GHSA-aaaa-bbbb-cccc", Aliases: []string{"PYSEC-2026-1", "CVE-2026-1000"}}
-	if got := advisory.CVE(); got != "CVE-2026-1000" {
-		t.Errorf("CVE() = %q", got)
-	}
-	if got := (Advisory{ID: "GHSA-aaaa-bbbb-cccc"}).CVE(); got != "GHSA-aaaa-bbbb-cccc" {
-		t.Errorf("CVE() without a CVE = %q", got)
-	}
-}
-
 func TestPackageName(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ ecosystem, name, want string }{

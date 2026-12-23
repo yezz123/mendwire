@@ -155,16 +155,6 @@ func (a Advisory) IDs() []string {
 	return slices.Compact(ids)
 }
 
-// CVE returns the advisory's first CVE ID, or its own ID when it has none.
-func (a Advisory) CVE() string {
-	for _, id := range append([]string{a.ID}, a.Aliases...) {
-		if strings.HasPrefix(id, "CVE-") {
-			return id
-		}
-	}
-	return a.ID
-}
-
 // Finding is a component affected by an advisory.
 type Finding struct {
 	Component Component `json:"component"`
