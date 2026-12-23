@@ -64,6 +64,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"bad threshold":      {"version: 1\nfail_on: urgent\n", "fail_on must be"},
 		"bad repository":     {"version: 1\nrepositories: [{name: shop}]\n", "owner/name"},
 		"path in repository": {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
+		"no short code":      {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
 		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
@@ -95,6 +96,7 @@ func TestParseAccepts(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
 		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
+		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

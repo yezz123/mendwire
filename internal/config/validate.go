@@ -10,9 +10,13 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
+// account is the name of a GitHub user or organization. That of a user whom a
+// company manages ends in an underscore and a short code.
+const account = `[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?`
+
 var (
-	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
-	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+	repositoryPattern = regexp.MustCompile(`^` + account + `/[A-Za-z0-9._-]+$`)
+	userPattern       = regexp.MustCompile(`^` + account + `$`)
 )
 
 // ValidRepository reports whether the text has the form owner/name.
