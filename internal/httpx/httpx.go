@@ -125,6 +125,10 @@ func (c *Client) do(ctx context.Context, request Request, payload []byte) (http.
 	if request.Method == "" {
 		request.Method = http.MethodGet
 	}
+	address, err := url.Parse(request.URL)
+	if err != nil || address.Host == "" || address.Scheme != "http" && address.Scheme != "https" {
+		return nil, nil, errors.New("the address is not a valid HTTP URL") // quoting it could show a password
+	}
 	for attempt := 1; ; attempt++ {
 		header, body, err := c.send(ctx, request, payload)
 		if err == nil {

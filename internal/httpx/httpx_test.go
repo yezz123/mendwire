@@ -113,6 +113,20 @@ func TestErrorsHideCredentials(t *testing.T) {
 	if _, err = newTestClient().JSON(t.Context(), Request{URL: address}, nil); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("connection error = %v", err)
 	}
+	for _, broken := range []string{
+		"https://user:hunter2@exa mple.com/v1", "https://example.com/%zz?token=hunter2",
+		"https://user:hunter2/x@example.com/v1", // a password with a slash looks like a port
+		"user:hunter2@example.com/v1", "https:user:hunter2@example.com/v1", "https:///user:hunter2@example.com/v1",
+	} {
+		client := newTestClient()
+		client.wait = func(context.Context, time.Duration) error {
+			t.Errorf("%s: sent again, although it can never work", broken)
+			return nil
+		}
+		if _, err := client.JSON(t.Context(), Request{URL: broken}, nil); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("broken address: %v", err)
+		}
+	}
 }
 
 func TestErrorsQuoteTheServer(t *testing.T) {
