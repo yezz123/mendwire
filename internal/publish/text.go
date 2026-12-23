@@ -77,7 +77,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 	writeResolved(&out, unique(item.Outcome.Resolved))
 	writeAnswers(&out, item.Outcome.Resolved, answers)
 
-	if agent := item.Agent; agent != nil && agent.Error == "" {
+	if agent := item.Agent; agent != nil && agent.Changed {
 		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so %s edited the project. Review these changes with care.\n\n> %s\n",
 			author(agent), report.Escape(agent.Summary))
 	}
@@ -156,7 +156,7 @@ func failingText(item bundle.Fix, repairs int, draft bool) string {
 	fmt.Fprintf(&out, "This project's own checks fail on this pull request, and Mendwire's tests did not show it:\n\n%s\n", checkList(item.Checks.Failed))
 	switch {
 	case item.Plan.Workaround:
-	case item.Agent != nil:
+	case item.Agent != nil && item.Agent.Attempts > 0:
 		out.WriteString("An agent tried to repair it and found no change that helps. ")
 	case repairs > 0:
 		fmt.Fprintf(&out, "An agent has changed this pull request %s, and it still fails. ", report.Count(repairs, "time"))

@@ -253,20 +253,9 @@ func leaveAlone(item bundle.Fix, status proposal.Status) string {
 	case status == proposal.Merged:
 		return "the workaround is in the project already"
 	case item.Patch == "" && (item.Skipped == "" || status != proposal.Open):
-		return nothingToPropose(item)
+		return item.Reason()
 	}
 	return ""
-}
-
-func nothingToPropose(item bundle.Fix) string {
-	if item.Skipped != "" {
-		return item.Skipped
-	}
-	reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
-	if reason == "" {
-		reason = "the update did not resolve the vulnerabilities"
-	}
-	return reason
 }
 
 // prepare applies the patch to the current state of the base branch and

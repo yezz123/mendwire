@@ -50,6 +50,12 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 			"Tests pass with this update. They failed without it.\n",
 		}, nil},
 		{"no tests", func(item *bundle.Fix) { item.Tests = bundle.Tests{} }, []string{"**No tests were run.**"}, nil},
+		{"a second attempt that failed", func(item *bundle.Fix) {
+			item.Agent = &bundle.Agent{Attempts: 2, Changed: true, Summary: "Moved to the new mode.", Error: "out of budget"}
+		}, []string{"### Changes made by the agent\n", "> Moved to the new mode.\n"}, []string{"out of budget"}},
+		{"an agent that changed nothing", func(item *bundle.Fix) {
+			item.Agent = &bundle.Agent{Attempts: 1, Summary: "I found nothing."}
+		}, nil, []string{"agent", "I found nothing."}},
 		{"a long output", func(item *bundle.Fix) {
 			item.Tests.After, item.Tests.Output = bundle.TestsFailed, "the start\n"+strings.Repeat("x", maxOutput)+"\nthe end\n"
 		}, []string{"**Tests fail with this update** and pass without it.\n", "x\nthe end\n```\n"}, []string{"the start", "draft"}},

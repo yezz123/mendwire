@@ -88,6 +88,21 @@ func TestACommentThatFailsIsWrittenLater(t *testing.T) {
 	}
 }
 
+func TestOnlyAnAgentThatRanTriedARepair(t *testing.T) {
+	t.Parallel()
+	for attempts, want := range []bool{false, true} {
+		s := newScenario(t)
+		item := s.update("2.0.0")
+		s.publish(item)
+		news := s.news(item, ci.Check{Name: "test"})
+		news.Agent = &bundle.Agent{Attempts: attempts, Error: "the model cannot be used now"}
+		s.publish(news)
+		if comments := s.server.PullComments[1]; len(comments) != 1 || strings.Contains(comments[0], "An agent tried to repair it") != want {
+			t.Errorf("after %d attempts: comments = %q", attempts, comments)
+		}
+	}
+}
+
 func TestOldNewsAboutChecksIsDropped(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
