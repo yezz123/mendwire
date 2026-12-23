@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists what to do before this repository becomes public, and changes nothing.
 # Making it public also shows the whole history, every issue and pull request,
-# and the logs of all workflow runs.
+# the logs of all workflow runs, and the caches.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,9 +40,17 @@ fi
 issues=$(gh api --paginate "repos/$repository/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null) | select(any(.labels[].name; startswith("mendwire"))) | .number' | wc -l | tr -d ' ')
 if [ "$issues" = 0 ]; then ok "there are no tracking issues"; else todo "move or delete $issues tracking issues"; fi
 for workflow in mendwire.yml triage.yml; do
-  runs=$(gh api "repos/$repository/actions/workflows/$workflow/runs?per_page=1" --jq .total_count 2>/dev/null) || runs=0 # there is no such workflow
+  if ! runs=$(gh api "repos/$repository/actions/workflows/$workflow/runs?per_page=1" --jq .total_count 2>&1); then
+    if [[ $runs != *"HTTP 404"* ]]; then
+      todo "look for runs of $workflow by hand, because GitHub did not answer: $runs"
+      continue
+    fi
+    runs=0 # there is no such workflow
+  fi
   if [ "$runs" = 0 ]; then ok "there are no logs of $workflow"; else todo "delete $runs runs of $workflow with their logs and results"; fi
 done
+caches=$(gh api "repos/$repository/actions/caches?key=mendwire-memory-&per_page=1" --jq .total_count)
+if [ "$caches" = 0 ]; then ok "there is no memory of the agent"; else todo "delete $caches caches mendwire-memory-*, which hold the agent's answers"; fi
 if [ -n "$(git log -1 --format=%h -- docs/triage)" ]; then echo "NOTE  the history still shows docs/triage, the plan of the team"; fi
 
 echo
