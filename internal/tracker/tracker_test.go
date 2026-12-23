@@ -88,8 +88,13 @@ func TestIssueLifecycle(t *testing.T) {
 	if got := sync(t, tracker, partly); got.Closed != 0 || issue.State != "open" || !strings.Contains(issue.Body, "resolved on 2026-12-02") {
 		t.Errorf("partly fixed: %+v\n%s", got, issue.Body)
 	}
-	if got := sync(t, tracker, results(map[string][]model.Finding{"acme/web": nil, "acme/api": nil})); got.Closed != 1 || issue.State != "closed" {
+	fixed := results(map[string][]model.Finding{"acme/web": nil, "acme/api": nil})
+	if got := sync(t, tracker, fixed); got.Closed != 1 || issue.State != "closed" {
 		t.Errorf("all fixed: %+v", got)
+	}
+	issue.State = "open" // by a person, although nothing is affected
+	if got := sync(t, tracker, fixed); got.Closed != 1 || issue.State != "closed" {
+		t.Errorf("opened for no reason: %+v", got)
 	}
 
 	at.now = time.Now().UTC().Add(time.Hour) // after the fake server closed the issue
