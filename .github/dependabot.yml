@@ -10,7 +10,9 @@ updates:
       # Has no version tags, which Dependabot cannot handle. `make update` does.
       - dependency-name: golang.org/x/crypto/x509roots/fallback
   - package-ecosystem: github-actions
-    directory: /
+    # In the first folder this reads action.yml and .github/workflows, in the
+    # others only the files that stand right in them.
+    directories: [/, /setup, /examples/central/.github/workflows]
     schedule: { interval: weekly }
     groups:
       actions: { patterns: ["*"] }
