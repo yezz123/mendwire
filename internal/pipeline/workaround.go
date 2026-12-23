@@ -169,14 +169,6 @@ func onlyCode(plan fix.Plan, files []string) error {
 	return nil
 }
 
-// discard deletes a patch that was refused, so nobody applies it by mistake.
-func (w *worker) discard(result bundle.Fix) error {
-	if result.Patch == "" {
-		return nil
-	}
-	return os.Remove(w.patchFile(result.Plan))
-}
-
 // explained checks that a comment in the change names the vulnerability.
 func (w *worker) explained(result bundle.Fix) error {
 	patch, err := os.ReadFile(w.patchFile(result.Plan))

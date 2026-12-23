@@ -1,0 +1,183 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/scan"
+)
+
+// worker prepares updates in one checkout, one after the other.
+type worker struct {
+	pipeline   *Pipeline
+	repository config.Repository
+	repo       *gitx.Repo
+	fixer      *fix.Fixer
+	before     scan.Result
+	bundleDir  string
+	closed     []string // files that the agent must not see
+	agentWaits bool     // because nobody knows which files these are
+
+	baseline  *testRun
+	agentRuns int
+}
+
+// decision says why an update needs no new pull request.
+type decision struct {
+	reason   string // empty when there is work to do
+	occupied bool   // it takes one of the places for open pull requests
+	// open is the pull request, when only Mendwire has worked on it.
+	open *proposal.Proposal
+}
+
+// decided looks at what already happened to an update.
+func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
+	client := w.pipeline.GitHub
+	if client == nil {
+		return decision{}
+	}
+	existing, err := proposal.Find(ctx, client, w.repository.Name, plan)
+	current := false
+	if err == nil {
+		current, err = existing.UpToDate(ctx, client, w.repository.Name, plan)
+	}
+	if err != nil {
+		// The publisher looks again with its own token, so this only costs time.
+		w.pipeline.Log.Warn("could not read pull requests; preparing the update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		return decision{}
+	}
+	switch {
+	case existing.Status == proposal.Edited:
+		return decision{reason: "someone else has worked on the pull request", occupied: true}
+	case existing.Status == proposal.Declined:
+		return decision{reason: "a pull request for this version was closed"}
+	case existing.Status == proposal.Merged:
+		return decision{reason: "the workaround is in the project already"}
+	case current:
+		return decision{reason: "a pull request is open", occupied: true, open: &existing}
+	}
+	return decision{}
+}
+
+// prepare makes one update, tests it, and calls the agent when that is not
+// enough.
+func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
+	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
+	baseline, err := w.testBaseline(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Tests.Before = baseline.status
+
+	if err := w.repo.Reset(ctx); err != nil {
+		return result, err
+	}
+	if result.Outcome, err = w.fixer.Apply(ctx, w.repo.Dir, plan, w.before); err != nil {
+		return result, err
+	}
+	if err := w.record(ctx, &result); err != nil {
+		return result, err
+	}
+
+	memoryKey := w.repository.Name + " " + proposal.ID(plan)
+	if w.pipeline.Memory.gaveUp(memoryKey) {
+		return result, nil
+	}
+	for w.needsAgent(result) {
+		again, err := w.askAgent(ctx, result)
+		if err != nil {
+			return result, err
+		}
+		result = again
+	}
+	if result.Agent != nil && (result.Agent.Error != "" || w.unsolved(result)) {
+		w.pipeline.Memory.giveUp(memoryKey)
+	}
+	return result, nil
+}
+
+// record saves the current change as a patch and then tests it. The order
+// matters: tests may write files that do not belong in the patch.
+func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
+	result.Patch = ""
+	result.Tests.After, result.Tests.Output = bundle.TestsSkipped, ""
+	if !slices.Contains([]fix.Status{fix.StatusFixed, fix.StatusPartial, fix.StatusWorkaround}, result.Outcome.Status) {
+		return nil
+	}
+	files, err := w.repo.Changed(ctx)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	result.Patch = bundle.PatchName(w.repository.Name, result.Plan)
+	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
+		return err
+	}
+	if err := bundle.CheckPatch(w.bundleDir, result.Patch); err != nil {
+		return err
+	}
+	run := w.test(ctx)
+	result.Tests.After = run.status
+	if run.status == bundle.TestsFailed {
+		result.Tests.Output = run.output
+	}
+	return ctx.Err()
+}
+
+// patchFile is where the change that a plan makes is saved.
+func (w *worker) patchFile(plan fix.Plan) string {
+	return filepath.Join(w.bundleDir, bundle.PatchName(w.repository.Name, plan))
+}
+
+// discard deletes a patch that was refused, so nobody applies it by mistake.
+func (w *worker) discard(result bundle.Fix) error {
+	if result.Patch == "" {
+		return nil
+	}
+	return os.Remove(w.patchFile(result.Plan))
+}
+
+type testRun struct {
+	status bundle.TestStatus
+	output string
+}
+
+func (w *worker) testBaseline(ctx context.Context) (testRun, error) {
+	if w.baseline == nil {
+		if err := w.repo.Reset(ctx); err != nil {
+			return testRun{}, err
+		}
+		run := w.test(ctx)
+		w.baseline = &run
+	}
+	return *w.baseline, ctx.Err()
+}
+
+// test runs the project's test commands, stopping at the first failure.
+func (w *worker) test(ctx context.Context) testRun {
+	if len(w.repository.Test) == 0 {
+		return testRun{status: bundle.TestsSkipped}
+	}
+	for _, line := range w.repository.Test {
+		output, err := w.pipeline.Tools.Run(ctx, execx.Command{
+			Dir: w.repo.Dir, Name: "sh", Args: []string{"-c", line}, Env: []string{"CI=true"}, Timeout: w.pipeline.Config.Limits.TestTimeout,
+		})
+		if err != nil {
+			const maxOutput = 8000
+			output = redact.Text(output) // before cutting, which could split a key
+			output = strings.ToValidUTF8(output[max(0, len(output)-maxOutput):], "")
+			return testRun{bundle.TestsFailed, fmt.Sprintf("$ %s\n%s\n%v", line, strings.TrimSpace(output), err)}
+		}
+	}
+	return testRun{status: bundle.TestsPassed}
+}
