@@ -7,11 +7,13 @@
 1. **Read.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. It marks packages that only development uses. If it cannot tell, the package counts as used by the project.
 2. **Match.** It asks each source about the exact versions, and merges entries for the same vulnerability. The highest severity and the highest fixed version count. Then it adds what CISA and EPSS know about attacks.
 3. **Triage,** if it is on. An agent finds out whether each vulnerability [affects the project](#triage).
-4. **Look at open pull requests.** One that is still good stays as it is. If a person pushed to it, Mendwire leaves it alone, and it does not propose a version again that a person closed.
-5. **Update.** The project's own package manager makes the update. A new scan has to confirm that the vulnerability is gone.
+4. **Look at open pull requests.** One that is still good stays as it is. If a person pushed to it, Mendwire leaves it alone, and it does not propose a version again that a person closed. Behind the limit of `pull_requests` it makes no new ones, but still looks after the open ones.
+5. **Update.** The project's own package manager makes the update. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
 6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already.
 7. **Ask the agent,** if it is on, and only when the update fails.
 8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until a new version passes them.
+
+The summary on the page of the run shows what went wrong, how each update ended, and which urgent vulnerabilities got no update.
 
 ## Triage
 
@@ -39,7 +41,7 @@ An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again ear
 
 ## When the project's CI fails
 
-Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail.
+Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a job needs an approval.
 
 ## Other tools
 
@@ -64,5 +66,6 @@ It becomes a draft pull request, and the issue stays open until the real update.
 - Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
 - Gitleaks looks at the current files, not at Git's history.
 - Only GitHub Actions is read, no other CI service.
+- An update that changes more than 32 MB is not proposed.
 - An update needs a person when it changes a [protected file](architecture.md#two-jobs), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.
 - A finding means that a vulnerable version is present. The agent can be wrong about whether it affects you, and does not see the code of the packages themselves.
