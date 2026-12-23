@@ -42,6 +42,7 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"workaround for nothing", fixes(Fix{Plan: fix.Plan{Workaround: true}}), "names no vulnerability"},
 		{"two repositories", []Repository{{Name: "acme/web"}, {Name: "acme/api"}}, ""},
 		{"repository twice", []Repository{{Name: "acme/web"}, {Name: "acme/api"}, {Name: "acme/web"}}, `"acme/web" is in the bundle twice`},
+		{"the same for GitHub", []Repository{{Name: "acme/web"}, {Name: "Acme/Web"}}, `"Acme/Web" is in the bundle twice`},
 		{"both tools", checked(scanner.Gitleaks, scanner.Zizmor), ""},
 		{"tool twice", checked(scanner.Gitleaks, scanner.Zizmor, scanner.Gitleaks), `unexpected tool "gitleaks"`},
 		{"tool that does not exist", checked("invented"), `unexpected tool "invented"`},

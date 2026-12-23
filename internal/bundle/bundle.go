@@ -206,10 +206,11 @@ func Read(dir string) (Bundle, error) {
 	var problems []error
 	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {
-		if seen[repository.Name] { // the limits count for each entry
+		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web
+		if seen[name] {                          // the limits count for each entry
 			problems = append(problems, fmt.Errorf("%q is in the bundle twice", repository.Name))
 		}
-		seen[repository.Name] = true
+		seen[name] = true
 		problems = append(problems, repository.check(dir))
 	}
 	return bundle, errors.Join(problems...)
