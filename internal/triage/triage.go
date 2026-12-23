@@ -194,7 +194,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	defer project.Close()
+	defer func() { _ = project.Close() }() // it was only read
 	topics := topicsOf(request)
 	if t.Details != nil {
 		var group errgroup.Group

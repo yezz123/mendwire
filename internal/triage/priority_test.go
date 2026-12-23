@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -64,16 +65,16 @@ func TestDecide(t *testing.T) {
 
 func TestSortPutsAttackedFirst(t *testing.T) {
 	t.Parallel()
-	make := func(id string, severity model.Severity, epss float64) model.Finding {
+	entry := func(id string, severity model.Severity, epss float64) model.Finding {
 		return model.Finding{Component: model.Component{Name: "p"}, Advisory: model.Advisory{ID: id, Severity: severity, EPSS: &model.EPSS{Score: epss}}}
 	}
-	attacked := make("attacked", model.SeverityMedium, 0.1)
+	attacked := entry("attacked", model.SeverityMedium, 0.1)
 	attacked.Advisory.Exploited = &model.Exploited{}
-	tool := make("tool", model.SeverityCritical, 0.9)
+	tool := entry("tool", model.SeverityCritical, 0.9)
 	tool.Component.Scope = model.ScopeDevelopment
 	findings := []model.Finding{
-		tool, make("medium", model.SeverityMedium, 0.9), make("quiet", model.SeverityHigh, 0.1), make("likely", model.SeverityHigh, 0.7),
-		make("denied", model.SeverityCritical, 0.9), make("critical", model.SeverityCritical, 0.9), attacked,
+		tool, entry("medium", model.SeverityMedium, 0.9), entry("quiet", model.SeverityHigh, 0.1), entry("likely", model.SeverityHigh, 0.7),
+		entry("denied", model.SeverityCritical, 0.9), entry("critical", model.SeverityCritical, 0.9), attacked,
 	}
 	Sort(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
 	want := []string{"attacked", "critical", "likely", "quiet", "medium", "denied", "tool"}
@@ -86,23 +87,25 @@ func TestSortPutsAttackedFirst(t *testing.T) {
 
 func TestUrgentNeverDropsAndOnlyRaises(t *testing.T) {
 	t.Parallel()
-	make := func(id string, severity model.Severity, fixed string) model.Finding {
+	entry := func(id string, severity model.Severity, fixed string) model.Finding {
 		return model.Finding{Component: model.Component{Name: "p"}, Advisory: model.Advisory{ID: id, Severity: severity}, FixedVersion: fixed}
 	}
 	result := scan.Result{Findings: []model.Finding{
-		make("denied", model.SeverityCritical, "2"), make("raised", model.SeverityMedium, "2"), make("quiet", model.SeverityMedium, "2"),
-		make("high", model.SeverityHigh, "2"), make("raised without a fix", model.SeverityMedium, ""),
+		entry("denied", model.SeverityCritical, "2"), entry("raised", model.SeverityMedium, "2"), entry("quiet", model.SeverityMedium, "2"),
+		entry("high", model.SeverityHigh, "2"), entry("raised without a fix", model.SeverityMedium, ""),
 	}}
 	answers := []Answer{
-		{Vulnerability: "denied", Package: "p", Verdict: NotAffected}, {Vulnerability: "raised", Package: "p", Verdict: Affected, Reach: ReachEasy},
-		{Vulnerability: "raised without a fix", Package: "p", Verdict: Affected, Reach: ReachEasy}, {Vulnerability: "quiet", Package: "p", Verdict: NotSure},
+		{Vulnerability: "denied", Package: "p", Verdict: NotAffected},
+		{Vulnerability: "raised", Package: "p", Verdict: Affected, Reach: ReachEasy},
+		{Vulnerability: "raised without a fix", Package: "p", Verdict: Affected, Reach: ReachEasy},
+		{Vulnerability: "quiet", Package: "p", Verdict: NotSure},
 	}
 	names := func(findings []model.Finding) string {
-		text := ""
+		var text strings.Builder
 		for _, finding := range findings {
-			text += finding.Advisory.ID + ";"
+			text.WriteString(finding.Advisory.ID + ";")
 		}
-		return text
+		return text.String()
 	}
 	if got := names(Urgent(result, nil, model.SeverityHigh, true)); got != "denied;high;" {
 		t.Errorf("without answers: %s", got)
@@ -110,7 +113,7 @@ func TestUrgentNeverDropsAndOnlyRaises(t *testing.T) {
 	if got := names(Urgent(result, answers, model.SeverityHigh, true)); got != "high;raised;denied;" {
 		t.Errorf("with answers: %s", got)
 	}
-	if got := names(Urgent(result, answers, model.SeverityHigh, false)); got != "raised without a fix;high;raised;denied;" && got != "high;raised;raised without a fix;denied;" {
+	if got := names(Urgent(result, answers, model.SeverityHigh, false)); got != "high;raised;raised without a fix;denied;" {
 		t.Errorf("with unfixed ones: %s", got)
 	}
 }

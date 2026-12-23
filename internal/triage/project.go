@@ -38,9 +38,9 @@ func isLockfile(name string) bool {
 	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
 }
 
-// declares reports whether a file only shows that a package is installed, not
+// Declares reports whether a file only shows that a package is installed, not
 // how the project uses it.
-func declares(name string) bool {
+func Declares(name string) bool {
 	base := path.Base(name)
 	return isLockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
 }
@@ -189,7 +189,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 			}
 			return answer, err
 		}
-		if !declares(found.File) && !slices.Contains(declaredIn, found.File) {
+		if !Declares(found.File) && !slices.Contains(declaredIn, found.File) {
 			shown = true
 		}
 		proofs = append(proofs, found)

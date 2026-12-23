@@ -272,13 +272,13 @@ func (a *App) compare(expected []triage.Answer, report triageReport) error {
 		if index >= 0 {
 			got = report.Findings[index].Verdict
 		}
-		switch {
-		case got == want.Verdict:
+		switch got {
+		case want.Verdict:
 			same++
 			continue
-		case got == triage.NotAffected:
+		case triage.NotAffected:
 			dangerous++
-		case got == triage.NotSure:
+		case triage.NotSure:
 			unsure++
 		default:
 			wrong++

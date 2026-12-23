@@ -110,7 +110,7 @@ func TestNearestLineCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer project.Close()
+	t.Cleanup(func() { _ = project.Close() })
 	for asked, want := range map[int]int{0: 1, 2: 1, 4: 5, 99: 5} {
 		if got, err := project.line(Proof{File: "a.py", Line: asked, Text: "call()"}); err != nil || got.Line != want {
 			t.Errorf("line %d became %d (%v), want %d", asked, got.Line, err, want)
