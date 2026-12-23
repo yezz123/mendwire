@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,9 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 func TestMemory(t *testing.T) {
@@ -45,5 +49,30 @@ func TestTheAgentDoesNotRepeatAFailure(t *testing.T) {
 	}
 	if len(fake.prompts) != 1 {
 		t.Errorf("the agent ran %d times", len(fake.prompts))
+	}
+}
+
+// The memory is saved after a stopped run, too. The agent did not fail then.
+func TestAStoppedRunIsNoFailure(t *testing.T) {
+	t.Parallel()
+	for name, feed := range map[string]source.Source{"update": fakeSource{}, "workaround": unfixed{"CVE-1"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, stop := context.WithCancel(context.Background())
+			fake := &tools{claude: func(string) (string, error) { stop(); return "", errors.New("killed") }}
+			runWith(t, fake, func(cfg *config.Config) {
+				cfg.Triage.Mode, cfg.Repositories[0].Test = config.TriageLead, []string{needsNewCode}
+			}, func(p *Pipeline) {
+				p.Engine = &scan.Engine{Sources: []source.Source{feed}}
+				p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+				p.Memory = LoadMemory("")
+				if _, err := p.Run(ctx, t.TempDir()); !errors.Is(err, context.Canceled) {
+					t.Errorf("the stopped run ends with %v", err)
+				}
+			})
+			if len(fake.prompts) != 2 {
+				t.Errorf("the agent ran %d times, want once in the stopped run and once in the next", len(fake.prompts))
+			}
+		})
 	}
 }
