@@ -353,7 +353,8 @@ func (r *Repository) readNotes(dir string) error {
 
 // Parse decodes and validates the contents of a file.
 func Parse(path string, data []byte) (Config, error) {
-	data = bytes.TrimPrefix(data, []byte("\ufeff")) // a byte order mark would be part of the first key
+	data = bytes.TrimPrefix(data, []byte("\ufeff"))             // a byte order mark would be part of the first key
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
 	config := Default()
 	config.Version = 0 // the file has to name it
 	err := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict()).Decode(&config)

@@ -116,6 +116,7 @@ func TestMistakesAreNamedWithoutTheirLine(t *testing.T) {
 	for text, want := range map[string]string{
 		"providers:\n  - {name: acme, api_key: sk-secret}": `3:18: unknown field "api_key"`,
 		"triage: {max_budget_usd: sk-secret}":              "2:26: this must be a number",
+		"# ours\r\ntriage: {max_budget_usd: sk-secret}":    "3:26: this must be a number",
 		"limits:\n  parallel: sk-secret":                   "3:13: this must be a whole number",
 		"sources: {kev: sk-secret}":                        "2:16: this must be true or false",
 		"agent: {timeout: 5}":                              "2:18: this must be a time such as 20m",
