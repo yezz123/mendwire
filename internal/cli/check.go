@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
 )
 
@@ -162,44 +163,44 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err != nil {
 		return report.Report{}, err
 	}
-	found, err := inventoryOf(options, cfg)
+	result, err := a.scan(ctx, options, cfg)
 	if err != nil {
 		return report.Report{}, err
 	}
-	engine := a.engine(cfg)
-	var trivy *source.Trivy
-	if options.trivyReport != "" {
-		if trivy, err = readTrivyReport(options.trivyReport); err != nil {
-			return report.Report{}, err
-		}
-		if options.rootFS == "" { // the paths are those of a project
-			excluded := cfg.Reading(config.Repository{}).Exclude
-			trivy = trivy.Without(func(path string) bool { return glob.MatchAny(excluded, path) })
-		}
-		engine.Reports = []source.Source{trivy}
+	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
+	checked := report.Report{
+		Result: result, Target: target, Folder: folder, Tool: Version(),
+		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
 	}
+	checked.Outcome = outcome(verdict(checked, options.allowPartial))
+	return checked, nil
+}
+
+// scan returns what the sources and a Trivy report know about what is used. With
+// a baseline, it leaves out what the older version has too.
+func (a *App) scan(ctx context.Context, options checkOptions, cfg config.Config) (scan.Result, error) {
+	found, err := inventoryOf(options, cfg)
+	if err != nil {
+		return scan.Result{}, err
+	}
+	trivy, err := foundByTrivy(options, cfg)
+	if err != nil {
+		return scan.Result{}, err
+	}
+	engine := a.engine(cfg)
+	engine.Reports = []source.Source{trivy}
 	result := engine.Scan(ctx, found)
 	if options.baseline != "" {
 		// Checked now as well, so that a vulnerability published since then does not
 		// look like part of the change.
 		older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
 		if err != nil {
-			return report.Report{}, fmt.Errorf("--baseline: %w", err)
+			return scan.Result{}, fmt.Errorf("--baseline: %w", err)
 		}
-		if trivy != nil {
-			engine.Reports = []source.Source{trivy.About(older.Components)}
-		}
+		engine.Reports = []source.Source{trivy.About(older.Components)}
 		result = result.Without(engine.Scan(ctx, older))
 	}
-	if err := ctx.Err(); err != nil {
-		return report.Report{}, err
-	}
-	checked := report.Report{
-		Result: result, Target: target, Folder: folder, Tool: Version(),
-		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)),
-	}
-	checked.Outcome = outcome(verdict(checked, options.allowPartial))
-	return checked, nil
+	return result, ctx.Err()
 }
 
 // checkConfig loads the configuration. The options win over it.
@@ -278,6 +279,20 @@ func parseOutputs(values []string) ([]reportFile, error) {
 		files = append(files, file)
 	}
 	return files, nil
+}
+
+// foundByTrivy reads a report by Trivy, without the paths that the configuration
+// excludes. It is empty when there is none.
+func foundByTrivy(options checkOptions, cfg config.Config) (*source.Trivy, error) {
+	if options.trivyReport == "" {
+		return &source.Trivy{}, nil
+	}
+	trivy, err := readTrivyReport(options.trivyReport)
+	if err != nil || options.rootFS != "" { // the excluded paths are those of a project
+		return trivy, err
+	}
+	excluded := cfg.Reading(config.Repository{}).Exclude
+	return trivy.Without(func(path string) bool { return glob.MatchAny(excluded, path) }), nil
 }
 
 // maxReportSize bounds a report from another tool.
