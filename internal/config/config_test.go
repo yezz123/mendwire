@@ -64,6 +64,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"bad threshold":      {"version: 1\nfail_on: urgent\n", "fail_on must be"},
 		"bad repository":     {"version: 1\nrepositories: [{name: shop}]\n", "owner/name"},
 		"path in repository": {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
+		"two short codes":    {"version: 1\nrepositories: [{name: sam_acme_eu/tool}]\n", "owner/name"},
 		"no short code":      {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
 		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
 		"same for GitHub":    {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
@@ -134,6 +135,7 @@ func TestMistakesAreNamedWithoutTheirLine(t *testing.T) {
 func TestParseAccepts(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
+		"what is off":         "version: 1\nagent: {enabled: false, attempts: 0, max_budget_usd: 0, timeout: 0s}\ntriage: {mode: 'off', max_budget_usd: 0, timeout: 0s}\n",
 		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
 		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
 		"patterns for paths":  "version: 1\nexclude_paths: [examples/, 'docs/**', '**/testdata', '*.lock', .github/old.yml]\n",
@@ -206,7 +208,7 @@ tracker.deadlines cannot be negative`
 	}
 }
 
-// The page shows every setting with its default, and an example in each list.
+// The defaults on the page are the real ones, and its examples are valid.
 func TestDocumentedDefaults(t *testing.T) {
 	t.Parallel()
 	page, err := os.ReadFile("../../docs/configuration.md")
