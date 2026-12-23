@@ -63,7 +63,8 @@ type Match struct {
 	Advisory  model.Advisory
 	Fixed     string
 	// Report marks a match read from another tool's report. When a feed
-	// reports the same vulnerability, the report only adds its name.
+	// reports the same vulnerability, the report only adds its name. The scan
+	// sets it.
 	Report bool
 }
 

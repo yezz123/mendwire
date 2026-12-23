@@ -89,7 +89,6 @@ func TestReportsNeverJoinTwoVulnerabilities(t *testing.T) {
 	t.Parallel()
 	component := pkg("left-pad", "1.0.0")
 	bridge := match(component, "CVE-2026-1", model.SeverityLow, "", "CVE-2026-2")
-	bridge.Report = true
 	feed := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{
 		match(component, "CVE-2026-1", model.SeverityHigh, "1.0.1"),
 		match(component, "CVE-2026-2", model.SeverityHigh, "1.0.2"),
@@ -149,12 +148,12 @@ func TestReportOnlyFindingsAreTheSameOnEveryRun(t *testing.T) {
 func TestReportsNeverJoinThroughBulletins(t *testing.T) {
 	t.Parallel()
 	component := pkg("openssl", "3.0.11")
-	first := match(component, "CVE-2026-1", model.SeverityHigh, "", "DSA-6001-1")
-	second := match(component, "CVE-2026-2", model.SeverityHigh, "", "DSA-6001-1")
-	first.Report, second.Report = true, true
 	engine := Engine{
 		Reports: []source.Source{&fakeSource{name: "trivy", result: source.Result{
-			Matches: []source.Match{first, second},
+			Matches: []source.Match{
+				match(component, "CVE-2026-1", model.SeverityHigh, "", "DSA-6001-1"),
+				match(component, "CVE-2026-2", model.SeverityHigh, "", "DSA-6001-1"),
+			},
 			Notices: []model.Notice{{Title: "check CVE-2026-1 by hand", Advisories: []string{"CVE-2026-1"}}},
 		}}},
 		Ignore: []config.Ignore{{ID: "CVE-2026-1", Reason: "not reachable"}},

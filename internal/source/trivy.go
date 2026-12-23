@@ -129,7 +129,7 @@ func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, e
 				advisory.Published = published.UTC()
 			}
 			result.Matches = append(result.Matches, Match{
-				Component: component, Advisory: advisory, Fixed: nearestFix(wanted.Kind, entry.FixedVersion, wanted.Version), Report: true,
+				Component: component, Advisory: advisory, Fixed: nearestFix(wanted.Kind, entry.FixedVersion, wanted.Version),
 			})
 		}
 	}

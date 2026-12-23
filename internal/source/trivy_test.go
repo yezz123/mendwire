@@ -57,8 +57,8 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 	for _, match := range result.Matches {
 		got[match.Advisory.ID] = match
 	}
-	if len(result.Matches) != 7 || slices.ContainsFunc(result.Matches, func(match Match) bool { return !match.Report }) {
-		t.Errorf("got %d matches, want 7 marked as a report (an entry without an ID is skipped)", len(result.Matches))
+	if len(result.Matches) != 7 {
+		t.Errorf("got %d matches, want 7 (an entry without an ID is skipped)", len(result.Matches))
 	}
 	if goModule := got["CVE-2023-45288"]; goModule.Component != components[6] || goModule.Fixed != "0.23.0" {
 		t.Errorf("the v of a Go module must not keep it from its component: %+v", goModule)

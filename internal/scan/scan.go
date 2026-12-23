@@ -126,11 +126,6 @@ func (r Result) Without(older Result) Result {
 	return r
 }
 
-// private reports whether nobody outside may hear of the component.
-func (e *Engine) private(component model.Component) bool {
-	return component.Kind == model.KindPackage && component.Named(e.PrivatePackages...)
-}
-
 // Scan checks the inventory. A source that fails is recorded as a problem and
 // does not stop the others. An enricher that fails is recorded as a gap.
 func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
@@ -138,63 +133,22 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	if e.Now != nil {
 		now = e.Now()
 	}
+	components := slices.DeleteFunc(slices.Clone(found.Components), e.private)
+	known, problems := e.ask(ctx, components)
+	findings := Merge(known.Matches, known.Briefings)
+	gaps, undecided := e.enrich(ctx, findings)
+
 	result := Result{
-		ScannedAt: now.UTC(),
-		Files:     found.Files,
-		Notices:   slices.Clone(found.Notices),
-		Problems:  slices.Clone(found.Problems),
+		ScannedAt:  now.UTC(),
+		Files:      found.Files,
+		Components: len(components),
+		Notices:    openNotices(slices.Concat(found.Notices, known.Notices), known.Matches),
+		Problems:   slices.Concat(found.Problems, problems),
+		Gaps:       gaps,
+		Undecided:  undecided,
+		Private:    len(found.Components) - len(components),
+		Found:      components,
 	}
-	var components []model.Component
-	for _, component := range found.Components {
-		if e.private(component) {
-			result.Private++
-			continue
-		}
-		components = append(components, component)
-	}
-	result.Components, result.Found = len(components), components
-
-	feeds := slices.Clone(e.Reports)
-	if len(components) > 0 {
-		feeds = append(slices.Clone(e.Sources), e.Reports...)
-	}
-	answers := make([]source.Result, len(feeds))
-	failures := make([]error, len(feeds))
-	var wait sync.WaitGroup
-	for i, feed := range feeds {
-		wait.Go(func() { answers[i], failures[i] = feed.Find(ctx, components) })
-	}
-	wait.Wait()
-
-	var matches []source.Match
-	briefings := map[string]string{}
-	for i, feed := range feeds {
-		if failures[i] != nil {
-			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", feed.Name(), failures[i]))
-		}
-		report := i >= len(feeds)-len(e.Reports) // reports come last
-		for _, match := range answers[i].Matches {
-			match.Report = match.Report || report
-			matches = append(matches, match)
-		}
-		result.Notices = append(result.Notices, answers[i].Notices...)
-		maps.Copy(briefings, answers[i].Briefings)
-	}
-
-	matches = slices.DeleteFunc(matches, func(match source.Match) bool { return e.private(match.Component) })
-	findings := Merge(matches, briefings)
-	if len(findings) > 0 {
-		for _, enricher := range e.Enrichers {
-			if err := enricher.Enrich(ctx, findings); err != nil {
-				gap := fmt.Sprintf("%s: %v", enricher.Name(), err)
-				result.Gaps = append(result.Gaps, gap)
-				if enricher.Decides() {
-					result.Undecided = append(result.Undecided, gap)
-				}
-			}
-		}
-	}
-	result.Notices = openNotices(result.Notices, matches)
 	for _, finding := range findings {
 		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now) })
 		if index >= 0 {
@@ -207,6 +161,65 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		result.Undecided = nil // nothing is left that a gap could make count
 	}
 	return result
+}
+
+// private reports whether nobody outside may hear of the component.
+func (e *Engine) private(component model.Component) bool {
+	return component.Kind == model.KindPackage && component.Named(e.PrivatePackages...)
+}
+
+// ask puts the components to all sources at the same time. It returns what they
+// know together, and the problems of those that failed.
+func (e *Engine) ask(ctx context.Context, components []model.Component) (known source.Result, problems []string) {
+	sources := e.Reports
+	if len(components) > 0 {
+		sources = slices.Concat(e.Sources, e.Reports)
+	}
+	answers := make([]source.Result, len(sources))
+	failures := make([]error, len(sources))
+	var wait sync.WaitGroup
+	for i, asked := range sources {
+		wait.Go(func() { answers[i], failures[i] = asked.Find(ctx, components) })
+	}
+	wait.Wait()
+
+	known.Briefings = map[string]string{}
+	firstReport := len(sources) - len(e.Reports)
+	for i, answer := range answers {
+		if failures[i] != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", sources[i].Name(), failures[i]))
+		}
+		for _, match := range answer.Matches {
+			if e.private(match.Component) { // a report can name what the inventory did not find
+				continue
+			}
+			match.Report = i >= firstReport
+			known.Matches = append(known.Matches, match)
+		}
+		known.Notices = append(known.Notices, answer.Notices...)
+		maps.Copy(known.Briefings, answer.Briefings)
+	}
+	return known, problems
+}
+
+// enrich lets every enricher add to the findings. It returns the gaps that the
+// failed ones leave, and which of them can change whether a check passes.
+func (e *Engine) enrich(ctx context.Context, findings []model.Finding) (gaps, undecided []string) {
+	if len(findings) == 0 {
+		return nil, nil
+	}
+	for _, enricher := range e.Enrichers {
+		err := enricher.Enrich(ctx, findings)
+		if err == nil {
+			continue
+		}
+		gap := fmt.Sprintf("%s: %v", enricher.Name(), err)
+		gaps = append(gaps, gap)
+		if enricher.Decides() {
+			undecided = append(undecided, gap)
+		}
+	}
+	return gaps, undecided
 }
 
 // openNotices drops duplicates and notices about advisories that a feed
