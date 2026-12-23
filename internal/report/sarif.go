@@ -39,6 +39,8 @@ type (
 	sarifRule struct {
 		ID               string          `json:"id"`
 		ShortDescription sarifText       `json:"shortDescription"`
+		FullDescription  sarifText       `json:"fullDescription"`
+		Help             sarifHelp       `json:"help"`
 		HelpURI          string          `json:"helpUri,omitempty"`
 		Properties       sarifProperties `json:"properties"`
 	}
@@ -64,6 +66,10 @@ type (
 	sarifText struct {
 		Text string `json:"text"`
 	}
+	sarifHelp struct {
+		Text     string `json:"text"`
+		Markdown string `json:"markdown"`
+	}
 	sarifLocation struct {
 		Physical sarifPhysical `json:"physicalLocation"`
 	}
@@ -88,6 +94,9 @@ var sarifLevels = map[model.Severity]struct{ level, score string }{
 	model.SeverityLow:      {"note", "2.0"},
 	model.SeverityUnknown:  {"warning", "5.5"},
 }
+
+// maxDescription is how many characters GitHub allows in a description.
+const maxDescription = 1024
 
 // SARIF writes a report for GitHub code scanning.
 func SARIF(w io.Writer, report Report) error {
@@ -123,10 +132,10 @@ func newRule(advisory model.Advisory) sarifRule {
 	if advisory.Exploited != nil {
 		tags = append(tags, "known-exploited")
 	}
+	description := sarifText{Shorten(cmp.Or(Plain(advisory.Summary), advisory.ID), maxDescription)}
 	rule := sarifRule{
-		ID:               advisory.ID,
-		ShortDescription: sarifText{cmp.Or(Plain(advisory.Summary), advisory.ID)},
-		Properties:       sarifProperties{SecuritySeverity: sarifLevels[advisory.Severity].score, Tags: tags},
+		ID: advisory.ID, ShortDescription: description, FullDescription: description, Help: help(advisory),
+		Properties: sarifProperties{SecuritySeverity: sarifLevels[advisory.Severity].score, Tags: tags},
 	}
 	if plainAddress.MatchString(advisory.URL) {
 		rule.HelpURI = advisory.URL
@@ -134,16 +143,27 @@ func newRule(advisory model.Advisory) sarifRule {
 	return rule
 }
 
+// help is what GitHub shows on the page of an alert.
+func help(advisory model.Advisory) sarifHelp {
+	summary := cmp.Or(Plain(advisory.Summary), advisory.ID)
+	text, markdown := []string{summary, attacks(advisory)}, []string{Escape(summary), attacks(advisory)}
+	for _, link := range []struct{ name, address string }{{advisory.ID, advisory.URL}, {"Zero Wire briefing", advisory.Briefing}} {
+		if plainAddress.MatchString(link.address) {
+			text = append(text, link.name+": "+link.address)
+			markdown = append(markdown, Link(link.name, link.address))
+		}
+	}
+	return sarifHelp{joinNonEmpty("\n", text...), joinNonEmpty("\n\n", markdown...)}
+}
+
 func newResult(finding model.Finding, file, hash string) sarifResult {
 	advisory, component := finding.Advisory, finding.Component
 	address := url.URL{Path: file}
-	message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)
+	message, update := fmt.Sprintf("%s is affected by %s.", component, advisory.ID), ""
 	if finding.FixedVersion != "" {
-		message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
+		update = fmt.Sprintf("Update to %s or later.", finding.FixedVersion)
 	}
-	if known := threat(advisory); known != "" {
-		message += fmt.Sprintf(" Known about attacks: %s.", known)
-	}
+	message = joinNonEmpty(" ", message, update, attacks(advisory))
 	return sarifResult{
 		RuleID: advisory.ID, Level: sarifLevels[advisory.Severity].level, Message: sarifText{Plain(message)},
 		Locations: []sarifLocation{{sarifPhysical{
@@ -151,6 +171,14 @@ func newResult(finding model.Finding, file, hash string) sarifResult {
 		}}},
 		Fingerprints: map[string]string{"primaryLocationLineHash": hash}, // GitHub reads no other name
 	}
+}
+
+// attacks is threat as a sentence.
+func attacks(advisory model.Advisory) string {
+	if known := threat(advisory); known != "" {
+		return fmt.Sprintf("Known about attacks: %s.", known)
+	}
+	return ""
 }
 
 // fingerprint identifies a problem in a file. It leaves out the line and the

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -336,6 +337,35 @@ func TestSARIF(t *testing.T) {
 	}
 	if run.Results[1].Locations[0].Physical.Region.StartLine != 1 {
 		t.Error("a result without a line must point at line 1")
+	}
+}
+
+// GitHub refuses a rule without these texts, or with a description over its limit.
+func TestSARIFRulesExplainThemselves(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings[0].Advisory.Exploited = &model.Exploited{}
+	report.Findings[3].Advisory.Summary = strings.Repeat("ü", maxDescription+1)
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	rules := log.Runs[0].Tool.Driver.Rules
+	for _, rule := range rules {
+		for _, description := range []string{rule.ShortDescription.Text, rule.FullDescription.Text} {
+			if length := utf8.RuneCountInString(description); length == 0 || length > maxDescription {
+				t.Errorf("%s has a description with %d characters", rule.ID, length)
+			}
+		}
+		if rule.Help.Text == "" || strings.ContainsAny(rule.Help.Text+rule.Help.Markdown, "\x1b\u202e") {
+			t.Errorf("%s has the help %q", rule.ID, rule.Help)
+		}
+	}
+	if got, want := rules[0].Help.Markdown, "Third\n\nKnown about attacks: exploited.\n\n[Zero Wire briefing](https://zw.test/3)"; got != want {
+		t.Errorf("help = %q, want %q", got, want)
+	}
+	if got := rules[1].Help.Markdown; strings.Contains(got, "<img") || strings.Contains(got, "[click]") || !strings.HasSuffix(got, "[CVE-2026-1](https://osv.dev/1)") {
+		t.Errorf("a summary from outside became Markdown: %q", got)
 	}
 }
 
