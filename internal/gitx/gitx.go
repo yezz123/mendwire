@@ -45,8 +45,8 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 }
 
 // environment keeps git away from prompts, hooks and personal settings.
-func environment(token string) []string {
-	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}
+func environment(token string, more ...[2]string) []string {
+	settings := append([][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}, more...)
 	if token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})
@@ -69,7 +69,11 @@ func detail(output string) string {
 }
 
 func (r *Repo) git(ctx context.Context, args ...string) (string, error) {
-	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: environment("")})
+	return r.gitWith(ctx, environment(""), args...)
+}
+
+func (r *Repo) gitWith(ctx context.Context, env []string, args ...string) (string, error) {
+	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: env})
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(output))
 	}
