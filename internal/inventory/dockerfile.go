@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -121,8 +122,17 @@ type instruction struct {
 }
 
 func newInstruction(text string, line int) instruction {
-	name, args, _ := strings.Cut(text, " ")
-	return instruction{name: strings.ToUpper(name), args: strings.TrimSpace(args), line: line}
+	name, args := cutSpace(text)
+	return instruction{name: strings.ToUpper(name), args: args, line: line}
+}
+
+// cutSpace cuts the text at its first white space.
+func cutSpace(text string) (before, after string) {
+	text = strings.TrimSpace(text)
+	if at := strings.IndexFunc(text, unicode.IsSpace); at >= 0 {
+		return text[:at], strings.TrimSpace(text[at:])
+	}
+	return text, ""
 }
 
 // heredocs lists the heredocs that start in an instruction. As in Docker, only a
@@ -303,6 +313,9 @@ func dockerInstructions(text string) []instruction {
 			number += skipped
 		}
 	}
+	if current.Len() > 0 { // the last line promises another one
+		steps = append(steps, newInstruction(current.String(), start))
+	}
 	return steps
 }
 
@@ -310,8 +323,8 @@ func dockerInstructions(text string) []instruction {
 func assignments(args string) map[string]string {
 	values := map[string]string{}
 	if !strings.Contains(args, "=") {
-		if name, value, found := strings.Cut(args, " "); found {
-			values[name] = strings.Trim(strings.TrimSpace(value), `"'`)
+		if name, value := cutSpace(args); value != "" {
+			values[name] = strings.Trim(value, `"'`)
 		}
 		return values
 	}
