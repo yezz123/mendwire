@@ -1,0 +1,198 @@
+package tracker
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
+)
+
+const commit = "0123456789012345678901234567890123456789"
+
+func answered(finding model.Finding, verdict triage.Verdict, proof ...triage.Proof) triage.Answer {
+	return triage.Answer{
+		Vulnerability: finding.Advisory.ID, Ecosystem: finding.Component.Ecosystem, Package: finding.Component.Name, Versions: []string{finding.Component.Version},
+		Verdict: verdict, Reach: triage.ReachEasy, Reason: "It uses `ui` \"here\" | <b>@everyone</b>.", Proof: proof,
+		Asked: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), Basis: "x",
+	}
+}
+
+func checked(findings []model.Finding, answers ...triage.Answer) bundle.Bundle {
+	return bundle.Bundle{Repositories: []bundle.Repository{{
+		Name: "acme/web", Commit: commit, Scan: scan.Result{Findings: findings}, Triage: triage.Result{Answers: answers},
+	}}}
+}
+
+func requireText(t *testing.T, text string, wanted ...string) {
+	t.Helper()
+	for _, want := range wanted {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+func TestIssuesShowTheAnswer(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	medium := finding("CVE-2026-1", model.SeverityMedium)
+	line := triage.Proof{File: "src/a (b).py", Line: 12, Text: "password = hunter2"}
+	run := checked([]model.Finding{medium}, answered(medium, triage.Affected, line))
+
+	if got := sync(t, tracker, run); got != (Summary{Created: 1}) {
+		t.Fatalf("a medium finding that the agent raised: %+v", got)
+	}
+	issue := server.Issues[0]
+	if issue.Title != "CVE-2026-1 in @acme/ui (high)" {
+		t.Errorf("title = %q", issue.Title)
+	}
+	requireText(t, issue.Body, "**Priority: high**, because it affects the project", "Official rating: medium",
+		"### acme/web: affected", "(https://github.com/acme/web/blob/"+commit+"/src/a%20%28b%29.py#L12)", "add the label `triage`")
+	for _, unwanted := range []string{"hunter2", "<b>", "@everyone"} {
+		if strings.Contains(issue.Body, unwanted) {
+			t.Errorf("the issue contains %q:\n%s", unwanted, issue.Body)
+		}
+	}
+	if got := sync(t, tracker, run); got != (Summary{}) {
+		t.Errorf("an unchanged run wrote: %+v", got)
+	}
+
+	// Without a new answer, for example because of the cost limit, the earlier
+	// one stays. For another version it no longer counts.
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{high}))
+	requireText(t, issue.Body, "### acme/web: affected")
+	high.Component.Version = "1.0.9"
+	sync(t, tracker, checked([]model.Finding{high}))
+	if strings.Contains(issue.Body, "### acme/web") {
+		t.Errorf("the answer about the old version is still there:\n%s", issue.Body)
+	}
+}
+
+func TestAnswersStayOutOfIssuesUnlessAsked(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageWatch
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{high}, answered(high, triage.NotAffected, triage.Proof{Search: "ui"})))
+	if text := server.Issues[0].Body; strings.Contains(text, "not affected") || !strings.Contains(text, "**Priority: high**") {
+		t.Errorf("issue:\n%s", text)
+	}
+}
+
+// A person confirms "not affected" by adding the text from the issue to the
+// configuration.
+func TestConfirmingNotAffected(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageLead
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{high}, answered(high, triage.NotAffected, triage.Proof{Search: "StaticFiles"})))
+	issue := server.Issues[0]
+	requireText(t, issue.Title, "(low)")
+	requireText(t, issue.Body, "a search for `StaticFiles` finds nothing", "No person has confirmed it")
+	_, digest, err := tracker.Digest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, digest, `| The agent says "not affected", and a person has to confirm it | 1 |`)
+
+	_, block, _ := strings.Cut(issue.Body, "```yaml\n")
+	block, _, _ = strings.Cut(block, "```")
+	cfg, err := config.Parse("issue", []byte("version: 1\n"+block))
+	if err != nil {
+		t.Fatalf("%v in:\n%s", err, block)
+	}
+	if !cfg.IgnoredIn("acme/web")[0].Matches(high, at.now) || len(cfg.IgnoredIn("acme/api")) != 0 || cfg.Ignore[0].Until.Format(time.DateOnly) != "2027-06-01" {
+		t.Errorf("entry = %+v", cfg.Ignore)
+	}
+
+	accepted := checked(nil)
+	accepted.Repositories[0].Scan.Ignored = []scan.Ignored{{Finding: high, Reason: cfg.Ignore[0].Reason}}
+	if got := sync(t, tracker, accepted); got.Closed != 1 || issue.State != "closed" {
+		t.Errorf("after accepting: %+v", got)
+	}
+	requireText(t, issue.Body, "accepted on 2026-12-01: ")
+}
+
+func TestToolsForDevelopmentGetNoIssue(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tool, attacked := finding("CVE-2026-1", model.SeverityCritical), finding("CVE-2026-2", model.SeverityLow)
+	tool.Component.Scope, attacked.Component.Scope = model.ScopeDevelopment, model.ScopeDevelopment
+	attacked.Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
+	if got := sync(t, tracker, checked([]model.Finding{tool, attacked})); got != (Summary{Created: 1, OnlyInTools: 1}) {
+		t.Fatalf("summary = %+v", got)
+	}
+	requireText(t, server.Issues[0].Title, "CVE-2026-2", "(high)")
+	requireText(t, server.Issues[0].Body, "attackers use it. CISA listed it on 2026-09-02.")
+}
+
+func TestRequest(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/web"}}
+	server.Issues = []*githubtest.Issue{
+		{Issue: github.Issue{Number: 1, Title: "Odd logs in acme/web", Body: "See cve-2026-1234 and ghsa-AAAA-bbbb-cccc.\nkey ghp_ABCDEFGHIJ1234567890"}, Names: []string{TriageLabel}},
+		{Issue: github.Issue{Number: 2, Title: "Is ui safe?", Body: "Not acme/website."}, Names: []string{TriageLabel}},
+	}
+	request, err := tracker.Request(context.Background(), 1)
+	if err != nil || strings.Join(request.IDs, " ") != "CVE-2026-1234 GHSA-aaaa-bbbb-cccc" {
+		t.Errorf("ids = %v, %v", request.IDs, err)
+	}
+	if strings.Join(request.Repositories, " ") != "acme/web" || strings.Contains(request.Text, "ABCDEFGHIJ") {
+		t.Errorf("request = %+v", request)
+	}
+
+	request, err = tracker.Request(context.Background(), 2)
+	if err != nil || len(request.IDs) != 0 || len(request.Repositories) != 2 {
+		t.Fatalf("request = %+v, %v", request, err)
+	}
+	other := finding("CVE-2026-1", model.SeverityHigh)
+	other.Component.Name = "ui"
+	if !request.Covers(other) || request.Covers(finding("CVE-2026-1", model.SeverityHigh)) {
+		t.Error("only the package that the text names counts")
+	}
+}
+
+func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{high}))
+	issue := server.Issues[0]
+	for round := range 2 {
+		issue.Names = append(issue.Names, TriageLabel)
+		request, err := tracker.Request(context.Background(), issue.Number)
+		if err != nil || !request.Covers(high) || len(request.Repositories) != 1 || request.Text != "" {
+			t.Fatalf("request = %+v, %v", request, err)
+		}
+		run := checked([]model.Finding{high}, answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1 + round}))
+		if err := tracker.Reply(context.Background(), request, run.Repositories); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(issue.Comments) != 1 || len(issue.Names) != 1 || issue.Names[0] != issueLabel {
+		t.Fatalf("%d comments, labels %v", len(issue.Comments), issue.Names)
+	}
+	requireText(t, issue.Comments[0].Body, "priority high", "acme/web: affected", "a.py#L2")
+
+	request, err := tracker.Request(context.Background(), issue.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.Reply(context.Background(), request, checked(nil).Repositories); err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
+}
