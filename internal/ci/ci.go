@@ -76,6 +76,11 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 	case len(failing) == 0:
 		return Result{Status: Passed}, nil
 	}
+	return describe(ctx, client, repository, failing), ctx.Err()
+}
+
+// describe names the failing jobs and quotes the logs of the first ones.
+func describe(ctx context.Context, client *github.Client, repository string, failing []failure) Result {
 	result := Result{Status: Failed}
 	var logs []string
 	for i, job := range failing {
@@ -88,7 +93,7 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 		}
 	}
 	result.Log = strings.Join(logs, "\n\n")
-	return result, ctx.Err()
+	return result
 }
 
 // latest returns the newest run of each workflow that has ended or is held, and
