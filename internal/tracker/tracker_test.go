@@ -306,3 +306,14 @@ func TestDigest(t *testing.T) {
 		t.Errorf("%d issues, digests %s and %s", n, server.Issues[3].State, server.Issues[4].State)
 	}
 }
+
+func TestWindowsLineEndsAreNoChange(t *testing.T) {
+	t.Parallel()
+	tracker, _, _ := newTracker(t)
+	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+	workaround := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", Workaround: "CVE-2026-1", Change: "-a\r\n+b\r\n"}
+	sync(t, tracker, run, workaround)
+	if got := sync(t, tracker, run, workaround); got != (Summary{}) {
+		t.Errorf("an unchanged run wrote: %+v", got)
+	}
+}

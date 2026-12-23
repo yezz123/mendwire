@@ -205,7 +205,8 @@ func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.I
 // sameText compares without what GitHub changes: the line ends, and the spaces
 // around the text.
 func sameText(onGitHub, text string) bool {
-	return strings.TrimSpace(strings.ReplaceAll(onGitHub, "\r\n", "\n")) == strings.TrimSpace(text)
+	plain := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return plain(onGitHub) == plain(text)
 }
 
 // newOwners returns who has to know about an issue: everyone for a new issue,
