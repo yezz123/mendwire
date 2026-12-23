@@ -1,12 +1,14 @@
 package fix
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/inventory"
@@ -21,8 +23,14 @@ type Images interface {
 // instructions that continue over several lines.
 const maxContinuation = 20
 
-// imageReference matches name:tag with an optional digest.
-var imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
+var (
+	// imageReference matches name:tag with an optional digest.
+	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
+	// namedImage matches what a Dockerfile or a Compose file takes as an image.
+	namedImage   = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bfrom=|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
+	variable     = regexp.MustCompile(`\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))`)
+	continuation = regexp.MustCompile(`\\\r?\n`)
+)
 
 var fileNamesHoldingVersions = regexp.MustCompile(`^(\.(nvmrc|(node|python|ruby|php|java|go)-version|tool-versions))$`)
 
@@ -88,8 +96,66 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 }
 
 // editImage updates an image tag, or the variable a tag is built from, after
-// checking that the new image exists.
+// checking that the new images exist.
 func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place change) error {
+	known, image := references(lines), inventory.OfficialImage(place.Name)
+	checked, err := f.editReference(ctx, lines, index, place)
+	if err != nil {
+		return err
+	}
+	if !checked {
+		lines[index], _ = replaceVersion(lines[index], place.Version, place.to)
+	}
+	for _, reference := range references(lines) {
+		repository, tag, digest := inventory.SplitImage(reference)
+		switch {
+		case slices.Contains(known, reference) || strings.Contains(lines[index], strings.TrimPrefix(reference, repository)):
+			continue // it did not change, or editReference checked it
+		case digest != "":
+			return errors.New("an image tag built from a variable is pinned by digest, so changing the variable has no effect")
+		case inventory.ImageName(repository) != image:
+			continue // Docker Hub should not learn the names of private images
+		}
+		if _, err := f.requireImage(ctx, image, tag); err != nil {
+			return err
+		}
+		checked = true
+	}
+	if checked || image == "" {
+		return nil
+	}
+	_, err = f.requireImage(ctx, image, place.to)
+	return err
+}
+
+// references lists the images that a file names, with the values of variables.
+func references(lines []string) []string {
+	var images []string
+	values := map[string]string{}
+	for line := range strings.Lines(continuation.ReplaceAllString(strings.Join(lines, ""), " ")) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		if strings.EqualFold(fields[0], "ARG") && len(images) == 0 { // later ones are for one stage only
+			for _, field := range fields[1:] {
+				name, value, _ := strings.Cut(field, "=")
+				values[name] = strings.Trim(value, `"'`)
+			}
+		}
+		for _, match := range namedImage.FindAllStringSubmatch(line, -1) {
+			images = append(images, variable.ReplaceAllStringFunc(match[1], func(use string) string {
+				parts := variable.FindStringSubmatch(use)
+				return cmp.Or(values[parts[1]+parts[3]], parts[2])
+			}))
+		}
+	}
+	return images
+}
+
+// editReference updates a tag that stands in a line together with its image. It
+// reports false when there is none.
+func (f *Fixer) editReference(ctx context.Context, lines []string, index int, place change) (bool, error) {
 	line := lines[index]
 	for _, match := range imageReference.FindAllStringSubmatchIndex(line, -1) {
 		repository, tag := line[match[2]:match[3]], line[match[4]:match[5]]
@@ -99,31 +165,19 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 		}
 		digest, err := f.requireImage(ctx, inventory.ImageName(repository), newTag)
 		if err != nil {
-			return err
+			return false, err
 		}
 		reference := repository + ":" + newTag
 		if match[6] >= 0 {
 			if digest == "" {
-				return fmt.Errorf("the registry gave no digest for %s", reference)
+				return false, fmt.Errorf("the registry gave no digest for %s", reference)
 			}
 			reference += "@" + digest
 		}
 		lines[index] = line[:match[0]] + reference + line[match[1]:]
-		return nil
+		return true, nil
 	}
-
-	for _, other := range lines {
-		if strings.Contains(other, "$") && strings.Contains(other, "@sha256:") {
-			return errors.New("an image tag built from a variable is pinned by digest, so changing the variable has no effect")
-		}
-	}
-	if image := inventory.OfficialImage(place.Name); image != "" {
-		if _, err := f.requireImage(ctx, image, place.to); err != nil {
-			return err
-		}
-	}
-	lines[index], _ = replaceVersion(line, place.Version, place.to)
-	return nil
+	return false, nil
 }
 
 func (f *Fixer) requireImage(ctx context.Context, image, tag string) (string, error) {
