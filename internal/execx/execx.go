@@ -19,6 +19,9 @@ const (
 	stopGrace      = 5 * time.Second
 )
 
+// ErrTimeout is in the error of a command that Run stopped at its time limit.
+var ErrTimeout = errors.New("timed out")
+
 // Command describes a tool to run.
 type Command struct {
 	Dir  string
@@ -80,7 +83,7 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	err := process.Run()
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return output.String(), fmt.Errorf("%s: timed out after %s", command.Name, timeout)
+		return output.String(), fmt.Errorf("%s: %w after %s", command.Name, ErrTimeout, timeout)
 	case err != nil:
 		return output.String(), fmt.Errorf("%s: %w", command.Name, err)
 	}

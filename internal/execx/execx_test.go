@@ -1,6 +1,7 @@
 package execx
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func TestRunStopsTheWholeGroupOnTimeout(t *testing.T) {
 	_, err := System{}.Run(t.Context(), Command{
 		Name: "sh", Args: []string{"-c", "sleep 30 & wait"}, Timeout: 200 * time.Millisecond,
 	})
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
+	if !errors.Is(err, ErrTimeout) || err.Error() != "sh: timed out after 200ms" {
 		t.Errorf("error = %v, want a timeout", err)
 	}
 	if elapsed := time.Since(start); elapsed > 4*time.Second {
