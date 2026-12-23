@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // followUp looks after an update that needs no new pull request. When one is
@@ -50,6 +51,9 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) 
 	w.tried(w.repairKey(record), repaired.Agent) // one attempt for each commit
 	if err != nil {
 		w.pipeline.Log.Warn("the agent could not repair a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		if record := repaired.Agent; record != nil { // no patch holds its work
+			record.Changed, record.Summary, record.Error = false, "", cmp.Or(record.Error, redact.Text(err.Error()))
+		}
 		return result, w.discard(plan)
 	}
 	repaired.Checks = result.Checks

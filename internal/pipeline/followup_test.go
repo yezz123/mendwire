@@ -123,18 +123,20 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 		change func(*config.Config)
 		record func(*proposal.Record)
 		asked  int
+		why    string // the reason in the result
 	}{
-		{"the agent is off", idle, func(cfg *config.Config) { cfg.Agent.Enabled = false }, nil, 0},
-		{"the agent had its attempts", idle, nil, func(r *proposal.Record) { r.Repairs = 2 }, 0},
-		{"the agent changes nothing", idle, nil, nil, 1},
+		{"the agent is off", idle, func(cfg *config.Config) { cfg.Agent.Enabled = false }, nil, 0, ""},
+		{"the agent had its attempts", idle, nil, func(r *proposal.Record) { r.Repairs = 2 }, 0, ""},
+		{"the agent has no run left", idle, func(cfg *config.Config) { cfg.Limits.AgentRuns = 0 }, nil, 0, ""},
+		{"the agent changes nothing", idle, nil, nil, 1, "the agent changed nothing that helps"},
 		{"the agent breaks the rules", func(dir string) (string, error) {
 			put(t, dir, ".github/workflows/ci.yml", "on: push")
 			return idle(dir)
-		}, nil, nil, 1},
+		}, nil, nil, 1, "the agent changed protected files"},
 		{"the agent breaks the tests", func(dir string) (string, error) {
 			put(t, dir, "code.txt", "broken\n")
 			return idle(dir)
-		}, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{"! grep -q broken code.txt"} }, nil, 1},
+		}, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{"! grep -q broken code.txt"} }, nil, 1, "the tests fail after the repair"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,6 +149,9 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 			}
 			if len(fake.prompts) != tt.asked || (fixed.Agent != nil) != (tt.asked > 0) {
 				t.Errorf("asked %d times, agent = %+v", len(fake.prompts), fixed.Agent)
+			}
+			if record := fixed.Agent; record != nil && (record.Changed || record.Summary != "" || !strings.Contains(record.Error, tt.why)) {
+				t.Errorf("no patch holds the agent's work, but the result says %+v, want %q", record, tt.why)
 			}
 			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
 				t.Errorf("left behind: %v", left)
