@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -141,15 +142,22 @@ func TestReadChecksTheFiles(t *testing.T) {
 func TestProtected(t *testing.T) {
 	t.Parallel()
 	bad := []string{
-		".github/workflows/ci.yml", ".github/CODEOWNERS", "mendwire.yml", ".git/config", ".GIT/config", "../x", "/etc/x", "a/../b",
-		".claude/settings.json", "pkg/.claude/settings.json", "docs/CLAUDE.md", ".gitattributes", "sub/.gitattributes",
+		".github/workflows/ci.yml", ".github/CODEOWNERS", ".git/config", ".GIT/config", "../x", "/etc/x", "a/../b",
+		"mendwire.yml", "mendwire.yaml", ".mendwire.yml", ".mendwire.yaml",
+		".claude/settings.json", "pkg/.claude/settings.json", "docs/CLAUDE.md", ".gitattributes", "sub/.gitattributes", ".gitmodules", ".lfsconfig",
 		".cursor/rules/x.mdc", "GEMINI.md", "skills/triage/SKILL.md", ".agents/skills/x/run.py",
 		".github/workflows/a\nb.yml", "a\nb/CLAUDE.md",
 		".GitHub/workflows/ci.yml", ".Claude/commands/x.md", "docs/claude.md", ".Husky/pre-commit", "Mendwire.yml",
 		"AGENT\u017f.md", "S\u212aILL.md", // macOS opens AGENTS.md and SKILL.md for these
+		".gitlab-ci.yml", ".gitlab/ci/test.yml", ".gitea/workflows/ci.yaml", ".forgejo/workflows/ci.yaml", ".circleci/config.yml",
+		".semaphore/semaphore.yml", ".teamcity/settings.kts", ".cirrus.yml", ".drone.star", "appveyor.yml", ".appveyor.yml",
+		".azure-pipelines/ci.yml", "bitbucket-pipelines.yml", "buildspec.yml", "cloudbuild.yaml", "cloudbuild.yml", "cloudbuild.json",
 		".buildkite/hooks/pre-command", ".travis.yml", "azure-pipelines-nightly.yml", "services/api/Jenkinsfile", ".woodpecker/test.yaml",
-		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", ".lefthook/pre-push/check.sh", ".pre-commit-config.yaml",
+		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", "lefthook-local.yml", ".lefthook/pre-push/check.sh",
+		".config/lefthook.yml", ".pre-commit-config.yaml", ".zed/tasks.json",
 		".vscode/tasks.json", "web/.idea/runConfigurations/all.xml", "app.code-workspace", ".devcontainer/devcontainer.json", ".devcontainer.json",
+		".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".roo/mcp.json", ".kiro/hooks/x.json",
+		".junie/guidelines.md", ".amazonq/mcp.json", ".continue/config.yaml", ".cursorrules", ".aider.conf.yml", "pkg/.mcp.json",
 		"CLAUDE.local.md", ".windsurf/hooks.json", ".windsurfrules", "docs/.clinerules", ".clinerules/hooks/TaskStart", "opencode.json",
 		".npmrc", "web/.npmrc", ".yarnrc", ".yarnrc.yml", "web/.yarn/releases/yarn-4.9.1.cjs", ".yarn/plugins/x.cjs", ".pnpmfile.cjs", "bunfig.toml",
 		"api/uv.toml", "pip.conf", "poetry.toml", "pdm.toml", ".cargo/config", "crates/x/.cargo/config.toml", ".bundle/config", "auth.json",
@@ -167,8 +175,8 @@ func TestProtected(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, bad)
 	}
 	for _, pattern := range protected {
-		if pattern != strings.ToLower(pattern) {
-			t.Errorf("%s never matches; write it in lower case", pattern)
+		if !slices.ContainsFunc(bad, func(name string) bool { return glob.Match(pattern, glob.FoldCase(name)) }) {
+			t.Errorf("no example shows what %s protects", pattern)
 		}
 	}
 }
