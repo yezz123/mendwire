@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,6 +133,172 @@ func TestParsersReadEveryFormat(t *testing.T) {
 	}
 }
 
+func TestUvLockScopes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, lock string
+		want       []string
+	}{
+		{
+			"project",
+			`[[package]]
+name = "app"
+source = { editable = "." }
+dependencies = [
+    { name = "fastapi", version = "0.128.8", marker = "python_full_version < '3.10'" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "shared" },
+]
+
+[package.optional-dependencies]
+cache = [{ name = "redis" }]
+
+[package.dev-dependencies]
+docs = [{ name = "mkdocs" }]
+test = [
+    { name = "fastapi", version = "0.138.0", marker = "python_full_version >= '3.10'" },
+    { name = "pyjwt", extra = ["docs"] },
+    { name = "pytest" },
+]
+
+[[package]]
+name = "fastapi"
+version = "0.128.8"
+source = { registry = "x" }
+dependencies = [{ name = "starlette" }]
+
+[[package]]
+name = "fastapi"
+version = "0.138.0"
+source = { registry = "x" }
+dependencies = [{ name = "anyio" }]
+
+[[package]]
+name = "pyjwt"
+version = "2.10.1"
+source = { registry = "x" }
+
+[package.optional-dependencies]
+crypto = [{ name = "cryptography" }]
+docs = [{ name = "sphinx" }]
+
+[[package]]
+name = "shared"
+source = { directory = "../shared" }
+dependencies = [{ name = "idna" }]
+
+[[package]]
+name = "mkdocs"
+version = "1.6.1"
+source = { registry = "x" }
+dependencies = [{ name = "starlette" }]
+
+[[package]]
+name = "anyio"
+version = "4.8.0"
+source = { registry = "x" }
+
+[[package]]
+name = "cryptography"
+version = "46.0.7"
+source = { registry = "x" }
+
+[[package]]
+name = "idna"
+version = "3.10"
+source = { registry = "x" }
+
+[[package]]
+name = "pytest"
+version = "8.4.2"
+source = { registry = "x" }
+
+[[package]]
+name = "redis"
+version = "6.0.0"
+source = { registry = "x" }
+
+[[package]]
+name = "sphinx"
+version = "8.0.0"
+source = { registry = "x" }
+
+[[package]]
+name = "starlette"
+version = "0.49.3"
+source = { registry = "x" }
+
+[[package]]
+name = "orphan"
+version = "1.0.0"
+source = { registry = "x" }
+`,
+			[]string{
+				"anyio@4.8.0 development", "cryptography@46.0.7 runtime", "fastapi@0.128.8 runtime",
+				"fastapi@0.138.0 development", "idna@3.10 runtime", "mkdocs@1.6.1 development",
+				"orphan@1.0.0 ?", "pyjwt@2.10.1 runtime", "pytest@8.4.2 development",
+				"redis@6.0.0 runtime", "sphinx@8.0.0 development", "starlette@0.49.3 runtime",
+			},
+		},
+		{
+			"workspace",
+			`[manifest]
+members = ["api", "worker"]
+
+[[package]]
+name = "api"
+source = { editable = "packages/api" }
+dependencies = [{ name = "httpx" }]
+
+[[package]]
+name = "worker"
+source = { virtual = "packages/worker" }
+
+[package.dev-dependencies]
+dev = [{ name = "pytest" }]
+
+[[package]]
+name = "scripts"
+source = { editable = "." }
+dependencies = [{ name = "black" }]
+
+[[package]]
+name = "httpx"
+version = "0.28.1"
+source = { registry = "x" }
+
+[[package]]
+name = "pytest"
+version = "8.4.2"
+source = { registry = "x" }
+
+[[package]]
+name = "black"
+version = "25.1.0"
+source = { registry = "x" }
+`,
+			[]string{"black@25.1.0 ?", "httpx@0.28.1 runtime", "pytest@8.4.2 development"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parseUvLock("uv.lock", []byte(tt.lock))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, component := range components {
+				got = append(got, component.String()+" "+cmp.Or(string(component.Scope), "?"))
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got  %v\nwant %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseDockerfile(t *testing.T) {
 	t.Parallel()
 	text := `# syntax=docker/dockerfile:1
@@ -219,9 +386,10 @@ func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
 }
 
 func FuzzParsersDoNotPanic(f *testing.F) {
-	names := []string{"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod"}
+	names := []string{"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod", "uv.lock"}
 	f.Add(uint8(0), "\"a@^1\":\n  version \"1.0\"\n")
 	f.Add(uint8(3), "FROM a:${B:-1}\\\nRUN <<E\n")
+	f.Add(uint8(8), "[[package]]\nname = \"a\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"b\" }]\n\n[[package]]\nname = \"b\"\nversion = \"1\"\ndependencies = [{ name = \"b\", extra = [\"x\"] }]\n")
 	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
 		name := names[int(choice)%len(names)]
 		_, _ = parserFor(name)(name, []byte(text))

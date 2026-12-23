@@ -2,7 +2,9 @@ package inventory
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -10,27 +12,126 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
+// uvPackage is one package table in uv.lock.
+type uvPackage struct {
+	Name                 string                    `toml:"name"`
+	Version              string                    `toml:"version"`
+	Source               map[string]any            `toml:"source"`
+	Dependencies         []uvDependency            `toml:"dependencies"`
+	OptionalDependencies map[string][]uvDependency `toml:"optional-dependencies"`
+	DevDependencies      map[string][]uvDependency `toml:"dev-dependencies"`
+}
+
+// uvDependency is one edge in uv.lock. Version is only written when the lock
+// holds several versions of the package.
+type uvDependency struct {
+	Name    string   `toml:"name"`
+	Version string   `toml:"version"`
+	Extra   []string `toml:"extra"`
+}
+
 func parseUvLock(file string, data []byte) ([]model.Component, error) {
 	var lock struct {
-		Package []struct {
-			Name    string         `toml:"name"`
-			Version string         `toml:"version"`
-			Source  map[string]any `toml:"source"`
-		} `toml:"package"`
+		Package  []uvPackage `toml:"package"`
+		Manifest struct {
+			Members []string `toml:"members"`
+		} `toml:"manifest"`
 	}
 	if err := toml.Unmarshal(data, &lock); err != nil {
 		return nil, err
 	}
+	scopes := uvScopes(lock.Package, lock.Manifest.Members)
 	var components []model.Component
-	for _, entry := range lock.Package {
+	for i, entry := range lock.Package {
 		if hasAnyKey(entry.Source, "editable", "virtual", "directory") {
 			continue // part of the project itself
 		}
 		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
+			component.Scope = scopes[i]
 			components = append(components, component)
 		}
 	}
 	return components, nil
+}
+
+// uvScopes follows the dependencies of the project's own packages. What their
+// dependencies and extras reach runs with the project. What only their
+// development groups reach does not.
+func uvScopes(packages []uvPackage, members []string) map[int]model.Scope {
+	byName := map[string][]int{}
+	for i, entry := range packages {
+		name := normalizePython(entry.Name)
+		byName[name] = append(byName[name], i)
+	}
+	var runtime, development []uvDependency
+	for _, i := range uvRoots(packages, members) {
+		root := packages[i]
+		runtime = append(runtime, root.Dependencies...)
+		for _, extra := range slices.Sorted(maps.Keys(root.OptionalDependencies)) {
+			runtime = append(runtime, root.OptionalDependencies[extra]...)
+		}
+		for _, group := range slices.Sorted(maps.Keys(root.DevDependencies)) {
+			development = append(development, root.DevDependencies[group]...)
+		}
+	}
+	scopes := map[int]model.Scope{}
+	for i := range uvReach(packages, byName, development) {
+		scopes[i] = model.ScopeDevelopment
+	}
+	for i := range uvReach(packages, byName, runtime) {
+		scopes[i] = model.ScopeRuntime // a package reached both ways runs with the project
+	}
+	return scopes
+}
+
+// uvRoots returns the workspace members, or the project at the lock's own
+// directory when there is no workspace.
+func uvRoots(packages []uvPackage, members []string) []int {
+	var roots []int
+	for i, entry := range packages {
+		if len(members) > 0 {
+			if slices.ContainsFunc(members, func(member string) bool { return normalizePython(member) == normalizePython(entry.Name) }) {
+				roots = append(roots, i)
+			}
+		} else if entry.Source["editable"] == "." || entry.Source["virtual"] == "." {
+			roots = append(roots, i)
+		}
+	}
+	return roots
+}
+
+// uvReach returns the packages that the dependencies lead to, following the
+// extras that each edge asks for.
+func uvReach(packages []uvPackage, byName map[string][]int, start []uvDependency) map[int]bool {
+	type step struct {
+		index int
+		extra string // "" for the package's own dependencies
+	}
+	reached := map[int]bool{}
+	followed := map[step]bool{}
+	queue := slices.Clone(start)
+	for len(queue) > 0 {
+		dependency := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, i := range byName[normalizePython(dependency.Name)] {
+			if dependency.Version != "" && packages[i].Version != dependency.Version {
+				continue
+			}
+			reached[i] = true
+			for _, extra := range append([]string{""}, dependency.Extra...) {
+				if followed[step{i, extra}] {
+					continue
+				}
+				followed[step{i, extra}] = true
+				if extra == "" {
+					queue = append(queue, packages[i].Dependencies...)
+				} else {
+					queue = append(queue, packages[i].OptionalDependencies[extra]...)
+				}
+			}
+		}
+	}
+	return reached
 }
 
 // parsePoetryLock also reads pdm.lock, which uses the same package tables.

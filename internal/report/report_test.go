@@ -74,6 +74,34 @@ func TestTable(t *testing.T) {
 	}
 }
 
+func TestScopes(t *testing.T) {
+	t.Parallel()
+	component := func(name, path string, scope model.Scope) model.Component {
+		return model.Component{Kind: model.KindPackage, Ecosystem: "PyPI", Name: name, Version: "1.0", Path: path, Scope: scope}
+	}
+	advisory := model.Advisory{ID: "CVE-2026-9", Severity: model.SeverityHigh}
+	report := Report{Result: scan.Result{Components: 3, Files: []string{"uv.lock", "examples/uv.lock"}, Findings: []model.Finding{
+		{Component: component("starlette", "uv.lock", model.ScopeRuntime), Advisory: advisory},
+		{Component: component("mkdocs", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
+		{Component: component("jinja2", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
+		{Component: component("jinja2", "examples/uv.lock", model.ScopeRuntime), Advisory: advisory},
+		{Component: component("idna", "requirements.txt", ""), Advisory: advisory},
+	}}}
+	table := render(t, "table", report)
+	requireContains(t, table,
+		"mkdocs@1.0  uv.lock  (development only)\n",
+		"jinja2@1.0  uv.lock, examples/uv.lock\n",
+		"2 in what the project runs, 2 only in tools for development, tests or docs, 1 in files that do not say.",
+	)
+	if strings.Count(table, "development only") != 1 {
+		t.Errorf("only mkdocs is development only:\n%s", table)
+	}
+	requireContains(t, render(t, "markdown", report), "| uv.lock (development only) |")
+	if text := render(t, "table", sample()); strings.Contains(text, "in what the project runs") {
+		t.Errorf("files that say nothing about use produce no count:\n%s", text)
+	}
+}
+
 func TestMarkdownDefusesOutsideText(t *testing.T) {
 	t.Parallel()
 	text := render(t, "markdown", sample())
