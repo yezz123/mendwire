@@ -74,7 +74,7 @@ func (t *Tracker) Post(ctx context.Context, title, text string) (string, error) 
 type openItem struct {
 	issue  github.Issue
 	state  record
-	places []project
+	places []place
 	late   int // days after the deadline
 }
 
@@ -87,8 +87,8 @@ func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time)
 		if !marker.Read(issue.Body, &state) {
 			continue
 		}
-		var places []project
-		for _, p := range state.Projects {
+		var places []place
+		for _, p := range state.Places {
 			if now.Sub(p.FirstSeen) <= week {
 				found++
 			}
@@ -114,7 +114,7 @@ func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time)
 		}
 		if len(places) > 0 && issue.State == "open" {
 			if slices.ContainsFunc(state.Answers, func(a answer) bool {
-				return a.Verdict == triage.NotAffected && slices.ContainsFunc(places, func(p project) bool { return p.Repository == a.Repository })
+				return a.Verdict == triage.NotAffected && slices.ContainsFunc(places, func(p place) bool { return p.Repository == a.Repository })
 			}) {
 				unconfirmed++
 			}

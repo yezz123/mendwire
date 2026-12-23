@@ -39,7 +39,8 @@ type Tracker struct {
 	Now    func() time.Time
 }
 
-// record is the state of one vulnerability, kept in its issue.
+// record is the state of one vulnerability, kept in its issue. Its JSON names
+// must not change, because Mendwire still has to read the issues that exist.
 type record struct {
 	ID        string         `json:"id"`
 	Severity  model.Severity `json:"severity"`
@@ -48,12 +49,12 @@ type record struct {
 	Briefing  string         `json:"briefing,omitempty"`
 	Exploited string         `json:"exploited,omitempty"` // the day CISA listed it
 	Published time.Time      `json:"published,omitzero"`
-	Projects  []project      `json:"projects"`
+	Places    []place        `json:"projects"`
 	Answers   []answer       `json:"answers,omitempty"`
 }
 
-// project is one repository affected by a vulnerability.
-type project struct {
+// place is one component in one file of a repository.
+type place struct {
 	Repository  string    `json:"repository"`
 	Component   string    `json:"component"`
 	Path        string    `json:"path"`
@@ -88,11 +89,11 @@ type answer struct {
 	triage.Answer
 }
 
-func (p project) open() bool { return p.ResolvedAt.IsZero() }
+func (p place) open() bool { return p.ResolvedAt.IsZero() }
 
 // schedule sets the deadline. When something becomes more urgent, its new time
 // starts now. When it becomes less urgent, its time counts from the first day.
-func (p *project) schedule(days int, now time.Time) {
+func (p *place) schedule(days int, now time.Time) {
 	today := now.Truncate(24 * time.Hour)
 	switch {
 	case days == 0:
@@ -113,20 +114,20 @@ func (p *project) schedule(days int, now time.Time) {
 }
 
 // late returns how many days ago the deadline was, or 0.
-func (p project) late(now time.Time) int {
+func (p place) late(now time.Time) int {
 	if !p.open() || p.Due.IsZero() {
 		return 0
 	}
 	return max(0, int(now.Truncate(24*time.Hour).Sub(p.Due).Hours()/24))
 }
 
-func (r record) open() bool { return slices.ContainsFunc(r.Projects, project.open) }
+func (r record) open() bool { return slices.ContainsFunc(r.Places, place.open) }
 
-// urgent returns the project with the highest priority. Resolved ones only
-// count when nothing is open.
-func (r record) urgent() project {
-	var most project
-	for i, p := range r.Projects {
+// urgent returns the place with the highest priority. Resolved ones only count
+// when nothing is open.
+func (r record) urgent() place {
+	var most place
+	for i, p := range r.Places {
 		if i == 0 || p.open() && !most.open() || p.open() == most.open() && p.Priority > most.Priority {
 			most = p
 		}
@@ -134,9 +135,9 @@ func (r record) urgent() project {
 	return most
 }
 
-// onlyInTools reports whether no open project runs the component.
+// onlyInTools reports whether no open place runs the component.
 func (r record) onlyInTools() bool {
-	return !slices.ContainsFunc(r.Projects, func(p project) bool { return p.open() && !p.OnlyInTools })
+	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
 }
 
 // Summary counts what Sync did.
@@ -238,7 +239,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 // and later only the owners of projects that joined in this run.
 func (t *Tracker) newOwners(state record, exists bool, now time.Time) []string {
 	var owners []string
-	for _, p := range state.Projects {
+	for _, p := range state.Places {
 		if owner := t.Config.Owner(p.Repository); p.open() && owner != "" && (!exists || p.FirstSeen.Equal(now)) && !slices.Contains(owners, owner) {
 			owners = append(owners, owner)
 		}
@@ -262,7 +263,7 @@ func (t *Tracker) assign(ctx context.Context, number int, owners []string) {
 // reappeared reports whether a project became affected after the issue was
 // closed. An issue that a person closed earlier stays closed.
 func (t *Tracker) reappeared(state record, issue github.Issue) bool {
-	return issue.ClosedAt == nil || slices.ContainsFunc(state.Projects, func(p project) bool {
+	return issue.ClosedAt == nil || slices.ContainsFunc(state.Places, func(p place) bool {
 		return p.ResolvedAt.IsZero() && p.FirstSeen.After(*issue.ClosedAt)
 	})
 }
@@ -333,16 +334,16 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		if advisory.Exploited != nil {
 			state.Exploited = cmp.Or(advisory.Exploited.Added, "an unknown day")
 		}
-		index := slices.IndexFunc(state.Projects, func(p project) bool {
+		index := slices.IndexFunc(state.Places, func(p place) bool {
 			return p.Repository == item.repository.Name && p.Path == component.Path && nameOf(p.Component) == component.Name
 		})
 		if index < 0 {
-			state.Projects = append(state.Projects, project{Repository: item.repository.Name, Path: component.Path, FirstSeen: now})
-			index = len(state.Projects) - 1
+			state.Places = append(state.Places, place{Repository: item.repository.Name, Path: component.Path, FirstSeen: now})
+			index = len(state.Places) - 1
 		}
-		p := &state.Projects[index]
+		p := &state.Places[index]
 		if !p.open() { // it came back
-			*p = project{Repository: p.Repository, Path: p.Path, FirstSeen: now}
+			*p = place{Repository: p.Repository, Path: p.Path, FirstSeen: now}
 		}
 		p.Component, p.Fixed = component.String(), item.finding.FixedVersion
 		p.Priority, p.Why, p.OnlyInTools = item.decision.Priority, item.decision.Why, triage.OnlyInTools(item.finding)
@@ -379,8 +380,8 @@ func (t *Tracker) resolve(records map[string]*record, repository *bundle.Reposit
 		if present[state.ID] {
 			continue
 		}
-		for i := range state.Projects {
-			if p := &state.Projects[i]; p.Repository == repository.Name && p.open() {
+		for i := range state.Places {
+			if p := &state.Places[i]; p.Repository == repository.Name && p.open() {
 				p.ResolvedAt, p.Accepted = now, accepted[state.ID]
 			}
 		}
@@ -434,8 +435,8 @@ func nameOf(component string) string {
 
 func issueTitle(state record) string {
 	name := ""
-	if len(state.Projects) > 0 {
-		name = " in " + nameOf(state.Projects[0].Component)
+	if len(state.Places) > 0 {
+		name = " in " + nameOf(state.Places[0].Component)
 	}
 	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority)
 }
@@ -450,9 +451,9 @@ func render(state record) (string, error) {
 	if err != nil || len(text) <= maxIssue {
 		return text, err
 	}
-	state.Projects = slices.Clone(state.Projects)
-	for i := range state.Projects {
-		state.Projects[i].Change = ""
+	state.Places = slices.Clone(state.Places)
+	for i := range state.Places {
+		state.Places[i].Change = ""
 	}
 	return write(state)
 }
@@ -473,7 +474,7 @@ func write(state record) (string, error) {
 		fmt.Fprintf(&out, "\n**Urgent:** %s covers this threat.\n", report.Link("Zero Wire", state.Briefing))
 	}
 	out.WriteString("\n| Project | Component | Where | Fixed in | Due | Status |\n| --- | --- | --- | --- | --- | --- |\n")
-	for _, p := range state.Projects {
+	for _, p := range state.Places {
 		status := "open since " + p.FirstSeen.Format(time.DateOnly)
 		switch {
 		case p.Accepted != "":
@@ -504,12 +505,12 @@ func write(state record) (string, error) {
 		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, due, status)
 	}
 	for _, found := range state.Answers {
-		if slices.ContainsFunc(state.Projects, func(p project) bool { return p.open() && p.Repository == found.Repository }) {
+		if slices.ContainsFunc(state.Places, func(p place) bool { return p.open() && p.Repository == found.Repository }) {
 			out.WriteString("\n" + describe(found))
 		}
 	}
 	shown := map[string]bool{}
-	for _, p := range state.Projects {
+	for _, p := range state.Places {
 		if p.open() && p.Change != "" && !shown[p.Repository] {
 			shown[p.Repository] = true
 			fmt.Fprintf(&out, "\n<details><summary>Temporary workaround for %s</summary>\n\n%s is public, so this has no pull request, which would show the weak spot. "+

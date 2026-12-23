@@ -61,7 +61,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	var parts []string
 	if marker.Read(issue.Body, &state) && state.ID != "" { // Mendwire wrote the text itself
 		request.IDs = append(request.IDs, state.ID)
-		for _, p := range state.Projects {
+		for _, p := range state.Places {
 			if p.open() {
 				request.Repositories = append(request.Repositories, p.Repository)
 			}

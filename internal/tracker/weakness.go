@@ -23,10 +23,12 @@ const weaknessLabel = "mendwire-files"
 
 // weaknessRecord is the state of such an issue.
 type weaknessRecord struct {
-	Tool    string           `json:"tool"`
-	Commit  string           `json:"commit"`
-	Found   []model.Weakness `json:"found,omitempty"`
-	Project project          `json:"project"`
+	Tool   string           `json:"tool"`
+	Commit string           `json:"commit"`
+	Found  []model.Weakness `json:"found,omitempty"`
+	// Project names no component and no path, because the issue is about all of
+	// the project's own files.
+	Project place `json:"project"`
 }
 
 func (r weaknessRecord) key() string { return r.Project.Repository + "\x00" + r.Tool }
@@ -69,7 +71,7 @@ func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now
 	var problems []error
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
-			next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: project{Repository: repository.Name, FirstSeen: now}}
+			next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: place{Repository: repository.Name, FirstSeen: now}}
 			for _, found := range repository.Weaknesses.Found {
 				if found.Tool == tool {
 					next.Found = append(next.Found, found)
