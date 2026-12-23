@@ -21,9 +21,8 @@ var protected = append([]string{
 func Protected(files []string) []string {
 	var found []string
 	for _, file := range files {
-		clean, name := path.Clean(file), foldCase(file)
-		if clean != file || strings.HasPrefix(clean, "../") || path.IsAbs(clean) ||
-			glob.MatchAny(protected, name) || glob.MatchAny(protected, "x/"+name) {
+		clean := path.Clean(file)
+		if clean != file || strings.HasPrefix(clean, "../") || path.IsAbs(clean) || glob.MatchAny(protected, foldCase(clean)) {
 			found = append(found, file)
 		}
 	}
