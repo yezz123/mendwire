@@ -275,8 +275,9 @@ func (d *dockerfile) addVariables(step instruction) {
 		if step.name == "ARG" && !d.started {
 			continue // it pins nothing before a stage uses it
 		}
-		if name, ok := versionVariables[set.name]; ok && tagVersion.MatchString(value.text) {
-			d.add(runtime(name, value.text, d.path, step.line, 3), value)
+		name, known := versionVariables[set.name]
+		if match := tagVersion.FindStringSubmatch(value.text); known && match != nil {
+			d.add(runtime(name, match[1], d.path, step.line, 3), value) // without a variant such as "-alpine"
 		}
 	}
 }

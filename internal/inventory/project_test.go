@@ -430,6 +430,7 @@ FROM registry.example.test:5000/node:20.0.0
 		},
 		{"an ARG that another ARG names", "ARG NODE=20.0.0\nARG BASE=node:${NODE}-alpine\nFROM ${BASE}\n", []string{"node@20.0.0:01"}},
 		{"a default that a stage takes over", "ARG NODE_VERSION=20.0.0\nFROM debian:12\nARG NODE_VERSION\n", []string{"node@20.0.0:01"}},
+		{"a tag that a stage takes over", "ARG NODE_VERSION=20.0.0-alpine\nFROM debian:12\nARG NODE_VERSION\n", []string{"node@20.0.0:01"}},
 		{"a default that no stage takes over", "ARG NODE_VERSION=20.0.0\nFROM debian:12\nENV PHP_VERSION=$NODE_VERSION\n", nil},
 		{
 			"a variable inside a stage",
