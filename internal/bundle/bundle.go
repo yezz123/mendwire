@@ -171,41 +171,55 @@ func Read(dir string) (Bundle, error) {
 			problems = append(problems, fmt.Errorf("%q is in the bundle twice", repository.Name))
 		}
 		seen[repository.Name] = true
-		if !config.ValidRepository(repository.Name) {
-			problems = append(problems, fmt.Errorf("invalid repository name %q", repository.Name))
-		}
-		if repository.Commit != "" && !commitID.MatchString(repository.Commit) {
-			problems = append(problems, fmt.Errorf("invalid commit %q", repository.Commit))
-		}
-		for _, answer := range repository.Triage.Answers {
-			if err := answer.Validate(); err != nil {
-				problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
-			}
-		}
-		for i, tool := range repository.Weaknesses.Checked { // each one can get an issue
-			if tool != scanner.Gitleaks && tool != scanner.Zizmor || slices.Contains(repository.Weaknesses.Checked[:i], tool) {
-				problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
-			}
-		}
-		for _, item := range repository.Fixes {
-			if len(item.Plan.Findings) == 0 && item.Plan.Workaround {
-				problems = append(problems, errors.New("a workaround names no vulnerability"))
-			}
-			if item.Checks != nil && !commitID.MatchString(item.Checks.Commit) {
-				problems = append(problems, fmt.Errorf("invalid commit %q", item.Checks.Commit))
-			}
-			if item.Patch == "" {
-				continue
-			}
-			path, err := PatchPath(dir, item.Patch)
-			if err != nil {
-				problems = append(problems, err)
-				continue
-			}
-			problems = append(problems, checkFile(path, maxPatchSize))
-		}
+		problems = append(problems, repository.check(dir))
 	}
 	return bundle, errors.Join(problems...)
+}
+
+func (r Repository) check(dir string) error {
+	var problems []error
+	if !config.ValidRepository(r.Name) {
+		problems = append(problems, fmt.Errorf("invalid repository name %q", r.Name))
+	}
+	if r.Commit != "" && !commitID.MatchString(r.Commit) {
+		problems = append(problems, fmt.Errorf("invalid commit %q", r.Commit))
+	}
+	for _, answer := range r.Triage.Answers {
+		if err := answer.Validate(); err != nil {
+			problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
+		}
+	}
+	for i, tool := range r.Weaknesses.Checked { // each one can get an issue
+		if tool != scanner.Gitleaks && tool != scanner.Zizmor || slices.Contains(r.Weaknesses.Checked[:i], tool) {
+			problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
+		}
+	}
+	for _, item := range r.Fixes {
+		problems = append(problems, item.check(dir))
+	}
+	return errors.Join(problems...)
+}
+
+func (f Fix) check(dir string) error {
+	var problems []error
+	if f.Plan.Workaround && len(f.Plan.Findings) == 0 {
+		problems = append(problems, errors.New("a workaround names no vulnerability"))
+	}
+	if f.Checks != nil && !commitID.MatchString(f.Checks.Commit) {
+		problems = append(problems, fmt.Errorf("invalid commit %q", f.Checks.Commit))
+	}
+	if f.Patch != "" {
+		problems = append(problems, checkPatch(dir, f.Patch))
+	}
+	return errors.Join(problems...)
+}
+
+func checkPatch(dir, name string) error {
+	path, err := PatchPath(dir, name)
+	if err != nil {
+		return err
+	}
+	return checkFile(path, maxPatchSize)
 }
 
 // checkFile refuses links and files that are too large.
