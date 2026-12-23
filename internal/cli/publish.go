@@ -106,6 +106,9 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	if err != nil {
 		return err
 	}
+	if err := issues.Check(ctx); err != nil { // or both steps below would say the same
+		return err
+	}
 	summary, err := issues.Sync(ctx, results, published)
 	fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
 		summary.Created, summary.Updated, summary.Closed, summary.Waiting)

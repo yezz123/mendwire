@@ -119,6 +119,21 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}
 }
 
+func TestAPublicTrackerIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	hub.Private = false
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	dir := project(t, map[string]string{
+		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
+		"result.json":  `{"version":1,"repositories":[{"name":"acme/web","triage":{"cost_usd":1}}]}`,
+	})
+	text := app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir)
+	if strings.Count(text, "is public") != 1 || strings.Contains(text, "0 created") {
+		t.Error(text)
+	}
+}
+
 func TestResultsCannotAddRepositories(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)
