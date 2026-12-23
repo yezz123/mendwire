@@ -129,6 +129,9 @@ func parseInputs(text string) (actionInputs, error) {
 	if err := decoder.Decode(&inputs); err != nil {
 		return inputs, fmt.Errorf("inputs of the action: %w", err)
 	}
+	if strings.ContainsAny(inputs.SARIFFile+inputs.JSONFile+inputs.MarkdownFile, "\r\n") { // no output could hold it
+		return inputs, errors.New("sarif-file, json-file and markdown-file take a path without a line break")
+	}
 	return inputs, nil
 }
 

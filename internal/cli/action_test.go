@@ -149,6 +149,13 @@ func TestAction(t *testing.T) {
 			want: map[string]string{"result": "error"},
 			log:  `the input allow-partial is "yes": use true or false`,
 		},
+		"path with a line break": { // as from "json-file: |" in YAML
+			files: vulnerable,
+			with:  map[string]string{"json-file": "report.json\n"},
+			code:  ExitError,
+			want:  map[string]string{"result": "error"},
+			log:   "::error title=Mendwire::sarif-file, json-file and markdown-file take a path without a line break",
+		},
 		"misspelled input": {
 			with: map[string]string{"fail_on": "low"},
 			code: ExitError,
