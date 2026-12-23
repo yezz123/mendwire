@@ -50,6 +50,17 @@ func calls(tool string, input any) string {
 	return string(encoded)
 }
 
+// both puts the calls of two messages into one.
+func both(first, second string) string {
+	var a, b struct {
+		Calls []json.RawMessage `json:"tool_calls"`
+	}
+	_ = json.Unmarshal([]byte(first), &a)
+	_ = json.Unmarshal([]byte(second), &b)
+	encoded, _ := json.Marshal(in{"role": "assistant", "tool_calls": append(a.Calls, b.Calls...)})
+	return string(encoded)
+}
+
 func project(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -69,7 +80,8 @@ func TestAnyModelCanAnswer(t *testing.T) {
 		"after a reminder":  {calls(searchTool, in{"text": "old"}), says("It is affected."), calls(submitTool, answer)},
 		"after a guess":     {calls(submitTool, answer), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
 		"corrected":         {calls(listTool, in{}), calls(submitTool, in{"answers": "none"}), calls(submitTool, in{}), calls(submitTool, answer)},
-		"with unknown tool": {calls("Bash", in{"command": "id"}), calls(submitTool, answer)},
+		"with unknown tool": {calls("Bash", in{"command": "id"}), calls(submitTool, answer), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
+		"all at once":       {both(calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)), calls(submitTool, answer)},
 	} {
 		host, bodies := provider(t, messages...)
 		reader := &Reader{host}

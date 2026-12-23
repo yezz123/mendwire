@@ -77,10 +77,12 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 			return done, err
 		}
 		finished, problem := false, ""
+		looks := false // the model sees the outputs only in its next turn
 		for _, call := range answer.Calls {
 			if work.schema == "" || call.Name != submitTool {
-				talk.Messages = append(talk.Messages, llm.Output(call, space.do(call)))
-				looked = true
+				output := space.do(call)
+				looks = looks || !strings.HasPrefix(output, failed)
+				talk.Messages = append(talk.Messages, llm.Output(call, output))
 				continue
 			}
 			err := work.accept(json.RawMessage(call.Arguments))
@@ -91,7 +93,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 			case err == nil:
 				return done, nil
 			}
-			talk.Messages = append(talk.Messages, llm.Output(call, "error: the answer was not accepted: "+err.Error()))
+			talk.Messages = append(talk.Messages, llm.Output(call, failed+"the answer was not accepted: "+err.Error()))
 		}
 		if len(answer.Calls) == 0 {
 			finished, problem = work.finish(answer.Text)
@@ -99,6 +101,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 				finished, problem = false, notLooked
 			}
 		}
+		looked = looked || looks
 		if finished {
 			done.text = answer.Text
 			return done, nil

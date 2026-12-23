@@ -43,6 +43,9 @@ const (
 	writeTool  = "write_file"
 )
 
+// failed starts every output that says what went wrong.
+const failed = "error: "
+
 func (w *workspace) tools() []llm.Tool {
 	tools := []llm.Tool{
 		{Name: listTool, Description: "List the project's files. Code of other projects, such as node_modules, is left out.", Parameters: json.RawMessage(
@@ -72,7 +75,7 @@ func (w *workspace) do(call llm.Call) string {
 		From                                 int
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &input); err != nil {
-		return "error: the arguments are not the expected JSON: " + err.Error()
+		return failed + "the arguments are not the expected JSON: " + err.Error()
 	}
 	var output string
 	var err error
@@ -91,7 +94,7 @@ func (w *workspace) do(call llm.Call) string {
 		err = fmt.Errorf("there is no tool %q", call.Name)
 	}
 	if err != nil {
-		return "error: " + err.Error()
+		return failed + err.Error()
 	}
 	return output
 }
