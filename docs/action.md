@@ -60,7 +60,7 @@ They are also there when the check fails the job.
 | `sarif-file`, `json-file`, `markdown-file` | where the reports are |
 | `version` | the version of Mendwire |
 
-After an `error`, the numbers can be too low, and what is not known is empty. So look at `result` before you trust a 0.
+After an `error`, the numbers can be too low, and what is not known is empty. So look at `result` before you trust a 0. The JSON report has it too.
 
 ## Examples
 
@@ -145,3 +145,11 @@ The image is never started. Its files are only copied out:
       - uses: yezz123/mendwire/setup@v0.2.0
       - run: mendwire config validate
 ```
+
+## Good to know
+
+- One use checks the whole repository, also one with many projects. When a job uses the action more than once, give each upload to code scanning its own `category`.
+- All paths start at the top of the workspace, whatever `working-directory` says.
+- A pull request can also change `mendwire.yml`, and accept a vulnerability there. [Code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) can protect the file.
+- `pull_request` is the right event for forks too, because the action needs no secrets. With `pull_request_target`, GitHub checks out the branch and not the change.
+- With `only-new`, everything in a git submodule counts as new.
