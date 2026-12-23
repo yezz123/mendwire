@@ -3,7 +3,7 @@
 ## A run
 
 1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In `uv.lock` it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs.
-2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version.
+2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
 3. **Look for decisions.** An update is left alone when its pull request is open and still good, when someone else pushed to it, or when a person closed it.
 4. **Update.** The project's own package manager moves the vulnerable package to a fixed version, and the pull request names the version it chose. A new scan has to confirm that the vulnerability is gone.
 5. **Test.** The project's tests run before and after, so a pull request can tell a broken update from tests that were broken already.
@@ -32,7 +32,7 @@ The agent can only read and edit files in the checkout. It has no shell, no netw
 | --- | --- |
 | OSV.dev | names and versions of packages and runtimes, except `private_packages` |
 | GitHub | which advisories, repositories and pull requests are read |
-| Cloudflare Radar, cveawg.mitre.org | nothing about you: public pages are downloaded |
+| Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update |
 | Anthropic | the files the agent reads, and only when it is on |

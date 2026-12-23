@@ -19,6 +19,8 @@ sources:
   osv: true
   zero_wire: true
   vendor: true
+  kev: true             # mark what CISA lists as used by attackers
+  epss: true            # add the chance of attacks in the next 30 days
 
 # More repositories whose own advisories to read. Mendwire already follows
 # several popular ones, such as Next.js, React, Django and FastAPI.

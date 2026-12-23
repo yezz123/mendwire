@@ -94,10 +94,14 @@ func SARIF(w io.Writer, report Report) error {
 		level := sarifLevels[advisory.Severity]
 		if !known[advisory.ID] {
 			known[advisory.ID] = true
+			tags := []string{"security", "dependency"}
+			if advisory.Exploited != nil {
+				tags = append(tags, "known-exploited")
+			}
 			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRule{
 				ID: advisory.ID, HelpURI: advisory.URL,
 				ShortDescription: sarifText{cmp.Or(plain(advisory.Summary), advisory.ID)},
-				Properties:       sarifProperties{SecuritySeverity: level.score, Tags: []string{"security", "dependency"}},
+				Properties:       sarifProperties{SecuritySeverity: level.score, Tags: tags},
 			})
 		}
 		message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)

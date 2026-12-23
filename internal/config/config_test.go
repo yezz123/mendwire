@@ -30,7 +30,7 @@ ignore:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Mode != ModePullRequest || !got.Sources.OSV || !got.Sources.ZeroWire || got.Sources.Vendor {
+	if got.Mode != ModePullRequest || !got.Sources.OSV || !got.Sources.ZeroWire || got.Sources.Vendor || !got.Sources.KEV || !got.Sources.EPSS {
 		t.Errorf("mode or sources are wrong: %+v", got)
 	}
 	if got.Limits.TestTimeout != 90*time.Second || got.Limits.PullRequests != 5 {

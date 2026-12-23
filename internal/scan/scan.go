@@ -19,6 +19,8 @@ import (
 // Engine asks every source about an inventory.
 type Engine struct {
 	Sources []source.Source
+	// Enrichers add what other feeds know to the merged findings.
+	Enrichers []source.Enricher
 	// PrivatePackages are left out before any request is made.
 	PrivatePackages []string
 	Ignore          []config.Ignore
@@ -38,6 +40,9 @@ type Result struct {
 	// Problems lists what could not be read or answered. A result with
 	// problems is incomplete, and having no findings does not make it clean.
 	Problems []string `json:"problems,omitempty"`
+	// Gaps lists what could not be added to the findings, such as whether
+	// attackers use them. The findings themselves are complete.
+	Gaps []string `json:"gaps,omitempty"`
 	// Private counts components that were not checked because they match
 	// private_packages.
 	Private int `json:"private,omitempty"`
@@ -115,6 +120,13 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 
 	findings := Merge(matches, briefings)
+	if len(findings) > 0 {
+		for _, enricher := range e.Enrichers {
+			if err := enricher.Enrich(ctx, findings); err != nil {
+				result.Gaps = append(result.Gaps, fmt.Sprintf("%s: %v", enricher.Name(), err))
+			}
+		}
+	}
 	result.Notices = openNotices(result.Notices, findings)
 	for _, finding := range findings {
 		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now()) })

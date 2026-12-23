@@ -4,7 +4,7 @@
 
 Mendwire finds vulnerable dependencies, runtimes and container images in many repositories, and proposes tested fixes as pull requests. A person always decides what gets merged.
 
-It reads [OSV.dev](https://osv.dev), the advisories that projects publish in their own repositories, and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) with the CVE records behind it. Zero Wire often names an urgent flaw before the shared databases list the affected versions.
+It reads [OSV.dev](https://osv.dev), the advisories that projects publish in their own repositories, and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) with the CVE records behind it. Zero Wire often names an urgent flaw before the shared databases list the affected versions. Each finding also says whether attackers already use it, from [CISA's catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), and how likely attacks are, from [EPSS](https://www.first.org/epss/).
 
 ```mermaid
 flowchart LR

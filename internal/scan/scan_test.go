@@ -71,6 +71,48 @@ func TestScanIsIncompleteWhenASourceFails(t *testing.T) {
 	}
 }
 
+type fakeEnricher struct {
+	err   error
+	calls int
+}
+
+func (*fakeEnricher) Name() string { return "kev" }
+
+func (f *fakeEnricher) Enrich(_ context.Context, findings []model.Finding) error {
+	f.calls++
+	if f.err != nil {
+		return f.err
+	}
+	for i := range findings {
+		findings[i].Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
+	}
+	return nil
+}
+
+func TestScanEnrichesFindings(t *testing.T) {
+	t.Parallel()
+	vulnerable := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(pkg("a", "1.0"), "CVE-1", model.SeverityHigh, "1.1")}}}
+	working, broken, idle := &fakeEnricher{}, &fakeEnricher{err: errors.New("no route")}, &fakeEnricher{}
+
+	result := (&Engine{Sources: []source.Source{vulnerable}, Enrichers: []source.Enricher{working}}).
+		Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
+	if len(result.Findings) != 1 || result.Findings[0].Advisory.Exploited == nil {
+		t.Errorf("findings = %+v", result.Findings)
+	}
+
+	result = (&Engine{Sources: []source.Source{vulnerable}, Enrichers: []source.Enricher{broken}}).
+		Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
+	if !result.Complete() || !slices.Equal(result.Gaps, []string{"kev: no route"}) {
+		t.Errorf("a missing enrichment must be a gap, not a problem that stops updates: %+v", result)
+	}
+
+	(&Engine{Sources: []source.Source{&fakeSource{name: "osv"}}, Enrichers: []source.Enricher{idle}}).
+		Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
+	if idle.calls != 0 {
+		t.Error("enriched a scan without findings")
+	}
+}
+
 func TestScanKeepsPrivatePackagesPrivate(t *testing.T) {
 	t.Parallel()
 	feed := &fakeSource{name: "feed"}
