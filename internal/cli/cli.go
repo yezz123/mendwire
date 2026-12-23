@@ -67,12 +67,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetErr(a.Stderr)
 	root.SetVersionTemplate(versionText())
 	root.CompletionOptions.HiddenDefaultCmd = true
-	root.AddCommand(
-		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
-		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
-		a.modelsCommand(), a.configCommand(), a.versionCommand(),
-		a.actionCommand(),
-	)
+	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
+	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
+	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand())
 
 	err := root.ExecuteContext(ctx)
 	switch {
@@ -86,6 +83,15 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(a.Stderr, "mendwire: %s\n", report.Printable(err.Error()))
 		return ExitError
 	}
+}
+
+// addGroup adds commands that the help shows together under a title.
+func addGroup(root *cobra.Command, title string, commands ...*cobra.Command) {
+	root.AddGroup(&cobra.Group{ID: title, Title: title})
+	for _, command := range commands {
+		command.GroupID = title
+	}
+	root.AddCommand(commands...)
 }
 
 func (a *App) logger() *slog.Logger {

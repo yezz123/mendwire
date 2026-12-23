@@ -261,6 +261,7 @@ func TestConfigValidateAndVersion(t *testing.T) {
 	contains(t, app.do(ExitError, "config", "validate"), "no mendwire.yml found in this directory")
 	contains(t, app.do(ExitError, "config", "validat"), `unknown command "validat"`)
 	contains(t, app.do(ExitOK, "config"), "Check a configuration file")
+	contains(t, app.do(ExitOK), "For one project:\n  check ", "For many repositories:\n  digest ")
 	// Homebrew and Chocolatey expect --version.
 	for _, argument := range []string{"version", "--version"} {
 		if text := app.do(ExitOK, argument); !strings.HasPrefix(text, "mendwire ") {
