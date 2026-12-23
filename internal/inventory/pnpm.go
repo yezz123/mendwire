@@ -166,59 +166,62 @@ func pnpmPackage(key string) (name, value string) {
 	return name, value
 }
 
-// scopes returns the scope of each package by name and version.
+// scopes returns the scope of each package by name and version, or nothing when
+// the file does not have every dependency.
 func (l pnpmLock) scopes() map[string]model.Scope {
-	// find returns the snapshot for a dependency. An alias names the real
-	// package in its version.
-	find := func(name, value string) (string, bool) {
-		for _, key := range []string{name + "@" + value, value} {
-			if _, known := l.Snapshots[key]; known {
-				return key, true
-			}
-		}
-		return "", strings.HasPrefix(value, "link:") // another project of the workspace
-	}
-	complete := len(l.Snapshots) > 0
-	var runtime, development []string
-	for _, importer := range l.Importers {
-		add := func(to *[]string, dependencies map[string]pnpmDependency) {
-			for name, dependency := range dependencies {
-				key, known := find(name, dependency.Version)
-				complete = complete && known
-				if key != "" {
-					*to = append(*to, key)
-				}
-			}
-		}
-		add(&runtime, importer.Dependencies)
-		add(&runtime, importer.Optional)
-		add(&development, importer.Development)
-	}
+	runtime, development, complete := l.direct()
 	if !complete {
 		return nil
 	}
 	scopes := map[string]model.Scope{}
-	reached := graph[string]{func(key string) ([]string, bool) {
-		var next []string
-		all := true
-		entry := l.Snapshots[key]
-		for _, dependencies := range []map[string]string{entry.Dependencies, entry.Optional} {
-			for name, value := range dependencies {
-				found, known := find(name, value)
-				all = all && known
-				if found != "" {
-					next = append(next, found)
-				}
-			}
-		}
-		return next, all
-	}}.scopes(runtime, development)
-	for key, scope := range reached { // one package can have several snapshots
+	for key, scope := range (graph[string]{l.needs}).scopes(runtime, development) {
 		name, value := pnpmPackage(key)
-		if earlier, known := scopes[name+"@"+value]; known {
+		if earlier, known := scopes[name+"@"+value]; known { // one package can have several snapshots
 			scope = wider(earlier, scope)
 		}
 		scopes[name+"@"+value] = scope
 	}
 	return scopes
+}
+
+// direct returns the snapshots of the packages that the projects in the
+// workspace ask for, and whether the file has all of them.
+func (l pnpmLock) direct() (runtime, development []string, all bool) {
+	all = true
+	add := func(keys *[]string, dependencies map[string]pnpmDependency) {
+		for name, dependency := range dependencies {
+			all = l.follow(keys, name, dependency.Version) && all
+		}
+	}
+	for _, importer := range l.Importers {
+		add(&runtime, importer.Dependencies)
+		add(&runtime, importer.Optional)
+		add(&development, importer.Development)
+	}
+	return runtime, development, all
+}
+
+// needs returns the snapshots of the packages that one needs, and whether the
+// file has all of them.
+func (l pnpmLock) needs(key string) (keys []string, all bool) {
+	all = true
+	entry := l.Snapshots[key]
+	for _, dependencies := range []map[string]string{entry.Dependencies, entry.Optional} {
+		for name, value := range dependencies {
+			all = l.follow(&keys, name, value) && all
+		}
+	}
+	return keys, all
+}
+
+// follow adds the snapshot of a dependency to the keys. It reports whether the
+// file has it. An alias names the real package in its version.
+func (l pnpmLock) follow(keys *[]string, name, value string) bool {
+	for _, key := range []string{name + "@" + value, value} {
+		if _, known := l.Snapshots[key]; known {
+			*keys = append(*keys, key)
+			return true
+		}
+	}
+	return strings.HasPrefix(value, "link:") // another project of the workspace
 }
