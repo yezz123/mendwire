@@ -27,3 +27,19 @@ func TestText(t *testing.T) {
 		t.Errorf("%q became %q", harmless, got)
 	}
 }
+
+func TestLastLine(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 290)
+	for messages, want := range map[string]string{
+		"":                                 "",
+		"one\ntwo":                         "two",
+		"one\r\n two \r\n\n":               "two",
+		"one\n" + long + long:              (long + long)[:maxLine],
+		long + " ghp_ABCDEFGHIJ1234567890": long + " " + Removed,
+	} {
+		if got := LastLine(messages); got != want {
+			t.Errorf("%q became %q, want %q", messages, got, want)
+		}
+	}
+}

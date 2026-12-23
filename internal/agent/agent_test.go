@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -14,17 +15,28 @@ import (
 )
 
 type fakeRunner struct {
-	installed bool
-	output    string
-	err       error
-	got       execx.Command
+	installed        bool
+	output, messages string
+	err              error
+	got              execx.Command
 }
 
 func (f *fakeRunner) Available(string) bool { return f.installed }
 
 func (f *fakeRunner) Run(_ context.Context, command execx.Command) (string, error) {
 	f.got = command
-	return f.output, f.err
+	_, _ = io.WriteString(command.Stdout, f.output)
+	return f.messages, f.err
+}
+
+// script is a shell script that runs in the place of Claude Code.
+type script string
+
+func (script) Available(string) bool { return true }
+
+func (s script) Run(ctx context.Context, command execx.Command) (string, error) {
+	command.Name, command.Args = "sh", []string{"-c", string(s)}
+	return execx.System{}.Run(ctx, command)
 }
 
 // host runs Claude Code with the given key. The agent is turned on.
@@ -54,7 +66,7 @@ func task() Task {
 
 func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: "warning: x\n" + `{"result":" Changed it. ","total_cost_usd":0.5}` + "\n"}
+	runner := &fakeRunner{installed: true, output: `{"result":" Changed it. ","total_cost_usd":0.5}` + "\n"}
 	client := &Agent{host(runner, "sk-secret")}
 	if err := client.Ready(); err != nil {
 		t.Fatal(err)
@@ -87,6 +99,24 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	}
 }
 
+func TestClaudeCodesReplyIsReadWhole(t *testing.T) {
+	t.Parallel()
+	const reply = `"subtype":"success","result":"Changed it.","total_cost_usd":0.75}'`
+	for name, code := range map[string]script{
+		"alone":                       `echo '{` + reply,
+		"after a warning":             `echo 'could not load {"plugin":"x"}' >&2; echo '{` + reply,
+		"before a warning":            `echo '{` + reply + `; echo 'could not close {"plugin":"x"}' >&2`,
+		"longer than messages may be": `printf '{"permission_denials":["'; head -c 70000 /dev/zero | tr '\0' x; echo '"],` + reply,
+	} {
+		work := task()
+		work.Dir = t.TempDir()
+		result, err := (&Agent{host(code, "k")}).Run(t.Context(), work)
+		if err != nil || result.Summary != "Changed it." || result.CostUSD != 0.75 {
+			t.Errorf("%s: %+v, %v", name, result, err)
+		}
+	}
+}
+
 // inCI sets the variable that every CI service sets.
 func inCI(h Host) Host {
 	getenv := h.Getenv
@@ -101,14 +131,19 @@ func inCI(h Host) Host {
 
 func TestAgentFailures(t *testing.T) {
 	t.Parallel()
-	for name, runner := range map[string]*fakeRunner{
-		"over budget":     {output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":2}`},
-		"crashed":         {output: "segfault", err: errors.New("exit 139")},
-		"exit code":       {output: `{"subtype":"success"}`, err: errors.New("exit 1")},
-		"unreadable text": {output: "hello"},
+	exit := errors.New("claude: exit status 1")
+	for name, tt := range map[string]struct {
+		runner fakeRunner
+		want   string
+	}{
+		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":2}`}, "error_max_budget_usd"},
+		"an old version":    {fakeRunner{messages: "Update it.\nerror: unknown option '--restricted'\n", err: exit}, "exit status 1: error: unknown option '--restricted'"},
+		"a key in messages": {fakeRunner{messages: "wrong key " + token, err: exit}, "exit status 1: wrong key [removed]"},
+		"exit code":         {fakeRunner{output: `{"subtype":"success"}`, err: exit}, "stopped early"},
+		"unreadable text":   {fakeRunner{output: "hello"}, "could not be read"},
 	} {
-		if _, err := (&Agent{host(runner, "k")}).Run(context.Background(), task()); err == nil {
-			t.Errorf("%s: no error", name)
+		if _, err := (&Agent{host(&tt.runner, "k")}).Run(context.Background(), task()); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v, want %q", name, err, tt.want)
 		}
 	}
 	ready := &fakeRunner{installed: true}

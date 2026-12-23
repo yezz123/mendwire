@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,13 +20,14 @@ type curious struct {
 
 func (*curious) Available(string) bool { return true }
 
-func (c *curious) Run(context.Context, execx.Command) (string, error) {
+func (c *curious) Run(_ context.Context, command execx.Command) (string, error) {
 	data, err := os.ReadFile(c.path)
 	if err != nil {
 		return "", err
 	}
 	c.saw = string(data)
-	return `{"result":"done"}`, os.WriteFile(c.path, []byte("changed"), 0o600)
+	_, _ = io.WriteString(command.Stdout, `{"result":"done"}`)
+	return "", os.WriteFile(c.path, []byte("changed"), 0o600)
 }
 
 func TestTheAgentNeverSeesAFileWithASecret(t *testing.T) {

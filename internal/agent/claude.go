@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/skills"
 )
 
@@ -44,14 +47,16 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 	if key := h.Getenv(KeyVariable); key != "" { // otherwise Claude Code uses its own login
 		env = append(env, KeyVariable+"="+key)
 	}
-	output, err := h.Runner.Run(ctx, execx.Command{
-		Dir: work.dir, Name: program, Args: args, Stdin: skills.Text(work.skill) + "\n" + work.task(), Timeout: work.timeout, Env: env,
+	var printed bytes.Buffer
+	messages, err := h.Runner.Run(ctx, execx.Command{
+		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
+		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
 	})
 	var reply claudeReply
-	start := strings.Index(output, "{")
-	if start < 0 || json.NewDecoder(strings.NewReader(output[start:])).Decode(&reply) != nil {
-		if err == nil {
-			err = errors.New("its answer could not be read")
+	if json.Unmarshal(printed.Bytes(), &reply) != nil {
+		err = cmp.Or(err, errors.New("its answer could not be read"))
+		if last := redact.LastLine(messages); last != "" {
+			err = fmt.Errorf("%w: %s", err, last)
 		}
 		return result{}, fmt.Errorf("run the agent: %w", err)
 	}

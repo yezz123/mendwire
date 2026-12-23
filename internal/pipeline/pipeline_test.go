@@ -56,7 +56,9 @@ func (f *tools) Run(ctx context.Context, command execx.Command) (string, error) 
 		f.mu.Lock()
 		f.prompts = append(f.prompts, command.Stdin)
 		f.mu.Unlock()
-		return f.claude(command.Dir)
+		reply, err := f.claude(command.Dir)
+		_, _ = io.WriteString(command.Stdout, reply)
+		return "", err
 	default:
 		return execx.System{}.Run(ctx, command)
 	}
