@@ -105,21 +105,30 @@ func TestWhatIsLeft(t *testing.T) {
 
 func TestModeChanges(t *testing.T) {
 	t.Parallel()
-	repo := clone(t, origin(t, map[string]string{"plain.txt": "a", "script.sh": "b", "gone.txt": "c"}))
+	source := origin(t, map[string]string{"plain.txt": "a", "script.sh": "b", "gone.txt": "c"})
+	for _, name := range []string{"link", "same"} {
+		if err := os.Symlink("plain.txt", filepath.Join(source, name)); err != nil {
+			t.Skip(err)
+		}
+	}
+	gittest.Commit(t, source)
+	repo := clone(t, source)
 	if err := os.Chmod(filepath.Join(repo.Dir, "script.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"plain.txt", "gone.txt"} {
+	for _, name := range []string{"plain.txt", "gone.txt", "link"} {
 		if err := os.Remove(filepath.Join(repo.Dir, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink("/etc/passwd", filepath.Join(repo.Dir, "plain.txt")); err != nil {
-		t.Skip(err)
+	for _, name := range []string{"plain.txt", "link"} {
+		if err := os.Symlink("/etc/passwd", filepath.Join(repo.Dir, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, err := repo.ModeChanges(context.Background())
 	slices.Sort(got)
-	if err != nil || !slices.Equal(got, []string{"plain.txt", "script.sh"}) {
+	if err != nil || !slices.Equal(got, []string{"link", "plain.txt", "script.sh"}) {
 		t.Errorf("mode changes = %q, %v", got, err)
 	}
 }
