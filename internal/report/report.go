@@ -136,8 +136,8 @@ func distinct(findings []model.Finding, key func(model.Advisory) string) []model
 	var first []model.Finding
 	seen := map[string]bool{"": true}
 	for _, finding := range findings {
-		if key := key(finding.Advisory); !seen[key] {
-			seen[key] = true
+		if id := key(finding.Advisory); !seen[id] {
+			seen[id] = true
 			first = append(first, finding)
 		}
 	}
