@@ -30,7 +30,7 @@ else
 fi
 
 # These show which projects are vulnerable, and how.
-if grep -Eqs "^ *repository: *[\"']?$repository[\"']? *$" mendwire.yml; then
+if grep -Eqs "^ *repository: *[\"']?${repository}[\"']? *$" mendwire.yml; then
   todo "keep mendwire.yml and the timed workflows in a private repository"
 else
   ok "mendwire.yml keeps no issues in this repository"
@@ -38,7 +38,7 @@ fi
 issues=$(gh api --paginate "repos/$repository/issues?state=all&per_page=100" --jq '.[] | select(.pull_request == null) | select(any(.labels[].name; startswith("mendwire"))) | .number' | wc -l | tr -d ' ')
 if [ "$issues" = 0 ]; then ok "there are no tracking issues"; else todo "move or delete $issues tracking issues"; fi
 for workflow in mendwire.yml triage.yml; do
-  runs=$(gh api "repos/$repository/actions/workflows/$workflow/runs?per_page=1" --jq .total_count 2>/dev/null || echo 0)
+  runs=$(gh api "repos/$repository/actions/workflows/$workflow/runs?per_page=1" --jq .total_count 2>/dev/null) || runs=0 # there is no such workflow
   if [ "$runs" = 0 ]; then ok "there are no logs of $workflow"; else todo "delete $runs runs of $workflow with their logs and results"; fi
 done
 if [ -d docs/triage ]; then todo "move docs/triage, the team's own plan, to the private repository"; else ok "no internal plans in docs"; fi
