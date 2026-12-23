@@ -16,11 +16,11 @@ Installing and testing a project runs code from many strangers. The design assum
 
 `publish` takes the list of repositories and the mode from the configuration, not from the results. It refuses changes to workflows, Git settings, agent instructions, `CODEOWNERS` and Mendwire's own configuration, and it refuses links and new executable files. It commits through GitHub's API, so nothing from the project runs there either.
 
-The agent can only read and edit files in the checkout. For triage it can only read. Models from Anthropic run in Claude Code. All others get a few tools from Mendwire, which keep files like `.env` closed, hide common kinds of keys, and refuse links and protected files. It has no shell, no network tools and no GitHub token. Advisories, logs and code can contain text that is meant to trick it. The prompt says so, but the protection is that such a text can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
+The agent can read and edit files in the checkout, and for triage only read. It has no shell, no network tools and no GitHub token. A text that tries to trick it can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
 
-The label `triage` works in two jobs as well: `triage --issue` reads and asks the agent, and `publish --issue` writes the comment.
+The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
 
-**What remains:** the project's tests run in the same job as the read token and the agent's key. Mendwire does not pass these on, but hostile code on the same machine could look for them. So use a token that can only read, and a key with a low spending limit. And read every pull request before you merge it, above all changes by the agent.
+**What remains:** the tests run in the same job as the read token and the agent's key, and hostile code could look for them. So this token must only read, and the key needs a low spending limit. The write token may reach more, because `publish` runs no project code. Read every pull request before you merge it, above all changes by the agent.
 
 ## What leaves your machine
 

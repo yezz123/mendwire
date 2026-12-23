@@ -100,7 +100,7 @@ jobs:
 
 1. Create a private repository and copy [this example](examples/central) into it. List your repositories in its `mendwire.yml`.
 2. Its workflow checks them twice a day. It starts in report mode, which writes a summary and keeps an issue for each vulnerability, with an owner and a deadline.
-3. When you trust the results, [add a token](docs/setup.md#3-pull-requests) and change `mode` to `pull-request`.
+3. When you trust the results, [save a token](docs/setup.md#3-pull-requests), which takes one command, and change `mode` to `pull-request`.
 4. To see what matters first, [turn on triage](docs/setup.md#4-the-agent-if-you-want-it).
 
 ## Check inside a docker build
