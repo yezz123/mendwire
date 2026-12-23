@@ -75,7 +75,11 @@ func Table(w io.Writer, report Report) error {
 }
 
 func counting(report Report) string {
-	return fmt.Sprintf("%d of them count against this check (%s or worse, unrated, or urgent).", report.Failing, report.Threshold)
+	count := "count"
+	if report.Failing == 1 {
+		count = "counts"
+	}
+	return fmt.Sprintf("%d of them %s against this check (%s or worse, unrated, or urgent).", report.Failing, count, report.Threshold)
 }
 
 func footnotes(report Report) []string {

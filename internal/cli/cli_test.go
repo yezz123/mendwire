@@ -23,11 +23,11 @@ func TestCheckExitCodes(t *testing.T) {
 		{"vulnerable", vulnerable, nil, ExitFindings, "fixed in 1.0.1"},
 		{"exploited", vulnerable, nil, ExitFindings, "(exploited) Pads the wrong side"},
 		{"without scores", vulnerable, nil, ExitFindings, "not added: epss: "},
-		{"below the threshold, but attackers use it", vulnerable, []string{"--fail-on", "critical"}, ExitFindings, "1 of them count"},
+		{"below the threshold, but attackers use it", vulnerable, []string{"--fail-on", "critical"}, ExitFindings, "1 of them counts against"},
 		{"below the threshold", map[string]string{
 			"package-lock.json": lockfile("1.0.0"),
 			"mendwire.yml":      "version: 1\nfail_on: critical\nsources: {kev: false}\n",
-		}, nil, ExitOK, "0 of them count"},
+		}, nil, ExitOK, "0 of them count against"},
 		{"unreadable lockfile", map[string]string{"package-lock.json": "{"}, nil, ExitError, "incomplete"},
 		{"unreadable but allowed", map[string]string{"package-lock.json": "{"}, []string{"--allow-partial"}, ExitOK, "incomplete"},
 		{"accepted in the config", map[string]string{

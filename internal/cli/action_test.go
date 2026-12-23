@@ -78,7 +78,7 @@ func TestAction(t *testing.T) {
 			files: vulnerable,
 			code:  ExitFindings,
 			want:  map[string]string{"result": "failed", "findings": "1", "failing": "1", "exploited": "1", "critical": "0", "high": "1", "medium": "0", "low": "0", "unknown": "0"},
-			log:   "::error title=Mendwire::Found 1 vulnerability in 1 component in 1 file: 1 high. 1 of them count",
+			log:   "::error title=Mendwire::Found 1 vulnerability in 1 component in 1 file: 1 high. 1 of them counts against",
 		},
 		"found, but nothing counts": {
 			files: harmless,
