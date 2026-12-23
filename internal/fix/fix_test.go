@@ -344,9 +344,10 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"two arguments in one tag", "Dockerfile", "ARG NODE=26.14.0 ALPINE=\"3.20\"\nFROM node:${NODE}-alpine$ALPINE\n", "", "node:26.15.1-alpine3.20 does not exist"},
 		{"argument with an image", "Dockerfile", "ARG BASE=node:26.14.0\nFROM ${BASE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument that a stage sets again", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nARG NODE=1\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
-		{"argument in a copy", "Dockerfile", "ARG NODE=26.14.0\nFROM scratch\nCOPY --from=node:${NODE}-bookworm /a /b\n", "", "node:26.15.1-bookworm does not exist"},
-		{"argument on a continued line", "Dockerfile", "ARG NODE=26.14.0\r\nFROM \\\r\n  node:${NODE}-bookworm\r\n", "", "node:26.15.1-bookworm does not exist"},
-		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# COPY --from=node:${NODE}-bookworm /a /b\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# COPY --from=node:${NODE}-bookworm /a /b\n", ""},
+		{"argument in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-bookworm\nFROM node:${NODE} AS build\nFROM node:${TAG}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument on a continued line", "Dockerfile", "arg NODE=26.14.0\r\nfrom \\\r\n  node:${NODE}-bookworm\r\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", ""},
+		{"argument in a text", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", "ARG NODE=26.15.1\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", ""},
 		{"argument of a private image too", "Dockerfile", "ARG VERSION=26.14.0\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", "ARG VERSION=26.15.1\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", ""},
 		{"environment variable", "Dockerfile", "FROM alpine:3.22\nENV NODE_VERSION 26.14.0\n", "FROM alpine:3.22\nENV NODE_VERSION 26.15.1\n", ""},
 		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
@@ -464,7 +465,7 @@ func TestInstalledVersions(t *testing.T) {
 }
 
 func FuzzReferences(f *testing.F) {
-	f.Add("ARG NODE=26.14.0 A='x'\nFROM --platform=$A node:${NODE}-alpine AS a\nCOPY \\\n --from=\"node:${X:-1}\" /a /b\n")
+	f.Add("ARG NODE=26.14.0 A='x'\nFROM --platform=$A node:${NODE}-alpine AS a\nFROM \\\n \"node:${X:-1}\"\n")
 	f.Add("services:\n  web: {image: \"${A:-${B:-1}}\"}\n  api:\n    image: node:$\n")
 	f.Fuzz(func(t *testing.T, text string) {
 		for _, reference := range references(strings.SplitAfter(text, "\n")) {

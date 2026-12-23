@@ -26,8 +26,9 @@ const maxContinuation = 20
 var (
 	// imageReference matches name:tag with an optional digest.
 	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
-	// namedImage matches what a Dockerfile or a Compose file takes as an image.
-	namedImage   = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bfrom=|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
+	// namedImage matches where the name of an image can have variables: FROM in
+	// a Dockerfile, and image in a Compose file.
+	namedImage   = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
 	variable     = regexp.MustCompile(`\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))`)
 	continuation = regexp.MustCompile(`\\\r?\n`)
 	// buildNumber matches a tag such as 21.0.5_11-jre.
@@ -134,6 +135,12 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 func references(lines []string) []string {
 	var images []string
 	values := map[string]string{}
+	expand := func(text string) string {
+		return variable.ReplaceAllStringFunc(text, func(use string) string {
+			parts := variable.FindStringSubmatch(use)
+			return cmp.Or(values[parts[1]+parts[3]], parts[2])
+		})
+	}
 	for line := range strings.Lines(continuation.ReplaceAllString(strings.Join(lines, ""), " ")) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
@@ -142,14 +149,11 @@ func references(lines []string) []string {
 		if strings.EqualFold(fields[0], "ARG") && len(images) == 0 { // later ones are for one stage only
 			for _, field := range fields[1:] {
 				name, value, _ := strings.Cut(field, "=")
-				values[name] = strings.Trim(value, `"'`)
+				values[name] = expand(strings.Trim(value, `"'`))
 			}
 		}
 		for _, match := range namedImage.FindAllStringSubmatch(line, -1) {
-			images = append(images, variable.ReplaceAllStringFunc(match[1], func(use string) string {
-				parts := variable.FindStringSubmatch(use)
-				return cmp.Or(values[parts[1]+parts[3]], parts[2])
-			}))
+			images = append(images, expand(match[1]))
 		}
 	}
 	return images
