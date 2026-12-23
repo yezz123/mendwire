@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
@@ -136,6 +137,10 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if options.trivyReport != "" {
 		if trivy, err = readTrivyReport(options.trivyReport); err != nil {
 			return report.Report{}, err
+		}
+		if options.rootFS == "" { // the paths are those of a project
+			excluded := cfg.Reading(config.Repository{}).Exclude
+			trivy = trivy.Without(func(path string) bool { return glob.MatchAny(excluded, path) })
 		}
 		engine.Reports = []source.Source{trivy}
 	}

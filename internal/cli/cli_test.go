@@ -75,6 +75,21 @@ func TestIgnoreUnfixed(t *testing.T) {
 	}
 }
 
+// The configuration says what does not belong to the project, whoever scans it.
+func TestExcludedPathsOfATrivyReport(t *testing.T) {
+	t.Parallel()
+	report := strings.ReplaceAll(trivyReport, `"Target":"package-lock.json"`, `"Target":"testdata/web/package-lock.json"`)
+	for excluded, want := range map[string]int{"testdata/**": ExitOK, "other/**": ExitFindings} {
+		dir := project(t, map[string]string{
+			"package-lock.json": lockfile("1.0.1"), "trivy.json": report,
+			"mendwire.yml": "version: 1\nexclude_paths: [\"" + excluded + "\"]\n",
+		})
+		newApp(t).do(want, "check", dir, "--trivy-report", filepath.Join(dir, "trivy.json"))
+		// They are paths of a project, and an image has others.
+		newApp(t).do(ExitFindings, "check", "--rootfs", t.TempDir(), "--config", filepath.Join(dir, "mendwire.yml"), "--trivy-report", filepath.Join(dir, "trivy.json"))
+	}
+}
+
 // Whoever built an image must not decide what counts in it.
 func TestAnImageCannotAcceptItsVulnerabilities(t *testing.T) {
 	t.Parallel()
