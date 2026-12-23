@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/inventory"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/scan"
 )
@@ -70,6 +71,11 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	if err != nil {
 		return err
 	}
+	for _, name := range options.packages {
+		if !slices.ContainsFunc(now.Found, func(component model.Component) bool { return sameName(name, component.Name) }) {
+			return fmt.Errorf("%s is not among the packages and runtimes that were checked", name)
+		}
+	}
 	plans := options.plans(cfg, now)
 	if len(plans) == 0 {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to update.")
@@ -112,7 +118,7 @@ func (o fixOptions) plans(cfg config.Config, result scan.Result) []fix.Plan {
 		findings = result.Failing(cfg.Threshold(), true)
 	}
 	return slices.DeleteFunc(fix.Plans(findings), func(plan fix.Plan) bool {
-		return len(o.packages) > 0 && !slices.Contains(o.packages, plan.Name)
+		return len(o.packages) > 0 && !slices.ContainsFunc(o.packages, func(name string) bool { return sameName(name, plan.Name) })
 	})
 }
 

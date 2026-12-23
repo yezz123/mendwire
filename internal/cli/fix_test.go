@@ -25,6 +25,26 @@ func TestFix(t *testing.T) {
 	}
 }
 
+func TestFixOnlyNamedPackages(t *testing.T) {
+	t.Parallel()
+	vulnerable, clean := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})
+	for name, tt := range map[string]struct {
+		dir, name string
+		want      int
+		text      string
+	}{
+		"as written":       {vulnerable, "left-pad", ExitOK, "left-pad: 1.0.0, needs 1.0.1 or later"},
+		"another spelling": {vulnerable, "Left_Pad", ExitOK, "left-pad: 1.0.0, needs 1.0.1 or later"},
+		"no update needed": {clean, "left-pad", ExitOK, "Nothing to update."},
+		"mistyped":         {vulnerable, "lfet-pad", ExitError, "lfet-pad is not among the packages and runtimes that were checked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			contains(t, newApp(t).do(tt.want, "fix", tt.dir, "--dry-run", "--package", tt.name), tt.text)
+		})
+	}
+}
+
 func goMod(cookies, crypto string) string {
 	return "module example.test/app\n\ngo 1.24\n\nrequire (\n\texample.test/cookies v" + cookies + "\n\texample.test/crypto v" + crypto + "\n)\n"
 }
