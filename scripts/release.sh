@@ -18,6 +18,11 @@ git fetch --quiet --tags origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main is not the same as on GitHub"
 if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then fail "$tag exists already"; fi
 
+if [[ $version != *-* ]]; then
+  old=$(grep -rhoE 'yezz123/mendwire(/setup)?@v[0-9][0-9A-Za-z.-]*' README.md docs examples | grep -vE "@$tag\$" | sort -u || true)
+  [ -z "$old" ] || fail "the docs and examples still name $old"
+fi
+
 result=$(gh run list --repo "$repository" --workflow ci.yml --branch main --commit "$(git rev-parse HEAD)" --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')
 [ "$result" = success ] || fail "CI has not passed for this commit (${result:-still running})"
 

@@ -51,7 +51,9 @@ jobs:
         with:
           version: v2.16.0
       - name: Lint the workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 examples/central/.github/workflows/*.yml
       - name: Lint the scripts
         run: shellcheck install.sh scripts/*.sh
       - name: Lint the Dockerfiles
@@ -182,4 +184,4 @@ jobs:
           ignore-unfixed: "true"
           only-new: "true"
       - uses: ./setup
-      - run: mendwire --version && mendwire config validate
+      - run: mendwire --version && mendwire config validate examples/central/mendwire.yml

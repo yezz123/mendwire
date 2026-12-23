@@ -30,8 +30,8 @@ else
 fi
 
 # These show which projects are vulnerable, and how.
-if grep -Eq "^ *repository: *[\"']?$repository[\"']? *$" mendwire.yml; then
-  todo "move the tracker and the timed workflows to a private repository"
+if grep -Eqs "^ *repository: *[\"']?$repository[\"']? *$" mendwire.yml; then
+  todo "keep mendwire.yml and the timed workflows in a private repository"
 else
   ok "mendwire.yml keeps no issues in this repository"
 fi
@@ -42,6 +42,7 @@ for workflow in mendwire.yml triage.yml; do
   if [ "$runs" = 0 ]; then ok "there are no logs of $workflow"; else todo "delete $runs runs of $workflow with their logs and results"; fi
 done
 if [ -d docs/triage ]; then todo "move docs/triage, the team's own plan, to the private repository"; else ok "no internal plans in docs"; fi
+if [ -n "$(git log -1 --format=%h -- docs/triage)" ]; then echo "NOTE  the history still shows docs/triage"; fi
 
 echo
 if [ "$left" -gt 0 ]; then
