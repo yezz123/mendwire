@@ -20,6 +20,8 @@ const trivyReport = `{"SchemaVersion":2,"Results":[
   {"VulnerabilityID":"CVE-2026-3","PkgName":"idna","InstalledVersion":"3.10","Severity":"LOW"}]},
  {"Target":"go.mod","Class":"lang-pkgs","Type":"gomod","Vulnerabilities":[
   {"VulnerabilityID":"CVE-2023-45288","PkgName":"golang.org/x/net","InstalledVersion":"v0.17.0","FixedVersion":"0.23.0","Severity":"MEDIUM"}]},
+ {"Target":"usr/local/go/bin/go","Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-6","PkgName":"stdlib","InstalledVersion":"v1.27.1","FixedVersion":"1.26.9, 1.27.2","Severity":"HIGH"}]},
  {"Target":"pom.xml","Class":"lang-pkgs","Type":"pom","Vulnerabilities":[
   {"VulnerabilityID":"CVE-2026-4","PkgName":"org.example:lib","InstalledVersion":"1.0","Severity":"CRITICAL","Locations":[{"StartLine":12}]}]},
  {"Target":"app (alpine 3.23.1)","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[
@@ -45,6 +47,7 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 		pypi("idna", "3.10", "examples/uv.lock"),
 		openssl,
 		{Kind: model.KindPackage, Ecosystem: model.EcosystemGo, Name: "golang.org/x/net", Version: "0.17.0", Path: "go.mod", Line: 5},
+		{Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: "go", Version: "1.27.1", Path: "usr/local/go/bin/go"},
 	}
 	result, err := trivy.Find(t.Context(), components)
 	if err != nil {
@@ -54,11 +57,14 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 	for _, match := range result.Matches {
 		got[match.Advisory.ID] = match
 	}
-	if len(result.Matches) != 6 || slices.ContainsFunc(result.Matches, func(match Match) bool { return !match.Report }) {
-		t.Errorf("got %d matches, want 6 marked as a report (an entry without an ID is skipped)", len(result.Matches))
+	if len(result.Matches) != 7 || slices.ContainsFunc(result.Matches, func(match Match) bool { return !match.Report }) {
+		t.Errorf("got %d matches, want 7 marked as a report (an entry without an ID is skipped)", len(result.Matches))
 	}
 	if goModule := got["CVE-2023-45288"]; goModule.Component != components[6] || goModule.Fixed != "0.23.0" {
 		t.Errorf("the v of a Go module must not keep it from its component: %+v", goModule)
+	}
+	if library := got["CVE-2026-6"]; library.Component != components[7] || library.Fixed != "1.27.2" {
+		t.Errorf("Go's standard library must join the runtime: %+v", library)
 	}
 
 	starlette := got["CVE-2026-48710"]

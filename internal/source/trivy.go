@@ -155,9 +155,12 @@ func (r trivyResult) component(entry trivyVulnerability) model.Component {
 	if r.Class == "os-pkgs" {
 		kind, ecosystem = model.KindOS, r.Type
 	}
+	name := model.PackageName(ecosystem, strings.TrimSpace(entry.Name))
+	if ecosystem == model.EcosystemGo && name == "stdlib" { // it comes with Go, which the inventory lists as a runtime
+		kind, ecosystem, name = model.KindRuntime, model.EcosystemRuntime, "go"
+	}
 	component := model.Component{
-		Kind: kind, Ecosystem: ecosystem, Name: model.PackageName(ecosystem, strings.TrimSpace(entry.Name)),
-		Version: trivyVersion(kind, entry.InstalledVersion), Path: r.Target,
+		Kind: kind, Ecosystem: ecosystem, Name: name, Version: trivyVersion(kind, entry.InstalledVersion), Path: r.Target,
 	}
 	if len(entry.Locations) > 0 {
 		component.Line = max(0, entry.Locations[0].StartLine)
@@ -169,10 +172,10 @@ func (r trivyResult) component(entry trivyVulnerability) model.Component {
 // "v" of Go modules, which the inventory drops.
 func trivyVersion(kind model.Kind, value string) string {
 	value = strings.TrimSpace(value)
-	if kind == model.KindPackage {
-		return strings.TrimPrefix(value, "v")
+	if kind == model.KindOS {
+		return value
 	}
-	return value
+	return strings.TrimPrefix(value, "v")
 }
 
 // sameComponent finds the inventory's component for the one in a report: the
