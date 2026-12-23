@@ -341,7 +341,7 @@ func TestOutsideTextCannotControlTheTerminal(t *testing.T) {
 			ExitOK,
 		},
 		"a package manager": {brokenNPM{trick + "\nnpm error \x1b[31mno network"}, []string{"fix", vulnerable}, ExitFindings},
-		"an error":          {execx.System{}, []string{"check", vulnerable, "--config", trick}, ExitError},
+		"an error":          {localTools{}, []string{"check", vulnerable, "--config", trick}, ExitError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +25,17 @@ type testApp struct {
 	stdout, stderr bytes.Buffer
 }
 
+// localTools runs the programs of this computer, but never the real agent. That
+// would send the test to a provider, and cost money.
+type localTools struct{ execx.System }
+
+func (l localTools) Run(ctx context.Context, command execx.Command) (string, error) {
+	if command.Name == "claude" {
+		return "", errors.New("this test needs a fake agent")
+	}
+	return l.System.Run(ctx, command)
+}
+
 // newApp returns an App whose services know one vulnerability, in left-pad 1.0.0.
 func newApp(t *testing.T) *testApp {
 	t.Helper()
@@ -39,7 +52,7 @@ func newApp(t *testing.T) *testApp {
 	t.Cleanup(server.Close)
 	app := &testApp{t: t}
 	app.App = &App{
-		Stdout: &app.stdout, Stderr: &app.stderr, Getenv: environment(nil), Runner: execx.System{},
+		Stdout: &app.stdout, Stderr: &app.stderr, Getenv: environment(nil), Runner: localTools{},
 		Endpoints: Endpoints{
 			OSV: osv(t, flaw{id: "GHSA-1", alias: "CVE-2026-1", summary: "Pads the wrong side", ecosystem: "npm", name: "left-pad", version: "1.0.0", fixed: "1.0.1"}), ZeroWire: server.URL + "/feed", CVE: server.URL + "/cve/", GitHub: server.URL,
 			KEV: server.URL + "/kev", EPSS: server.URL + "/epss",

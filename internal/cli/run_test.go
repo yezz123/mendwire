@@ -16,13 +16,13 @@ import (
 )
 
 // fakeNPM runs git for real and lets npm always install left-pad 1.0.1.
-type fakeNPM struct{ execx.System }
+type fakeNPM struct{ localTools }
 
 func (fakeNPM) Available(string) bool { return true }
 
 func (f fakeNPM) Run(ctx context.Context, command execx.Command) (string, error) {
 	if command.Name != "npm" {
-		return f.System.Run(ctx, command)
+		return f.localTools.Run(ctx, command)
 	}
 	return "", os.WriteFile(filepath.Join(command.Dir, "package-lock.json"), []byte(lockfile("1.0.1")), 0o600)
 }
