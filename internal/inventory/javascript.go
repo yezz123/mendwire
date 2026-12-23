@@ -265,7 +265,7 @@ func (l pnpmLock) scopes(production []string) map[string]model.Scope {
 		return nil
 	}
 	scopes := map[string]model.Scope{}
-	reached := graph{func(key string) ([]string, bool) {
+	reached := graph[string]{func(key string) ([]string, bool) {
 		var next []string
 		all := true
 		entry := l.Snapshots[key]
@@ -366,7 +366,7 @@ func (l bunLock) scopes(production []string) map[string]model.Scope {
 	if !complete {
 		return nil
 	}
-	return graph{func(key string) ([]string, bool) {
+	return graph[string]{func(key string) ([]string, bool) {
 		for _, part := range l.Packages[key][1:] {
 			var dependencies bunDependencies
 			if len(part) > 0 && part[0] == '{' && json.Unmarshal(part, &dependencies) == nil {

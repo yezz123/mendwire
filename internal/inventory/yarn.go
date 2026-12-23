@@ -10,7 +10,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/glob"
@@ -427,18 +426,17 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 // reach runs with the project, and what only their development dependencies
 // reach does not.
 func yarnScopes(entries []yarnEntry, members []packageJSON, production []string) map[int]model.Scope {
-	bySpecifier, byName := map[string][]string{}, map[string][]string{}
+	bySpecifier, byName := map[string][]int{}, map[string][]int{}
 	for i, entry := range entries {
-		key := strconv.Itoa(i)
 		for _, specifier := range entry.specifiers {
-			bySpecifier[specifier] = append(bySpecifier[specifier], key)
+			bySpecifier[specifier] = append(bySpecifier[specifier], i)
 			name, value, _ := cutSpecifier(specifier)
-			byName[name] = append(byName[name], key)
+			byName[name] = append(byName[name], i)
 			// A patched package answers the requests for the package it patches.
 			if patched, ok := strings.CutPrefix(value, "patch:"); ok {
 				patched, _, _ = strings.Cut(patched, "#")
 				if patched, err := url.PathUnescape(patched); err == nil {
-					bySpecifier[patched] = append(bySpecifier[patched], key)
+					bySpecifier[patched] = append(bySpecifier[patched], i)
 				}
 			}
 		}
@@ -450,8 +448,8 @@ func yarnScopes(entries []yarnEntry, members []packageJSON, production []string)
 	resolved := yarnResolved(members)
 	// find returns the entries that answer the requests, and whether the
 	// lockfile has each of them.
-	find := func(specifiers []string) ([]string, bool) {
-		var found []string
+	find := func(specifiers []string) ([]int, bool) {
+		var found []int
 		all := true
 		for _, specifier := range specifiers {
 			name, value, _ := cutSpecifier(specifier)
@@ -483,7 +481,7 @@ func yarnScopes(entries []yarnEntry, members []packageJSON, production []string)
 		return specifiers
 	}
 	complete := true
-	var runtime, development []string
+	var runtime, development []int
 	for _, member := range members {
 		found, all := find(requests(member.Dependencies))
 		optional, _ := find(requests(member.OptionalDependencies)) // Yarn may leave these out
@@ -499,8 +497,7 @@ func yarnScopes(entries []yarnEntry, members []packageJSON, production []string)
 	if !complete {
 		return nil
 	}
-	reached := graph{func(key string) ([]string, bool) {
-		i, _ := strconv.Atoi(key)
+	return graph[int]{func(i int) ([]int, bool) {
 		entry := entries[i]
 		if entry.workspace != "" {
 			return nil, true // lists development dependencies too; its package.json tells them apart
@@ -513,12 +510,6 @@ func yarnScopes(entries []yarnEntry, members []packageJSON, production []string)
 		}
 		return found, all
 	}}.scopes(runtime, development)
-	scopes := map[int]model.Scope{}
-	for key, scope := range reached {
-		i, _ := strconv.Atoi(key)
-		scopes[i] = scope
-	}
-	return scopes
 }
 
 // yarnResolved returns the names of the packages that the "resolutions" of the

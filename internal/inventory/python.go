@@ -2,7 +2,6 @@ package inventory
 
 import (
 	"encoding/json"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -48,45 +47,64 @@ func parseUvLock(file string, data []byte, production []string) ([]model.Compone
 			continue // part of the project itself
 		}
 		if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
-			component.Scope = scopes[i]
+			component.Scope = scopes[uvStep{index: i}]
 			components = append(components, component)
 		}
 	}
 	return components, nil
 }
 
+// uvStep is a package in uv.lock by its index, or one of its extras.
+type uvStep struct {
+	index int
+	extra string // "" for the package itself
+}
+
 // uvScopes follows the dependencies of the project's own packages. What their
 // dependencies, extras and production groups reach runs with the project. What
 // only their other groups reach does not.
-func uvScopes(packages []uvPackage, members, production []string) map[int]model.Scope {
+func uvScopes(packages []uvPackage, members, production []string) map[uvStep]model.Scope {
 	byName := map[string][]int{}
 	for i, entry := range packages {
 		name := normalizePython(entry.Name)
 		byName[name] = append(byName[name], i)
 	}
-	var runtime, development []uvDependency
-	for _, i := range uvRoots(packages, members) {
-		root := packages[i]
-		runtime = append(runtime, root.Dependencies...)
-		for _, extra := range slices.Sorted(maps.Keys(root.OptionalDependencies)) {
-			runtime = append(runtime, root.OptionalDependencies[extra]...)
+	// find returns the packages that dependencies name, and the extras of them.
+	find := func(dependencies []uvDependency) []uvStep {
+		var found []uvStep
+		for _, dependency := range dependencies {
+			for _, i := range byName[normalizePython(dependency.Name)] {
+				if dependency.Version != "" && packages[i].Version != dependency.Version {
+					continue
+				}
+				found = append(found, uvStep{index: i})
+				for _, extra := range dependency.Extra {
+					found = append(found, uvStep{i, extra})
+				}
+			}
 		}
-		for _, group := range slices.Sorted(maps.Keys(root.DevDependencies)) {
+		return found
+	}
+	var runtime, development []uvStep
+	for _, i := range uvRoots(packages, members) {
+		runtime = append(runtime, find(packages[i].Dependencies)...)
+		for _, dependencies := range packages[i].OptionalDependencies {
+			runtime = append(runtime, find(dependencies)...)
+		}
+		for group, dependencies := range packages[i].DevDependencies {
 			if deployed(group, production) {
-				runtime = append(runtime, root.DevDependencies[group]...)
+				runtime = append(runtime, find(dependencies)...)
 			} else {
-				development = append(development, root.DevDependencies[group]...)
+				development = append(development, find(dependencies)...)
 			}
 		}
 	}
-	scopes := map[int]model.Scope{}
-	for i := range uvReach(packages, byName, development) {
-		scopes[i] = model.ScopeDevelopment
-	}
-	for i := range uvReach(packages, byName, runtime) {
-		scopes[i] = model.ScopeRuntime // a package reached both ways runs with the project
-	}
-	return scopes
+	return graph[uvStep]{func(step uvStep) ([]uvStep, bool) {
+		if step.extra != "" {
+			return find(packages[step.index].OptionalDependencies[step.extra]), true
+		}
+		return find(packages[step.index].Dependencies), true
+	}}.scopes(runtime, development)
 }
 
 // deployed reports whether a dependency group runs in production.
@@ -108,40 +126,6 @@ func uvRoots(packages []uvPackage, members []string) []int {
 		}
 	}
 	return roots
-}
-
-// uvReach returns the packages that the dependencies lead to, following the
-// extras that each edge asks for.
-func uvReach(packages []uvPackage, byName map[string][]int, start []uvDependency) map[int]bool {
-	type step struct {
-		index int
-		extra string // "" for the package's own dependencies
-	}
-	reached := map[int]bool{}
-	followed := map[step]bool{}
-	queue := slices.Clone(start)
-	for len(queue) > 0 {
-		dependency := queue[len(queue)-1]
-		queue = queue[:len(queue)-1]
-		for _, i := range byName[normalizePython(dependency.Name)] {
-			if dependency.Version != "" && packages[i].Version != dependency.Version {
-				continue
-			}
-			reached[i] = true
-			for _, extra := range append([]string{""}, dependency.Extra...) {
-				if followed[step{i, extra}] {
-					continue
-				}
-				followed[step{i, extra}] = true
-				if extra == "" {
-					queue = append(queue, packages[i].Dependencies...)
-				} else {
-					queue = append(queue, packages[i].OptionalDependencies[extra]...)
-				}
-			}
-		}
-	}
-	return reached
 }
 
 // packageFile matches a wheel or a source archive.
