@@ -192,6 +192,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"# we moved off redis:8.2.0\nservices:\n  a:\n    image: redis:8.2.0-alpine\n  b:\n    image: redis:8.2.0\n  c:\n    image: &cache redis:8.2.0\n  d:\n    image: *cache\n",
 			[]string{"redis@8.2.0:04", "redis@8.2.0:06", "redis@8.2.0:08", "redis@8.2.0:08"},
 		},
+		{
+			"compose with Windows line ends", "compose.yaml",
+			"# ours\r\n# and theirs\r\nservices:\r\n  web:\r\n    image: node:26.14.0-alpine\r\n",
+			[]string{"node@26.14.0:05"},
+		},
 	}
 	root := emptyProject(t)
 	for _, tt := range tests {

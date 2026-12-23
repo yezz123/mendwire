@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"regexp"
@@ -418,6 +419,7 @@ func (i *composeImage) UnmarshalYAML(node ast.Node) error {
 }
 
 func parseCompose(file string, data []byte) ([]model.Component, error) {
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
 	var compose struct {
 		Services map[string]struct {
 			Image composeImage `yaml:"image"`
