@@ -198,6 +198,10 @@ func (t *Triager) recall(project *Project, repository string, item *topic) (answ
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
 		return nil, ""
 	}
+	if saved.Unfinished {
+		return nil, fmt.Sprintf("the agent did not finish on %s, so it tries again on %s",
+			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
+	}
 	checked, err := project.verify(saved, item.text(), item.files())
 	switch {
 	case err == nil:
@@ -209,8 +213,8 @@ func (t *Triager) recall(project *Project, repository string, item *topic) (answ
 }
 
 // ask puts one question and checks the answers. What the agent cannot prove, it
-// is not sure about. The same goes for what it cannot answer with as much money
-// as any run can give it, because every run would pay for that again.
+// is not sure about. What it cannot finish with as much money as any run can
+// give it rests for a while, because every run would pay for that again.
 func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
 	budget := t.Budget.take()
 	if budget == 0 {
@@ -223,7 +227,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		cost += reply.CostUSD
 		if err != nil {
 			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
-				t.giveUp(request, open, func(*topic) string { return "This has no answer yet, because " + err.Error() })
+				t.pause(project, request, open)
 			}
 			return cost, err
 		}
@@ -233,10 +237,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		case len(open) == 0:
 			return cost, nil
 		case attempt == attempts, broke && most:
-			t.giveUp(request, open, func(item *topic) string {
-				return "The agent's answer did not pass Mendwire's checks: " + item.refused
-			})
-			return cost, nil
+			return cost, t.giveUp(project, request, open)
 		case broke:
 			return cost, nil // the rest waits for a run with more money for it
 		}
@@ -256,21 +257,46 @@ func (t *Triager) checkAll(project *Project, request Request, open []*topic, rep
 			continue
 		}
 		item.answer = &answer
-		t.save(request.Repository, item)
+		t.save(request.Repository, item, answer)
 	}
 	return left
 }
 
-// giveUp saves "not sure" for what has no answer, so that nobody pays for the
-// same again before that answer is too old.
-func (t *Triager) giveUp(request Request, open []*topic, why func(*topic) string) {
+// giveUp is not sure about what the agent could not prove. It returns an error
+// when an earlier answer stays instead.
+func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err error) {
 	for _, item := range open {
-		reason := redact.Text(tidy(why(item))) // it may quote the agent or its provider
-		reason = strings.TrimRight(reason, ".") + "."
-		item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(reason, maxReason)}
-		t.complete(item.answer, item)
-		t.save(request.Repository, item)
+		if t.stays(project, request, item) {
+			err = errors.New("the agent could not prove its new answer, so what was known before stays")
+			continue
+		}
+		reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
+		answer := Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(strings.TrimRight(reason, ".")+".", maxReason)}
+		t.complete(&answer, item)
+		item.answer = &answer
+		t.save(request.Repository, item, answer)
 	}
+	return err
+}
+
+// pause remembers that the agent did not finish.
+func (t *Triager) pause(project *Project, request Request, open []*topic) {
+	for _, item := range open {
+		if t.stays(project, request, item) {
+			continue
+		}
+		entry := Answer{Verdict: NotSure}
+		t.complete(&entry, item)
+		entry.Unfinished = true
+		t.save(request.Repository, item, entry)
+	}
+}
+
+// stays goes back to what is saved about a topic. That can still count, because
+// the agent also looks again when a person asks.
+func (t *Triager) stays(project *Project, request Request, item *topic) bool {
+	item.answer, item.waits = t.recall(project, request.Repository, item)
+	return item.answer != nil || item.waits != ""
 }
 
 func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer, error) {
@@ -290,11 +316,12 @@ func (t *Triager) complete(answer *Answer, item *topic) {
 	component := item.finding.Component
 	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
 	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, t.Model, t.Now().UTC().Truncate(time.Second)
+	answer.Unfinished = false
 }
 
-func (t *Triager) save(repository string, item *topic) {
+func (t *Triager) save(repository string, item *topic, answer Answer) {
 	if t.Memory != nil {
-		t.Memory.SaveAnswer(item.key(repository), *item.answer)
+		t.Memory.SaveAnswer(item.key(repository), answer)
 	}
 }
 

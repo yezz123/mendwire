@@ -55,6 +55,9 @@ type Answer struct {
 	Model string    `json:"model,omitempty"`
 	// Basis identifies the versions and the advisory text the answer is about.
 	Basis string `json:"basis,omitempty"`
+	// Unfinished marks an entry in the memory that is no answer: the agent did
+	// not finish, so the question rests for a while.
+	Unfinished bool `json:"unfinished,omitempty"`
 }
 
 // Proof is something in the project that Mendwire can look up: a line of a

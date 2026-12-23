@@ -33,7 +33,7 @@ If it affects the project, the official rating moves this a little: a critical o
 
 Vulnerabilities in development tools skip the agent and get no new issue, unless attackers use them. They still get updates.
 
-An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. A question about one package can cost up to $1, and what the agent cannot finish with that becomes `not sure`. When the limit of a run is used up, the rest waits for the next run.
+An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. A question about one package can cost up to $1. One that the agent cannot finish with that rests for 7 days, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 

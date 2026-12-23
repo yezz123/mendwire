@@ -67,8 +67,9 @@ func finding(name, id string) model.Finding {
 	}
 }
 
+// good is an answer that holds. The agent does not decide whether it is one.
 func good(Question, string) Answer {
-	return Answer{Verdict: NotAffected, Reason: "The project never   uses\nStaticFiles.", Proof: []Proof{{Search: "StaticFiles"}}}
+	return Answer{Verdict: NotAffected, Reason: "The project never   uses\nStaticFiles.", Proof: []Proof{{Search: "StaticFiles"}}, Unfinished: true}
 }
 
 func triager(asker Asker, memory Memory, now *time.Time) *Triager {
@@ -172,6 +173,66 @@ func TestAFailedDownloadAsksNobody(t *testing.T) {
 		if waits != step.waits || answered == step.waits {
 			t.Errorf("%s: %+v", step.name, result)
 		}
+	}
+}
+
+// When a person asks, the agent looks again. That must not cost the project a
+// proven answer, when the agent has nothing better to say.
+func TestAProvenAnswerStays(t *testing.T) {
+	t.Parallel()
+	const unproven = "starlette: the agent could not prove its new answer, so what was known before stays"
+	for name, tt := range map[string]struct {
+		err     error // of the agent when the person asks; nil is an answer with a wrong proof
+		text    bool  // whether the full text of the advisory loads on that day
+		stays   bool  // whether that day has an answer
+		problem string
+	}{
+		"the agent does not finish":                {ErrUnfinished, true, true, "starlette: " + ErrUnfinished.Error()},
+		"the agent cannot prove its answer":        {nil, true, true, unproven},
+		"it does not finish, and the text is gone": {ErrUnfinished, false, false, "starlette: " + ErrUnfinished.Error()},
+		"it cannot prove it, and the text is gone": {nil, false, false, unproven},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+			proven := Answer{Verdict: Affected, Reach: ReachEasy, Reason: reason, Proof: []Proof{{File: "app/policy.py", Line: 4, Text: "request.url.path"}}}
+			if !tt.text {
+				proven.Verdict, proven.Proof = NotAffected, []Proof{{Search: "follow_symlink"}} // only the full text names it
+			}
+			asker := &fakeAsker{answer: func(Question, string) Answer { return proven }}
+			target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+			loads := true
+			target.Details = func(context.Context, model.Advisory) (string, error) {
+				if !loads {
+					return "", errors.New("rate limit")
+				}
+				return "More about follow_symlink.", nil
+			}
+			request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}}
+			run := func() Result {
+				t.Helper()
+				result, err := target.Run(t.Context(), request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			first := run()
+
+			now = now.Add(24 * time.Hour)
+			request.Report, loads, asker.err = "Is this urgent?", tt.text, tt.err
+			asker.answer = func(Question, string) Answer { return Answer{Verdict: Affected, Reason: reason} }
+			got := run()
+			if stays := len(got.Answers) == 1 && reflect.DeepEqual(got.Answers, first.Answers); stays != tt.stays || !slices.Equal(got.Problems, []string{tt.problem}) {
+				t.Errorf("when a person asks: %+v, want %+v", got, first.Answers)
+			}
+
+			request.Report, loads = "", true
+			questions := len(asker.asked)
+			if got := run(); !reflect.DeepEqual(got.Answers, first.Answers) || len(asker.asked) != questions {
+				t.Errorf("the next run: %d questions, %+v, want %+v", len(asker.asked)-questions, got, first.Answers)
+			}
+		})
 	}
 }
 
@@ -336,22 +397,26 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	limit := fmt.Errorf("%w: it ran out\nof time with %s%s", ErrUnfinished, key, strings.Repeat(" and more", maxReason))
 	refusal := fmt.Errorf("%w: %s", ErrUnfinished, "I cannot help.")
 	outage := errors.New("overloaded")
+	rests := func(day int) string {
+		return fmt.Sprintf("the agent did not finish on 2026-12-%d, so it tries again on 2026-12-%d", day, day+7)
+	}
 	for name, tt := range map[string]struct {
 		budget, cost  float64 // of a run, and of an attempt
 		packages      int
-		first, second error  // what the attempts end with; nil is an answer with a wrong proof
-		want          [4]int // the questions on the first three days, and a week later
+		first, second error    // what the attempts end with; nil is an answer with a wrong proof
+		want          [4]int   // the questions on the first three days, and a week later
+		told          []string // the problem of each question without an answer on the third day
 	}{
-		"it used all the money it can get":        {10, 1, 1, limit, nil, [4]int{1, 0, 0, 1}},
-		"it used all the money of the run":        {0.5, 0.5, 1, limit, nil, [4]int{1, 0, 0, 1}},
-		"the model refuses":                       {10, 0.1, 1, refusal, nil, [4]int{1, 0, 0, 1}},
-		"another one left less":                   {1.5, 1, 2, limit, nil, [4]int{2, 1, 0, 2}},
-		"the second attempt used the rest":        {1, 0.4, 1, nil, limit, [4]int{2, 0, 0, 2}},
-		"no money is left for a second attempt":   {0.5, 0.3, 1, nil, nil, [4]int{1, 0, 0, 1}},
-		"another one left no money for a second":  {1.5, 0.7, 2, nil, nil, [4]int{3, 2, 0, 3}},
-		"the last one has less, but two attempts": {1.4, 0.15, 4, nil, nil, [4]int{8, 0, 0, 8}},
-		"the provider is down":                    {10, 0.1, 1, outage, nil, [4]int{1, 1, 1, 1}},
-		"the provider goes down":                  {10, 0.1, 1, nil, outage, [4]int{2, 2, 2, 2}},
+		"it used all the money it can get":        {10, 1, 1, limit, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"it used all the money of the run":        {0.5, 0.5, 1, limit, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"the model refuses":                       {10, 0.1, 1, refusal, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"another one left less":                   {1.5, 1, 2, limit, nil, [4]int{2, 1, 0, 2}, []string{rests(23), rests(24)}},
+		"the second attempt used the rest":        {1, 0.4, 1, nil, limit, [4]int{2, 0, 0, 2}, []string{rests(23)}},
+		"no money is left for a second attempt":   {0.5, 0.3, 1, nil, nil, [4]int{1, 0, 0, 1}, nil},
+		"another one left no money for a second":  {1.5, 0.7, 2, nil, nil, [4]int{3, 2, 0, 3}, nil},
+		"the last one has less, but two attempts": {1.4, 0.15, 4, nil, nil, [4]int{8, 0, 0, 8}, nil},
+		"the provider is down":                    {10, 0.1, 1, outage, nil, [4]int{1, 1, 1, 1}, []string{"overloaded"}},
+		"the provider goes down":                  {10, 0.1, 1, nil, outage, [4]int{2, 2, 2, 2}, []string{"overloaded"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -383,12 +448,18 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 					t.Errorf("run %d: %d questions, want %d: %+v, %v", i+1, asked, tt.want[i], result, err)
 				}
 				for _, answer := range result.Answers {
-					why := slices.ContainsFunc([]string{
-						"did not finish: it ran out of time with [removed]", "did not finish: I cannot help.", "../[removed] is not inside the project.",
-					}, func(want string) bool { return strings.Contains(answer.Reason, want) })
-					if answer.Verdict != NotSure || answer.Validate() != nil || !why || strings.HasSuffix(answer.Reason, "..") {
+					if answer.Verdict != NotSure || answer.Validate() != nil || !strings.HasSuffix(answer.Reason, "../[removed] is not inside the project.") {
 						t.Errorf("run %d: %+v, %v", i+1, answer, answer.Validate())
 					}
+				}
+				var told []string
+				for _, problem := range result.Problems {
+					_, problem, _ = strings.Cut(problem, ": ") // the package that waits longer can be any
+					told = append(told, problem)
+				}
+				slices.Sort(told)
+				if i == 2 && (!slices.Equal(told, tt.told) || result.Waiting != len(tt.told) || len(result.Answers)+result.Waiting != tt.packages) {
+					t.Errorf("run %d: %+v, want the problems %q", i+1, result, tt.told)
 				}
 				now = now.Add(pause)
 			}
