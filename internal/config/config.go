@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/lexer"
+	"github.com/goccy/go-yaml/token"
 
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
@@ -350,14 +352,36 @@ func (r *Repository) readNotes(dir string) error {
 // Parse decodes and validates the contents of a file.
 func Parse(path string, data []byte) (Config, error) {
 	config := Default()
-	decoder := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict())
-	if err := decoder.Decode(&config); err != nil && !errors.Is(err, io.EOF) {
+	err := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict()).Decode(&config)
+	empty := errors.Is(err, io.EOF)
+	if err != nil && !empty {
 		return Config{}, fmt.Errorf("%s: %s", path, yaml.FormatError(err, false, true))
+	}
+	if count := countDocuments(data); count > 1 || count == 1 && empty {
+		return Config{}, fmt.Errorf("%s has more than one YAML document, and only the first is read; remove the --- in the middle", path)
 	}
 	if err := config.Validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return config, nil
+}
+
+// countDocuments returns how many YAML documents of a file say something. The
+// decoder reads the first one, even when it is empty, and does not mention the
+// others.
+func countDocuments(data []byte) int {
+	count, inside, directive := 0, false, 0
+	for _, item := range lexer.Tokenize(string(data)) {
+		switch line := item.Position.Line; {
+		case item.Type == token.DocumentHeaderType, item.Type == token.DocumentEndType:
+			inside = false
+		case item.Type == token.DirectiveType:
+			directive = line // such as "%YAML 1.2", which is several tokens
+		case !inside && item.Type != token.CommentType && line != directive:
+			count, inside = count+1, true
+		}
+	}
+	return count
 }
 
 // Discover loads the first configuration file found in dir, or returns the

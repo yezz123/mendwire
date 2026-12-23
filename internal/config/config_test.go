@@ -69,6 +69,10 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
+		"second document":    {"version: 1\n---\nfail_on: low\n", "more than one YAML document"},
+		"after an empty one": {"version: 1\n---\n# nothing here\n--- {fail_on: low}\n", "more than one YAML document"},
+		"after the end":      {"version: 1\n...\nfail_on: low\n", "more than one YAML document"},
+		"first one is empty": {"---\n---\nversion: 1\nfail_on: low\n", "more than one YAML document"},
 		"watch repository":   {"version: 1\nwatch: [{repository: sdk, ecosystem: npm, packages: [ui]}]\n", "watch[0]: repository must look like owner/name"},
 		"watch ecosystem":    {"version: 1\nwatch: [{repository: a/b, ecosystem: pypi, packages: [ui]}]\n", `watch[0]: ecosystem must be one of npm, PyPI, Go, crates.io, RubyGems, Packagist, not "pypi"`},
 		"watch packages":     {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages is required"},
@@ -97,6 +101,8 @@ func TestParseAccepts(t *testing.T) {
 	for name, text := range map[string]string{
 		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
 		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
+		"document markers":    "%YAML 1.2\n# settings\n---\nversion: 1\n...\n---\n# the end\n",
+		"marker in a text":    "version: 1\nignore:\n  - id: CVE-2026-1\n    reason: |\n      ---\n      Not reachable\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
