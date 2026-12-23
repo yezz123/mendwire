@@ -30,6 +30,18 @@ func TestScoreCVSS3(t *testing.T) {
 	}
 }
 
+func TestSeverityFromScore(t *testing.T) {
+	t.Parallel()
+	for score, want := range map[float64]Severity{
+		0: SeverityUnknown, 0.1: SeverityLow, 3.9: SeverityLow, 4: SeverityMedium, 6.9: SeverityMedium,
+		7: SeverityHigh, 8.9: SeverityHigh, 9: SeverityCritical, 10: SeverityCritical,
+	} {
+		if got := SeverityFromScore(score); got != want {
+			t.Errorf("SeverityFromScore(%v) = %v, want %v", score, got, want)
+		}
+	}
+}
+
 func TestSeverityRoundTrip(t *testing.T) {
 	t.Parallel()
 	for severity := SeverityUnknown; severity <= SeverityCritical; severity++ {
