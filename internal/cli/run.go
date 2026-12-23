@@ -29,6 +29,8 @@ const (
 	writeTokenVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
 	// hereVariable is set by GitHub Actions to the repository of the workflow.
 	hereVariable = "GITHUB_REPOSITORY"
+
+	defaultResults = "mendwire-results"
 )
 
 func (a *App) cloneURL(name string) string {
@@ -64,7 +66,7 @@ func (a *App) runCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
-	flags.StringVarP(&output, "output", "o", "mendwire-results", "folder for the results")
+	flags.StringVarP(&output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&summary, "summary", "", "also write a Markdown summary to this file")
 	flags.StringVar(&memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice")
 	flags.StringArrayVar(&only, "repository", nil, "only handle this configured repository (repeatable)")
@@ -150,6 +152,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 
 func (a *App) publishCommand() *cobra.Command {
 	var configPath, input string
+	var issue int
 	command := &cobra.Command{
 		Use:   "publish",
 		Short: "Open pull requests and update tracking issues from the results of a run",
@@ -157,36 +160,74 @@ func (a *App) publishCommand() *cobra.Command {
 			"updates one pull request per update, and never merges them. When tracker.repository is\n" +
 			"set it also keeps one issue per vulnerability. It runs no project code.\n\n" +
 			"Pull requests need a personal access token in " + writeTokenVariable + ". For the issues,\n" +
-			"the GITHUB_TOKEN that GitHub gives every workflow is enough.",
+			"the GITHUB_TOKEN that GitHub gives every workflow is enough.\n\n" +
+			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, err := centralConfig(configPath, nil)
 			if err != nil {
 				return err
 			}
+			if issue != 0 {
+				return a.reply(command.Context(), cfg, input, issue)
+			}
 			return a.publish(command.Context(), cfg, input)
 		},
 	}
 	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
-	command.Flags().StringVarP(&input, "input", "i", "mendwire-results", "folder with the results of a run")
+	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
+	command.Flags().IntVar(&issue, "issue", 0, "only answer this issue in tracker.repository")
 	return command
 }
 
-func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+// readResults loads the results of a run. They come from a job that handled
+// other people's code, so they cannot add repositories.
+func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
+	if err != nil {
+		return results, err
+	}
+	for _, repository := range results.Repositories {
+		if !slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == repository.Name }) {
+			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
+		}
+	}
+	return results, nil
+}
+
+// reply answers the issue in which a person asked the agent to look at
+// something. It answers without results too, so that nobody waits in vain.
+func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue int) error {
+	if cfg.Tracker.Repository == "" {
+		return errors.New("--issue needs tracker.repository in the configuration")
+	}
+	issues, err := a.tracker(cfg)
+	if err != nil {
+		return err
+	}
+	request, err := issues.Request(ctx, issue)
+	if err != nil {
+		return err
+	}
+	results, err := readResults(cfg, input)
+	if err != nil {
+		return errors.Join(err, issues.Answer(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
+	}
+	if err := issues.Reply(ctx, request, results.Repositories); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d.\n", issue)
+	return err
+}
+
+func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+	results, err := readResults(cfg, input)
 	if err != nil {
 		return err
 	}
 	if cfg.Mode == config.ModeReport && cfg.Tracker.Repository == "" {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to publish: report mode is on and no tracker is configured.")
 		return err
-	}
-	// The results come from a job that ran other people's code, so they cannot
-	// add repositories.
-	for _, repository := range results.Repositories {
-		if !slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == repository.Name }) {
-			return fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
-		}
 	}
 	var problems []error
 	published, err := a.publishUpdates(ctx, cfg, input, results)

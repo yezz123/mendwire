@@ -20,7 +20,6 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/pipeline"
-	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -36,6 +35,7 @@ type triageOptions struct {
 	maxCost    float64
 	issue      int
 	memory     string
+	output     string
 }
 
 func (a *App) triageCommand() *cobra.Command {
@@ -51,7 +51,7 @@ func (a *App) triageCommand() *cobra.Command {
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
 			"  mendwire triage --expect answers.json      # compare with answers a person wrote\n" +
-			"  mendwire triage --issue 12                 # answer an issue in tracker.repository",
+			"  mendwire triage --issue 12                 # then: mendwire publish --issue 12",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			options.dir = "."
@@ -70,8 +70,9 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
-	flags.IntVar(&options.issue, "issue", 0, "answer this issue in tracker.repository, using the configured repositories instead of DIR")
+	flags.IntVar(&options.issue, "issue", 0, "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
+	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
 	command.MarkFlagsMutuallyExclusive("issue", "expect")
 	command.MarkFlagsMutuallyExclusive("issue", "package")
 	command.MarkFlagsMutuallyExclusive("issue", "id")
@@ -149,8 +150,9 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	return nil
 }
 
-// triageIssue answers an issue that a person labelled. Whatever goes wrong is
-// said under the issue too, because nobody watches the workflow.
+// triageIssue looks at what an issue asks, and saves the results for publish.
+// It only reads from GitHub. A failure is saved too, so that publish can say so
+// under the issue, because nobody watches the workflow.
 func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	cfg, err := centralConfig(options.configPath, nil)
 	if err != nil {
@@ -166,23 +168,30 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(options.output, 0o750); err != nil {
+		return err
+	}
 	request, err := issues.Request(ctx, options.issue)
 	if err != nil {
 		return err
 	}
-	results, err := a.look(ctx, cfg, request, options.memory)
+	results := bundle.Bundle{StartedAt: time.Now().UTC()}
+	results.Repositories, err = a.look(ctx, cfg, request, options.memory)
 	if err != nil {
-		text := "I could not look into this: " + report.Escape(err.Error()) + "\n"
-		return errors.Join(err, issues.Answer(context.WithoutCancel(ctx), request, text))
+		results.Repositories = nil
+		for _, name := range request.Repositories {
+			results.Repositories = append(results.Repositories, bundle.Repository{Name: name, Error: err.Error()})
+		}
 	}
-	if err := issues.Reply(ctx, request, results); err != nil {
+	results.FinishedAt = time.Now().UTC()
+	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
 		return err
 	}
 	cost := 0.0
-	for _, repository := range results {
+	for _, repository := range results.Repositories {
 		cost += repository.Triage.CostUSD
 	}
-	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d. Cost: $%.2f.\n", options.issue, cost)
+	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, cost, options.issue)
 	return err
 }
 

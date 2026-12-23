@@ -91,13 +91,27 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 	app.Getenv = func(name string) string { return variables[name] }
 	dir := project(t, map[string]string{"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\ntriage: {mode: suggest}\n"})
 	cfg, memory := filepath.Join(dir, "mendwire.yml"), filepath.Join(dir, "memory.json")
-	ask := []string{"triage", "--issue", "1", "-c", cfg, "--memory", memory}
+	found := filepath.Join(dir, "found")
+	ask := []string{"triage", "--issue", "1", "-c", cfg, "--memory", memory, "-o", found}
+	answer := []string{"publish", "--issue", "1", "-c", cfg, "-i", found}
 
-	if got := app.Run(context.Background(), ask); got != ExitError || !strings.Contains(hub.Issues[0].Comments[0].Body, "ANTHROPIC") || len(hub.Issues[0].Names) != 0 {
+	if got := app.Run(context.Background(), answer); got != ExitError || !strings.Contains(hub.Issues[0].Comments[0].Body, "The log of the workflow says why.") {
+		t.Fatalf("without results: exit %d, issue %+v\n%s", got, hub.Issues[0], stderr.String())
+	}
+	hub.Issues[0].Names = []string{tracker.TriageLabel}
+	writes := hub.Writes
+	if got := app.Run(context.Background(), ask); got != ExitError || hub.Writes != writes {
+		t.Fatalf("looking without a key: exit %d, %d writes\n%s", got, hub.Writes-writes, stderr.String())
+	}
+	if got := app.Run(context.Background(), answer); got != ExitOK || !strings.Contains(hub.Issues[0].Comments[0].Body, "ANTHROPIC") || len(hub.Issues[0].Names) != 0 {
 		t.Fatalf("without a key: exit %d, issue %+v\n%s", got, hub.Issues[0], stderr.String())
 	}
 	variables[agent.KeyVariable] = "test"
-	if got := app.Run(context.Background(), ask); got != ExitOK {
+	writes = hub.Writes
+	if got := app.Run(context.Background(), ask); got != ExitOK || hub.Writes != writes {
+		t.Fatalf("exit %d, %d writes:\n%s", got, hub.Writes-writes, stderr.String())
+	}
+	if got := app.Run(context.Background(), answer); got != ExitOK {
 		t.Fatalf("exit %d:\n%s", got, stderr.String())
 	}
 	if text := hub.Issues[0].Comments[0].Body; len(hub.Issues[0].Comments) != 1 || !strings.Contains(text, "acme/web: affected") || !strings.Contains(text, "index.js#L1") {
