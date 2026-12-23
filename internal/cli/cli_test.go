@@ -239,12 +239,17 @@ func TestCheckIsIncompleteWithoutTheListOfExploitedVulnerabilities(t *testing.T)
 		{"allowed, and it fails anyway", "1.0.0", []string{"--allow-partial"}, ExitFindings, true},
 		{"markdown", "1.0.0", []string{"--fail-on", "critical", "--format", "markdown"}, ExitError, true},
 		{"nothing to look up", "1.0.1", nil, ExitOK, false},
+		{"without a fix", "0.9.0", nil, ExitError, true},
+		{"without a fix, which does not count", "0.9.0", []string{"--ignore-unfixed"}, ExitOK, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			app := newApp(t)
 			app.Endpoints.KEV += "/missing"
+			app.Endpoints.OSV = osv(t,
+				flaw{id: "GHSA-1", alias: "CVE-2026-1", ecosystem: "npm", name: "left-pad", version: "1.0.0", fixed: "1.0.1"},
+				flaw{id: "GHSA-2", alias: "CVE-2026-2", ecosystem: "npm", name: "left-pad", version: "0.9.0"})
 			dir := project(t, map[string]string{"package-lock.json": lockfile(tt.version)})
 			app.do(tt.want, append([]string{"check", dir}, tt.args...)...)
 			if strings.Contains(app.stdout.String(), reason) != tt.reason {

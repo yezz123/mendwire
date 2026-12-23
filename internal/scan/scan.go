@@ -73,6 +73,15 @@ func (r Result) Complete() bool { return len(r.Problems) == 0 }
 // complete, and no gap can change which findings count.
 func (r Result) Decided() bool { return r.Complete() && len(r.Undecided) == 0 }
 
+// Unsure returns the gaps that can change which findings count. There are none
+// when nothing can count, whatever a missing list says.
+func (r Result) Unsure(ignoreUnfixed bool) []string {
+	if len(r.Failing(model.SeverityUnknown, ignoreUnfixed)) == 0 {
+		return nil
+	}
+	return r.Undecided
+}
+
 // Failing returns the findings that count against a check: those at or above
 // the threshold, those nobody has rated, those with a Zero Wire briefing, and
 // those that attackers are known to use.

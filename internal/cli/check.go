@@ -167,6 +167,7 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err != nil {
 		return report.Report{}, err
 	}
+	result.Undecided = result.Unsure(cfg.IgnoreUnfixed)
 	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
 	checked := report.Report{
 		Result: result, Target: target, Folder: folder, Tool: Version(),

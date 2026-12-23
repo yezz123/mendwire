@@ -48,7 +48,8 @@ func newApp(t *testing.T) *testApp {
 	return app
 }
 
-// flaw is a vulnerability of high severity in one version of a package.
+// flaw is a vulnerability of high severity in one version of a package. Without
+// fixed, there is no update against it.
 type flaw struct{ id, alias, summary, ecosystem, name, version, fixed string }
 
 // osv starts a service that answers like OSV.dev, and returns its address.
@@ -91,9 +92,13 @@ func osv(t *testing.T, flaws ...flaw) string {
 			return
 		}
 		known := flaws[index]
+		events := `{"introduced":"0"}`
+		if known.fixed != "" {
+			events += `,{"fixed":"` + known.fixed + `"}`
+		}
 		fmt.Fprintf(w, `{"id":%q,"aliases":[%q],"summary":%q,"database_specific":{"severity":"HIGH"},
-			"affected":[{"package":{"ecosystem":%q,"name":%q},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":%q}]}]}]}`,
-			known.id, known.alias, known.summary, known.ecosystem, known.name, known.fixed)
+			"affected":[{"package":{"ecosystem":%q,"name":%q},"ranges":[{"type":"SEMVER","events":[%s]}]}]}`,
+			known.id, known.alias, known.summary, known.ecosystem, known.name, events)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

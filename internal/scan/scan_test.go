@@ -236,6 +236,23 @@ func TestScanIsUndecidedWhenADecidingEnricherFails(t *testing.T) {
 	}
 }
 
+func TestAGapMattersOnlyWhenSomethingCanCount(t *testing.T) {
+	t.Parallel()
+	gap := []string{"kev: no route"}
+	for _, tt := range []struct {
+		fixed         string
+		ignoreUnfixed bool
+		want          []string
+	}{
+		{"1.1", false, gap}, {"1.1", true, gap}, {"", false, gap}, {"", true, nil},
+	} {
+		result := Result{Undecided: gap, Findings: []model.Finding{{FixedVersion: tt.fixed, Advisory: model.Advisory{Severity: model.SeverityLow}}}}
+		if got := result.Unsure(tt.ignoreUnfixed); !slices.Equal(got, tt.want) {
+			t.Errorf("fixed in %q, ignore_unfixed %t: %q, want %q", tt.fixed, tt.ignoreUnfixed, got, tt.want)
+		}
+	}
+}
+
 func TestScanEnrichesFindings(t *testing.T) {
 	t.Parallel()
 	vulnerable := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(pkg("a", "1.0"), "CVE-1", model.SeverityHigh, "1.1")}}}
