@@ -12,6 +12,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY skills ./skills
 
 FROM source AS test
 # Alpine deletes old package versions, so pinning them would break the build.
