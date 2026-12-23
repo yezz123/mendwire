@@ -38,9 +38,10 @@ lint: lint-go lint-workflows lint-scripts lint-docker ## Run every linter (needs
 lint-go: ## Lint the Go code
 	docker buildx bake lint
 
-# Users copy the example workflows, so ours are the same and try them out.
+# Users copy the example workflows, so ours are the same and try them out. This
+# version of actionlint does not know the key cache-mode yet.
 lint-workflows: ## Lint the workflows, and compare ours with the examples
-	$(IN_DOCKER) $(ACTIONLINT) .github/workflows/*.yml examples/central/.github/workflows/*.yml
+	$(IN_DOCKER) $(ACTIONLINT) -ignore 'unexpected key "cache-mode"' .github/workflows/*.yml examples/central/.github/workflows/*.yml
 	@for name in mendwire.yml triage.yml; do \
 		sed 's#yezz123/mendwire/setup@v[0-9A-Za-z.-]*#./setup#' "examples/central/.github/workflows/$$name" | \
 			diff - ".github/workflows/$$name" || exit 1; \

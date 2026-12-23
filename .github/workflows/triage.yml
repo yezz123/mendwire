@@ -24,6 +24,10 @@ jobs:
     if: github.event.label.name == 'triage'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # A workflow that an issue starts can only read caches otherwise, and the next
+    # run would not know the answers. This job runs no code of the projects. On
+    # GitHub Enterprise Server, delete this line if GitHub does not know it.
+    cache-mode: write
     permissions:
       contents: read
       issues: read
