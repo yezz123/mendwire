@@ -58,7 +58,7 @@ It becomes a draft pull request, and the issue stays open until the real update.
 ## Limits
 
 - Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked.
-- When CISA's list cannot be read, `check` exits with 2. `--allow-partial` lets it pass.
+- When CISA's list cannot be read, `check`, `fix` and `triage` exit with 2. For `check`, `--allow-partial` lets it pass.
 - When an advisory does not say clearly whether your version is affected, you get a note to check it by hand.
 - Base images outside [the list](../README.md#what-it-understands) are not matched by their tag. Check the built image with `--rootfs`.
 - Gitleaks looks at the current files, not at Git's history.

@@ -46,6 +46,35 @@ func TestFixExitCodes(t *testing.T) {
 	contains(t, app.do(ExitError, "fix", vulnerable), "the check is incomplete: osv: ")
 }
 
+// CISA's list can make a vulnerability count that fix would leave alone.
+func TestFixWithoutTheListOfExploitedVulnerabilities(t *testing.T) {
+	t.Parallel()
+	const missing = "the check is incomplete: cisa-kev: "
+	for name, tt := range map[string]struct {
+		version, failOn string
+		args            []string
+		runner          execx.Runner
+		want            int
+		text            string
+	}{
+		"it could ask for an update": {"1.0.0", "critical", nil, brokenNPM{}, ExitError, missing},
+		"a dry run":                  {"1.0.0", "critical", []string{"--dry-run"}, brokenNPM{}, ExitError, missing},
+		"updates for all":            {"1.0.0", "critical", []string{"--dry-run", "--all"}, brokenNPM{}, ExitOK, "left-pad: 1.0.0, needs 1.0.1 or later"},
+		"an update that worked":      {"1.0.0", "high", nil, fakeNPM{}, ExitOK, "fixed, now 1.0.1"},
+		"an update that failed":      {"1.0.0", "high", nil, brokenNPM{}, ExitError, "Some vulnerabilities are left.\nmendwire: " + missing},
+		"no vulnerability":           {"1.0.1", "critical", nil, brokenNPM{}, ExitOK, "Nothing to update."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			app.Endpoints.KEV += "/missing"
+			app.Runner = tt.runner
+			dir := project(t, map[string]string{"package-lock.json": lockfile(tt.version), "mendwire.yml": "version: 1\nfail_on: " + tt.failOn + "\n"})
+			contains(t, app.do(tt.want, append([]string{"fix", dir}, tt.args...)...), tt.text)
+		})
+	}
+}
+
 func TestFixLeavesFilesItCannotUpdate(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{"yarn.lock": "left-pad@^1.0.0:\n  version \"1.0.0\"\n"})

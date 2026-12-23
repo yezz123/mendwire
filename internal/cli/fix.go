@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -66,8 +68,8 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	if err := checkNames(options.packages, now.Found); err != nil {
 		return err
 	}
-	plans := options.plans(cfg, now)
-	if len(plans) == 0 {
+	plans, unsure := options.plans(cfg, now), options.unsure(now)
+	if len(plans) == 0 && unsure == nil {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to update.")
 		return err
 	}
@@ -75,56 +77,72 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 		for _, plan := range plans {
 			a.announce(plan)
 		}
-		return nil
+		return unsure
 	}
 
 	fixer := &fix.Fixer{Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub), Scan: check}
-	left, err := a.updateAll(ctx, fixer, options.dir, now, func(now scan.Result) []fix.Plan { return options.plans(cfg, now) })
+	now, err = a.updateAll(ctx, fixer, options.dir, now, func(now scan.Result) []fix.Plan { return options.plans(cfg, now) })
 	if err != nil {
 		return err
 	}
-	if len(left) > 0 {
-		fmt.Fprintln(a.Stdout, "Some vulnerabilities are left.")
-		return errFindings
+	if len(options.plans(cfg, now)) == 0 {
+		return options.unsure(now)
 	}
-	return nil
+	fmt.Fprintln(a.Stdout, "Some vulnerabilities are left.")
+	return cmp.Or(options.unsure(now), errFindings)
 }
 
-// updateAll gives every package one update, and returns the plans for what is
-// left after that.
+// updateAll gives every package one update, and returns the last scan.
 //
 // Every update is planned from a new scan. The version that the first scan asks
 // for can be older than the one an earlier update brought along, and asking for
 // it would take that update back.
-func (a *App) updateAll(ctx context.Context, fixer *fix.Fixer, dir string, now scan.Result, plan func(scan.Result) []fix.Plan) ([]fix.Plan, error) {
+func (a *App) updateAll(ctx context.Context, fixer *fix.Fixer, dir string, now scan.Result, plan func(scan.Result) []fix.Plan) (scan.Result, error) {
 	tried := map[string]bool{}
 	for {
-		plans := plan(now)
-		next, found := untried(plans, tried)
+		next, found := untried(plan(now), tried)
 		if !found {
-			return plans, nil
+			return now, nil
 		}
 		a.announce(next)
 		outcome, err := fixer.Apply(ctx, dir, next, now)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", next.Name, err)
+			return now, fmt.Errorf("%s: %w", next.Name, err)
 		}
 		a.describe(next, outcome)
 		if now, err = fixer.Scan(ctx, dir); err != nil {
-			return nil, err
+			return now, err
 		}
 	}
 }
 
 // plans returns the updates that a scan asks for.
 func (o fixOptions) plans(cfg config.Config, result scan.Result) []fix.Plan {
-	findings := result.Findings
-	if !o.all {
-		findings = result.Failing(cfg.Threshold(), true)
+	result = o.named(result)
+	if o.all {
+		return fix.Plans(result.Findings)
 	}
-	return slices.DeleteFunc(fix.Plans(findings), func(plan fix.Plan) bool {
-		return len(o.packages) > 0 && !slices.ContainsFunc(o.packages, func(name string) bool { return sameName(name, plan.Name) })
-	})
+	return fix.Plans(result.Failing(cfg.Threshold(), true))
+}
+
+// unsure returns an error when a list that could ask for more updates could not
+// be read.
+func (o fixOptions) unsure(result scan.Result) error {
+	missing := o.named(result).Unsure(true)
+	if o.all || len(missing) == 0 {
+		return nil
+	}
+	return incomplete(missing)
+}
+
+// named returns the result with only the packages that the command line names.
+func (o fixOptions) named(result scan.Result) scan.Result {
+	if len(o.packages) > 0 {
+		result.Findings = slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool {
+			return !slices.ContainsFunc(o.packages, func(name string) bool { return sameName(name, finding.Component.Name) })
+		})
+	}
+	return result
 }
 
 // untried returns the first update of a package that had no turn yet.
