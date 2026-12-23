@@ -105,7 +105,9 @@ func (w *workspace) do(call llm.Call) string {
 // good repository, but may lie in a folder on somebody's computer.
 var private = []string{
 	"**/.env", "**/.env.*", "**/.envrc", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/.pgpass", "**/.git-credentials", "**/.git",
-	"**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ed25519", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx",
+	"**/.aws/credentials", "**/.docker/config.json", "**/.kube/config", "**/.ssh",
+	"**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ecdsa_sk", "**/id_ed25519", "**/id_ed25519_sk",
+	"**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore",
 }
 
 var harmless = []string{"**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist"}
