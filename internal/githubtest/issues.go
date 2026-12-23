@@ -1,0 +1,145 @@
+package githubtest
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/github"
+)
+
+// Issue is an issue with its labels.
+type Issue struct {
+	github.Issue
+	Names     []string
+	Assignees []string
+	Comments  []github.Comment
+}
+
+func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
+	found := []github.Issue{}
+	for _, issue := range s.Issues {
+		if slices.Contains(issue.Names, r.URL.Query().Get("labels")) {
+			found = append(found, issue.Issue)
+		}
+	}
+	reply(w, http.StatusOK, found)
+}
+
+func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
+	sent := decode[struct {
+		Title, Body string
+		Labels      []string
+	}](r)
+	number := len(s.Issues) + 1
+	issue := &Issue{
+		Number: number, URL: fmt.Sprintf("https://github.test/issues/%d", number),
+		Title: sent.Title, Body: sent.Body, Names: sent.Labels, State: "open",
+	}
+	s.Issues = append(s.Issues, issue)
+	reply(w, http.StatusCreated, issue.Issue)
+}
+
+func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
+	if issue := find(w, r, s.Issues); issue != nil {
+		reply(w, http.StatusOK, issue.Issue)
+	}
+}
+
+func (s *Server) changeIssue(w http.ResponseWriter, r *http.Request) {
+	issue := find(w, r, s.Issues)
+	if issue == nil {
+		return
+	}
+	sent := decode[struct{ Title, Body, State string }](r)
+	if sent.Title != "" {
+		issue.Title = sent.Title
+	}
+	if sent.Body != "" {
+		issue.Body = sent.Body
+	}
+	switch sent.State {
+	case "closed":
+		now := time.Now().UTC()
+		issue.State, issue.ClosedAt = sent.State, &now
+	case "open":
+		issue.State, issue.ClosedAt = sent.State, nil
+	}
+	reply(w, http.StatusOK, issue.Issue)
+}
+
+// assign leaves out strangers without an error, as GitHub does.
+func (s *Server) assign(w http.ResponseWriter, r *http.Request) {
+	issue := find(w, r, s.Issues)
+	if issue == nil {
+		return
+	}
+	for _, user := range decode[struct{ Assignees []string }](r).Assignees {
+		if !slices.Contains(s.Strangers, user) && !slices.Contains(issue.Assignees, user) {
+			issue.Assignees = append(issue.Assignees, user)
+		}
+	}
+	assigned := []map[string]string{}
+	for _, user := range issue.Assignees {
+		assigned = append(assigned, map[string]string{"login": user})
+	}
+	reply(w, http.StatusCreated, map[string]any{"assignees": assigned})
+}
+
+func (s *Server) createLabel(w http.ResponseWriter, _ *http.Request) {
+	reply(w, http.StatusCreated, struct{}{})
+}
+
+func (s *Server) removeLabel(w http.ResponseWriter, r *http.Request) {
+	issue := find(w, r, s.Issues)
+	if issue == nil {
+		return
+	}
+	index := slices.Index(issue.Names, r.PathValue("label"))
+	if index < 0 {
+		refuse(w, http.StatusNotFound, "Label does not exist")
+		return
+	}
+	issue.Names = slices.Delete(issue.Names, index, index+1)
+	reply(w, http.StatusOK, issue.Names)
+}
+
+func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
+	if issue := find(w, r, s.Issues); issue != nil {
+		reply(w, http.StatusOK, append([]github.Comment{}, issue.Comments...))
+	}
+}
+
+// createComment also writes on pull requests, which GitHub numbers like issues.
+// Here, a number above the last issue is one.
+func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
+	text := decode[struct{ Body string }](r).Body
+	if number, _ := strconv.Atoi(r.PathValue("number")); number > len(s.Issues) {
+		s.PullComments[number] = append(s.PullComments[number], text)
+		reply(w, http.StatusCreated, github.Comment{Body: text})
+		return
+	}
+	issue := find(w, r, s.Issues)
+	if issue == nil {
+		return
+	}
+	id := issue.Number*1000 + len(issue.Comments)
+	comment := github.Comment{ID: int64(id), Body: text, URL: fmt.Sprintf("%s#comment-%d", issue.URL, id)}
+	issue.Comments = append(issue.Comments, comment)
+	reply(w, http.StatusCreated, comment)
+}
+
+func (s *Server) changeComment(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	for _, issue := range s.Issues {
+		index := slices.IndexFunc(issue.Comments, func(c github.Comment) bool { return c.ID == id })
+		if index >= 0 {
+			issue.Comments[index].Body = decode[struct{ Body string }](r).Body
+			reply(w, http.StatusOK, issue.Comments[index])
+			return
+		}
+	}
+	refuse(w, http.StatusNotFound, "Not Found")
+}
