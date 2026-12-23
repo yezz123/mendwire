@@ -64,6 +64,14 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Tracker   Tracker    `yaml:"tracker"`
+	Scanners  Scanners   `yaml:"scanners"`
+}
+
+// Scanners turns on other tools for `mendwire run`. They need Docker.
+type Scanners struct {
+	Trivy    bool `yaml:"trivy"`    // more about known vulnerabilities
+	Gitleaks bool `yaml:"gitleaks"` // secrets in the files
+	Zizmor   bool `yaml:"zizmor"`   // unsafe GitHub Actions workflows
 }
 
 // Sources switches advisory feeds on and off.
@@ -87,6 +95,9 @@ type Watch struct {
 type Ignore struct {
 	ID      string `yaml:"id"`
 	Package string `yaml:"package"`
+	// Path limits an entry for a scanner's rule, such as zizmor/artipacked, to
+	// some files.
+	Path string `yaml:"path"`
 	// Repository limits the entry to one of the configured repositories.
 	Repository string `yaml:"repository"`
 	Reason     string `yaml:"reason"`
@@ -96,7 +107,7 @@ type Ignore struct {
 // Matches reports whether the entry covers a finding on the given day. The
 // entry still applies on its last day.
 func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
-	if !i.Until.IsZero() && !now.Before(i.Until.AddDate(0, 0, 1)) {
+	if i.expired(now) {
 		return false
 	}
 	if i.Package != "" && !glob.Match(i.Package, finding.Component.Name) {
@@ -108,6 +119,15 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+func (i Ignore) expired(now time.Time) bool {
+	return !i.Until.IsZero() && !now.Before(i.Until.AddDate(0, 0, 1))
+}
+
+// Covers reports whether the entry accepts a weakness on the given day.
+func (i Ignore) Covers(weakness model.Weakness, now time.Time) bool {
+	return !i.expired(now) && i.ID == weakness.ID() && (i.Path == "" || glob.Match(i.Path, weakness.File))
 }
 
 // Reading returns how to read the files of a repository. Its own settings add to
@@ -388,6 +408,7 @@ func (c Config) Validate() error {
 	for i, ignore := range c.Ignore {
 		check(ignore.ID != "", "ignore[%d]: id is required", i)
 		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
 		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
 	seen := map[string]bool{}

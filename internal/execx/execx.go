@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,8 +25,11 @@ type Command struct {
 	Name string
 	Args []string
 	// Env adds variables on top of the safe environment.
-	Env     []string
-	Stdin   string
+	Env   []string
+	Stdin string
+	// Stdout receives the standard output, whole and apart from the messages,
+	// which Run still returns.
+	Stdout  io.Writer
 	Timeout time.Duration // defaults to five minutes
 }
 
@@ -63,6 +67,9 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	process.Dir = command.Dir
 	process.Env = append(SafeEnviron(os.Environ()), command.Env...)
 	process.Stdout, process.Stderr = output, output
+	if command.Stdout != nil {
+		process.Stdout = command.Stdout
+	}
 	process.WaitDelay = stopGrace
 	if command.Stdin != "" {
 		process.Stdin = strings.NewReader(command.Stdin)
