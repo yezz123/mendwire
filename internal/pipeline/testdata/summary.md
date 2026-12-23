@@ -1,6 +1,6 @@
 ## Mendwire run
 
-Repositories checked: 5. Time: 1m23s. Mode: pull-request.
+Repositories checked: 6. Time: 1m23s. Mode: pull-request.
 
 | Repository | Critical | High | Medium | Low | Needs action | New updates |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -8,6 +8,7 @@ Repositories checked: 5. Time: 1m23s. Mode: pull-request.
 | acme/web | 1 | 7 | 0 | 0 | 8 | 5 |
 | acme/api | 0 | 1 | 1 | 1 | 2 | 0 |
 | acme/incomplete | 0 | 1 | 0 | 0 | 1 | 0 |
+| acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/clean | 0 | 0 | 0 | 0 | 0 | 0 |
 
 The agent cost $1.05.
@@ -54,3 +55,9 @@ In the project's own files:
 ### acme/incomplete
 
 **Problem:** the scan is incomplete, so no updates were made: osv: 503
+
+### acme/waiting
+
+
+3 more vulnerabilities have no answer yet, so their official rating counts.
+

@@ -58,7 +58,7 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 	}
 	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
 	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems)+
-		len(repository.Weaknesses.Found)+len(repository.Weaknesses.Problems) == 0 {
+		len(repository.Weaknesses.Found)+len(repository.Weaknesses.Problems)+repository.Triage.Waiting == 0 {
 		return
 	}
 	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))

@@ -77,6 +77,7 @@ func TestSummary(t *testing.T) {
 			Name: "acme/incomplete", Error: "the scan is incomplete, so no updates were made: osv: 503",
 			Scan: scan.Result{Findings: []model.Finding{vulnerable("known", model.SeverityHigh, "2.0.0")}, Problems: []string{"osv: 503"}},
 		},
+		{Name: "acme/waiting", Triage: triage.Result{Waiting: 3}},
 		{Name: "acme/clean"},
 	}}
 
