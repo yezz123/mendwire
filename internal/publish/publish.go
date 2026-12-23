@@ -410,7 +410,7 @@ func (p *Publisher) move(ctx context.Context, repository string, pull github.Pul
 // branch.
 func (p *Publisher) takeBack(ctx context.Context, repository string, pull github.PullRequest, hidden bool) {
 	if err := p.GitHub.UpdatePullRequest(ctx, repository, pull.Number, pull.Title, pull.Body); err != nil {
-		p.Log.Warn("could not put the text of a pull request back", "repository", repository, "pull request", pull.Number, "error", err)
+		p.Log.Warn("could not put the text of a pull request back", "repository", repository, "pull_request", pull.Number, "error", err)
 	}
 	if hidden {
 		p.setDraft(ctx, repository, pull, false)

@@ -48,7 +48,7 @@ func (p *Publisher) tell(ctx context.Context, repository string, item bundle.Fix
 // setDraft reports whether it worked. Free private repositories have no drafts.
 func (p *Publisher) setDraft(ctx context.Context, repository string, pull github.PullRequest, draft bool) bool {
 	if err := p.GitHub.SetDraft(ctx, pull, draft); err != nil {
-		p.Log.Warn("could not change whether a pull request is a draft", "repository", repository, "pull request", pull.Number, "error", err)
+		p.Log.Warn("could not change whether a pull request is a draft", "repository", repository, "pull_request", pull.Number, "error", err)
 		return false
 	}
 	return true
