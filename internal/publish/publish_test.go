@@ -526,12 +526,27 @@ func TestARefusedUpdateChangesNothing(t *testing.T) {
 func TestATemporaryBranchLeftBehind(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
-	const temporary = "mendwire/npm/acme-next-next"
+	const temporary = "mendwire/next/npm/acme-next"
 	s.server.Branches[temporary] = strings.Repeat("9", 40)
 	s.want(s.publish(s.update("2.0.0")), StatusCreated, "")
 	commit := s.server.Commits[s.server.Pulls[0].Head.SHA]
 	if _, left := s.server.Branches[temporary]; left || commit.Parent == strings.Repeat("9", 40) {
 		t.Errorf("left behind: %v, commit = %+v", left, commit)
+	}
+}
+
+// GitHub closes a pull request when its branch is gone, which would look as if a
+// person had closed it.
+func TestATemporaryBranchIsNotTheOneOfAnotherPackage(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.want(s.publish(s.update("2.0.0")), StatusCreated, "") // of @acme/next
+	pull := *s.server.Pulls[0]
+	other := s.update("2.0.0")
+	other.Plan.Name = "acme"
+	s.want(s.publish(other), StatusCreated, "")
+	if head, left := s.server.Branches[pull.Head.Ref]; !left || head != pull.Head.SHA || len(s.server.Branches) != 2 {
+		t.Errorf("branches = %v, want %s at %s", s.server.Branches, pull.Head.Ref, pull.Head.SHA)
 	}
 }
 

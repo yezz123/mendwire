@@ -483,4 +483,8 @@ func (p *Publisher) unstage(ctx context.Context, repository, branch string) {
 	}
 }
 
-func temporary(branch string) string { return branch + "-next" }
+// temporary returns a name that no update has. A name such as "vercel-next"
+// would be the branch of @vercel/next.
+func temporary(branch string) string {
+	return "mendwire/next/" + strings.TrimPrefix(branch, "mendwire/")
+}
