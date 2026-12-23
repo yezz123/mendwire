@@ -136,14 +136,10 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 		w.pipeline.Log.Warn("could not read pull requests, so the update counts as new", "repository", w.repository.Name, "package", plan.Name, "error", err)
 		return decision{}
 	}
-	switch {
-	case existing.Status == proposal.Edited:
-		return decision{reason: "someone else has worked on the pull request", occupied: true}
-	case existing.Status == proposal.Declined:
-		return decision{reason: "a pull request for this version was closed"}
-	case existing.Status == proposal.Merged:
-		return decision{reason: "the workaround is in the project already"}
-	case current:
+	if reason := existing.Status.Settled(); reason != "" {
+		return decision{reason: reason, occupied: existing.Status == proposal.Edited}
+	}
+	if current {
 		return decision{reason: "a pull request is open", occupied: true, open: &existing}
 	}
 	return decision{}

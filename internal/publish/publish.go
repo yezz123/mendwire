@@ -83,7 +83,7 @@ const (
 )
 
 // errEdited means that a pull request is not only Mendwire's any more.
-var errEdited = errors.New("someone else has worked on this pull request")
+var errEdited = errors.New(proposal.Edited.Settled())
 
 // Publish handles every update in the bundle. Problems with one update are
 // recorded in its result and do not stop the others.
@@ -251,17 +251,11 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 // leaveAlone says why there is nothing to do for an update, or returns an empty
 // text when there is.
 func leaveAlone(item bundle.Fix, status proposal.Status) string {
-	switch {
-	case status == proposal.Edited:
-		return errEdited.Error()
-	case status == proposal.Declined:
-		return "a pull request for this version was closed"
-	case status == proposal.Merged:
-		return "the workaround is in the project already"
-	case item.Patch == "" && (item.Skipped == "" || status != proposal.Open):
-		return item.Reason()
+	reason := status.Settled()
+	if reason == "" && item.Patch == "" && (item.Skipped == "" || status != proposal.Open) {
+		reason = item.Reason()
 	}
-	return ""
+	return reason
 }
 
 // prepare applies the patch to the current state of the base branch and

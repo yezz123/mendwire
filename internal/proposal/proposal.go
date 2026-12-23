@@ -36,6 +36,21 @@ const (
 	Merged
 )
 
+// Settled says which decision of a person leaves nothing to do. It is empty
+// without one.
+func (s Status) Settled() string {
+	switch s {
+	case Edited:
+		return "someone else has worked on the pull request"
+	case Declined:
+		return "a pull request for this version was closed"
+	case Merged:
+		return "the workaround is in the project already"
+	default:
+		return ""
+	}
+}
+
 // Record is what Mendwire remembers in the text of a pull request.
 type Record struct {
 	// Head is the last commit Mendwire made.

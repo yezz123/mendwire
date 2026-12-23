@@ -446,7 +446,7 @@ func TestAPersonCanBeFaster(t *testing.T) {
 				}
 				return false
 			}
-			s.want(s.publish(item), StatusSkipped, "someone else has worked on this pull request")
+			s.want(s.publish(item), StatusSkipped, "someone else has worked on the pull request")
 			if after := *s.server.Pulls[0]; after != before || s.server.Branches[branch] != before.Head.SHA || len(s.server.Branches) != 1 {
 				t.Errorf("before: %+v\nafter: %+v, branches = %v", before, after, s.server.Branches)
 			}
