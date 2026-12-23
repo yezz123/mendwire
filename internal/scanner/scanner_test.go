@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +124,27 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 				t.Errorf("a secret is in: %s", text)
 			}
 		})
+	}
+}
+
+// endless is a real program that prints more than a report may hold.
+type endless struct{}
+
+func (endless) Available(string) bool { return true }
+
+func (endless) Run(ctx context.Context, command execx.Command) (string, error) {
+	if command.Stdout == nil { // to stop the container
+		return "", nil
+	}
+	command.Name, command.Args = "head", []string{"-c", strconv.Itoa(maxReport + 1), "/dev/zero"}
+	return execx.System{}.Run(ctx, command)
+}
+
+func TestAReportHasALimit(t *testing.T) {
+	t.Parallel()
+	got := (&Scanner{Tools: endless{}, Config: config.Scanners{Zizmor: true}}).Weaknesses(t.Context(), t.TempDir())
+	if want := "zizmor could not run: its report is larger than 64 MB"; len(got.Checked) != 0 || !slices.Equal(got.Problems, []string{want}) {
+		t.Errorf("got %+v, want %q", got, want)
 	}
 }
 

@@ -158,7 +158,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 		}
 		return nil, &failure{tool, err, lastLine(messages)}
 	}
-	return report.Bytes(), nil
+	return report.buffer.Bytes(), nil
 }
 
 // failure is a tool that could not finish.
@@ -189,18 +189,19 @@ func lastLine(text string) string {
 	return redact.Text(string(line[:min(len(line), 300)]))
 }
 
-// limited keeps a report in memory, up to a limit.
+// limited keeps a report in memory, up to a limit. The buffer is not embedded,
+// because the copying would then go through its ReadFrom, which has no limit.
 type limited struct {
-	bytes.Buffer
-	full bool
+	buffer bytes.Buffer
+	full   bool
 }
 
 func (l *limited) Write(data []byte) (int, error) {
-	if l.Len()+len(data) > maxReport {
+	if l.buffer.Len()+len(data) > maxReport {
 		l.full = true
 		return len(data), nil
 	}
-	return l.Buffer.Write(data)
+	return l.buffer.Write(data)
 }
 
 // excluded reports whether a path or a folder above it matches a pattern.
