@@ -21,11 +21,15 @@ const (
 	maxCode = 128 << 20 // for all files of a project together
 )
 
-// skippedFolders hold code of other projects.
-var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true}
+// skippedFolders hold installed packages, files that a program built, or Git's
+// own files.
+var skippedFolders = map[string]bool{
+	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true,
+	"__pycache__": true, ".tox": true, ".nox": true, ".next": true, "target": true,
+}
 
-// SkipFolder reports whether a folder holds code of other projects, or Git's own
-// files.
+// SkipFolder reports whether a folder holds something else than the project's
+// own code.
 func SkipFolder(name string) bool { return skippedFolders[name] }
 
 // Texts about the code have one of these types, or one of these names with no

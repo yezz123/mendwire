@@ -49,7 +49,7 @@ const failed = "error: "
 
 func (w *workspace) tools() []llm.Tool {
 	tools := []llm.Tool{
-		{Name: listTool, Description: "List the project's files. Code of other projects, such as node_modules, is left out.", Parameters: json.RawMessage(
+		{Name: listTool, Description: "List the project's files. Installed packages, such as node_modules, and built files are left out.", Parameters: json.RawMessage(
 			`{"type":"object","properties":{"files":{"type":"string","description":"Which files, for example \"src/**\" or \"*.py\". Without it: all."}}}`)},
 		{Name: searchTool, Description: "Find lines in the project's files. Upper and lower case count as the same. Lockfiles are only searched when files names them.", Parameters: json.RawMessage(
 			`{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"A text or a regular expression."},"files":{"type":"string","description":"Which files, for example \"src/**\" or \"*.py\". Without it: all."}}}`)},
@@ -144,7 +144,7 @@ func (w *workspace) each(files string, visit func(name string) error) error {
 	}
 	pattern = strings.TrimPrefix(pattern, "/") // "/src" starts at the project's top folder
 	used := false
-	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and code of other projects and files that may hold keys are left out", files)
+	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and installed packages, built files and files that may hold keys are left out", files)
 	err := fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case errors.Is(err, fs.ErrPermission) && name != ".":

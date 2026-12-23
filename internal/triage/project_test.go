@@ -19,6 +19,7 @@ func checkout(t *testing.T) string {
 		"docs/guide.md":               "Never use StaticFiles.\n",
 		"README":                      "It has no StaticFiles.\n",
 		"node_modules/x/index.js":     "StaticFiles\n",
+		"target/debug/build.py":       "StaticFiles\n",
 		"uv.lock":                     "name = \"starlette\"\nStaticFiles\n",
 		"logo.bin":                    "\x00StaticFiles",
 		"pyproject.toml":              "dependencies = [\"starlette\"]\n",

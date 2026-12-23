@@ -128,7 +128,7 @@ func TestWorkspaceSaysWhenNoFileWasSearched(t *testing.T) {
 	}
 	for files, want := range map[string]string{
 		"*.{py,js}": "no file matches", "*.py,*.js": "no file matches", "*.rb": "no file matches", "../outside.txt": "no file matches",
-		".env": "may hold keys are left out", "node_modules/**": "code of other projects", "*-lock.json": "package-lock.json is only searched", "*.png": "picture.png is not a text",
+		".env": "may hold keys are left out", "node_modules/**": "installed packages", "*-lock.json": "package-lock.json is only searched", "*.png": "picture.png is not a text",
 	} {
 		if got := use(w, searchTool, in{"text": "load", "files": files}); !strings.HasPrefix(got, failed) || !strings.Contains(got, want) {
 			t.Errorf("a search in %q: %s, want %q", files, got, want)
