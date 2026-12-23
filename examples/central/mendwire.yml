@@ -15,10 +15,11 @@ repositories:
       - npm ci
       - npm test
 
-# One issue for each vulnerability, and a weekly summary. Use the name of this
-# repository, and keep it private: the issues show which projects are vulnerable.
+# One issue for each vulnerability, and a weekly summary, as soon as the name of
+# this repository is here, such as acme/security. Keep it private: the issues show
+# which projects are vulnerable.
 tracker:
-  repository: acme/security
+  repository: ""
   deadlines: # in days
     exploited: 3 # attackers already use it
     critical: 7
