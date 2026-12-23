@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -170,6 +171,27 @@ func find[T any](w http.ResponseWriter, r *http.Request, entries []*T) *T {
 		return nil
 	}
 	return entries[number-1]
+}
+
+// page cuts out the part of a list that a request asks for: 30 entries when it
+// names no number, and never more than 100.
+func page[T any](r *http.Request, all []T) []T {
+	size, wanted := min(positive(r, "per_page", 30), 100), positive(r, "page", 1)
+	for part := range slices.Chunk(all, size) {
+		if wanted--; wanted == 0 {
+			return part
+		}
+	}
+	return []T{}
+}
+
+// positive reads a number from the query.
+func positive(r *http.Request, name string, otherwise int) int {
+	number, err := strconv.Atoi(r.URL.Query().Get(name))
+	if err != nil || number < 1 {
+		return otherwise
+	}
+	return number
 }
 
 func reply(w http.ResponseWriter, code int, value any) {

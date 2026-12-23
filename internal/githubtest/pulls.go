@@ -11,15 +11,16 @@ import (
 
 const noDrafts = "Draft pull requests are not supported in this repository."
 
+// listPulls returns the newest pull requests first, open or closed.
 func (s *Server) listPulls(w http.ResponseWriter, r *http.Request) {
 	_, branch, _ := strings.Cut(r.URL.Query().Get("head"), ":")
-	found := []*github.PullRequest{}
+	var found []*github.PullRequest
 	for _, pull := range slices.Backward(s.Pulls) {
 		if pull.Head.Ref == branch {
 			found = append(found, pull)
 		}
 	}
-	reply(w, http.StatusOK, found)
+	reply(w, http.StatusOK, page(r, found))
 }
 
 func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {

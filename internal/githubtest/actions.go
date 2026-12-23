@@ -6,12 +6,12 @@ import (
 )
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
-	reply(w, http.StatusOK, map[string]any{"workflow_runs": s.Runs[r.URL.Query().Get("head_sha")]})
+	reply(w, http.StatusOK, map[string]any{"workflow_runs": page(r, s.Runs[r.URL.Query().Get("head_sha")])})
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	reply(w, http.StatusOK, map[string]any{"jobs": s.Jobs[id]})
+	reply(w, http.StatusOK, map[string]any{"jobs": page(r, s.Jobs[id])})
 }
 
 func (s *Server) showLog(w http.ResponseWriter, r *http.Request) {

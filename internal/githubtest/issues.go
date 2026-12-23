@@ -18,14 +18,15 @@ type Issue struct {
 	Comments  []github.Comment
 }
 
+// listIssues returns the newest issues first, open or closed.
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
-	found := []github.Issue{}
-	for _, issue := range s.Issues {
+	var found []github.Issue
+	for _, issue := range slices.Backward(s.Issues) {
 		if slices.Contains(issue.Names, r.URL.Query().Get("labels")) {
 			found = append(found, issue.Issue)
 		}
 	}
-	reply(w, http.StatusOK, found)
+	reply(w, http.StatusOK, page(r, found))
 }
 
 func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +115,7 @@ func (s *Server) removeLabel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 	if issue := find(w, r, s.Issues); issue != nil {
-		reply(w, http.StatusOK, append([]github.Comment{}, issue.Comments...))
+		reply(w, http.StatusOK, page(r, issue.Comments))
 	}
 }
 

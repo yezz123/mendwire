@@ -2,6 +2,8 @@ package githubtest
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,5 +53,72 @@ func TestTextsHaveALimit(t *testing.T) {
 	}
 	if len(server.Issues) != 2 || len(server.Pulls) != 2 || len(server.Issues[0].Comments) != 2 || len(server.PullComments[99]) != 1 {
 		t.Error("a refused text was saved")
+	}
+}
+
+func TestPage(t *testing.T) {
+	t.Parallel()
+	all := make([]int, 250)
+	for i := range all {
+		all[i] = i + 1
+	}
+	tests := []struct {
+		query       string
+		first, last int
+	}{
+		{"", 1, 30},
+		{"?page=2", 31, 60},
+		{"?per_page=100", 1, 100},
+		{"?per_page=101", 1, 100},
+		{"?per_page=100&page=3", 201, 250},
+		{"?per_page=0&page=0", 1, 30},
+		{"?per_page=x&page=-1", 1, 30},
+	}
+	for _, tt := range tests {
+		got := page(httptest.NewRequest(http.MethodGet, "/"+tt.query, http.NoBody), all)
+		if !slices.Equal(got, all[tt.first-1:tt.last]) {
+			t.Errorf("%q gives %v", tt.query, got)
+		}
+	}
+	for _, query := range []string{"?per_page=100&page=4", "?per_page=100&page=9223372036854775807"} {
+		if got := page(httptest.NewRequest(http.MethodGet, "/"+query, http.NoBody), all); got == nil || len(got) != 0 {
+			t.Errorf("%q gives %v", query, got)
+		}
+	}
+}
+
+func TestEveryListHasPages(t *testing.T) {
+	t.Parallel()
+	server := New(t)
+	for i := range 201 {
+		pull := &github.PullRequest{Number: i + 1}
+		pull.Head.Ref = "topic"
+		server.Pulls = append(server.Pulls, pull)
+		server.Issues = append(server.Issues, &Issue{Number: i + 1, Names: []string{"bug"}})
+		server.Issues[0].Comments = append(server.Issues[0].Comments, github.Comment{ID: int64(i + 1)})
+		server.Runs["head"] = append(server.Runs["head"], github.WorkflowRun{ID: int64(i + 1)})
+		server.Jobs[1] = append(server.Jobs[1], github.Job{ID: int64(i + 1)})
+	}
+	client, ctx := server.Client(), t.Context()
+
+	issues, err := client.Issues(ctx, repository, "bug")
+	if err != nil || len(issues) != 201 || issues[0].Number != 201 || issues[200].Number != 1 {
+		t.Errorf("%d issues, not the newest first: %v", len(issues), err)
+	}
+	pulls, err := client.PullRequests(ctx, repository, "topic")
+	if err != nil || len(pulls) != 201 || pulls[0].Number != 201 || pulls[200].Number != 1 {
+		t.Errorf("%d pull requests, not the newest first: %v", len(pulls), err)
+	}
+	comments, err := client.Comments(ctx, repository, 1)
+	if err != nil || len(comments) != 201 || comments[0].ID != 1 || comments[200].ID != 201 {
+		t.Errorf("%d comments, not the oldest first: %v", len(comments), err)
+	}
+	runs, err := client.WorkflowRuns(ctx, repository, "head")
+	if err != nil || len(runs) != 100 {
+		t.Errorf("%d runs: %v", len(runs), err)
+	}
+	jobs, err := client.Jobs(ctx, repository, 1)
+	if err != nil || len(jobs) != 100 {
+		t.Errorf("%d jobs: %v", len(jobs), err)
 	}
 }
