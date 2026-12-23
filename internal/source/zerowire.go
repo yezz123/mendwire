@@ -269,7 +269,7 @@ func (t zeroWireThreat) rebuild(component model.Component, fix string) model.Not
 func (t zeroWireThreat) compareByHand(component model.Component) model.Notice {
 	return model.Notice{
 		Title:  t.item.Title,
-		Detail: fmt.Sprintf("Compare %s with the briefing by hand. The CVE record does not settle which %s release is safe for it.", component, t.runtime.label),
+		Detail: fmt.Sprintf("Compare %s with the briefing by hand. No CVE record settles which %s release is safe for it.", component, t.runtime.label),
 		URL:    t.item.URL, Path: component.Path, Advisories: t.item.Details.CVEs,
 	}
 }
