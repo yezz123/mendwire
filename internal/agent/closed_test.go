@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/execx"
@@ -136,32 +137,34 @@ func (o *overlap) SaveAnswer(_ string, answer triage.Answer) {
 
 func TestAFileStaysClosedForAllQuestions(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	asker := &overlap{path: filepath.Join(dir, "settings.py"), firstRuns: make(chan struct{}), bothRun: make(chan struct{}), firstOver: make(chan struct{})}
-	asker.Host = host(asker, "key")
-	content := "PASSWORD = '" + password + "'\nunsafe_load(request)\n"
-	for path, text := range map[string]string{asker.path: content, filepath.Join(dir, "app.py"): "import settings\n"} {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) { // it fails at once when a question waits for ever
+		dir := t.TempDir()
+		asker := &overlap{path: filepath.Join(dir, "settings.py"), firstRuns: make(chan struct{}), bothRun: make(chan struct{}), firstOver: make(chan struct{})}
+		asker.Host = host(asker, "key")
+		content := "PASSWORD = '" + password + "'\nunsafe_load(request)\n"
+		for path, text := range map[string]string{asker.path: content, filepath.Join(dir, "app.py"): "import settings\n"} {
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	finding := func(name, id string) model.Finding {
-		return model.Finding{Component: model.Component{Ecosystem: "PyPI", Name: name}, Advisory: model.Advisory{ID: id, Summary: "unsafe_load() runs code"}}
-	}
-	triager := &triage.Triager{Asker: asker, Memory: asker, Budget: triage.NewBudget(5), Now: time.Now}
-	result, err := triager.Run(t.Context(), triage.Request{
-		Dir: dir, Closed: []string{"settings.py"}, Findings: []model.Finding{finding("first", "CVE-1"), finding("second", "CVE-2")},
+		finding := func(name, id string) model.Finding {
+			return model.Finding{Component: model.Component{Ecosystem: "PyPI", Name: name}, Advisory: model.Advisory{ID: id, Summary: "unsafe_load() runs code"}}
+		}
+		triager := &triage.Triager{Asker: asker, Memory: asker, Budget: triage.NewBudget(5), Now: time.Now}
+		result, err := triager.Run(t.Context(), triage.Request{
+			Dir: dir, Closed: []string{"settings.py"}, Findings: []model.Finding{finding("first", "CVE-1"), finding("second", "CVE-2")},
+		})
+		if err != nil || len(result.Answers) != 2 || len(result.Problems) != 0 {
+			t.Fatalf("%+v, %v", result, err)
+		}
+		if asker.saw == "" || strings.Contains(asker.saw, password) {
+			t.Errorf("the second question saw %q", asker.saw)
+		}
+		if got := result.Answers[1]; got.Verdict != triage.NotSure { // the closed file does call it
+			t.Errorf("the answer %q was taken: %s", got.Verdict, got.Reason)
+		}
+		if data, err := os.ReadFile(asker.path); err != nil || string(data) != content {
+			t.Errorf("afterwards the file is %q, %v", data, err)
+		}
 	})
-	if err != nil || len(result.Answers) != 2 || len(result.Problems) != 0 {
-		t.Fatalf("%+v, %v", result, err)
-	}
-	if asker.saw == "" || strings.Contains(asker.saw, password) {
-		t.Errorf("the second question saw %q", asker.saw)
-	}
-	if got := result.Answers[1]; got.Verdict != triage.NotSure { // the closed file does call it
-		t.Errorf("the answer %q was taken: %s", got.Verdict, got.Reason)
-	}
-	if data, err := os.ReadFile(asker.path); err != nil || string(data) != content {
-		t.Errorf("afterwards the file is %q, %v", data, err)
-	}
 }
