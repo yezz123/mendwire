@@ -70,7 +70,7 @@ Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not files in which [Gitleaks](configuration.md#other-tools) found a secret
+- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. On your computer, nothing looks for secrets
 - the advisory, and whether attackers use the vulnerability
 - your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed
