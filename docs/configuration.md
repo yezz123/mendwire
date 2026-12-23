@@ -37,6 +37,7 @@ exclude_paths: ["examples/**"]
 ignore:
   - id: CVE-2026-12345
     package: lodash     # optional
+    repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
 
@@ -59,13 +60,30 @@ agent:
   max_budget_usd: 2     # per attempt
   timeout: 15m
 
+triage:                 # does a vulnerability affect the project?
+  mode: "off"           # or watch, suggest, lead
+  model: claude-sonnet-5-6
+  max_budget_usd: 2     # per run, for all repositories together
+  timeout: 10m          # per question
+
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
   allow_public: false   # public issues would show which projects are vulnerable
   new_issues: 20        # per run, most urgent first
 ```
 
-A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when Zero Wire lists it as urgent.
+A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
+
+## Triage
+
+| `triage.mode` | The agent's answers |
+| --- | --- |
+| `off` | There are none. |
+| `watch` | They are only in the summary of the run. |
+| `suggest` | They are also in the tracking issues, and in pull requests of private repositories. |
+| `lead` | They also decide what is fixed first. When no update can be installed, the agent may prepare a [temporary workaround](how-it-works.md#workarounds); that also needs `agent.enabled`, `mode: pull-request` and `test`. |
+
+An answer never hides a vulnerability. Even with `lead`, one that is "not affected" still gets its update, only later. To accept it, add it to `ignore` in a pull request. The tracking issue has the text to copy.
 
 ## Environment variables
 
@@ -73,6 +91,7 @@ A finding counts against a check when its severity is at or above `fail_on`, whe
 | --- | --- | --- |
 | `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit for public advisories; needs no permissions |
 | the same | `publish`, `digest` | the issues in `tracker.repository`; needs **Issues** write |
-| `MENDWIRE_READ_TOKEN` | `run` | cloning private repositories and reading their pull requests |
+| the same | `triage --issue` | reading the issue; needs **Issues** read |
+| `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories and reading their pull requests |
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
-| `ANTHROPIC_API_KEY` | `run` | the agent |
+| `ANTHROPIC_API_KEY` | `run`, `triage` | the agent; on your own computer, `triage` can also use the login of the `claude` command |

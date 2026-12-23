@@ -10,7 +10,7 @@ It reads [OSV.dev](https://osv.dev), the advisories that projects publish in the
 flowchart LR
   feeds[OSV, vendor advisories, Zero Wire] --> run
   repos[Your repositories] --> run
-  run[run: check, update, test<br/>read-only] --> results[(results)]
+  run[run: check, triage, update, test<br/>read-only] --> results[(results)]
   results --> publish[publish: pull requests, issues<br/>write token, runs no project code]
   publish --> person[A person reviews and merges]
 ```
@@ -33,6 +33,7 @@ bin/mendwire check path/to/project
 | --- | --- |
 | `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container. With `--trivy-report` it also reads a report from Trivy |
 | `mendwire fix [DIR]` | Updates what is vulnerable, with the project's own package manager |
+| `mendwire triage [DIR]` | Lets an agent read the code to find out which vulnerabilities affect the project, with proof |
 | `mendwire run` | Checks every repository in `mendwire.yml` and prepares updates |
 | `mendwire publish` | Opens the pull requests and updates the tracking issues |
 | `mendwire digest` | Sums up the past week |
@@ -45,6 +46,7 @@ bin/mendwire check path/to/project
 1. List your repositories in [`mendwire.yml`](mendwire.yml).
 2. The [Mendwire workflow](.github/workflows/mendwire.yml) checks them twice a day. It starts in report mode, which writes a summary and keeps an issue for each vulnerability.
 3. When you trust the results, [add a token](docs/setup.md#3-pull-requests) and change `mode` to `pull-request`.
+4. To see what matters first, [turn on triage](docs/setup.md#4-the-agent-if-you-want-it). An agent then says for each vulnerability whether it affects the project, and shows the proof.
 
 ## Check inside a docker build
 
@@ -87,7 +89,7 @@ Mendwire only looks at exact versions. A dependency without a lockfile is listed
 
 ## Documentation
 
-- [Setup](docs/setup.md): the token, the agent, and the step from reports to pull requests
+- [Setup](docs/setup.md): the token, triage, the agent, and the step from reports to pull requests
 - [Configuration](docs/configuration.md): every option in `mendwire.yml`
 - [Docker](docs/docker.md): checks during a build, and the published images
 - [How it works](docs/how-it-works.md): the design, what is sent where, and the limits

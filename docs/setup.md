@@ -43,13 +43,35 @@ If your tests need more than Node.js, uv and Go, install it in the `run` job of 
 
 ## 4. The agent, if you want it
 
-Some updates need changes to your code. With `agent.enabled: true`, Claude Code edits the project when an update breaks its tests or cannot be made, and the tests run again.
+The agent has two jobs. They share one API key, and you can turn on either one alone. Create a key with a low spending limit, only for this, and save it as a secret:
 
-1. Create an API key with a low spending limit, only for this.
-2. Add it as the secret `ANTHROPIC_API_KEY`.
-3. Set `agent.enabled: true`.
+```bash
+gh secret set ANTHROPIC_API_KEY --repo yezz123/mendwire
+```
+
+**Triage** finds out which vulnerabilities affect your projects. Turn it on in three steps, and go on when you trust the answers:
+
+```yaml
+triage:
+  mode: watch   # then suggest, then lead
+```
+
+[Configuration](configuration.md#triage) says what each mode does. All repositories together cost at most $2 in a run. The label `triage` works on issues as soon as the key is there, also with `mode: "off"`. Each use has its own limit of $2.
+
+**Fixing** helps when an update breaks the tests or cannot be made. Claude Code edits the project, and the tests run again:
+
+```yaml
+agent:
+  enabled: true
+```
 
 By default one repository can cost at most $6 in a run: 3 attempts of $2. An update that the agent could not solve is left alone for a week.
+
+To try triage on your own computer first, run it in a checkout. It uses the login of the `claude` command if there is no key:
+
+```bash
+mendwire triage --max-cost 1
+```
 
 ## Working with the pull requests
 
@@ -59,5 +81,6 @@ By default one repository can cost at most $6 in a run: 3 attempts of $2. An upd
 | push to the branch | leaves the branch to you |
 | close it | does not propose that version again, but does propose a newer one |
 | never want it | add the vulnerability to `ignore`, with a reason |
+| merge a workaround | keeps the issue open until the real update, and does not propose the workaround again |
 
 Mendwire updates an open pull request when a newer fix or another vulnerability appears, or when it no longer merges cleanly.
