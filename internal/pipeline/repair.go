@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // agentReady reports whether the agent may change code. The command refuses to
@@ -35,6 +36,9 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 		if result, err = w.askAgent(ctx, result, alone); err != nil {
 			return result, err
 		}
+	}
+	if record := result.Agent; record != nil && record.Error != "" {
+		w.pipeline.Log.Warn("the agent's last attempt failed", "repository", w.repository.Name, "package", result.Plan.Name, "error", record.Error)
 	}
 	if w.unsolved(result) {
 		w.tried(key, result.Agent)
@@ -87,7 +91,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 		improved, err = w.checkAgent(ctx, earlier)
 	}
 	if err != nil { // a problem of the agent's work, so the update without it stays
-		record.Error = err.Error()
+		record.Error = redact.Text(err.Error())
 	}
 	if err != nil || improved.Patch == "" || score(improved) < score(earlier) {
 		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, patch))

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -20,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -270,6 +272,53 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 			}
 			if strings.Contains(page.String(), "fixed, with changes by the agent") != tt.changed {
 				t.Errorf("the summary is wrong about the agent:\n%s", page.String())
+			}
+		})
+	}
+}
+
+// Everybody can read the page of a public repository, and a provider may repeat
+// the key that it refuses.
+func TestPeopleLearnWhyTheAgentStopped(t *testing.T) {
+	t.Parallel()
+	key := "sk-ant-api03-" + strings.Repeat("k", 40)
+	for name, tt := range map[string]struct {
+		change func(*config.Config)
+		adjust func(*Pipeline)
+		logged int
+	}{
+		"an update":            {func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} }, nil, 1},
+		"an open pull request": {nil, func(p *Pipeline) { openPull(t, p, "failure", nil) }, 1},
+		"a workaround": {func(cfg *config.Config) { cfg.Triage.Mode = config.TriageLead }, func(p *Pipeline) {
+			p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1"}}}
+			p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := &tools{claude: func(string) (string, error) { return "", errors.New("invalid x-api-key " + key + "\nand more") }}
+			var log, page strings.Builder
+			got, dir := runWith(t, fake, tt.change, func(p *Pipeline) {
+				p.Log = slog.New(slog.NewTextHandler(&log, nil))
+				if tt.adjust != nil {
+					tt.adjust(p)
+				}
+			})
+			if err := Summary(&page, config.Default(), bundle.Bundle{Repositories: []bundle.Repository{got}}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := os.ReadFile(filepath.Join(dir, "result.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for where, text := range map[string]string{"result": string(result), "page": page.String(), "log": log.String()} {
+				want := 1
+				if where == "log" {
+					want = tt.logged
+				}
+				if strings.Count(text, "invalid x-api-key") != want || strings.Contains(text, key) {
+					t.Errorf("the %s has to say %d times that the key is invalid, and must not hold it:\n%s", where, want, text)
+				}
 			}
 		})
 	}

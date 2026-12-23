@@ -139,19 +139,30 @@ func updateRow(item bundle.Fix) string {
 	if item.Plan.Workaround {
 		to = "workaround for " + item.Plan.Findings[0].Advisory.ID
 	}
-	target := report.Code(item.Plan.Name) + " | " + report.Code(to)
-	if item.Skipped != "" {
-		return fmt.Sprintf("| %s | %s | |\n", target, report.Escape(item.Skipped))
+	tests := " " + testResult(item.Tests)
+	if item.Skipped != "" { // nothing was tested
+		tests = ""
 	}
-	result := string(item.Outcome.Status)
+	return fmt.Sprintf("| %s | %s | %s |%s |\n", report.Code(item.Plan.Name), report.Code(to), updateResult(item), tests)
+}
+
+// updateResult says how an update ended, and why the agent did not get further.
+func updateResult(item bundle.Fix) string {
+	result, record := string(item.Outcome.Status), item.Agent
 	switch {
+	case item.Skipped != "":
+		result = report.Escape(item.Skipped)
 	case item.Patch == "":
 		reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 		result += ": " + report.Escape(reason)
-	case item.Agent != nil && item.Agent.Changed && !item.Plan.Workaround:
+	case record != nil && record.Changed && !item.Plan.Workaround:
 		result += ", with changes by the agent"
 	}
-	return fmt.Sprintf("| %s | %s | %s |\n", target, result, testResult(item.Tests))
+	if record != nil && record.Error != "" {
+		problem, _, _ := strings.Cut(record.Error, "\n")
+		result += ". The agent's last attempt failed: " + report.Escape(problem)
+	}
+	return result
 }
 
 func testResult(tests bundle.Tests) string {

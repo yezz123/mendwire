@@ -106,7 +106,7 @@ func (w *worker) drop(ctx context.Context, result bundle.Fix, status fix.Status,
 		return result, err
 	}
 	result.Patch = ""
-	result.Outcome = fix.Outcome{Status: status, Remaining: result.Plan.Findings, Detail: reason.Error()}
+	result.Outcome = fix.Outcome{Status: status, Remaining: result.Plan.Findings, Detail: redact.Text(reason.Error())}
 	return result, nil
 }
 
