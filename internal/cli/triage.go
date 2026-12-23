@@ -27,7 +27,7 @@ type triageOptions struct {
 	ids        []string
 	format     string
 	expect     string
-	maxCost    float64
+	maxCost    *float64 // nil when the configuration decides
 	repository string
 	issue      int
 	memory     string
@@ -36,6 +36,7 @@ type triageOptions struct {
 
 func (a *App) triageCommand() *cobra.Command {
 	var options triageOptions
+	var maxCost float64
 	command := &cobra.Command{
 		Use:   "triage [DIR]",
 		Short: "Ask an agent which vulnerabilities really affect a project",
@@ -56,6 +57,9 @@ func (a *App) triageCommand() *cobra.Command {
 			options.dir = "."
 			if len(args) == 1 {
 				options.dir = args[0]
+			}
+			if command.Flags().Changed("max-cost") {
+				options.maxCost = &maxCost
 			}
 			if options.issue != 0 {
 				return a.triageIssue(command.Context(), options)
@@ -78,7 +82,7 @@ func (a *App) triageCommand() *cobra.Command {
 	command.MarkFlagsMutuallyExclusive("issue", "expect")
 	command.MarkFlagsMutuallyExclusive("issue", "package")
 	command.MarkFlagsMutuallyExclusive("issue", "id")
-	flags.Float64Var(&options.maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
+	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
 	return command
 }
 
@@ -171,8 +175,8 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 // apply puts what the command line says over the configuration.
 func (o triageOptions) apply(cfg *config.Config) {
 	cfg.Triage.Model = cmp.Or(o.model, cfg.Triage.Model)
-	if o.maxCost > 0 {
-		cfg.Triage.MaxBudgetUSD = o.maxCost
+	if o.maxCost != nil {
+		cfg.Triage.MaxBudgetUSD = *o.maxCost
 	}
 }
 

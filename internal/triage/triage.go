@@ -29,9 +29,9 @@ const (
 	attempts = 2
 	// questionBudget is the most that one attempt may cost, in dollars.
 	questionBudget = 1.0
-	// leastBudget is what a question usually needs. With less, it would only
-	// cost money and end without an answer.
-	leastBudget = 0.3
+	// LeastBudget is what a question usually needs, in dollars. With less, it
+	// would only cost money and end without an answer.
+	LeastBudget = 0.3
 
 	// MaxAge is how long an answer holds at most.
 	MaxAge        = 30 * 24 * time.Hour
@@ -125,7 +125,7 @@ func (b *Budget) take() float64 {
 		b.returned.Wait()
 	}
 	amount := min(questionBudget, b.left)
-	if amount < leastBudget {
+	if amount < LeastBudget {
 		return 0
 	}
 	b.left -= amount

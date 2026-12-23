@@ -117,11 +117,16 @@ func TestTheCostLimit(t *testing.T) {
 		want int
 		text string
 	}{
-		"the usual one":            {"", nil, ExitOK, "Cost: $2.00."},
-		"the project wants more":   {"1000", nil, ExitOK, "Cost: $2.00."},
-		"the project wants less":   {"1", nil, ExitOK, "Cost: $1.00."},
-		"the user trusts the file": {"3", []string{"--config", own}, ExitOK, "Cost: $3.00."},
-		"the user wants more":      {"1", []string{"--max-cost", "4"}, ExitOK, "Cost: $4.00."},
+		"the usual one":              {"", nil, ExitOK, "Cost: $2.00."},
+		"the project wants more":     {"1000", nil, ExitOK, "Cost: $2.00."},
+		"the project wants less":     {"1", nil, ExitOK, "Cost: $1.00."},
+		"the user trusts the file":   {"3", []string{"--config", own}, ExitOK, "Cost: $3.00."},
+		"the user wants more":        {"1", []string{"--max-cost", "4"}, ExitOK, "Cost: $4.00."},
+		"nothing":                    {"", []string{"--max-cost", "0"}, ExitError, "the cost limit of $0.00 is too low: a question needs at least $0.30"},
+		"less than nothing":          {"", []string{"--max-cost", "-1"}, ExitError, "the cost limit of $-1.00 is too low"},
+		"too little for a question":  {"", []string{"--max-cost", "0.29"}, ExitError, "the cost limit of $0.29 is too low"},
+		"too little in the settings": {"0.2", nil, ExitError, "the cost limit of $0.20 is too low"},
+		"enough for one question":    {"", []string{"--max-cost", "0.3"}, ExitOK, "Cost: $1.00."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
