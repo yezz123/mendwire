@@ -141,6 +141,9 @@ func Read(dir string) (Bundle, error) {
 			}
 		}
 		for _, item := range repository.Fixes {
+			if len(item.Plan.Findings) == 0 && item.Plan.Workaround {
+				problems = append(problems, errors.New("a workaround names no vulnerability"))
+			}
 			if item.Patch == "" {
 				continue
 			}
