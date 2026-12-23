@@ -8,8 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/report"
@@ -67,6 +69,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetErr(a.Stderr)
 	root.SetVersionTemplate(versionText())
 	root.CompletionOptions.HiddenDefaultCmd = true
+	root.PersistentPreRunE = func(command *cobra.Command, _ []string) error { return refuseEmpty(command.Flags()) }
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
 	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
 	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand())
@@ -83,6 +86,22 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(a.Stderr, "mendwire: %s\n", report.Printable(err.Error()))
 		return ExitError
 	}
+}
+
+// refuseEmpty names the flags that were given without a value. A script gives
+// one when its variable is not set, and must not think that the flag worked.
+func refuseEmpty(flags *pflag.FlagSet) error {
+	var problems []error
+	flags.Visit(func(flag *pflag.Flag) {
+		values := []string{flag.Value.String()}
+		if list, ok := flag.Value.(pflag.SliceValue); ok {
+			values = list.GetSlice()
+		}
+		if slices.Contains(values, "") {
+			problems = append(problems, fmt.Errorf("--%s is empty", flag.Name))
+		}
+	})
+	return errors.Join(problems...)
 }
 
 // addGroup adds commands that the help shows together under a title.

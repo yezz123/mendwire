@@ -49,6 +49,18 @@ func TestCheckExitCodes(t *testing.T) {
 	}
 }
 
+// A script passes an empty value when its variable is not set.
+func TestEmptyFlagsAreRefused(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})
+	for _, args := range [][]string{
+		{"check", dir, "--trivy-report"}, {"check", "--rootfs"}, {"check", dir, "--baseline"}, {"check", dir, "--output"},
+		{"fix", dir, "--package"}, {"triage", dir, "--id"}, {"run", "--repository"}, {"publish", "--input"}, {"digest", "--config"}, {"models", "--provider"}, {"models", "test", "x", "--config"},
+	} {
+		contains(t, newApp(t).do(ExitError, append(args, "")...), args[len(args)-1]+" is empty")
+	}
+}
+
 // A script that reads the JSON report must not take 0 findings for a pass.
 func TestJSONReportSaysHowTheCheckEnded(t *testing.T) {
 	t.Parallel()
