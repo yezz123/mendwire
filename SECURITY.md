@@ -4,7 +4,7 @@ Please do not open an issue for a vulnerability in Mendwire. Report it with [pri
 
 The newest release gets security updates.
 
-[How it works](docs/how-it-works.md) says what Mendwire trusts and what it does not. These matter most to us:
+[Architecture](docs/architecture.md) says what Mendwire trusts and what it does not. These matter most to us:
 
 - code from a checked project that reaches a token that can write
 - a result of the `run` job that makes `publish` do something it should refuse

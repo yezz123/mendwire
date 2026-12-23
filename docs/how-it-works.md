@@ -1,5 +1,7 @@
 # How it works
 
+This page follows one run from start to end. [Architecture](architecture.md) explains the two jobs, what is sent where, and the code.
+
 ## A run
 
 1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In the lockfiles of uv, npm, pnpm and Bun it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs. If a lockfile does not tell, the package counts as running with the project.
@@ -64,36 +66,6 @@ When a vulnerability affects the project and no update can be installed, the age
 
 It becomes a draft pull request with "Temporary workaround" in the title, and the issue stays open until the real update. In a public repository, such a pull request would show attackers the weak spot. There, Mendwire opens none and puts the change into the private tracking issue instead. The tests cannot prove that a workaround stops an attack, so review it with care.
 
-## Why there are two jobs
-
-Installing and testing a project runs code from many strangers. The design assumes that this code may be hostile.
-
-| | `run` | `publish` |
-| --- | --- | --- |
-| Runs project code | yes | no |
-| Can write to GitHub | no | yes |
-| Input | your repositories | the saved results, checked as untrusted |
-
-`publish` takes the list of repositories and the mode from the configuration, not from the results. It refuses changes to workflows, Git settings, agent instructions, `CODEOWNERS` and Mendwire's own configuration, and it refuses links and new executable files. It commits through GitHub's API, so nothing from the project runs there either.
-
-The agent can only read and edit files in the checkout. For triage it can only read. Models from Anthropic run in Claude Code. All others get a few tools from Mendwire, which keep files like `.env` closed, hide common kinds of keys, and refuse links and protected files. It has no shell, no network tools and no GitHub token. Advisories, logs and code can contain text that is meant to trick it. The prompt says so, but the protection is that such a text can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
-
-The label `triage` works in two jobs as well: `triage --issue` reads and asks the agent, and `publish --issue` writes the comment.
-
-**What remains:** the project's tests run in the same job as the read token and the agent's key. Mendwire does not pass these on, but hostile code on the same machine could look for them. So use a token that can only read, and a key with a low spending limit. And read every pull request before you merge it, above all changes by the agent.
-
-## What leaves your machine
-
-| Service | Receives |
-| --- | --- |
-| OSV.dev | names and versions of packages and runtimes, except `private_packages` |
-| GitHub | which advisories, repositories and pull requests are read |
-| Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
-| Docker Hub | the image tags that an update would use |
-| Package registries | what the package managers send during an update |
-| ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
-| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
-
 ## Limits
 
 - If you run Trivy yourself for `check --trivy-report`, name it by an exact version or checksum, and run it without tokens.
@@ -103,22 +75,3 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 - Some briefings and advisories name no versions that a program can compare. They are listed as notes to check by hand.
 - Base images outside the list in the [README](../README.md#what-it-understands) are not matched by their tag. Checking the built image with `--rootfs` covers the packages in them.
 - A finding means that a vulnerable version is present, not that your project can be attacked through it. Triage helps to tell the difference, but the agent can be wrong, and it does not see the code of the packages themselves.
-
-## The code
-
-| Package | Does |
-| --- | --- |
-| `internal/inventory` | reads projects and container filesystems |
-| `internal/source`, `internal/scan` | ask the sources, and merge the answers |
-| `internal/scanner` | runs Trivy, Gitleaks and zizmor |
-| `internal/version` | compares versions and reads version ranges |
-| `internal/report` | writes tables, JSON, Markdown and SARIF |
-| `internal/triage` | asks about findings, checks the proofs and sets the priorities |
-| `internal/fix`, `internal/agent` | make updates, with or without help |
-| `skills` | the instructions for the agent |
-| `internal/llm`, `internal/trial` | talk to models of any provider, and test whether they are good enough |
-| `internal/pipeline`, `internal/bundle` | handle many repositories, and save the results |
-| `internal/proposal`, `internal/publish` | find, open and update pull requests |
-| `internal/ci` | reads what a project's own CI says |
-| `internal/tracker` | keeps the issues, the deadlines and the weekly summary |
-| `internal/cli` | the commands |
