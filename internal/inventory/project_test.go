@@ -69,6 +69,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"@babel/core@7.1.0", "next@16.0.1"},
 		},
 		{
+			"pnpm with two documents", "pnpm-lock.yaml",
+			"---\nlockfileVersion: '9.0'\npackages:\n  pnpm@12.30.1:\n    resolution: {integrity: x}\n---\nlockfileVersion: '9.0'\npackages:\n  next@16.0.1:\n    resolution: {integrity: x}\n",
+			[]string{"next@16.0.1", "pnpm@12.30.1"},
+		},
+		{
 			"pnpm 6 and 5", "pnpm-lock.yaml",
 			"packages:\n  /@babel/core@7.1.0(react@19.0.0):\n    dev: true\n  /old/1.2.3_peer@1.0.0:\n    dev: true\n",
 			[]string{"@babel/core@7.1.0", "old@1.2.3"},
@@ -390,6 +395,9 @@ func FuzzParsersDoNotPanic(f *testing.F) {
 	f.Add(uint8(0), "\"a@^1\":\n  version \"1.0\"\n")
 	f.Add(uint8(3), "FROM a:${B:-1}\\\nRUN <<E\n")
 	f.Add(uint8(8), "[[package]]\nname = \"a\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"b\" }]\n\n[[package]]\nname = \"b\"\nversion = \"1\"\ndependencies = [{ name = \"b\", extra = [\"x\"] }]\n")
+	f.Add(uint8(6), "---\npackages:\n  a@1.0.0: {}\n---\nimporters:\n  .:\n    devDependencies:\n      b: {version: 1.0.0}\npackages:\n  b@1.0.0: {}\nsnapshots:\n  b@1.0.0: {}\n")
+	f.Add(uint8(6), "---\n---\npackages:\n  a@1.0.0: {}\n")
+	f.Add(uint8(6), "packages:\n  b@1.0.0: {}\n---\n# comment\n---\n--- {}\n...\n%YAML 1.2\n---\npackages:\n  a@1.0.0: {}\n")
 	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
 		name := names[int(choice)%len(names)]
 		_, _ = parserFor(name, nil)(name, []byte(text))

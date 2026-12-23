@@ -1,13 +1,16 @@
 package inventory
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	yamlparser "github.com/goccy/go-yaml/parser"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -116,29 +119,113 @@ func (d *pnpmDependency) UnmarshalYAML(decode func(any) error) error {
 	return decode(&d.Version)
 }
 
+// parsePnpmLock reads every YAML document of the file. Newer versions write
+// two: first what pnpm itself needs, then the project. Each document gets its
+// own scopes, so nothing tells how pnpm's packages are used.
+//
+// The file is split here and each document is decoded on its own, because the
+// decoder stops at an empty document and so hides the ones after it.
 func parsePnpmLock(file string, data []byte, production []string) ([]model.Component, error) {
-	var lock pnpmLock
-	if err := yaml.Unmarshal(data, &lock); err != nil {
-		return nil, fmt.Errorf("invalid YAML: %w", err)
-	}
-	scopes := lock.scopes(production)
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // a byte order mark would hide the first key
 	var components []model.Component
-	for key, entry := range lock.Packages {
-		name, value := pnpmPackage(key)
-		component, ok := pkg(model.EcosystemNPM, name, value, file, 0)
-		if !ok {
-			continue
+	for _, document := range yamlDocuments(data) {
+		parsed, err := yamlparser.ParseBytes(document, 0)
+		if err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
 		}
-		component.Scope = scopes[name+"@"+value]
-		if entry.Dev != nil {
-			component.Scope = model.ScopeRuntime
-			if *entry.Dev && !slices.Contains(production, npmDevelopment) {
-				component.Scope = model.ScopeDevelopment
+		// One part is one document. Anything else means that the parser found a
+		// border that the split did not, and it may have dropped what follows.
+		if len(parsed.Docs) != 1 || parsed.Docs[0].Body == nil {
+			return nil, errors.New("invalid YAML: a part of the file is not one document")
+		}
+		var lock pnpmLock
+		if err := yaml.NodeToValue(parsed.Docs[0].Body, &lock); err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+		scopes := lock.scopes(production)
+		for key, entry := range lock.Packages {
+			name, value := pnpmPackage(key)
+			component, ok := pkg(model.EcosystemNPM, name, value, file, 0)
+			if !ok {
+				continue
 			}
+			component.Scope = scopes[name+"@"+value]
+			if entry.Dev != nil {
+				component.Scope = model.ScopeRuntime
+				if *entry.Dev && !slices.Contains(production, npmDevelopment) {
+					component.Scope = model.ScopeDevelopment
+				}
+			}
+			components = append(components, component)
 		}
-		components = append(components, component)
 	}
 	return components, nil
+}
+
+// yamlDocuments splits a YAML stream at its document markers and returns the
+// parts that hold a document. A marker starts a line: "---" begins a document
+// and stays with it, since content such as a tag may follow on its line, and
+// "..." ends one. Content inside a document is never at the start of a line
+// with a marker, so a block scalar cannot hide one.
+//
+// A part with only blank lines and comments holds no document. Neither does
+// one with only directives such as %YAML, when the "---" of their document
+// follows.
+func yamlDocuments(data []byte) [][]byte {
+	var documents [][]byte
+	start, content, directives := 0, false, false
+	flush := func(end int, header bool) {
+		if content || directives && !header {
+			documents = append(documents, data[start:end])
+		}
+		start, content, directives = end, false, false
+	}
+	for at := 0; at < len(data); {
+		end := at + yamlLine(data[at:])
+		line := data[at:end]
+		directive := line[0] == '%'
+		switch {
+		case yamlHeader(line):
+			flush(at, true)
+			line = line[3:]
+		case bytes.HasPrefix(line, []byte("...")):
+			// The decoder ends a document here whatever follows the dots, so
+			// the rest of the line goes to the next part: only a comment
+			// there is valid.
+			flush(at, false)
+			start = at + 3
+			line = line[3:]
+		}
+		switch text := bytes.Trim(line, " \t\r\n"); {
+		case len(text) == 0 || text[0] == '#':
+		case directive:
+			directives = true
+		default:
+			content = true
+		}
+		at = end
+	}
+	flush(len(data), false)
+	return documents
+}
+
+// yamlHeader tells whether a line starts a document: "---" alone or followed
+// by white space.
+func yamlHeader(line []byte) bool {
+	return bytes.HasPrefix(line, []byte("---")) && (len(line) == 3 || bytes.IndexByte([]byte(" \t\r\n"), line[3]) >= 0)
+}
+
+// yamlLine returns the length of the first line with its line break, which is
+// "\n", "\r\n" or "\r".
+func yamlLine(data []byte) int {
+	at := bytes.IndexAny(data, "\r\n")
+	switch {
+	case at < 0:
+		return len(data)
+	case data[at] == '\r' && at+1 < len(data) && data[at+1] == '\n':
+		return at + 2
+	}
+	return at + 1
 }
 
 // pnpmPackage splits a key. Keys are name@1.0.0 since version 9,
