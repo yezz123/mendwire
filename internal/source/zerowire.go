@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"golang.org/x/sync/errgroup"
 
@@ -124,7 +123,7 @@ func (z *ZeroWire) Find(ctx context.Context, components []model.Component) (Resu
 			runtimes[component.Name] = append(runtimes[component.Name], component)
 		}
 	}
-	var mu sync.Mutex
+	var answers []*Result // in the order of the feed, whichever comes first
 	group, groupContext := errgroup.WithContext(ctx)
 	group.SetLimit(8)
 	for _, item := range items {
@@ -133,17 +132,19 @@ func (z *ZeroWire) Find(ctx context.Context, components []model.Component) (Resu
 			if !known || !item.concerns(runtime) {
 				continue
 			}
-			group.Go(func() error {
-				matches, notices, err := z.examine(groupContext, item, runtime, runtimes[name])
-				mu.Lock()
-				defer mu.Unlock()
-				result.Matches = append(result.Matches, matches...)
-				result.Notices = append(result.Notices, notices...)
+			answer := &Result{}
+			answers = append(answers, answer)
+			group.Go(func() (err error) {
+				answer.Matches, answer.Notices, err = z.examine(groupContext, item, runtime, runtimes[name])
 				return err
 			})
 		}
 	}
-	return result, group.Wait()
+	err = group.Wait()
+	for _, answer := range answers {
+		result.add(*answer)
+	}
+	return result, err
 }
 
 // examine compares the components with the CVE records of one threat.

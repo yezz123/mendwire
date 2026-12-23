@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -148,6 +149,39 @@ func TestZeroWireReportsFailures(t *testing.T) {
 	if _, err := source.Find(context.Background(), []model.Component{runtime("node", "26.1.0", false)}); err == nil {
 		t.Error("a missing CVE record was ignored")
 	}
+}
+
+// Requests end in any order, but a report must look the same on every run.
+func TestNoticesKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+	var items, titles, details []string
+	var watch []config.Watch
+	for i := range 8 {
+		titles = append(titles, fmt.Sprintf("Node.js flaw %d", i))
+		items = append(items, `{"title":"`+titles[i]+`","tags":["Node.js"]}`)
+		watch = append(watch, config.Watch{Repository: fmt.Sprintf("acme/moved-%d", i), Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}})
+		details = append(details, watch[i].Repository+" may have moved, so its own advisories were not read.")
+	}
+	url := serve(t, map[string]string{"/feed": `{"items":[` + strings.Join(items, ",") + `]}`})
+	client := httpx.New("test")
+
+	zeroWire, err := NewZeroWire(client, url+"/feed", "").Find(t.Context(), []model.Component{runtime("node", "26.1.0", false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendor, err := NewVendor(github.New(client, url, ""), watch).Find(t.Context(), []model.Component{npm("ui", "1.0.0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotTitles, gotDetails []string
+	for _, notice := range zeroWire.Notices {
+		gotTitles = append(gotTitles, notice.Title)
+	}
+	for _, notice := range vendor.Notices {
+		gotDetails = append(gotDetails, notice.Detail)
+	}
+	expect(t, gotTitles, titles)
+	expect(t, gotDetails, details)
 }
 
 func TestOSVFollowsPagesAndRatesAdvisories(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 
 	"golang.org/x/sync/errgroup"
 
@@ -63,11 +62,10 @@ func (*Vendor) Name() string { return "vendor" }
 // Find implements Source. It only asks about repositories whose packages are in
 // use, which keeps anonymous checks inside GitHub's rate limit.
 func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result, error) {
-	var result Result
-	var mu sync.Mutex
+	answers := make([]Result, len(v.watch)) // in the order of the list, whichever comes first
 	group, groupContext := errgroup.WithContext(ctx)
 	group.SetLimit(6)
-	for _, watch := range v.watch {
+	for i, watch := range v.watch {
 		var used []model.Component
 		for _, component := range components {
 			if component.Ecosystem == watch.Ecosystem && !component.Floating && component.Named(watch.Packages...) {
@@ -82,26 +80,25 @@ func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result
 				return v.github.SecurityAdvisories(groupContext, watch.Repository)
 			})
 			if httpx.HasStatus(err, http.StatusNotFound) {
-				mu.Lock()
-				defer mu.Unlock()
-				result.Notices = append(result.Notices, model.Notice{
+				answers[i].Notices = []model.Notice{{
 					Title:  "A watched repository was not found",
 					Detail: fmt.Sprintf("%s may have moved, so its own advisories were not read.", watch.Repository),
-				})
+				}}
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			matches, notices := matchVendor(advisories, used)
-			mu.Lock()
-			defer mu.Unlock()
-			result.Matches = append(result.Matches, matches...)
-			result.Notices = append(result.Notices, notices...)
+			answers[i].Matches, answers[i].Notices = matchVendor(advisories, used)
 			return nil
 		})
 	}
-	return result, group.Wait()
+	err := group.Wait()
+	var result Result
+	for _, answer := range answers {
+		result.add(answer)
+	}
+	return result, err
 }
 
 func matchVendor(advisories []github.SecurityAdvisory, components []model.Component) ([]Match, []model.Notice) {

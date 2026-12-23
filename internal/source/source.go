@@ -23,6 +23,12 @@ type Result struct {
 	Briefings map[string]string
 }
 
+// add appends the matches and notices of another answer.
+func (r *Result) add(other Result) {
+	r.Matches = append(r.Matches, other.Matches...)
+	r.Notices = append(r.Notices, other.Notices...)
+}
+
 // Match says that one source considers a component affected.
 type Match struct {
 	Component model.Component
