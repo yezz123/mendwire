@@ -57,6 +57,7 @@ func TestSummary(t *testing.T) {
 	}
 	urgent := vulnerable("urgent", model.SeverityLow, "2.0.0")
 	urgent.Advisory.Briefing = "https://zw.test/1"
+	secret := model.Weakness{Tool: scanner.Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "deploy.sh", Line: 3, Severity: model.SeverityCritical}
 
 	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	results := bundle.Bundle{StartedAt: start, FinishedAt: start.Add(83400 * time.Millisecond), Repositories: []bundle.Repository{
@@ -69,13 +70,14 @@ func TestSummary(t *testing.T) {
 				{Vulnerability: "CVE-asked", Ecosystem: "npm", Package: "asked", Verdict: triage.NotAffected, Reason: "Nothing calls it."},
 			}},
 			Weaknesses: scanner.Weaknesses{
-				Found:    []model.Weakness{{Tool: scanner.Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "deploy.sh", Line: 3, Severity: model.SeverityCritical}},
+				Found:    []model.Weakness{secret},
 				Problems: []string{"zizmor could not run: exit status 1"},
 			},
 		},
 		{
-			Name: "acme/incomplete", Error: "the scan is incomplete, so no updates were made: osv: 503",
-			Scan: scan.Result{Findings: []model.Finding{vulnerable("known", model.SeverityHigh, "2.0.0")}, Problems: []string{"osv: 503"}},
+			Name: "acme/incomplete", Commit: strings.Repeat("b", 40), Error: "the scan is incomplete, so no updates were made: osv: 503",
+			Scan:       scan.Result{Findings: []model.Finding{vulnerable("known", model.SeverityHigh, "2.0.0")}, Problems: []string{"osv: 503"}},
+			Weaknesses: scanner.Weaknesses{Found: []model.Weakness{secret}, Problems: []string{"zizmor could not run: exit status 1"}},
 		},
 		{Name: "acme/waiting", Triage: triage.Result{Waiting: 3}},
 		{Name: "acme/clean"},

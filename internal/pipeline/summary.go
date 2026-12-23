@@ -47,10 +47,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 
 // details explains one repository. It is empty when there is nothing to say.
 func details(cfg config.Config, repository bundle.Repository) string {
-	title := "\n### " + report.Escape(repository.Name) + "\n\n"
-	if repository.Error != "" {
-		return title + "**Problem:** " + report.Escape(repository.Error) + "\n"
-	}
+	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
 	parts := []string{
 		problemList(repository),
 		weaknessTable(repository),
@@ -58,15 +55,14 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		waiting(repository.Triage.Waiting, "%d more vulnerabilities have no answer yet, so their official rating counts.\n"),
 		updateTable(repository.Fixes),
 		waiting(repository.Postponed, "%d more updates wait for a later run.\n"),
-	}
-	if len(repository.Fixes) == 0 {
-		parts = append(parts, findingList(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)))
+		findingList(withoutUpdate(failing, repository.Fixes)),
 	}
 	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
 	if len(parts) == 0 {
 		return ""
 	}
-	return title + strings.Join(parts, "\n") // a table right after a list would be a part of it
+	// A table right after a list would be a part of it.
+	return fmt.Sprintf("\n### %s\n\n%s", report.Escape(repository.Name), strings.Join(parts, "\n"))
 }
 
 func waiting(count int, format string) string {
@@ -78,8 +74,14 @@ func waiting(count int, format string) string {
 
 // problemList says what went wrong, and what could not be added to the findings.
 func problemList(repository bundle.Repository) string {
+	problems := slices.Concat(repository.Scan.Problems, repository.Weaknesses.Problems)
+	if reason := repository.Error; reason != "" {
+		// After an incomplete scan, the error names the problems of the scan itself.
+		problems = slices.DeleteFunc(problems, func(problem string) bool { return strings.Contains(reason, problem) })
+		problems = slices.Insert(problems, 0, reason)
+	}
 	var out strings.Builder
-	for _, problem := range slices.Concat(repository.Scan.Problems, repository.Weaknesses.Problems) {
+	for _, problem := range problems {
 		fmt.Fprintf(&out, "- **Problem:** %s\n", report.Escape(problem))
 	}
 	for _, gap := range repository.Scan.Gaps {
@@ -159,8 +161,23 @@ func testResult(tests bundle.Tests) string {
 	return string(tests.After)
 }
 
+// withoutUpdate leaves out the findings that an update in the table is for.
+func withoutUpdate(findings []model.Finding, fixes []bundle.Fix) []model.Finding {
+	key := func(finding model.Finding) string { return finding.Component.Key() + "\x00" + finding.Advisory.ID }
+	covered := map[string]bool{}
+	for _, item := range fixes {
+		for _, finding := range item.Plan.Findings {
+			covered[key(finding)] = true
+		}
+	}
+	return slices.DeleteFunc(findings, func(finding model.Finding) bool { return covered[key(finding)] })
+}
+
 // findingList names each finding once, whatever the number of files it is in.
 func findingList(findings []model.Finding) string {
+	if len(findings) == 0 {
+		return ""
+	}
 	const limit = 15
 	var lines []string
 	for _, finding := range findings {
@@ -182,5 +199,5 @@ func findingList(findings []model.Finding) string {
 		}
 		lines = append(lines, line)
 	}
-	return strings.Join(lines, "")
+	return "Needs action, without an update in this run:\n\n" + strings.Join(lines, "")
 }

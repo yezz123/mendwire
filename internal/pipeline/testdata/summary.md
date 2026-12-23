@@ -15,7 +15,7 @@ The agent cost $1.05.
 
 ### acme/gone
 
-**Problem:** clone https://github.com/acme/gone: git: exit status 128
+- **Problem:** clone https://github.com/acme/gone: git: exit status 128
 
 ### acme/web
 
@@ -32,6 +32,10 @@ The agent cost $1.05.
 | `avoided` | `workaround for CVE-avoided` | temporary workaround | passed |
 
 2 more updates wait for a later run.
+
+Needs action, without an update in this run:
+
+- critical [CVE-no-update](https://osv.dev/CVE-no-update) in `no-update@1.0.0`
 
 ### acme/api
 
@@ -50,12 +54,25 @@ In the project's own files:
 
 2 more vulnerabilities have no answer yet, so their official rating counts.
 
+Needs action, without an update in this run:
+
 - low [CVE-urgent](https://osv.dev/CVE-urgent) in `urgent@1.0.0`, fixed in `2.0.0` ([urgent](https://zw.test/1))
 - high [CVE-no-update](https://osv.dev/CVE-no-update) in `no-update@1.0.0`
 
 ### acme/incomplete
 
-**Problem:** the scan is incomplete, so no updates were made: osv: 503
+- **Problem:** the scan is incomplete, so no updates were made: osv: 503
+- **Problem:** zizmor could not run: exit status 1
+
+In the project's own files:
+
+| Severity | Problem | Where |
+| --- | --- | --- |
+| critical | gitleaks/private-key: looks like a secret: private key | [deploy.sh:3](https://github.com/acme/incomplete/blob/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/deploy.sh#L3) |
+
+Needs action, without an update in this run:
+
+- high [CVE-known](https://osv.dev/CVE-known) in `known@1.0.0`, fixed in `2.0.0`
 
 ### acme/waiting
 
