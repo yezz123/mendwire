@@ -207,44 +207,46 @@ func (p *Project) read() ([]codeFile, error) {
 	return code, err
 }
 
+// look looks up one proof, and corrects the number of its line.
+func (p *Project) look(proof Proof) (Proof, error) {
+	if proof.Search != "" {
+		return Proof{Search: strings.TrimSpace(proof.Search)}, p.absent(proof.Search)
+	}
+	return p.line(proof)
+}
+
+// relevant reports whether a proof that holds says anything about a
+// vulnerability, given its advisory and the files that declare the package.
+func relevant(proof Proof, advisory string, declaredIn []string) bool {
+	if proof.Search != "" {
+		return bytes.Contains(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
+	}
+	return shows(proof.File) && !slices.Contains(declaredIn, proof.File)
+}
+
 // verify looks up every proof of an answer and returns the answer with the
-// lines corrected. The advisory's text and the files that declare the package
-// show whether a proof says anything about this vulnerability.
+// lines corrected. At least one proof has to be relevant.
 func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (Answer, error) {
 	if err := answer.Validate(); err != nil {
 		return answer, err
 	}
 	var proofs []Proof
-	shown, searched, relevant := false, false, false
 	for _, proof := range answer.Proof {
-		if proof.Search != "" {
-			if err := p.absent(proof.Search); err != nil {
-				return answer, err
-			}
-			searched = true
-			relevant = relevant || bytes.Contains(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
-			proofs = append(proofs, Proof{Search: strings.TrimSpace(proof.Search)})
-			continue
-		}
-		found, err := p.line(proof)
-		if err != nil {
-			if answer.Verdict == NotSure {
-				continue // it decides nothing
-			}
+		found, err := p.look(proof)
+		switch {
+		case err == nil:
+			proofs = append(proofs, found)
+		case answer.Verdict != NotSure: // it decides nothing
 			return answer, err
 		}
-		if shows(found.File) && !slices.Contains(declaredIn, found.File) {
-			shown = true
-		}
-		proofs = append(proofs, found)
-	}
-	switch {
-	case answer.Verdict == NotSure:
-	case searched && !shown && !relevant:
-		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
-	case !searched && !shown:
-		return answer, errors.New("documentation, installed packages and files that list the package do not show how the code uses it")
 	}
 	answer.Proof = proofs
-	return answer, nil
+	switch {
+	case answer.Verdict == NotSure, slices.ContainsFunc(proofs, func(proof Proof) bool { return relevant(proof, advisory, declaredIn) }):
+		return answer, nil
+	case slices.ContainsFunc(proofs, func(proof Proof) bool { return proof.Search != "" }):
+		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
+	default:
+		return answer, errors.New("documentation, installed packages and files that list the package do not show how the code uses it")
+	}
 }
