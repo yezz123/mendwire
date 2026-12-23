@@ -38,7 +38,7 @@ func TestModels(t *testing.T) {
 		"one model":      {[]string{"models", "-c", own, "local/b"}, ExitOK, "\n1 model.", "small-2"},
 		"one provider":   {[]string{"models", "-c", own, "--provider", "local"}, ExitOK, "2 models.", "llmgateway/"},
 		"wrong provider": {[]string{"models", "-c", own, "--provider", "x"}, ExitError, `no provider "x"`, ""},
-		"no match":       {[]string{"models", "-c", own, "gpt"}, ExitError, `no model has "gpt"`, "MODEL"},
+		"no match":       {[]string{"models", "-c", own, "gpt"}, ExitError, `no model that can do the work has "gpt"`, "MODEL"},
 		"no key":         {[]string{"models", "test", "llmgateway/big-1"}, ExitError, "LLM_GATEWAY_API_KEY is not set", ""},
 		"a wrong key":    {[]string{"models", "test", "-c", own, "local/big-1"}, ExitError, "The key is wrong", ""},
 		"a bad model":    {[]string{"models", "test", "-c", own, "local/big-1"}, ExitError, "do not use local/big-1 for triage or changing code", ""},

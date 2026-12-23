@@ -25,9 +25,9 @@ func (a *App) modelsCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "models [SEARCH]",
 		Short: "List the AI models that can do the agent's work, and what they cost",
-		Long: "Models lists what LLM Gateway and your own providers offer, as far as it can use tools,\n" +
-			"which the agent needs. Copy a name from the list into mendwire.yml. The list of LLM\n" +
-			"Gateway needs no key.\n\n" +
+		Long: "Models lists what LLM Gateway and your own providers offer, as far as it can use tools\n" +
+			"and has room for 128,000 tokens, which the agent needs. Copy a name from the list into\n" +
+			"mendwire.yml. The list of LLM Gateway needs no key.\n\n" +
 			"Models from Anthropic also run without a gateway: write only their name, for example\n" +
 			config.Default().Triage.Model + ".",
 		Example: "  mendwire models\n" +
@@ -92,7 +92,7 @@ func (a *App) listModels(ctx context.Context, configPath, only, search string) e
 	case len(found) > 0:
 		problems = append(problems, writeModels(a.Stdout, found))
 	case len(problems) == 0:
-		return fmt.Errorf("no model has %q in its name", search)
+		return fmt.Errorf("no model that can do the work has %q in its name", search)
 	}
 	return errors.Join(problems...)
 }
