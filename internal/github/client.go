@@ -74,7 +74,11 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if len(query) > 0 {
 		address += "?" + query.Encode()
 	}
-	responseHeader, err := c.http.JSON(ctx, httpx.Request{Method: method, URL: address, Header: c.header(), Body: body}, out)
+	request := httpx.Request{
+		Method: method, URL: address, Header: c.header(), Body: body,
+		Repeatable: method != http.MethodPost, // setting or deleting something twice does no harm
+	}
+	responseHeader, err := c.http.JSON(ctx, request, out)
 	if err != nil && responseHeader.Get("X-Ratelimit-Remaining") == "0" {
 		if c.token == "" {
 			return fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)

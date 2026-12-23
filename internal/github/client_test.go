@@ -148,6 +148,44 @@ func TestTrustedComments(t *testing.T) {
 	}
 }
 
+// GitHub is sometimes down for a moment, or makes a change and says that it
+// failed. Making the same change again does no harm, but a second comment does.
+func TestOnlySafeRequestsAreRepeated(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		call     func(context.Context, *Client) error
+		requests int32
+	}{
+		{"change a pull request", func(ctx context.Context, c *Client) error {
+			return c.UpdatePullRequest(ctx, repository, 1, "Title", "Text")
+		}, 2},
+		{"move a branch", func(ctx context.Context, c *Client) error { return c.MoveBranch(ctx, repository, "topic", "abc") }, 2},
+		{"delete a branch", func(ctx context.Context, c *Client) error { return c.DeleteBranch(ctx, repository, "topic") }, 2},
+		{"create a branch", func(ctx context.Context, c *Client) error { return c.CreateBranch(ctx, repository, "topic", "abc") }, 1},
+		{"write a comment", func(ctx context.Context, c *Client) error {
+			_, err := c.CreateComment(ctx, repository, 1, "Text")
+			return err
+		}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 1 {
+					w.Header().Set("Retry-After", "0")
+					answer(http.StatusBadGateway, "")(w, r)
+				}
+			})
+			err := tt.call(t.Context(), client)
+			if requests.Load() != tt.requests || httpx.HasStatus(err, http.StatusBadGateway) != (tt.requests == 1) {
+				t.Errorf("%d requests, error = %v", requests.Load(), err)
+			}
+		})
+	}
+}
+
 func TestRateLimits(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
