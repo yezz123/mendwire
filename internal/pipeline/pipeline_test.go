@@ -421,6 +421,36 @@ func TestIgnoredFilesDoNotCount(t *testing.T) {
 	}
 }
 
+// An agent can make the tests pass by taking a part of the update back. The
+// update without its work is worth more.
+func TestTheUpdateStandsWhenTheAgentTakesAPartBack(t *testing.T) {
+	t.Parallel()
+	fake := &tools{
+		npm: func(dir string) (string, error) {
+			version := "2.0.0"
+			if _, err := os.Stat(filepath.Join(dir, "pinned")); err == nil {
+				version = "1.0.0"
+			}
+			put(t, dir, "package-lock.json", lock(version))
+			return "", nil
+		},
+		claude: func(dir string) (string, error) {
+			put(t, dir, "code.txt", "uses ui 2\n")
+			put(t, dir, "web/pinned", "")
+			return `{"subtype":"success","result":"Tests pass now.","total_cost_usd":0.1}`, nil
+		},
+	}
+	got, dir := runWith(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} }, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		put(t, origin, "web/package-lock.json", lock("1.0.0"))
+		commit(t, origin)
+	})
+	fixed := got.Fixes[0]
+	if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || fixed.Agent.Changed || strings.Contains(patch(t, dir, fixed), "pinned") {
+		t.Errorf("%s, tests %s, agent = %+v\n%s", fixed.Outcome.Status, fixed.Tests.After, fixed.Agent, patch(t, dir, fixed))
+	}
+}
+
 // Two runs can use the same folder.
 func TestAnOlderPatchIsNotTheUpdate(t *testing.T) {
 	t.Parallel()

@@ -88,3 +88,19 @@ func TestTestOutputHidesKeys(t *testing.T) {
 		}
 	}
 }
+
+// Without a search for secrets, nobody knows which files the agent must not see.
+func TestTheAgentRepairsNothingWithoutASearchForSecrets(t *testing.T) {
+	t.Parallel()
+	for report, asked := range map[string]int{"": 0, "[]": 1} { // without a report, Gitleaks failed
+		fake := claudeWrites(t, "code.txt", "uses ui 2\n")
+		got, _ := runWith(t, fake, func(cfg *config.Config) {
+			cfg.Scanners.Gitleaks, cfg.Repositories[0].Test = true, []string{needsNewCode}
+		}, func(p *Pipeline) {
+			p.Scanner = &scanner.Scanner{Tools: leaks(report), Config: config.Scanners{Gitleaks: true}}
+		})
+		if len(got.Fixes) != 1 || len(fake.prompts) != asked {
+			t.Errorf("after the report %q the agent was asked %d times, want %d; fixes = %+v", report, len(fake.prompts), asked, got.Fixes)
+		}
+	}
+}

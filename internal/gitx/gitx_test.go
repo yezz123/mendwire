@@ -259,6 +259,17 @@ func TestTokenStaysOutOfArgumentsAndErrors(t *testing.T) {
 	}
 }
 
+// The clone can be of a private repository, on a machine that others use too.
+func TestSavePatchLeavesNoCloneBehind(t *testing.T) {
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	out, temporary := filepath.Join(t.TempDir(), "x.patch"), t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	_ = SavePatch(context.Background(), execx.System{}, source, "trunk", "another commit", "", out)
+	if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
+}
+
 func TestSavePatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
