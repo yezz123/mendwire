@@ -93,6 +93,33 @@ func TestTheAgentDoesNotRepeatAFailure(t *testing.T) {
 	}
 }
 
+// Everything that a run does for a project shares this limit, because each start
+// of the agent costs money.
+func TestTheAgentStartsOnlySoOften(t *testing.T) {
+	t.Parallel()
+	for name, feed := range map[string]source.Source{"updates": sources{}, "workarounds": unfixed{"CVE-1", "CVE-2"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := claudeWrites(t, "code.txt", "broken\n# CVE-1 CVE-2\n")
+			fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }
+			got, _ := runWith(t, fake, func(cfg *config.Config) {
+				cfg.FailOn, cfg.Triage.Mode = "medium", config.TriageLead
+				cfg.Repositories[0].Test = []string{`! grep -q '"2' package-lock.json && ! grep -q broken code.txt`}
+				cfg.Agent.Attempts, cfg.Limits.AgentRuns = 2, 3
+			}, func(p *Pipeline) {
+				origin := p.CloneURL("acme/web")
+				put(t, origin, "package-lock.json", lockBoth("1.0.0"))
+				commit(t, origin)
+				p.Engine = &scan.Engine{Sources: []source.Source{feed}}
+				p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+			})
+			if len(got.Fixes) != 2 || got.Fixes[0].Agent.Attempts != 2 || got.Fixes[1].Agent.Attempts != 1 || len(fake.prompts) != 3 {
+				t.Errorf("the agent started %d times, fixes = %+v", len(fake.prompts), got.Fixes)
+			}
+		})
+	}
+}
+
 // The memory is saved after a stopped run, too. The agent did not fail then.
 func TestAStoppedRunIsNoFailure(t *testing.T) {
 	t.Parallel()
