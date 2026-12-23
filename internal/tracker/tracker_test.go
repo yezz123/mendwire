@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
@@ -230,6 +232,27 @@ func TestWithoutAFixTheLinkDoesNotStay(t *testing.T) {
 	requireText(t, server.Issues[0].Body, "[review the pull request](https://github.test/pull/7)")
 	sync(t, tracker, checked([]model.Finding{waiting}))
 	requireText(t, server.Issues[0].Body, " | waiting for a fix |\n")
+}
+
+// Closed issues stay on GitHub, so after some years there are thousands.
+func TestALongHistoryDoesNotStopTheTracker(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)})
+	sync(t, tracker, run)
+	for number := 3; number <= 1_500; number++ {
+		body, err := render(record{ID: fmt.Sprintf("CVE-2020-%d", number), Severity: model.SeverityHigh})
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.Issues = append(server.Issues, &githubtest.Issue{Number: number, State: "closed", Body: body, Names: []string{issueLabel}})
+	}
+	if err := tracker.GitHub.UpdateIssue(t.Context(), "acme/security", 1, github.IssueChange{State: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sync(t, tracker, run); got != (Summary{}) || server.Issues[0].State != "closed" || server.Issues[1].State != "open" {
+		t.Errorf("summary = %+v, issues: %+v, %+v", got, server.Issues[0].Issue, server.Issues[1].Issue)
+	}
 }
 
 func TestTheSummaryCountsOnlyWhatWorked(t *testing.T) {

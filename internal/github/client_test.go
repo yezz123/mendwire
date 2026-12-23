@@ -3,8 +3,12 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -30,6 +34,8 @@ func answer(status int, body string) http.HandlerFunc {
 	}
 }
 
+// GitHub names the next page in a header. The place in it counts, because GitHub
+// refuses page numbers after the first 1,000 issues.
 func TestListsReadEveryPage(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -39,7 +45,7 @@ func TestListsReadEveryPage(t *testing.T) {
 	}{
 		{"nothing", 0, 1},
 		{"less than a page", 99, 1},
-		{"a full page", 100, 2},
+		{"a full page", 100, 1},
 		{"three pages", 201, 3},
 	}
 	for _, tt := range tests {
@@ -48,10 +54,14 @@ func TestListsReadEveryPage(t *testing.T) {
 			var requests atomic.Int32
 			client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
-				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				start, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Query().Get("after"), "a+b="))
 				comments := []Comment{}
-				for id := 100*(page-1) + 1; id <= min(100*page, tt.total); id++ {
+				for id := start + 1; id <= min(start+100, tt.total); id++ {
 					comments = append(comments, Comment{ID: int64(id)})
+				}
+				if start+100 < tt.total { // another host must not get the token
+					w.Header().Set("Link", fmt.Sprintf(`<https://github.test/repositories/1?page=1>; rel="prev", `+
+						`<https://github.test/repositories/1?per_page=100&after=a%%2Bb%%3D%d>; rel="next", <https://github.test/repositories/1?page=9>; rel="last"`, start+100))
 				}
 				_ = json.NewEncoder(w).Encode(comments)
 			})
@@ -72,10 +82,10 @@ func TestListsReadEveryPage(t *testing.T) {
 func TestListsHaveALimit(t *testing.T) {
 	t.Parallel()
 	var requests atomic.Int32
-	full := "[" + strings.Repeat("{},", pageSize-1) + "{}]"
 	client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		answer(http.StatusOK, full)(w, r)
+		w.Header().Set("Link", `<https://github.test/repositories/1/issues?after=1>; rel="next"`)
+		answer(http.StatusOK, "[{}]")(w, r)
 	})
 	issues, err := client.Issues(t.Context(), repository, "bug")
 	if err == nil || !strings.Contains(err.Error(), "/repos/acme/web/issues has more than 20 pages") || len(issues) != 0 {
@@ -84,6 +94,32 @@ func TestListsHaveALimit(t *testing.T) {
 	if requests.Load() != maxPages {
 		t.Errorf("%d requests", requests.Load())
 	}
+}
+
+// A link that nobody can read must not look like the end of the list: Mendwire
+// would open issues again that it does not see.
+func TestListsNeedAReadableLink(t *testing.T) {
+	t.Parallel()
+	client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", `<https://github.test/%zz>; rel="next"`)
+		answer(http.StatusOK, "[{}]")(w, r)
+	})
+	if _, err := client.Comments(t.Context(), repository, 1); err == nil || !strings.Contains(err.Error(), "read the link to the next page") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func FuzzNextPage(f *testing.F) {
+	f.Add(`<https://github.test/issues?page=1>; rel="prev", <https://github.test/issues?after=a%3D%3D&page=3>; rel="next"`, "a, <b>")
+	f.Add(`<%zz>; rel="next"`, "")
+	f.Fuzz(func(t *testing.T, link, value string) {
+		_, _ = nextPage(http.Header{"Link": {link}}) // must not panic
+		want := url.Values{"after": {value}, "per_page": {"100"}}
+		got, err := nextPage(http.Header{"Link": {"<https://github.test/issues?" + want.Encode() + `>; rel="next"`}})
+		if err != nil || !maps.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("read %q, %v, want %q", got, err, want)
+		}
+	})
 }
 
 // GitHub lists only what is open unless a request asks for more. Without the
@@ -98,11 +134,11 @@ func TestListsAskForClosedOnesToo(t *testing.T) {
 		{"issues", func(ctx context.Context, c *Client) error {
 			_, err := c.Issues(ctx, repository, "bug")
 			return err
-		}, "/repos/acme/web/issues?labels=bug&page=1&per_page=100&state=all"},
+		}, "/repos/acme/web/issues?labels=bug&per_page=100&state=all"},
 		{"pull requests", func(ctx context.Context, c *Client) error {
 			_, err := c.PullRequests(ctx, repository, "mendwire/npm/ui")
 			return err
-		}, "/repos/acme/web/pulls?direction=desc&head=acme%3Amendwire%2Fnpm%2Fui&page=1&per_page=100&sort=created&state=all"},
+		}, "/repos/acme/web/pulls?direction=desc&head=acme%3Amendwire%2Fnpm%2Fui&per_page=100&sort=created&state=all"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
