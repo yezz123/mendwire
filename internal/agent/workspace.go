@@ -147,6 +147,8 @@ func (w *workspace) each(files string, visit func(name string) error) error {
 	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and code of other projects and files that may hold keys are left out", files)
 	err := fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		switch {
+		case errors.Is(err, fs.ErrPermission) && name != ".":
+			return fs.SkipDir // such as the files of a database, which are no code
 		case err != nil:
 			return err
 		case entry.IsDir() && triage.SkipFolder(entry.Name()):

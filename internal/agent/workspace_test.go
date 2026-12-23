@@ -148,6 +148,37 @@ func TestWorkspaceSaysWhenNoFileWasSearched(t *testing.T) {
 	}
 }
 
+// A working folder can hold the files of a database that only its server may
+// read.
+func TestWorkspaceSkipsAClosedFolder(t *testing.T) {
+	t.Parallel()
+	w, dir := space(t, false)
+	closed := filepath.Join(dir, "data", "db")
+	if err := os.MkdirAll(closed, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // so that it can be deleted
+	if got := use(w, listTool, in{"files": "*.py"}); got != "app.py\nsrc/deep/b.py" {
+		t.Errorf("a list: %s", got)
+	}
+	if got := use(w, searchTool, in{"text": "import yaml"}); got != "app.py:1: import yaml" {
+		t.Errorf("a search: %s", got)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := use(w, listTool, nil)
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // as it was
+		t.Fatal(err)
+	}
+	if os.Getuid() != 0 && !strings.Contains(got, "permission denied") {
+		t.Errorf("a list of a project that cannot be read: %s", got)
+	}
+}
+
 // Whatever a model asks for, it sees no secrets and nothing outside.
 func TestWorkspaceKeepsSecrets(t *testing.T) {
 	t.Parallel()
