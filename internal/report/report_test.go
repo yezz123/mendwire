@@ -418,7 +418,7 @@ func TestSARIFFingerprintsFollowTheProblem(t *testing.T) {
 		same   bool
 	}{
 		{"line", func(r *Report) { r.Findings[0].Component.Line = 9 }, true},
-		{"version", func(r *Report) { r.Findings[0].Component.Version = "26.14.1" }, true},
+		{"version", func(r *Report) { r.Findings[0].Component.Version = "26.14.1" }, false},
 		{"severity", func(r *Report) { r.Findings[0].Advisory.Severity = model.SeverityLow }, true},
 		{"advisory", func(r *Report) { r.Findings[0].Advisory.ID = "CVE-2026-9" }, false},
 		{"name", func(r *Report) { r.Findings[0].Component.Name = "bun" }, false},
@@ -436,8 +436,13 @@ func TestSARIFFingerprintsFollowTheProblem(t *testing.T) {
 	older := report.Findings[0]
 	older.Component.Version = "26.13.0"
 	report.Findings = append(report.Findings, older)
-	if both := fingerprints(report); both[0] != first || both[1] == first {
+	both := fingerprints(report)
+	if both[0] != first || both[1] == first {
 		t.Errorf("two versions in one file are two alerts: %q", both)
+	}
+	report.Findings = report.Findings[1:]
+	if left := fingerprints(report); left[0] != both[1] {
+		t.Errorf("without the first version, the second one is %q after %q", left, both)
 	}
 }
 

@@ -181,10 +181,11 @@ func attacks(advisory model.Advisory) string {
 	return ""
 }
 
-// fingerprint identifies a problem in a file. It leaves out the line and the
-// version, because the problem is the same when they change.
+// fingerprint identifies a problem in a file. It leaves out the line, which
+// moves. The version is part of it: otherwise, an alert that somebody closed for
+// one version would hide another version in the same file.
 func fingerprint(finding model.Finding, file string) string {
-	parts := []string{finding.Advisory.ID, finding.Component.Ecosystem, finding.Component.Name, file}
+	parts := []string{finding.Advisory.ID, finding.Component.Key(), file}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
