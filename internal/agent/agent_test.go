@@ -183,14 +183,14 @@ func TestAgentFailures(t *testing.T) {
 		runner fakeRunner
 		want   string
 	}{
-		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "stopped early: Reached maximum budget ($2)"},
+		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "did not finish: Reached maximum budget ($2)"},
 		"no reason":         {fakeRunner{output: `{"subtype":"error_during_execution"}`}, "stopped early: error_during_execution"},
 		"a wrong key":       {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Invalid API key ` + token + `"}`, err: exit}, "stopped early: Invalid API key [removed]"},
 		"another object":    {fakeRunner{output: `{"plugin":"x"}`}, "stopped early: it did not say why"},
 		"an old version":    {fakeRunner{messages: "Update it.\nerror: unknown option '--restricted'\n", err: exit}, "exit status 1: error: unknown option '--restricted'"},
 		"a key in messages": {fakeRunner{messages: "wrong key " + token, err: exit}, "exit status 1: wrong key [removed]"},
 		"exit code":         {fakeRunner{output: `{"subtype":"success","result":"Done."}`, err: exit}, "run the agent: claude: exit status 1"},
-		"unreadable text":   {fakeRunner{output: "hello"}, "could not be read"},
+		"unreadable text":   {fakeRunner{output: "hello"}, "did not finish: its answer could not be read"},
 	} {
 		if _, err := (&Agent{host(&tt.runner, "k")}).Run(context.Background(), task(t)); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v, want %q", name, err, tt.want)

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -136,16 +137,17 @@ func TestLoopStops(t *testing.T) {
 		want    string
 		most    int
 	}{
-		"at the cost limit":      {calls(listTool, in{}), 0.45, 0, "cost limit of $0.45", 5},
-		"when it goes in circle": {calls(listTool, in{}), 1000, 0, "within its limits", maxTurns},
+		"at the cost limit":      {calls(listTool, in{}), 0.45, 0, "it reached its cost limit of $0.45", 5},
+		"when it goes in circle": {calls(listTool, in{}), 1000, 0, "it went on", maxTurns},
 		"when it only talks":     {says("Hm."), 1000, 0, `no usable answer after 3 tries; it was told last: "Hand in your answer`, 3},
 		"when it only guesses":   {calls(submitTool, in{"answers": []in{}}), 1000, 0, `no usable answer after 3 tries; it was told last: "You have not looked at the project`, 3},
-		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "ran out of time", 0},
+		"when it refuses":        {`{"refusal":"I cannot help."}`, 1000, 0, "test/m refused to answer: I cannot help.", 1},
+		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "it ran out of time", 0},
 	} {
 		host, bodies := provider(t, tt.message)
 		host.Config.Triage.Timeout = tt.timeout
 		reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), tt.budget)
-		if err == nil || !strings.Contains(err.Error(), tt.want) || len(*bodies) > tt.most || len(reply.Answers) != 0 {
+		if !errors.Is(err, triage.ErrUnfinished) || !strings.Contains(err.Error(), tt.want) || len(*bodies) > tt.most || len(reply.Answers) != 0 {
 			t.Errorf("%s: %v after %d requests", name, err, len(*bodies))
 		}
 		if len(*bodies) > 3 && !strings.Contains((*bodies)[len(*bodies)-1], "almost reached the limit") {
@@ -188,7 +190,7 @@ func TestLoopNeedsToKnowTheCost(t *testing.T) {
 	defer server.Close()
 	host, _ := provider(t, "")
 	host.Config.Providers[0].URL = server.URL
-	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 1); err == nil || !strings.Contains(err.Error(), "add its price") {
+	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 1); err == nil || !strings.Contains(err.Error(), "add its price") || errors.Is(err, triage.ErrUnfinished) {
 		t.Errorf("error = %v", err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
 
@@ -76,8 +77,11 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 		answer, err := s.talk.Next(ctx)
 		s.done.costUSD += answer.CostUSD
 		if err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				err = errors.New("the agent ran out of time")
+			switch {
+			case errors.Is(ctx.Err(), context.DeadlineExceeded):
+				err = fmt.Errorf("%w: it ran out of time", triage.ErrUnfinished)
+			case answer.Message != nil: // the model would say the same again
+				err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 			}
 			return s.done, err
 		}
@@ -160,7 +164,7 @@ func (s *session) remind(problem string) error {
 		return nil
 	}
 	if s.reminders++; s.reminders > maxReminders {
-		return fmt.Errorf("the model gave no usable answer after %d tries; it was told last: %q", s.reminders, problem)
+		return fmt.Errorf("%w: it gave no usable answer after %d tries; it was told last: %q", triage.ErrUnfinished, s.reminders, problem)
 	}
 	s.talk.Messages = append(s.talk.Messages, llm.User(problem))
 	return nil
@@ -172,11 +176,11 @@ func (s *session) remind(problem string) error {
 func (s *session) limit(turn int, lastUSD float64) error {
 	switch {
 	case s.done.costUSD >= s.work.budgetUSD:
-		return fmt.Errorf("the agent reached its cost limit of $%.2f", s.work.budgetUSD)
+		return fmt.Errorf("%w: it reached its cost limit of $%.2f", triage.ErrUnfinished, s.work.budgetUSD)
 	case s.left > 1:
 		s.left--
 	case s.left == 1:
-		return errors.New("the agent did not finish within its limits")
+		return fmt.Errorf("%w: it went on after it was told to finish", triage.ErrUnfinished)
 	case turn >= maxTurns-closingTurns || s.done.costUSD+2*lastUSD >= s.work.budgetUSD || size(s.talk.Messages) > maxTalk:
 		s.left = closingTurns
 		s.talk.Messages = append(s.talk.Messages, llm.User("You have almost reached the limit for this work. Finish now with what you know. "+s.ending))

@@ -28,7 +28,8 @@ const (
 	// attempts is how often the agent may answer. The second time it sees why
 	// Mendwire refused the first answer.
 	attempts = 2
-	// questionBudget is the most that one attempt may cost, in dollars.
+	// questionBudget is the most that a question may cost, in dollars, with all
+	// its attempts.
 	questionBudget = 1.0
 	// LeastBudget is what a question usually needs, in dollars. With less, it
 	// would only cost money and end without an answer.
@@ -87,8 +88,12 @@ type Reply struct {
 	CostUSD float64
 }
 
+// ErrUnfinished says that the agent used up its money, its time or its tries
+// without an answer.
+var ErrUnfinished = errors.New("the agent did not finish")
+
 // Asker asks the agent a question about the checkout in dir. It returns the cost
-// also when it fails.
+// also when it fails, and ErrUnfinished when more of the same would not help.
 type Asker interface {
 	Ask(ctx context.Context, dir string, question Question, budgetUSD float64) (Reply, error)
 }
@@ -102,6 +107,8 @@ type Memory interface {
 // Budget is what all questions of a run may cost together. The agent notices its
 // limit only after a step, so a run can cost a few cents more.
 type Budget struct {
+	limit float64
+
 	mu       sync.Mutex
 	returned *sync.Cond
 	left     float64
@@ -110,13 +117,16 @@ type Budget struct {
 
 // NewBudget returns a budget in dollars.
 func NewBudget(dollars float64) *Budget {
-	budget := &Budget{left: dollars}
+	budget := &Budget{limit: dollars, left: dollars}
 	budget.returned = sync.NewCond(&budget.mu)
 	return budget
 }
 
-// take reserves money for one attempt, or returns 0 when too little is left.
-// While other attempts run, it waits for what they do not spend.
+// most is what a question gets when no other one has spent anything.
+func (b *Budget) most() float64 { return min(questionBudget, b.limit) }
+
+// take reserves money for one question, or returns 0 when too little is left.
+// While other questions run, it waits for what they do not spend.
 func (b *Budget) take() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -132,7 +142,7 @@ func (b *Budget) take() float64 {
 	return amount
 }
 
-// settle ends an attempt and gives back what it did not spend.
+// settle ends a question and gives back what it did not spend.
 func (b *Budget) settle(reserved, spent float64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -353,20 +363,25 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 }
 
 // ask puts one question and checks the answers. What the agent cannot prove, it
-// is not sure about.
+// is not sure about. The same goes for what it cannot answer with as much money
+// as any run can give it, because every run would pay for that again.
 func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
-	refused := map[*topic]string{}
-	for range attempts {
-		budget := t.Budget.take()
-		if budget == 0 {
-			return cost, nil // the rest waits for a later run
-		}
-		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget)
-		t.Budget.settle(budget, reply.CostUSD)
+	budget := t.Budget.take()
+	if budget == 0 {
+		return 0, nil // it waits for a later run
+	}
+	defer func() { t.Budget.settle(budget, cost) }()
+	most := budget >= t.Budget.most()
+	for attempt := 1; ; attempt++ {
+		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
 		if err != nil {
+			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
+				t.giveUp(request, open, func(*topic) string { return "This has no answer yet, because " + err.Error() + "." })
+			}
 			return cost, fmt.Errorf("%s: %w", question.Package, err)
 		}
+		refused := map[*topic]string{}
 		question.Refused, question.Vulnerabilities = nil, nil
 		for _, item := range open {
 			if item.answer != nil {
@@ -382,18 +397,33 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			question.Refused = append(question.Refused, item.finding.Advisory.ID+": "+err.Error())
 			question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
 		}
-		if len(question.Refused) == 0 {
+		broke := budget-cost < LeastBudget
+		switch {
+		case len(refused) == 0:
 			return cost, nil
+		case attempt == attempts, broke && most:
+			t.giveUp(request, open, func(item *topic) string {
+				return "The agent's answer did not pass Mendwire's checks: " + refused[item] + "."
+			})
+			return cost, nil
+		case broke:
+			return cost, nil // the rest waits for a run with more money for it
 		}
 	}
+}
+
+// giveUp saves "not sure" for what has no answer, so that nobody pays for the
+// same again before that answer is too old.
+func (t *Triager) giveUp(request Request, open []*topic, why func(*topic) string) {
 	for _, item := range open {
-		if problem := refused[item]; item.answer == nil && problem != "" {
-			item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten("The agent's answer did not pass Mendwire's checks: "+problem+".", maxReason)}
-			t.complete(item.answer, item)
-			t.save(request.Repository, item)
+		if item.answer != nil {
+			continue
 		}
+		reason := redact.Text(tidy(why(item))) // it may quote the agent or its provider
+		item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(reason, maxReason)}
+		t.complete(item.answer, item)
+		t.save(request.Repository, item)
 	}
-	return cost, nil
 }
 
 func questionAbout(request Request, open, all []*topic) Question {

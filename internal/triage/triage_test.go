@@ -209,6 +209,88 @@ func TestFailuresLeaveFindingsOpen(t *testing.T) {
 	}
 }
 
+type askerFunc func(question Question, budget float64) (Reply, error)
+
+func (f askerFunc) Ask(_ context.Context, _ string, question Question, budget float64) (Reply, error) {
+	return f(question, budget)
+}
+
+func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
+	t.Parallel()
+	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
+	limit, outage := fmt.Errorf("%w: it ran out\nof time with %s", ErrUnfinished, key), errors.New("overloaded")
+	for name, tt := range map[string]struct {
+		budget, cost  float64 // of a run, and of an attempt
+		packages      int
+		first, second error  // what the attempts end with; nil is an answer with a wrong proof
+		want          [4]int // the questions on the first three days, and a week later
+	}{
+		"it used all the money it can get":        {10, 1, 1, limit, nil, [4]int{1, 0, 0, 1}},
+		"it used all the money of the run":        {0.5, 0.5, 1, limit, nil, [4]int{1, 0, 0, 1}},
+		"another one left less":                   {1.5, 1, 2, limit, nil, [4]int{2, 1, 0, 2}},
+		"the second attempt used the rest":        {1, 0.4, 1, nil, limit, [4]int{2, 0, 0, 2}},
+		"no money is left for a second attempt":   {0.5, 0.3, 1, nil, nil, [4]int{1, 0, 0, 1}},
+		"another one left no money for a second":  {1.5, 0.7, 2, nil, nil, [4]int{3, 2, 0, 3}},
+		"the last one has less, but two attempts": {1.4, 0.15, 4, nil, nil, [4]int{8, 0, 0, 8}},
+		"the provider is down":                    {10, 0.1, 1, outage, nil, [4]int{1, 1, 1, 1}},
+		"the provider goes down":                  {10, 0.1, 1, nil, outage, [4]int{2, 2, 2, 2}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+			var mu sync.Mutex
+			asked := 0
+			target := triager(askerFunc(func(question Question, budget float64) (Reply, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				asked++
+				reply, err := Reply{CostUSD: min(tt.cost, budget)}, tt.first
+				if question.Refused != nil {
+					err = tt.second
+				}
+				if err == nil {
+					reply.Answers = []Answer{{Vulnerability: "CVE-1", Verdict: Affected, Reason: reason, Proof: []Proof{{File: "../" + key}}}}
+				}
+				return reply, err
+			}), &fakeMemory{saved: map[string]Answer{}}, &now)
+			request := Request{Repository: "acme/web", Dir: checkout(t)}
+			for i := range tt.packages {
+				request.Findings = append(request.Findings, finding(fmt.Sprintf("package-%d", i), "CVE-1"))
+			}
+			for i, pause := range []time.Duration{24 * time.Hour, 24 * time.Hour, maxAgeNotSure, 0} {
+				asked = 0
+				target.Budget = NewBudget(tt.budget)
+				result, err := target.Run(t.Context(), request)
+				if err != nil || asked != tt.want[i] {
+					t.Errorf("run %d: %d questions, want %d: %+v, %v", i+1, asked, tt.want[i], result, err)
+				}
+				for _, answer := range result.Answers {
+					why := strings.Contains(answer.Reason, "did not finish: it ran out of time with [removed]") || strings.Contains(answer.Reason, "../[removed] is not inside the project")
+					if answer.Verdict != NotSure || answer.Validate() != nil || !why {
+						t.Errorf("run %d: %+v, %v", i+1, answer, answer.Validate())
+					}
+				}
+				now = now.Add(pause)
+			}
+		})
+	}
+}
+
+func TestAStoppedRunPausesNothing(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	memory := &fakeMemory{saved: map[string]Answer{}}
+	ctx, stop := context.WithCancel(t.Context())
+	target := triager(askerFunc(func(Question, float64) (Reply, error) {
+		stop()
+		return Reply{}, ErrUnfinished
+	}), memory, &now)
+	_, err := target.Run(ctx, Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+	if !errors.Is(err, context.Canceled) || len(memory.saved) != 0 {
+		t.Errorf("%v, saved %v", err, memory.saved)
+	}
+}
+
 // The file with saved answers is shared with a job that runs other people's
 // code, so an answer in it has to pass the same checks again.
 func TestTamperedMemoryIsNotTrusted(t *testing.T) {

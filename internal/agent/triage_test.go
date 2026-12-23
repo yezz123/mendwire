@@ -74,21 +74,27 @@ func TestReaderFailuresKeepTheCost(t *testing.T) {
 	t.Parallel()
 	exit, late := errors.New("claude: exit status 1"), fmt.Errorf("claude: %w after 10m0s", execx.ErrTimeout)
 	for name, tt := range map[string]struct {
-		runner fakeRunner
-		cost   float64
+		runner     fakeRunner
+		cost       float64
+		unfinished bool // another run would end in the same way
 	}{
-		"over the budget": {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: exit}, 0.5},
-		"no answer":       {fakeRunner{output: `{"subtype":"success","result":"I could not decide","total_cost_usd":0.5}`}, 0.5},
-		"nothing in it":   {fakeRunner{output: `{"subtype":"success","structured_output":{},"total_cost_usd":0.5}`}, 0.5},
-		"a wrong form":    {fakeRunner{output: `{"subtype":"success","structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5},
-		"late at the end": {fakeRunner{output: `{"subtype":"success","result":"","total_cost_usd":0.5}`, err: late}, 0.5},
+		"over the budget": {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: exit}, 0.5, true},
+		"too many tries":  {fakeRunner{output: `{"subtype":"error_max_structured_output_retries","total_cost_usd":0.5}`}, 0.5, true},
+		"a broken run":    {fakeRunner{output: `{"is_error":true,"subtype":"error_during_execution","total_cost_usd":0.5}`, err: exit}, 0.5, false},
+		"a broken request": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Overloaded","total_cost_usd":0.5}`, err: exit}, 0.5, false,
+		},
+		"no answer":       {fakeRunner{output: `{"subtype":"success","result":"I could not decide","total_cost_usd":0.5}`}, 0.5, true},
+		"nothing in it":   {fakeRunner{output: `{"subtype":"success","structured_output":{},"total_cost_usd":0.5}`}, 0.5, true},
+		"a wrong form":    {fakeRunner{output: `{"subtype":"success","structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5, true},
+		"late at the end": {fakeRunner{output: `{"subtype":"success","result":"","total_cost_usd":0.5}`, err: late}, 0.5, true},
 		// Nobody knows what these cost, so they count as much as they may cost.
-		"out of time":     {fakeRunner{err: late}, 0.75},
-		"unreadable text": {fakeRunner{output: "hello"}, 0.75},
-		"did not start":   {fakeRunner{messages: "unknown option", err: exit}, 0},
+		"out of time":     {fakeRunner{err: late}, 0.75, true},
+		"unreadable text": {fakeRunner{output: "hello"}, 0.75, true},
+		"did not start":   {fakeRunner{messages: "unknown option", err: exit}, 0, false},
 	} {
 		reply, err := (&Reader{host(&tt.runner, "")}).Ask(context.Background(), "/work", question(), 0.75)
-		if err == nil || reply.CostUSD != tt.cost {
+		if err == nil || reply.CostUSD != tt.cost || errors.Is(err, triage.ErrUnfinished) != tt.unfinished {
 			t.Errorf("%s: %+v, %v, want a cost of %v", name, reply, err, tt.cost)
 		}
 	}

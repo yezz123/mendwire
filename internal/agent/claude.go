@@ -13,6 +13,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
 
@@ -28,6 +29,18 @@ type claudeReply struct {
 	Errors     []string        `json:"errors"`
 	Structured json.RawMessage `json:"structured_output"`
 	Cost       float64         `json:"total_cost_usd"`
+}
+
+// problem says why Claude Code stopped before it was done, or returns nil.
+func (r claudeReply) problem() error {
+	if !r.IsError && r.Subtype == "success" {
+		return nil
+	}
+	why := redact.LastLine(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype, "it did not say why"))
+	if strings.HasPrefix(r.Subtype, "error_max_") { // for example its money, or its tries to keep to the form
+		return fmt.Errorf("%w: %s", triage.ErrUnfinished, why)
+	}
+	return fmt.Errorf("the agent stopped early: %s", why)
 }
 
 // closedRules keep Claude Code out of the files that Mendwire's own tools do not
@@ -80,32 +93,36 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
 		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
 	})
+	switch {
+	case errors.Is(err, execx.ErrTimeout):
+		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+	case err != nil:
+		err = fmt.Errorf("run the agent: %w", err)
+	}
 	var reply claudeReply
 	if json.Unmarshal(printed.Bytes(), &reply) != nil {
+		err = cmp.Or(err, fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished))
 		var done result
-		if err == nil || errors.Is(err, execx.ErrTimeout) {
+		if errors.Is(err, triage.ErrUnfinished) {
 			done.costUSD = work.budgetUSD // it did work, but nobody knows for how much
 		}
-		err = cmp.Or(err, errors.New("its answer could not be read"))
 		if last := redact.LastLine(messages); last != "" {
 			err = fmt.Errorf("%w: %s", err, last)
 		}
-		return done, fmt.Errorf("run the agent: %w", err)
+		return done, err
 	}
 	done := result{strings.TrimSpace(reply.Result), reply.Cost}
+	err = cmp.Or(reply.problem(), err)
 	switch {
-	case reply.IsError || reply.Subtype != "success":
-		why := cmp.Or(done.text, strings.Join(reply.Errors, "; "), reply.Subtype, "it did not say why")
-		return done, fmt.Errorf("the agent stopped early: %s", redact.LastLine(why))
 	case err != nil:
-		return done, fmt.Errorf("run the agent: %w", err)
+		return done, err
 	case work.schema == "":
 		return done, nil
 	case len(reply.Structured) == 0:
-		return done, errors.New("the agent gave no answer in the expected form")
+		return done, fmt.Errorf("%w: it gave no answer in the expected form", triage.ErrUnfinished)
 	}
 	if err := work.accept(reply.Structured); err != nil {
-		return done, fmt.Errorf("the agent's answer could not be read: %w", err)
+		return done, fmt.Errorf("%w: its answer could not be read: %w", triage.ErrUnfinished, err)
 	}
 	return done, nil
 }
