@@ -73,14 +73,33 @@ func TestWorkaroundPullRequest(t *testing.T) {
 
 func TestWorkaroundsForPublicRepositoriesStayPrivate(t *testing.T) {
 	t.Parallel()
-	s := newScenario(t)
-	s.server.Private = false
-	results, err := s.publisher.Publish(context.Background(), s.dir, s.workaround())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.want(results[0], StatusSkipped, "only in the tracking issue")
-	if s.server.Writes != 0 || !strings.Contains(results[0].Change, "+// Temporary workaround for CVE-2026-1.") {
-		t.Errorf("%d writes, change:\n%s", s.server.Writes, results[0].Change)
+	const comment = "// Temporary workaround for CVE-2026-1.\n"
+	for name, tt := range map[string]struct {
+		tracker, code string
+		reason        string
+		shown         bool
+	}{
+		"the issue has it":  {"acme/security", comment, "the repository is public, so the workaround is only in the tracking issue", true},
+		"it is too long":    {"acme/security", strings.Repeat(comment, 300), "the repository is public, and the workaround is too long for the tracking issue, so it is only in the results of the run", false},
+		"there is no issue": {"", comment, "the repository is public, so the workaround is only in the results of the run", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			s.server.Private, s.publisher.Config.Tracker.Repository = false, tt.tracker
+			run := s.workaround()
+			s.change(func(dir string) { s.write(dir, "app.js", tt.code) })
+			results, err := s.publisher.Publish(context.Background(), s.dir, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := results[0]
+			if got.Status != StatusSkipped || got.Reason != tt.reason || strings.Contains(got.Change, "+"+comment) != tt.shown {
+				t.Errorf("result = %+v", got)
+			}
+			if s.server.Writes != 0 {
+				t.Errorf("%d writes", s.server.Writes)
+			}
+		})
 	}
 }

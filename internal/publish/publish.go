@@ -124,16 +124,17 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		if item.Plan.Workaround {
 			result.Workaround = item.Plan.Findings[0].Advisory.ID
 		}
+		var err error
 		switch {
 		case ready > p.Config.Limits.PullRequests:
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
 		case item.Plan.Workaround && item.Patch != "" && !private:
-			result.Status, result.Reason = StatusSkipped, "the repository is public, so the workaround is only in the tracking issue"
-			result.Change = p.change(dir, item)
+			err = p.hide(dir, item.Patch, &result)
 		default:
-			if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
-				result.Status, result.Reason = StatusFailed, err.Error()
-			}
+			err = p.publish(ctx, dir, configured, item, answers, &result)
+		}
+		if err != nil {
+			result.Status, result.Reason = StatusFailed, err.Error()
 		}
 		if err := ctx.Err(); err != nil {
 			return made, err
@@ -160,18 +161,29 @@ func (p *Publisher) private(ctx context.Context, repository bundle.Repository) b
 	return found.Private
 }
 
-// change returns the text of a patch, if an issue has room for it.
-func (p *Publisher) change(dir string, item bundle.Fix) string {
+// hide keeps a workaround out of a public repository, and says where it is. The
+// tracking issue shows it, if there is one and it has room.
+func (p *Publisher) hide(dir, name string, result *Result) error {
 	const maxChange = 10_000
-	path, err := bundle.PatchPath(dir, item.Patch)
+	path, err := bundle.PatchPath(dir, name)
 	if err != nil {
-		return ""
+		return err
 	}
 	patch, err := os.ReadFile(path)
-	if err != nil || len(patch) > maxChange {
-		return ""
+	if err != nil {
+		return err
 	}
-	return strings.ToValidUTF8(string(patch), "")
+	result.Status = StatusSkipped
+	switch {
+	case p.Config.Tracker.Repository == "":
+		result.Reason = "the repository is public, so the workaround is only in the results of the run"
+	case len(patch) > maxChange:
+		result.Reason = "the repository is public, and the workaround is too long for the tracking issue, so it is only in the results of the run"
+	default:
+		result.Reason = "the repository is public, so the workaround is only in the tracking issue"
+		result.Change = strings.ToValidUTF8(string(patch), "")
+	}
+	return nil
 }
 
 // publish decides what to do about one update, and does it.
