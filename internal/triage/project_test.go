@@ -14,7 +14,8 @@ func checkout(t *testing.T) string {
 	dir := filepath.Join(outside, "project")
 	files := map[string]string{
 		"app/policy.py":               "import starlette\n\ndef path(request):\n    return   request.url.path\n",
-		"app/other.py":                "x = 1\n# again\nreturn request.url.path\n",
+		"app/other.py":                "x = 1\n# an HTTP\n# endpoint for \"static files\"\nreturn request.url.path\n",
+		"app/names.py":                "class ImageField: pass\n",
 		"app/settings.py":             "OPTIONS = {\"allowHtml\":True}\n",
 		"docs/guide.md":               "Never use StaticFiles.\n",
 		"README":                      "It has no StaticFiles.\n",
@@ -44,7 +45,7 @@ func checkout(t *testing.T) string {
 }
 
 const (
-	advisory = "Paths in StaticFiles and HTTPEndpoint are not checked."
+	advisory = "Paths in StaticFiles and HTTPEndpoint are not checked. An image field is safe, and so is a text area."
 	reason   = "The project does something with the path."
 )
 
@@ -90,7 +91,11 @@ func TestProofsAreLookedUp(t *testing.T) {
 		{"a search for two lines", NotAffected, []Proof{search("def path(request): return request.url.path")}, "does find something, in app/policy.py"},
 		{"a search without the quotation marks", NotAffected, []Proof{search("allowHtml: true")}, "does find something, in app/settings.py"},
 		{"a search with an invisible letter", NotAffected, []Proof{search("request\u200b.url")}, "does find something, in app/"},
-		{"a search with other spaces than the advisory", NotAffected, []Proof{search("Static Files")}, ""},
+		{"a search for a name that a comment has as two words", NotAffected, []Proof{search("StaticFiles")}, ""},
+		{"a search for the words of a comment", NotAffected, []Proof{search("Static Files")}, "does find something, in app/other.py"},
+		{"a search for two words that the advisory has as one", NotAffected, []Proof{search("HTTP Endpoint")}, ""},
+		{"a search for two words that the code has as one", NotAffected, []Proof{search("image field")}, "does find something, in app/names.py"},
+		{"a search for a name that the advisory has as two words", NotAffected, []Proof{search("TextArea")}, "none of the texts"},
 		{"a search for nothing in particular", NotAffected, []Proof{search("xyzzy")}, "none of the texts"},
 		{"a search that is too short", NotAffected, []Proof{search("zz")}, "too short"},
 		{"a search that is too short without its spaces", NotAffected, []Proof{search("( )  ;")}, "too short"},
@@ -125,6 +130,22 @@ func TestProofsAreLookedUp(t *testing.T) {
 				t.Errorf("proofs = %+v, want %d of them", got.Proof, kept)
 			}
 		})
+	}
+}
+
+func TestASpaceStaysOnlyBetweenTwoWords(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"  def Path( request ) :\r\n\treturn  'None'\n": "def path(request):return none",
+		"x = 1":               "x=1",
+		"in 2\tof _names":     "in 2 of _names",
+		"caf\u00e9\u00a0Noir": "caf\u00e9 noir",
+		"a \u200b b \"c\"":    "a b c",
+		" \n":                 "",
+	} {
+		if got := string(squeeze([]byte(text))); got != want {
+			t.Errorf("%q became %q, want %q", text, got, want)
+		}
 	}
 }
 

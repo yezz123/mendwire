@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/inventory"
 )
@@ -131,15 +132,37 @@ func (p *Project) line(proof Proof) (Proof, error) {
 func distance(a, b int) int { return max(a-b, b-a) }
 
 // squeeze leaves out what can differ between two ways to write the same code:
-// spaces, quotation marks, and upper or lower case. Letters that nobody can see
-// go too, because a text that was copied from a website may hold some.
+// quotation marks, upper or lower case, and all spaces but one between two words.
+// Letters that nobody can see go too, because a text that was copied from a
+// website may hold some.
 func squeeze(text []byte) []byte {
-	return bytes.Map(func(letter rune) rune {
-		if strings.ContainsRune(" \"'`", letter) || !unicode.IsPrint(letter) {
-			return -1
+	out := make([]byte, 0, len(text))
+	space, last := false, rune(0)
+	for _, letter := range string(text) {
+		switch {
+		case unicode.IsSpace(letter):
+			space = true
+			continue
+		case strings.ContainsRune("\"'`", letter), !unicode.IsPrint(letter):
+			continue
+		case space && inWord(last) && inWord(letter):
+			out = append(out, ' ')
 		}
-		return unicode.ToLower(letter)
-	}, text)
+		space, last = false, letter
+		out = utf8.AppendRune(out, unicode.ToLower(letter))
+	}
+	return out
+}
+
+func inWord(letter rune) bool {
+	return letter == '_' || unicode.IsLetter(letter) || unicode.IsDigit(letter)
+}
+
+// names reports whether a squeezed text holds what somebody searches for. Two
+// words of a search can be one name in the text. The other way round, they are
+// something else: "static files" in a comment is not a use of StaticFiles.
+func names(text, wanted []byte) bool {
+	return bytes.Contains(text, wanted) || bytes.Contains(text, bytes.ReplaceAll(wanted, []byte(" "), nil))
 }
 
 // absent confirms that no code contains a text, however it is written.
@@ -155,7 +178,7 @@ func (p *Project) absent(text string) error {
 		return errors.New("the project has no code to search")
 	}
 	for _, file := range p.code {
-		if bytes.Contains(file.text, wanted) {
+		if names(file.text, wanted) {
 			return fmt.Errorf("the search for %q does find something, in %s", text, file.name)
 		}
 	}
@@ -213,7 +236,7 @@ func (p *Project) look(proof Proof) (Proof, error) {
 // vulnerability, given its advisory and the files that declare the package.
 func (p *Project) relevant(proof Proof, advisory string, declaredIn []string) bool {
 	if proof.Search != "" {
-		return bytes.Contains(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
+		return names(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
 	}
 	return p.shows(proof.File) && !slices.Contains(declaredIn, proof.File)
 }
