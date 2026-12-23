@@ -83,7 +83,7 @@ func centralConfig(path string, only []string) (config.Config, error) {
 		return cfg, err
 	}
 	for _, name := range only {
-		if !slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == name }) {
+		if _, known := cfg.Repository(name); !known {
 			return cfg, fmt.Errorf("%s is not in the configuration", name)
 		}
 	}
@@ -192,7 +192,7 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 		return results, err
 	}
 	for _, repository := range results.Repositories {
-		if !slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == repository.Name }) {
+		if _, known := cfg.Repository(repository.Name); !known {
 			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
 		}
 	}

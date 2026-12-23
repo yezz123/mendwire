@@ -111,13 +111,9 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			return err
 		}
 	}
-	repository := config.Repository{}
-	if options.repository != "" {
-		known := slices.IndexFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == options.repository })
-		if known < 0 {
-			return fmt.Errorf("%s is not in the configuration", options.repository)
-		}
-		repository = cfg.Repositories[known]
+	repository, known := cfg.Repository(options.repository)
+	if options.repository != "" && !known {
+		return fmt.Errorf("%s is not in the configuration", options.repository)
 	}
 	var expected []triage.Answer
 	if options.expect != "" {

@@ -74,16 +74,12 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 	if p.Config.Mode != config.ModePullRequest {
 		return nil, nil
 	}
-	// The configuration comes from the repository's own checkout. The bundle
-	// comes from a job that ran other people's code, so it cannot add targets.
-	allowed := map[string]config.Repository{}
-	for _, repository := range p.Config.Repositories {
-		allowed[repository.Name] = repository
-	}
 	var all []Result
 	for _, repository := range results.Repositories {
-		configured, ok := allowed[repository.Name]
-		if !ok {
+		// The configuration comes from the repository's own checkout. The bundle
+		// comes from a job that ran other people's code, so it cannot add targets.
+		configured, known := p.Config.Repository(repository.Name)
+		if !known {
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
 		ready := 0

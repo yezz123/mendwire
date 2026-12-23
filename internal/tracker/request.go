@@ -95,7 +95,10 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	}
 	slices.Sort(request.IDs)
 	request.IDs = slices.Compact(request.IDs)
-	request.Repositories = slices.DeleteFunc(request.Repositories, func(name string) bool { return !t.configured(name) })
+	request.Repositories = slices.DeleteFunc(request.Repositories, func(name string) bool {
+		_, configured := t.Config.Repository(name)
+		return !configured
+	})
 	if len(request.Repositories) == 0 { // the text names none, so look everywhere
 		for _, repository := range t.Config.Repositories {
 			request.Repositories = append(request.Repositories, repository.Name)
@@ -104,15 +107,6 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	slices.Sort(request.Repositories)
 	request.Repositories = slices.Compact(request.Repositories)
 	return request, nil
-}
-
-func (t *Tracker) configured(name string) bool {
-	for _, repository := range t.Config.Repositories {
-		if repository.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // Covers reports whether the request is about a finding. When the text names no

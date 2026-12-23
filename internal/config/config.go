@@ -246,14 +246,19 @@ func (d Deadlines) Days(priority model.Severity, exploited bool) int {
 	return 0
 }
 
+// Repository returns the settings of a configured repository.
+func (c Config) Repository(name string) (Repository, bool) {
+	index := slices.IndexFunc(c.Repositories, func(known Repository) bool { return known.Name == name })
+	if index < 0 {
+		return Repository{}, false
+	}
+	return c.Repositories[index], true
+}
+
 // Owner returns who looks after a repository, or "".
 func (c Config) Owner(repository string) string {
-	for _, known := range c.Repositories {
-		if known.Name == repository {
-			return known.Owner
-		}
-	}
-	return ""
+	known, _ := c.Repository(repository)
+	return known.Owner
 }
 
 // Date is a calendar day written as YYYY-MM-DD.
