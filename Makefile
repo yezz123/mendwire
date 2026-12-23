@@ -47,7 +47,7 @@ lint-workflows: ## Lint the workflows, and compare ours with the examples
 	done
 
 lint-scripts: ## Lint the scripts
-	$(IN_DOCKER) --entrypoint shellcheck $(ACTIONLINT) install.sh scripts/*.sh
+	$(IN_DOCKER) --entrypoint shellcheck $(ACTIONLINT) install.sh scripts/*.sh setup/*.sh
 
 lint-docker: ## Lint the Dockerfiles
 	$(IN_DOCKER) $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile
