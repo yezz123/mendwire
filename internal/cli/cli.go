@@ -69,7 +69,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.AddCommand(
 		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
 		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
-		a.configCommand(), a.versionCommand(),
+		a.modelsCommand(), a.configCommand(), a.versionCommand(),
 	)
 
 	err := root.ExecuteContext(ctx)
