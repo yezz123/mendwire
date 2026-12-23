@@ -2,37 +2,51 @@ package inventory
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
 	yamlparser "github.com/goccy/go-yaml/parser"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
-// pnpmOldKey matches name/1.0.0 and name/1.0.0_peer@2.0.0.
-var pnpmOldKey = regexp.MustCompile(`^(.+)/(\d+\.\d+\.\d+[^/_@]*)(?:_.*)?$`)
+var (
+	// pnpmOldKey matches name/1.0.0 and name/1.0.0_peer@2.0.0.
+	pnpmOldKey = regexp.MustCompile(`^(.+)/(\d+\.\d+\.\d+[^/_@]*)(?:_.*)?$`)
+	// pnpmPeers matches a version with its peers, 1.0.0(peer@2.0.0) or
+	// 1.0.0_peer@2.0.0.
+	pnpmPeers = regexp.MustCompile(`^(\d[^(_]*)[(_].*$`)
+)
 
 type pnpmLock struct {
+	// Alone is the project of a lockfile before version 9 that has no workspace.
+	Alone    pnpmProject `yaml:",inline"`
 	Packages map[string]struct {
 		// Dev is written before version 9. It is missing for a package that is
 		// needed both ways.
 		Dev *bool `yaml:"dev"`
 	} `yaml:"packages"`
 	// Importers are the projects in the workspace.
-	Importers map[string]struct {
-		Dependencies map[string]pnpmDependency `yaml:"dependencies"`
-		Optional     map[string]pnpmDependency `yaml:"optionalDependencies"`
-		Development  map[string]pnpmDependency `yaml:"devDependencies"`
-	} `yaml:"importers"`
+	Importers map[string]pnpmProject `yaml:"importers"`
 	// Snapshots hold the dependencies of each package since version 9.
 	Snapshots map[string]struct {
 		Dependencies map[string]string `yaml:"dependencies"`
 		Optional     map[string]string `yaml:"optionalDependencies"`
 	} `yaml:"snapshots"`
+}
+
+// pnpmProject is what a package.json asks for.
+type pnpmProject struct {
+	Dependencies map[string]pnpmDependency `yaml:"dependencies"`
+	Optional     map[string]pnpmDependency `yaml:"optionalDependencies"`
+	Development  map[string]pnpmDependency `yaml:"devDependencies"`
 }
 
 // pnpmDependency is a table since version 6 and only the version before that.
@@ -50,28 +64,13 @@ func (d *pnpmDependency) UnmarshalYAML(decode func(any) error) error {
 	return decode(&d.Version)
 }
 
-// parsePnpmLock reads every YAML document of the file. Newer versions write
-// two: first what pnpm itself needs, then the project. Each document gets its
-// own scopes, so nothing tells how pnpm's packages are used.
-//
-// The file is split here and each document is decoded on its own, because the
-// decoder stops at an empty document and so hides the ones after it.
 func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
+	locks, err := pnpmLocks(data)
+	if err != nil {
+		return nil, err
+	}
 	var components []model.Component
-	for _, document := range yamlDocuments(data) {
-		parsed, err := yamlparser.ParseBytes(document, 0)
-		if err != nil {
-			return nil, fmt.Errorf("invalid YAML: %w", err)
-		}
-		// One part is one document. Anything else means that the parser found a
-		// border that the split did not, and it may have dropped what follows.
-		if len(parsed.Docs) != 1 || parsed.Docs[0].Body == nil {
-			return nil, errors.New("invalid YAML: a part of the file is not one document")
-		}
-		var lock pnpmLock
-		if err := yaml.NodeToValue(parsed.Docs[0].Body, &lock); err != nil {
-			return nil, fmt.Errorf("invalid YAML: %w", err)
-		}
+	for _, lock := range locks {
 		scopes := lock.scopes()
 		for key, entry := range lock.Packages {
 			name, value := pnpmPackage(key)
@@ -87,6 +86,55 @@ func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
 		}
 	}
 	return components, nil
+}
+
+// PnpmDirect lists the versions of a package that the projects of a pnpm
+// lockfile ask for themselves, lowest first. Other packages can bring more along.
+// What is no version, such as a link to a folder, is listed as it is.
+func PnpmDirect(data []byte, name string) []string {
+	locks, err := pnpmLocks(data)
+	if err != nil {
+		return nil // the scan reports it
+	}
+	var versions []string
+	for _, lock := range locks {
+		for _, project := range slices.Concat(slices.Collect(maps.Values(lock.Importers)), []pnpmProject{lock.Alone}) {
+			for _, group := range []map[string]pnpmDependency{project.Dependencies, project.Optional, project.Development} {
+				if dependency, named := group[name]; named {
+					versions = append(versions, pnpmPeers.ReplaceAllString(dependency.Version, "$1"))
+				}
+			}
+		}
+	}
+	slices.SortFunc(versions, func(a, b string) int { return cmp.Or(version.Compare(a, b), strings.Compare(a, b)) })
+	return slices.Compact(versions)
+}
+
+// pnpmLocks reads every YAML document of the file. Newer versions write two:
+// first what pnpm itself needs, then the project. Each document gets its own
+// scopes, so nothing tells how pnpm's packages are used.
+//
+// The file is split here and each document is decoded on its own, because the
+// decoder stops at an empty document and so hides the ones after it.
+func pnpmLocks(data []byte) ([]pnpmLock, error) {
+	var locks []pnpmLock
+	for _, document := range yamlDocuments(data) {
+		parsed, err := yamlparser.ParseBytes(document, 0)
+		if err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+		// One part is one document. Anything else means that the parser found a
+		// border that the split did not, and it may have dropped what follows.
+		if len(parsed.Docs) != 1 || parsed.Docs[0].Body == nil {
+			return nil, errors.New("invalid YAML: a part of the file is not one document")
+		}
+		var lock pnpmLock
+		if err := yaml.NodeToValue(parsed.Docs[0].Body, &lock); err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+		locks = append(locks, lock)
+	}
+	return locks, nil
 }
 
 // yamlDocuments splits a YAML stream at its document markers and returns the
