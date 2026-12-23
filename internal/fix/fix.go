@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // Status is the result of an update.
@@ -179,20 +180,16 @@ func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.R
 	if err != nil {
 		return Outcome{}, err
 	}
+	var files []string
 	for _, target := range plan.Targets {
 		if !slices.Contains(after.Files, target.Path) {
 			return Outcome{}, fmt.Errorf("%s is gone after the update", target.Path)
 		}
+		files = append(files, target.Path)
 	}
-	outcome := Outcome{Remaining: stillThere(plan, after), Installed: installed(plan, before, after)}
-	left := map[string]bool{}
-	for _, finding := range outcome.Remaining {
-		left[identity(finding)+finding.Component.Version] = true
-	}
-	for _, finding := range plan.Findings {
-		if !left[identity(finding)+finding.Component.Version] {
-			outcome.Resolved = append(outcome.Resolved, finding)
-		}
+	outcome := Outcome{
+		Resolved: resolved(plan, before, after), Remaining: stillThere(plan, after),
+		Installed: installed(plan, before, after, files...),
 	}
 	existing := map[string]bool{}
 	for _, finding := range before.Findings {
@@ -255,13 +252,42 @@ func tail(output string, lines int) string {
 	return strings.Join(all[max(0, len(all)-lines):], "\n")
 }
 
+// resolved returns the plan's findings that are gone. One is still there when
+// the version that took the place of the old one has the vulnerability too.
+func resolved(plan Plan, before, after scan.Result) []model.Finding {
+	at := func(finding model.Finding, version string) string { return identity(finding) + "\x00" + version }
+	left := map[string]bool{}
+	for _, finding := range stillThere(plan, after) {
+		left[at(finding, finding.Component.Version)] = true
+	}
+	var gone []model.Finding
+	for _, finding := range plan.Findings {
+		old := finding.Component
+		next := successor(old.Version, installed(plan, before, after, old.Path))
+		if !left[at(finding, old.Version)] && !left[at(finding, next)] {
+			gone = append(gone, finding)
+		}
+	}
+	return gone
+}
+
+// successor returns the version that took the place of an old one: the next
+// higher one, or the highest if all are lower.
+func successor(old string, installed []string) string {
+	for _, value := range installed { // the lowest first
+		if version.Compare(value, old) > 0 {
+			return value
+		}
+	}
+	if len(installed) == 0 {
+		return ""
+	}
+	return installed[len(installed)-1]
+}
+
 // installed lists the versions that are new after the update, or all of them
 // when the update only removed some.
-func installed(plan Plan, before, after scan.Result) []string {
-	var files []string
-	for _, target := range plan.Targets {
-		files = append(files, target.Path)
-	}
+func installed(plan Plan, before, after scan.Result, files ...string) []string {
 	old, all := plan.inUse(before, files...), plan.inUse(after, files...)
 	added := slices.DeleteFunc(slices.Clone(all), func(value string) bool { return slices.Contains(old, value) })
 	if len(added) == 0 {
