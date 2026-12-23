@@ -53,9 +53,10 @@ var versionVariables = map[string]string{
 
 var (
 	tagVersion    = regexp.MustCompile(`^v?(\d+(?:\.\d+)*(?:(?:rc|beta|alpha)\d+)?)(?:[-_].*)?$`)
-	variable      = regexp.MustCompile(`\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))`)
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
+	// variable matches a variable, or the text up to the next one.
+	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*))?\}|\$([A-Za-z_]\w*)|[^$]+|\$`)
 	// backtickEscapes matches the directive that lets a line go on after a
 	// backtick. Only other directives can stand above it.
 	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=.*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
@@ -142,22 +143,22 @@ func cutSpace(text string) (before, after string) {
 	return text, ""
 }
 
-// assignment is one variable of an ARG or ENV.
+// assignment is one variable of an ARG or ENV. An ARG can come without a value.
 type assignment struct {
 	name, value string
+	hasValue    bool
 }
 
-// assignments lists the variables that an ARG or ENV sets. ENV has an older form,
+// assignments lists the variables of an ARG or ENV. ENV has an older form,
 // "NAME value", where the value is the rest of the line.
 func (i instruction) assignments() []assignment {
 	if name, value := cutSpace(i.args); i.name == "ENV" && !strings.Contains(name, "=") {
-		return []assignment{{name, quotes.Replace(value)}}
+		return []assignment{{name, quotes.Replace(value), true}}
 	}
 	var found []assignment
 	for _, word := range shellWord.FindAllString(i.args, -1) {
-		if name, value, set := strings.Cut(word, "="); set {
-			found = append(found, assignment{name, quotes.Replace(value)})
-		}
+		name, value, hasValue := strings.Cut(word, "=")
+		found = append(found, assignment{name, quotes.Replace(value), hasValue})
 	}
 	return found
 }
@@ -217,18 +218,14 @@ func (h heredoc) endsWith(line string) bool {
 	return strings.TrimRight(line, "\r") == h.name
 }
 
-// argument is an ARG default, remembered so that a version taken from it points
-// at the line to edit.
-type argument struct {
-	value string
-	line  int
-}
-
 // dockerfile collects the components of a Dockerfile while it is read.
 type dockerfile struct {
 	path string
 	// arguments are the ARGs before the first FROM, which a FROM can use.
-	arguments map[string]argument
+	arguments map[string]expanded
+	// variables are the ones of the stage that is read. Up to the first FROM,
+	// they are the arguments.
+	variables map[string]expanded
 	// stages are the names of the stages so far, in lower case.
 	stages map[string]bool
 	// started says that the first FROM came.
@@ -237,7 +234,8 @@ type dockerfile struct {
 }
 
 func parseDockerfile(file string, data []byte) ([]model.Component, error) {
-	d := dockerfile{path: file, arguments: map[string]argument{}, stages: map[string]bool{}}
+	d := dockerfile{path: file, arguments: map[string]expanded{}, stages: map[string]bool{}}
+	d.variables = d.arguments
 	for _, step := range dockerInstructions(string(data)) {
 		switch step.name {
 		case "ARG", "ENV":
@@ -255,16 +253,23 @@ func parseDockerfile(file string, data []byte) ([]model.Component, error) {
 	return d.components, nil
 }
 
-// addVariables remembers an ARG that a FROM can use, and adds the runtimes that
-// the variables of a stage pin.
+// addVariables remembers the variables of an ARG or ENV, and adds the runtimes
+// that they pin.
 func (d *dockerfile) addVariables(step instruction) {
 	for _, set := range step.assignments() {
-		if step.name == "ARG" && !d.started {
-			d.arguments[set.name] = argument{set.value, step.line}
+		value, known := d.arguments[set.name] // a stage takes over the default
+		if set.hasValue {
+			value, known = expand(set.value, step.line, d.variables), true
+		}
+		if !known {
 			continue
 		}
-		if known, ok := versionVariables[set.name]; ok && tagVersion.MatchString(set.value) {
-			d.components = append(d.components, runtime(known, set.value, d.path, step.line, 3))
+		d.variables[set.name] = value
+		if step.name == "ARG" && !d.started {
+			continue // it pins nothing before a stage uses it
+		}
+		if name, ok := versionVariables[set.name]; ok && tagVersion.MatchString(value.text) {
+			d.add(runtime(name, value.text, d.path, step.line, 3), value)
 		}
 	}
 }
@@ -273,6 +278,7 @@ func (d *dockerfile) addVariables(step instruction) {
 // the stage.
 func (d *dockerfile) addStage(step instruction) error {
 	d.started = true
+	d.variables = map[string]expanded{}
 	fields := strings.Fields(step.args)
 	for len(fields) > 0 && strings.HasPrefix(fields[0], "--") {
 		fields = fields[1:]
@@ -296,20 +302,21 @@ func (d *dockerfile) addImages(step instruction, flag *regexp.Regexp) {
 
 // addImage adds the runtime in an image. The reference can also name a stage.
 func (d *dockerfile) addImage(reference string, line int) {
-	expanded, used := expand(reference, d.arguments)
-	if d.stages[strings.ToLower(expanded)] {
+	image := expand(quotes.Replace(reference), line, d.arguments)
+	if d.stages[strings.ToLower(image.text)] {
 		return
 	}
-	component, ok := imageComponent(expanded, d.path, line)
-	if !ok {
-		return
+	if component, ok := imageComponent(image.text, d.path, line); ok {
+		d.add(component, image)
 	}
-	if component.Version != "" && !strings.Contains(reference, component.Version) {
-		for _, source := range used {
-			if strings.Contains(source.value, component.Version) {
-				component.Line = source.line
-			}
-		}
+}
+
+// add adds a component whose version comes from a text. The version can be
+// written in a variable, and then that is the line to edit.
+func (d *dockerfile) add(component model.Component, from expanded) {
+	written := slices.IndexFunc(from.parts, func(p part) bool { return strings.Contains(p.text, component.Version) })
+	if component.Version != "" && written >= 0 {
+		component.Line = from.parts[written].line
 	}
 	d.components = append(d.components, component)
 }
@@ -355,17 +362,45 @@ func dockerInstructions(text string) []instruction {
 	return steps
 }
 
-// expand substitutes build arguments and returns the ones it used.
-func expand(text string, arguments map[string]argument) (expanded string, used []argument) {
-	expanded = variable.ReplaceAllStringFunc(text, func(reference string) string {
-		match := variable.FindStringSubmatch(reference)
-		if known, ok := arguments[match[1]+match[3]]; ok && known.value != "" {
-			used = append(used, known)
-			return known.value
+// expanded is a text with its variables filled in. Every part knows the line
+// that it is written on.
+type expanded struct {
+	text  string
+	parts []part
+}
+
+type part struct {
+	text string
+	line int
+}
+
+// maxExpanded limits a text with its variables filled in. No image has a longer
+// name, and variables that repeat each other would fill the memory.
+const maxExpanded = 1 << 10
+
+// expand fills in the variables that a text names.
+func expand(text string, line int, variables map[string]expanded) expanded {
+	if len(text) > maxExpanded {
+		return expanded{}
+	}
+	var result expanded
+	for _, match := range variable.FindAllStringSubmatch(text, -1) {
+		parts := []part{{match[0], line}}
+		if name := match[1] + match[3]; name != "" {
+			parts = variables[name].parts
 		}
-		return match[2] // the inline default, or nothing
-	})
-	return strings.Trim(expanded, `"'`), used
+		if len(parts) == 0 {
+			parts = expand(match[2], line, variables).parts // the inline default, or nothing
+		}
+		for _, part := range parts {
+			result.text += part.text
+			result.parts = append(result.parts, part)
+		}
+		if len(result.text) > maxExpanded {
+			return expanded{}
+		}
+	}
+	return result
 }
 
 // composeImage is the image of a service, and the line that names it.
@@ -391,8 +426,8 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 	}
 	var components []model.Component
 	for _, service := range compose.Services {
-		reference, _ := expand(service.Image.reference, nil)
-		if component, ok := imageComponent(reference, file, service.Image.line); ok {
+		reference := expand(service.Image.reference, service.Image.line, nil)
+		if component, ok := imageComponent(reference.text, file, service.Image.line); ok {
 			components = append(components, component)
 		}
 	}

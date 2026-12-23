@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"cmp"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -311,6 +312,11 @@ source = { registry = "x" }
 
 func TestParseDockerfile(t *testing.T) {
 	t.Parallel()
+	var doubled strings.Builder // filled in, the last one would need all memory
+	doubled.WriteString("ARG A0=-alpine\n")
+	for i := range 63 {
+		fmt.Fprintf(&doubled, "ARG A%d=$A%d$A%d\n", i+1, i, i)
+	}
 	tests := []struct {
 		name, text string
 		want       []string
@@ -346,6 +352,18 @@ FROM registry.example.test:5000/node:20.0.0
 			"FROM debian:12\nENV A=\"was NODE_VERSION=1.0.0\" PHP_VERSION=\"8.4.20\"\nENV B NODE_VERSION=2.0.0\nENV NGINX_VERSION 1.30.0\n",
 			[]string{"nginx@1.30.0:04", "php@8.4.20:02"},
 		},
+		{"an ARG that another ARG names", "ARG NODE=20.0.0\nARG BASE=node:${NODE}-alpine\nFROM ${BASE}\n", []string{"node@20.0.0:01"}},
+		{"a default that a stage takes over", "ARG NODE_VERSION=20.0.0\nFROM debian:12\nARG NODE_VERSION\n", []string{"node@20.0.0:01"}},
+		{"a default that no stage takes over", "ARG NODE_VERSION=20.0.0\nFROM debian:12\nENV PHP_VERSION=$NODE_VERSION\n", nil},
+		{
+			"a variable inside a stage",
+			"ARG V=20.0.0\nFROM debian:12\nARG V=8.4.20\nENV PHP_VERSION=${V}\nFROM node:$V\nENV NGINX_VERSION=$V\n",
+			[]string{"node@20.0.0:01", "php@8.4.20:03"},
+		},
+		{"an ARG without a default keeps the value", "FROM debian:12\nENV V=20.0.0\nARG V\nENV NODE_VERSION=v$V\n", []string{"node@20.0.0:02"}},
+		{"a default that names a variable", "ARG A=20.0.0\nFROM node:${B:-$A}\nFROM nginx:${C:-${D:-1.30.0}}\n", []string{"nginx@1.30.0:03", "node@20.0.0:01"}},
+		{"a version of two variables", "ARG MAJOR=20\nARG MINOR=1.2\nFROM node:${MAJOR}.${MINOR}\n", []string{"node@20.1.2:03"}},
+		{"variables that double each other", doubled.String() + "FROM node:20.0.0$A63\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:66", "node@20.0.0:65"}},
 		{"a word over two lines", "FROM node:20.\\\n0.0\n", []string{"node@20.0.0:01"}},
 		{"a doubled backslash ends its line", "FROM node:20.0.0\nCOPY app C:\\\\app\\\\\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03", "node@20.0.0:01"}},
 		{
