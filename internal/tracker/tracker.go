@@ -111,8 +111,8 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	}
 	known := map[string]*github.Issue{}
 	records := map[string]*record{}
-	for _, item := range issues {
-		if id := item.state.ID; records[id] == nil {
+	for _, item := range issues { // of two about the same vulnerability, an open one counts
+		if id := item.state.ID; records[id] == nil || known[id].State != "open" && item.issue.State == "open" {
 			known[id], records[id] = &item.issue, &item.state
 		}
 	}

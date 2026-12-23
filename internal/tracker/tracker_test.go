@@ -349,6 +349,31 @@ func TestAnIssueClosedByAPersonStaysClosed(t *testing.T) {
 	}
 }
 
+// Two runs at the same time can open an issue twice. When a person closes one of
+// them, the other one goes on.
+func TestOneOfTwoIssuesGoesOn(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		older, newer string
+		goesOn       int
+	}{{"open", "closed", 0}, {"closed", "open", 1}, {"open", "open", 1}, {"closed", "closed", 1}} {
+		tracker, server, at := newTracker(t)
+		high := finding("CVE-2026-1", model.SeverityHigh)
+		sync(t, tracker, checked([]model.Finding{high}))
+		twin := *server.Issues[0]
+		twin.Number = 2
+		server.Issues = append(server.Issues, &twin)
+		for i, state := range []string{tt.older, tt.newer} {
+			server.Issues[i].State, server.Issues[i].ClosedAt = state, &at.now
+		}
+		high.FixedVersion = "1.0.2"
+		got := sync(t, tracker, checked([]model.Finding{high}))
+		if got != (Summary{Updated: 1}) || !strings.Contains(server.Issues[tt.goesOn].Body, "`1.0.2`") {
+			t.Errorf("one is %s and the newer one %s: %+v", tt.older, tt.newer, got)
+		}
+	}
+}
+
 func TestNewIssuesAreLimitedAndUrgentOnesComeFirst(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
