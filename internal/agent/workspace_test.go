@@ -28,6 +28,7 @@ func space(t *testing.T, edit bool) (*workspace, string) {
 		".env":                     "PASSWORD=hunter2",
 		".env.example":             "PASSWORD=",
 		"keys/Server.PEM":          "key",
+		"keys/id_rsa":              "hunter2",
 		"keys/old.txt":             "a\n-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\nb\n",
 		"picture.png":              "\x89PNG\x00\x00yaml.load(",
 		".git/hooks/sample":        "yaml.load(",
@@ -190,9 +191,11 @@ func TestWorkspaceKeepsSecrets(t *testing.T) {
 		"": "not a file of the project", "out": "is a link", "settings.txt": "is a link", "hooks/sample": "is a link",
 		".env": "stays closed", "src/../.ENV": "stays closed", "keys/Server.PEM": "stays closed", ".git/hooks/sample": "stays closed", ".GIT/config": "stays closed",
 		"src": "is a folder", "picture.png": "not a text", "no.py": "there is no file",
+		// macOS and Windows would open these under another name.
+		"App.py": "there is no file", "SRC/deep/b.py": "there is no file", "keys/id_r\u017fa": "there is no file",
 	} {
 		for tool, input := range map[string]in{
-			readTool: {"path": path}, editTool: {"path": path, "old": "a", "new": "b"},
+			readTool: {"path": path}, editTool: {"path": path, "old": "e", "new": "b"},
 		} {
 			if got := use(w, tool, input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, want) {
 				t.Errorf("%s %q: %s, want %q", tool, path, got, want)
