@@ -3,6 +3,7 @@ package publish
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
@@ -182,6 +184,55 @@ func TestFailingTestsMakeADraft(t *testing.T) {
 		if pull.Draft == noDrafts || !strings.Contains(pull.Body, "Tests fail with this update") || !strings.Contains(pull.Body, "````text\n```\nboom") {
 			t.Errorf("draft = %v, body:\n%s", pull.Draft, pull.Body)
 		}
+	}
+}
+
+func TestTheDraftStateFollowsTheTests(t *testing.T) {
+	t.Parallel()
+	const (
+		passes  = "a version that passes the tests"
+		breaks  = "a version that breaks the tests"
+		neither = "a version with tests that also fail without it"
+		checks  = "the project's own checks fail"
+		person  = "a person makes it a draft"
+	)
+	type step struct {
+		what  string
+		draft bool
+	}
+	for name, steps := range map[string][]step{
+		"good, bad, good":          {{passes, false}, {breaks, true}, {passes, false}},
+		"bad, worse, unknown":      {{breaks, true}, {breaks, true}, {neither, false}},
+		"the checks failed before": {{passes, false}, {checks, true}, {breaks, true}, {passes, false}},
+		"a person's draft":         {{passes, false}, {person, true}, {passes, true}, {breaks, true}, {passes, true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			for i, step := range steps {
+				item := s.update(fmt.Sprintf("2.0.%d", i))
+				switch step.what {
+				case person:
+					s.server.Pulls[0].Draft = true
+				case checks:
+					s.publish(s.news(item, ci.Check{Name: "test"}))
+				case breaks:
+					item.Tests.After = bundle.TestsFailed
+					s.publish(item)
+				case neither:
+					item.Tests = bundle.Tests{Before: bundle.TestsFailed, After: bundle.TestsFailed}
+					s.publish(item)
+				default:
+					s.publish(item)
+				}
+				if got := s.server.Pulls[0].Draft; got != step.draft {
+					t.Errorf("step %d, %s: draft = %t", i+1, step.what, got)
+				}
+			}
+			if len(s.server.Pulls) != 1 {
+				t.Errorf("%d pull requests", len(s.server.Pulls))
+			}
+		})
 	}
 }
 

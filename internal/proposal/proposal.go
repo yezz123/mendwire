@@ -54,6 +54,9 @@ type Record struct {
 	// says that Mendwire made the pull request a draft because of them.
 	Told    string `json:"told,omitempty"`
 	Drafted bool   `json:"drafted,omitempty"`
+	// Broken says that Mendwire made the pull request a draft because the
+	// update breaks the project's tests.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // Proposal is the newest pull request for an update.

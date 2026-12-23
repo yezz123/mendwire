@@ -192,7 +192,7 @@ func testSentence(tests bundle.Tests) string {
 	case tests.After == bundle.TestsFailed && tests.Before == bundle.TestsFailed:
 		return "**Tests fail, but they also fail without this update.** So they say nothing about it."
 	case tests.After == bundle.TestsFailed:
-		return "**Tests fail with this update** and pass without it, so this is a draft."
+		return "**Tests fail with this update** and pass without it."
 	default:
 		return "**No tests were run.** Mendwire has no test command for this repository."
 	}

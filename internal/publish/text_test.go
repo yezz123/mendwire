@@ -52,7 +52,7 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 		{"no tests", func(item *bundle.Fix) { item.Tests = bundle.Tests{} }, []string{"**No tests were run.**"}, nil},
 		{"a long output", func(item *bundle.Fix) {
 			item.Tests.After, item.Tests.Output = bundle.TestsFailed, "the start\n"+strings.Repeat("x", maxOutput)+"\nthe end\n"
-		}, []string{"**Tests fail with this update** and pass without it, so this is a draft.\n", "x\nthe end\n```\n"}, []string{"the start"}},
+		}, []string{"**Tests fail with this update** and pass without it.\n", "x\nthe end\n```\n"}, []string{"the start", "draft"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

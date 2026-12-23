@@ -11,7 +11,7 @@
 5. **Update.** The project's own package manager makes the update. A new scan has to confirm that the vulnerability is gone.
 6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already.
 7. **Ask the agent,** if it is on, and only when the update fails.
-8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests becomes a draft.
+8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until a new version passes them.
 
 ## Triage
 

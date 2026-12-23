@@ -312,15 +312,12 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 		return github.PullRequest{}, err
 	}
 
-	next.Head = head
+	next.Head, next.Broken = head, broken(item.Tests)
 	text, err := marker.Append(body(item, answers), next)
 	if err != nil {
 		return github.PullRequest{}, err
 	}
-	request := github.NewPullRequest{
-		Title: title(item), Body: text, Head: branch, Base: base,
-		Draft: item.Plan.Workaround || item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
-	}
+	request := github.NewPullRequest{Title: title(item), Body: text, Head: branch, Base: base, Draft: item.Plan.Workaround || next.Broken}
 	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
 	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
 		request.Draft = false // drafts need a paid plan in private repositories
@@ -337,11 +334,15 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 		return err
 	}
 	defer p.unstage(ctx, name, branch)
+
+	ours := existing.Record.Drafted || existing.Record.Broken // a draft that a person made stays one
+	next.Head, next.Broken = head, broken(item.Tests) && (ours || !pull.Draft)
+	if next.Broken && !pull.Draft { // before the branch moves, so that nobody merges it in between
+		p.setDraft(ctx, name, pull, true)
+	}
 	if err := p.GitHub.MoveBranch(ctx, name, branch, head); err != nil {
 		return err
 	}
-
-	next.Head = head
 	if item.Checks != nil {
 		next.Repairs = existing.Record.Repairs + 1
 	}
@@ -352,7 +353,7 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	if err := p.GitHub.UpdatePullRequest(ctx, name, pull.Number, title(item), text); err != nil {
 		return err
 	}
-	if existing.Record.Drafted { // the checks start again, so this is a new chance
+	if ours && pull.Draft && !next.Broken { // the checks start again, so this is a new chance
 		p.setDraft(ctx, name, pull, false)
 	}
 	if item.Checks == nil {
@@ -360,6 +361,11 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	}
 	_, err = p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item))
 	return err
+}
+
+// broken reports whether an update breaks tests that did not fail before.
+func broken(tests bundle.Tests) bool {
+	return tests.After == bundle.TestsFailed && tests.Before != bundle.TestsFailed
 }
 
 // stage creates the commit on a temporary branch, which unstage deletes. The
