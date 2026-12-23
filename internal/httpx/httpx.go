@@ -4,6 +4,7 @@ package httpx
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -41,6 +43,13 @@ func New(userAgent string) *Client {
 		attempts:  defaultAttempts,
 		wait:      sleep,
 	}
+}
+
+// WithTimeout returns a copy that waits longer or shorter for each response.
+func (c *Client) WithTimeout(timeout time.Duration) *Client {
+	changed := *c
+	changed.http = &http.Client{Transport: c.http.Transport, Timeout: timeout}
+	return &changed
 }
 
 // Request describes one call.
@@ -203,19 +212,29 @@ func retryDelay(request Request, header http.Header, err error, attempt int) (ti
 	return backoff + rand.N(backoff/2), true //nolint:gosec // jitter is not a secret
 }
 
-// errorMessage extracts the "message" field most APIs use, shortened so that an
-// HTML error page cannot flood a log.
+// errorMessage extracts the "message" field most APIs use, or the one inside
+// "error" that model providers use. It is shortened so that an HTML error page
+// cannot flood a log.
 func errorMessage(body []byte) string {
 	var decoded struct {
 		Message string `json:"message"`
+		Error   any    `json:"error"`
 	}
 	if json.Unmarshal(body, &decoded) != nil {
 		return ""
 	}
-	if len(decoded.Message) > maxErrorMessage {
-		return decoded.Message[:maxErrorMessage] + "…"
+	message := decoded.Message
+	switch inner := decoded.Error.(type) {
+	case string:
+		message = cmp.Or(message, inner)
+	case map[string]any:
+		text, _ := inner["message"].(string)
+		message = cmp.Or(message, text)
 	}
-	return decoded.Message
+	if len(message) > maxErrorMessage {
+		return strings.ToValidUTF8(message[:maxErrorMessage], "") + "…"
+	}
+	return message
 }
 
 // redact drops the query and user info, where credentials tend to hide.

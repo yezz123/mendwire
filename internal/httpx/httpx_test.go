@@ -114,3 +114,26 @@ func TestErrorsHideCredentials(t *testing.T) {
 		t.Errorf("connection error = %v", err)
 	}
 }
+
+func TestErrorsQuoteTheServer(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]string{
+		`{"message":"Bad credentials"}`: "Bad credentials", `{"error":{"message":"No such model"}}`: "No such model",
+		`{"error":"overloaded"}`: "overloaded", `{"error":{"code":5}}`: "", `<html>`: "", `["x"]`: "",
+	} {
+		if got := errorMessage([]byte(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
+		}
+	}
+	if got := errorMessage([]byte(`{"error":"` + strings.Repeat("é", 400) + `"}`)); len(got) > maxErrorMessage+3 || !strings.HasSuffix(got, "é…") {
+		t.Errorf("a long message became %q", got)
+	}
+}
+
+func TestWithTimeoutChangesOnlyTheCopy(t *testing.T) {
+	t.Parallel()
+	client := newTestClient()
+	if longer := client.WithTimeout(time.Hour); longer.http.Timeout != time.Hour || client.http.Timeout != defaultTimeout || longer.userAgent != client.userAgent {
+		t.Errorf("%+v and %+v", longer, client)
+	}
+}
