@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 func TestDecide(t *testing.T) {
@@ -80,5 +81,36 @@ func TestSortPutsAttackedFirst(t *testing.T) {
 		if finding.Advisory.ID != want[i] {
 			t.Errorf("%d: %s, want %s", i, finding.Advisory.ID, want[i])
 		}
+	}
+}
+
+func TestUrgentNeverDropsAndOnlyRaises(t *testing.T) {
+	t.Parallel()
+	make := func(id string, severity model.Severity, fixed string) model.Finding {
+		return model.Finding{Component: model.Component{Name: "p"}, Advisory: model.Advisory{ID: id, Severity: severity}, FixedVersion: fixed}
+	}
+	result := scan.Result{Findings: []model.Finding{
+		make("denied", model.SeverityCritical, "2"), make("raised", model.SeverityMedium, "2"), make("quiet", model.SeverityMedium, "2"),
+		make("high", model.SeverityHigh, "2"), make("raised without a fix", model.SeverityMedium, ""),
+	}}
+	answers := []Answer{
+		{Vulnerability: "denied", Package: "p", Verdict: NotAffected}, {Vulnerability: "raised", Package: "p", Verdict: Affected, Reach: ReachEasy},
+		{Vulnerability: "raised without a fix", Package: "p", Verdict: Affected, Reach: ReachEasy}, {Vulnerability: "quiet", Package: "p", Verdict: NotSure},
+	}
+	names := func(findings []model.Finding) string {
+		text := ""
+		for _, finding := range findings {
+			text += finding.Advisory.ID + ";"
+		}
+		return text
+	}
+	if got := names(Urgent(result, nil, model.SeverityHigh, true)); got != "denied;high;" {
+		t.Errorf("without answers: %s", got)
+	}
+	if got := names(Urgent(result, answers, model.SeverityHigh, true)); got != "high;raised;denied;" {
+		t.Errorf("with answers: %s", got)
+	}
+	if got := names(Urgent(result, answers, model.SeverityHigh, false)); got != "raised without a fix;high;raised;denied;" && got != "high;raised;raised without a fix;denied;" {
+		t.Errorf("with unfixed ones: %s", got)
 	}
 }

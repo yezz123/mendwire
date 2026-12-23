@@ -97,7 +97,7 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	step("a new advisory text", 2)
 	request.Findings[0].Component.Version = "1.1"
 	step("a new version", 3)
-	now = now.Add(maxAge)
+	now = now.Add(MaxAge)
 	step("a month later", 4)
 	request.Report = "a person asks"
 	step("a report", 5)
@@ -170,21 +170,27 @@ func TestQuestionsAreGroupedAndDevelopmentIsLeftOut(t *testing.T) {
 func TestBudgetIsForTheWholeRun(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	asker := &fakeAsker{answer: good, cost: 0.6}
-	target := triager(asker, nil, &now)
-	target.Budget = NewBudget(1.25)
 	var findings []model.Finding
 	for i := range 6 {
 		findings = append(findings, finding(fmt.Sprintf("package-%d", i), "CVE-1"))
 	}
-	result, err := target.Run(context.Background(), Request{Dir: checkout(t), Findings: findings})
-	if err != nil || result.CostUSD > 1.25 || result.Waiting == 0 || len(result.Answers)+result.Waiting != 6 {
-		t.Errorf("%+v, %v", result, err)
-	}
-	for _, budget := range asker.budget {
-		if budget > questionBudget {
-			t.Errorf("a question may cost %v", budget)
+	run := func(budget, cost float64) (Result, *fakeAsker) {
+		t.Helper()
+		asker := &fakeAsker{answer: good, cost: cost}
+		target := triager(asker, nil, &now)
+		target.Budget = NewBudget(budget)
+		result, err := target.Run(context.Background(), Request{Dir: checkout(t), Findings: findings})
+		if err != nil || len(result.Answers)+result.Waiting != 6 || result.CostUSD > budget+0.001 {
+			t.Fatalf("%+v, %v", result, err)
 		}
+		return result, asker
+	}
+	if result, asker := run(1.25, 0.6); result.Waiting != 4 || len(asker.asked) != 2 {
+		t.Errorf("a small budget: %d waiting after %d questions", result.Waiting, len(asker.asked))
+	}
+	// Cheap questions all fit, although each of them could cost a dollar.
+	if result, _ := run(1.25, 0.1); result.Waiting != 0 {
+		t.Errorf("cheap questions: %d waiting", result.Waiting)
 	}
 }
 

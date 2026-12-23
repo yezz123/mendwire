@@ -25,13 +25,24 @@ var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor
 // does not use.
 var skippedTypes = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true}
 
-// lockfiles only show that a package is installed, not how it is used.
-var lockfiles = map[string]bool{
-	"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "go.sum": true, "bun.lockb": true,
-}
+var (
+	lockfiles = map[string]bool{
+		"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "go.sum": true, "bun.lockb": true,
+	}
+	manifests = map[string]bool{
+		"package.json": true, "pyproject.toml": true, "Pipfile": true, "go.mod": true, "Cargo.toml": true, "Gemfile": true, "composer.json": true,
+	}
+)
 
 func isLockfile(name string) bool {
 	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
+}
+
+// declares reports whether a file only shows that a package is installed, not
+// how the project uses it.
+func declares(name string) bool {
+	base := path.Base(name)
+	return isLockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
 }
 
 // Project looks up proofs in a checkout. Links cannot lead it out of there.
@@ -178,7 +189,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 			}
 			return answer, err
 		}
-		if !isLockfile(found.File) && !slices.Contains(declaredIn, found.File) {
+		if !declares(found.File) && !slices.Contains(declaredIn, found.File) {
 			shown = true
 		}
 		proofs = append(proofs, found)

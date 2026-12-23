@@ -27,10 +27,12 @@ const (
 	attempts = 2
 	// questionBudget is the most that one attempt may cost, in dollars.
 	questionBudget = 1.0
-	// leastBudget is what is needed to start a question at all.
-	leastBudget = 0.1
+	// leastBudget is what a question usually needs. With less, it would only
+	// cost money and end without an answer.
+	leastBudget = 0.3
 
-	maxAge        = 30 * 24 * time.Hour
+	// MaxAge is how long an answer holds at most.
+	MaxAge        = 30 * 24 * time.Hour
 	maxAgeNotSure = 7 * 24 * time.Hour
 	maxDetails    = 6000
 	maxEarlier    = 5
@@ -86,31 +88,46 @@ type Memory interface {
 	SaveAnswer(key string, answer Answer)
 }
 
-// Budget is what all questions of a run may cost together.
+// Budget is what all questions of a run may cost together. Claude Code notices
+// its limit only after a step, so a run can cost a few cents more.
 type Budget struct {
-	mu   sync.Mutex
-	left float64
+	mu       sync.Mutex
+	returned *sync.Cond
+	left     float64
+	running  int
 }
 
 // NewBudget returns a budget in dollars.
-func NewBudget(dollars float64) *Budget { return &Budget{left: dollars} }
+func NewBudget(dollars float64) *Budget {
+	budget := &Budget{left: dollars}
+	budget.returned = sync.NewCond(&budget.mu)
+	return budget
+}
 
 // take reserves money for one attempt, or returns 0 when too little is left.
+// While other attempts run, it waits for what they do not spend.
 func (b *Budget) take() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	for b.left < questionBudget && b.running > 0 {
+		b.returned.Wait()
+	}
 	amount := min(questionBudget, b.left)
 	if amount < leastBudget {
 		return 0
 	}
 	b.left -= amount
+	b.running++
 	return amount
 }
 
-func (b *Budget) giveBack(amount float64) {
+// settle ends an attempt and gives back what it did not spend.
+func (b *Budget) settle(reserved, spent float64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.left += amount
+	b.left += reserved - spent
+	b.running--
+	b.returned.Broadcast()
 }
 
 // Triager asks the agent about findings, checks its answers and remembers them.
@@ -247,7 +264,7 @@ func topicsOf(request Request) []*topic {
 	index := map[string]*topic{}
 	for _, finding := range findings {
 		component := finding.Component
-		if component.Scope == model.ScopeDevelopment && finding.Advisory.Exploited == nil && finding.Advisory.Briefing == "" && request.Report == "" {
+		if OnlyInTools(finding) && request.Report == "" {
 			continue
 		}
 		item := &topic{finding: finding}
@@ -294,7 +311,7 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 	if !known || saved.Basis != item.basis || !saved.Matches(item.finding) {
 		return nil
 	}
-	limit := maxAge
+	limit := MaxAge
 	if saved.Verdict == NotSure {
 		limit = maxAgeNotSure
 	}
@@ -318,7 +335,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			return cost, nil // the rest waits for a later run
 		}
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget)
-		t.Budget.giveBack(budget - reply.CostUSD)
+		t.Budget.settle(budget, reply.CostUSD)
 		cost += reply.CostUSD
 		if err != nil {
 			return cost, fmt.Errorf("%s: %w", question.Package, err)

@@ -19,6 +19,7 @@ func checkout(t *testing.T) string {
 		"node_modules/x/index.js":     "StaticFiles\n",
 		"uv.lock":                     "name = \"starlette\"\nStaticFiles\n",
 		"logo.bin":                    "\x00StaticFiles",
+		"pyproject.toml":              "dependencies = [\"starlette\"]\n",
 		"../secret.txt":               "hidden value\n",
 		"requirements/production.txt": "starlette==0.49.3\n",
 	}
@@ -67,6 +68,7 @@ func TestProofsAreLookedUp(t *testing.T) {
 		{"a link to the outside", Affected, []Proof{line("link.txt", 1, "hidden value")}, "cannot be read"},
 		{"a folder", Affected, []Proof{line("app", 1, "policy")}, "cannot be read"},
 		{"only the lock file", Affected, []Proof{line("uv.lock", 1, `name = "starlette"`)}, "only proves that it is installed"},
+		{"only the manifest", Affected, []Proof{line("pyproject.toml", 1, "starlette")}, "only proves that it is installed"},
 		{"only the declaring file", Affected, []Proof{line("requirements/production.txt", 1, "starlette==0.49.3")}, "only proves that it is installed"},
 		{"a search for an affected project", Affected, []Proof{search("StaticFiles")}, "cannot prove"},
 		{"a search", NotAffected, []Proof{search("staticfiles")}, ""},
@@ -130,5 +132,23 @@ func TestAnswersNeedTheRightForm(t *testing.T) {
 		if answer.Validate() == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestRedact(t *testing.T) {
+	t.Parallel()
+	const hidden = "ABCDEFGHIJ1234567890"
+	for _, text := range []string{
+		"token ghp_" + hidden, "key=sk-ant-api03-" + hidden, "AKIA" + hidden, "github_pat_" + hidden,
+		"-----BEGIN RSA PRIVATE KEY-----\n" + hidden + "\n-----END RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\n" + hidden,
+		"Bearer eyJhbGciOiJIUzI1NiJ9." + hidden + "." + hidden,
+	} {
+		if got := Redact("before " + text); strings.Contains(got, hidden) || !strings.HasPrefix(got, "before ") {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+	const harmless = "ghp_ and a task-list, CVE-2026-1"
+	if got := Redact(harmless); got != harmless {
+		t.Errorf("%q became %q", harmless, got)
 	}
 }
