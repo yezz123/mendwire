@@ -149,6 +149,26 @@ func TestRetriesWaitUntilTheyAreStopped(t *testing.T) {
 	})
 }
 
+// zeros is an answer that does not end.
+type zeros struct{}
+
+func (zeros) Read(buffer []byte) (int, error) {
+	clear(buffer)
+	return len(buffer), nil
+}
+
+func TestLargeAnswersAreReadOnce(t *testing.T) {
+	t.Parallel()
+	client, calls := newTestClient(), 0
+	client.http.Transport = transport(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(zeros{})}, nil
+	})
+	if _, err := client.Bytes(t.Context(), Request{URL: "https://mendwire.test"}); err == nil || calls != 1 {
+		t.Errorf("error %v after %d downloads, want 1", err, calls)
+	}
+}
+
 func TestJSONReportsAnEmptyAnswer(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

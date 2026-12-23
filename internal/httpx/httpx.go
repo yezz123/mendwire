@@ -28,6 +28,8 @@ const (
 	maxErrorMessage = 300
 )
 
+var errTooLarge = fmt.Errorf("larger than %d bytes", maxResponseSize)
+
 // Client sends JSON requests. Create one with New.
 type Client struct {
 	http      *http.Client
@@ -172,7 +174,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 		return response.Header, nil, fmt.Errorf("read response from %s: %w", redact(request.URL), err)
 	}
 	if len(body) > maxResponseSize {
-		return response.Header, nil, fmt.Errorf("response from %s is larger than %d bytes", redact(request.URL), maxResponseSize)
+		return response.Header, nil, fmt.Errorf("response from %s is %w", redact(request.URL), errTooLarge)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return response.Header, nil, &StatusError{
@@ -187,6 +189,9 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 
 // retryDelay decides whether a failure is worth repeating, and how long to wait.
 func retryDelay(request Request, header http.Header, err error, attempt int) (time.Duration, bool) {
+	if errors.Is(err, errTooLarge) {
+		return 0, false // the next one would be as large
+	}
 	repeatable := request.Repeatable || request.Method == http.MethodGet || request.Method == http.MethodHead
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		switch {
