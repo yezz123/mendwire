@@ -50,6 +50,23 @@ func TestText(t *testing.T) {
 	}
 }
 
+// The line numbers in a proof rest on the first promise, and a text that comes
+// here twice on the second.
+func FuzzText(f *testing.F) {
+	for _, credential := range credentials {
+		f.Add("one\nkey=" + credential + "\nthree")
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		once := Text(text)
+		if got, want := strings.Count(once, "\n"), strings.Count(text, "\n"); got != want {
+			t.Errorf("%q has %d line breaks, want %d", once, got, want)
+		}
+		if again := Text(once); again != once {
+			t.Errorf("%q became %q", once, again)
+		}
+	})
+}
+
 func TestLastLine(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 290)
