@@ -219,18 +219,17 @@ func TestIssuesForgetClosedPullRequests(t *testing.T) {
 	}
 }
 
-// Such a vulnerability has no update of its own. The one that it shows is for
-// another vulnerability in the package, and no run mentions it after the merge.
-func TestWithoutAFixTheLinkDoesNotStay(t *testing.T) {
+// An update can be there for another vulnerability in the same package. It does
+// not resolve this one.
+func TestWithoutAFixThereIsNothingToReview(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
-	waiting, fixable := finding("CVE-2026-1", model.SeverityCritical), finding("CVE-2026-2", model.SeverityHigh)
-	waiting.FixedVersion = ""
+	found := finding("CVE-2026-1", model.SeverityHigh)
 	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
-	sync(t, tracker, checked([]model.Finding{waiting, fixable}), pull)
-	requireText(t, server.Issues[0].Title, "CVE-2026-1")
-	requireText(t, server.Issues[0].Body, "[review the pull request](https://github.test/pull/7)")
-	sync(t, tracker, checked([]model.Finding{waiting}))
+	sync(t, tracker, checked([]model.Finding{found}), pull)
+	requireText(t, server.Issues[0].Body, " | [review the pull request](https://github.test/pull/7) |\n")
+	found.FixedVersion = "" // the fix was not one
+	sync(t, tracker, checked([]model.Finding{found}), pull)
 	requireText(t, server.Issues[0].Body, " | waiting for a fix |\n")
 }
 
