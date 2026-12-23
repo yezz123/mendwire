@@ -126,7 +126,7 @@ func TestEachAttemptStartsFromTheLockfile(t *testing.T) {
 	t.Parallel()
 	crates := func(versions string) string {
 		var out strings.Builder
-		for _, value := range strings.Fields(versions) {
+		for value := range strings.FieldsSeq(versions) {
 			out.WriteString(strings.Replace(cargoLock, "1.0.0", value, 1))
 		}
 		return out.String()
