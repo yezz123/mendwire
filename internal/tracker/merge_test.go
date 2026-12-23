@@ -134,3 +134,31 @@ func TestEachPackageIsAcceptedOnItsOwn(t *testing.T) {
 		t.Errorf("a person has confirmed it:\n%s\n%s", issue.Body, digest)
 	}
 }
+
+// Else a project could get a new deadline by moving a file.
+func TestAFileThatMovesKeepsItsDeadline(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	before := finding("CVE-2026-1", model.SeverityHigh)
+	after := before
+	after.Component.Path = "web/package-lock.json"
+	sync(t, tracker, checked([]model.Finding{before}))
+	issue := server.Issues[0]
+
+	at.now = at.now.AddDate(0, 0, 10)
+	if got := sync(t, tracker, checked([]model.Finding{after})); got != (Summary{Updated: 1}) {
+		t.Errorf("summary = %+v", got)
+	}
+	requireText(t, issue.Body, "| web/package-lock.json | `1.0.1` | 2026-12-31 | open since 2026-12-01 |\n")
+	if strings.Contains(issue.Body, "resolved on") {
+		t.Errorf("nobody has resolved it:\n%s", issue.Body)
+	}
+
+	closed := at.now
+	issue.State, issue.ClosedAt = "closed", &closed // by a person
+	at.now = at.now.AddDate(0, 0, 1)
+	sync(t, tracker, checked([]model.Finding{before}))
+	if issue.State != "closed" {
+		t.Error("moving the file opened the issue again")
+	}
+}

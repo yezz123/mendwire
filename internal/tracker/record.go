@@ -154,6 +154,9 @@ func (r *record) find(repository string, component model.Component) *place {
 func (r *record) seen(repository string, component model.Component, now time.Time) *place {
 	fresh := place{Repository: repository, Path: component.Path, FirstSeen: now}
 	p := r.find(repository, component)
+	if p == nil {
+		p = r.moved(repository, component, now)
+	}
 	switch {
 	case p == nil:
 		r.Places = append(r.Places, fresh)
@@ -162,6 +165,20 @@ func (r *record) seen(repository string, component model.Component, now time.Tim
 		*p = fresh
 	}
 	p.Component = component.String() // its version can change
+	return p
+}
+
+// moved returns the place of a component that left its file in this run, or nil.
+// The project has only moved the file then, so the place goes on in the new one.
+func (r *record) moved(repository string, component model.Component, now time.Time) *place {
+	index := slices.IndexFunc(r.Places, func(p place) bool {
+		return p.Repository == repository && nameOf(p.Component) == component.Name && p.ResolvedAt.Equal(now) && p.Accepted == ""
+	})
+	if index < 0 {
+		return nil
+	}
+	p := &r.Places[index]
+	p.Path, p.ResolvedAt = component.Path, time.Time{}
 	return p
 }
 
