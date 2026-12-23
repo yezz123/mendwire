@@ -60,8 +60,8 @@ func TestCommands(t *testing.T) {
 			"npm update ui" + quietNPM,
 		}, nil},
 		{"pnpm", "pnpm-lock.yaml", pnpmLock, nil, []string{
-			"pnpm update --recursive --lockfile-only --ignore-scripts ui",
-			"pnpm update --recursive --lockfile-only --ignore-scripts ui@1.1.0",
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
 		}, nil},
 		{"pnpm, a workspace", "pnpm-lock.yaml", pnpmLock, map[string]string{"pnpm-workspace.yaml": "packages: [web]\n"}, []string{
 			"pnpm update --recursive --lockfile-only --ignore-scripts ui",

@@ -19,6 +19,12 @@ type request struct {
 	from []string // the vulnerable versions
 }
 
+// has reports whether a file exists next to the lockfile.
+func (r request) has(file string) bool {
+	_, err := os.Stat(filepath.Join(r.root, filepath.FromSlash(r.dir), file))
+	return err == nil
+}
+
 // tool updates one kind of lockfile with its package manager.
 type tool struct {
 	program string
@@ -37,10 +43,7 @@ var tools = map[string]tool{
 	"pnpm-lock.yaml": {
 		program: "pnpm",
 		update: func(r request) [][]string {
-			return [][]string{
-				{"update", "--recursive", "--lockfile-only", "--ignore-scripts", r.name},
-				{"update", "--recursive", "--lockfile-only", "--ignore-scripts", r.name + "@" + r.to},
-			}
+			return [][]string{pnpmUpdate(r, r.name), pnpmUpdate(r, r.name+"@"+r.to)}
 		},
 		sync: [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
 	},
@@ -96,6 +99,16 @@ var tools = map[string]tool{
 		},
 		sync: [][]string{{"update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}},
 	},
+}
+
+// pnpmUpdate reaches every package of a workspace. Outside of one, --recursive
+// would change unrelated projects below, and skip what only dependencies use.
+func pnpmUpdate(r request, what string) []string {
+	args := []string{"update"}
+	if r.has("pnpm-workspace.yaml") {
+		args = append(args, "--recursive")
+	}
+	return append(args, "--lockfile-only", "--ignore-scripts", what)
 }
 
 var npm = tool{
