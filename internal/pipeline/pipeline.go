@@ -195,7 +195,7 @@ func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, 
 	}
 	request := question(repository, dir, outcome.Scan, closed)
 	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
-	request.Report = text
+	request.Asked, request.Report = true, text
 	outcome.Triage, err = p.Triager.Run(ctx, request)
 	return outcome, err
 }

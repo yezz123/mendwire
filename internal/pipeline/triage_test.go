@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,6 +149,25 @@ func TestTriageInReportMode(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
+	}
+}
+
+// Someone who asks gets an answer, also about a package that only development
+// tools use. The agent hears nothing about the other findings.
+func TestAPersonAsks(t *testing.T) {
+	t.Parallel()
+	origin, asker := project(t), &reader{}
+	put(t, origin, "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0","dev":true},"node_modules/zip":{"version":"1.0.0"}}}`)
+	commit(t, origin)
+	pipeline := &Pipeline{
+		Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Tools: &tools{}, Log: slog.New(slog.DiscardHandler),
+		Triager:  &triage.Triager{Asker: asker, Budget: triage.NewBudget(5), Now: time.Now},
+		CloneURL: func(string) string { return origin },
+	}
+	got, err := pipeline.Look(t.Context(), []config.Repository{{Name: "acme/web"}}, "Is ui a problem?",
+		func(finding model.Finding) bool { return finding.Component.Name == "ui" })
+	if err != nil || len(got) != 1 || got[0].Error != "" || len(got[0].Triage.Answers) != 1 || asker.asked != 1 {
+		t.Errorf("%d questions, %+v, %v", asker.asked, got, err)
 	}
 }
 

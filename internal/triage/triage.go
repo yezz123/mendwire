@@ -173,6 +173,9 @@ type Request struct {
 	// to live with. When either changes, the agent looks again.
 	Notes    string
 	Accepted []scan.Ignored
+	// Asked says that a person wants to know about these findings, so the ones
+	// in development tools count too.
+	Asked bool
 	// Report is what a person wrote about these findings. With a report, the
 	// agent looks again even when it has answered before.
 	Report string
@@ -301,7 +304,7 @@ func topicsOf(request Request) []*topic {
 	index := map[string]*topic{}
 	for _, finding := range findings {
 		component := finding.Component
-		if OnlyInTools(finding) && request.Report == "" {
+		if OnlyInTools(finding) && !request.Asked {
 			continue
 		}
 		item := &topic{finding: finding}
