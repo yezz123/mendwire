@@ -11,13 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yezz123/mendwire/internal/agent"
-	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
-	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/httpx"
-	"github.com/yezz123/mendwire/internal/scan"
-	"github.com/yezz123/mendwire/internal/source"
 )
 
 // Exit codes. A script can tell a vulnerable project from a check that could
@@ -102,42 +96,4 @@ func (a *App) logger() *slog.Logger {
 			return attr
 		},
 	}))
-}
-
-func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
-
-// host connects the models of a configuration to the outside world.
-func (a *App) host(cfg config.Config) agent.Host {
-	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv}
-}
-
-// readToken returns the token used to read public advisories, if there is one.
-func (a *App) readToken() string {
-	if token := a.Getenv("GITHUB_TOKEN"); token != "" {
-		return token
-	}
-	return a.Getenv("GH_TOKEN")
-}
-
-// engine builds the scan engine a configuration describes.
-func (a *App) engine(cfg config.Config) *scan.Engine {
-	client := a.http()
-	engine := &scan.Engine{PrivatePackages: cfg.PrivatePackages, Ignore: cfg.IgnoredIn("")}
-	if cfg.Sources.OSV {
-		engine.Sources = append(engine.Sources, source.NewOSV(client, a.Endpoints.OSV))
-	}
-	if cfg.Sources.ZeroWire {
-		engine.Sources = append(engine.Sources, source.NewZeroWire(client, a.Endpoints.ZeroWire, a.Endpoints.CVE))
-	}
-	if cfg.Sources.Vendor {
-		watch := append(append([]config.Watch{}, source.DefaultWatch...), cfg.Watch...)
-		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.readToken()), watch))
-	}
-	if cfg.Sources.KEV {
-		engine.Enrichers = append(engine.Enrichers, source.NewKEV(client, a.Endpoints.KEV))
-	}
-	if cfg.Sources.EPSS {
-		engine.Enrichers = append(engine.Enrichers, source.NewEPSS(client, a.Endpoints.EPSS))
-	}
-	return engine
 }
