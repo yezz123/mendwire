@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -17,6 +18,7 @@ type packageLock struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 		Link    bool   `json:"link"`
+		Dev     bool   `json:"dev"`
 	} `json:"packages"`
 	// Dependencies is used by version 1.
 	Dependencies map[string]packageLockDependency `json:"dependencies"`
@@ -24,10 +26,19 @@ type packageLock struct {
 
 type packageLockDependency struct {
 	Version      string                           `json:"version"`
+	Dev          bool                             `json:"dev"`
 	Dependencies map[string]packageLockDependency `json:"dependencies"`
 }
 
-func parsePackageLock(file string, data []byte) ([]model.Component, error) {
+// parsePackageLock takes the scope from npm, which marks with "dev" what only
+// development packages need. With "devOptional" it can also be in production.
+func parsePackageLock(file string, data []byte, production []string) ([]model.Component, error) {
+	scope := func(dev bool) model.Scope {
+		if dev && !slices.Contains(production, npmDevelopment) {
+			return model.ScopeDevelopment
+		}
+		return model.ScopeRuntime
+	}
 	var lock packageLock
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
@@ -42,6 +53,7 @@ func parsePackageLock(file string, data []byte) ([]model.Component, error) {
 			name = entry.Name // installed under an alias
 		}
 		if component, ok := pkg(model.EcosystemNPM, name, entry.Version, file, 0); ok {
+			component.Scope = scope(entry.Dev)
 			components = append(components, component)
 		}
 	}
@@ -57,6 +69,7 @@ func parsePackageLock(file string, data []byte) ([]model.Component, error) {
 				name, value, _ = cutLast(alias, "@")
 			}
 			if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
+				component.Scope = scope(entry.Dev)
 				components = append(components, component)
 			}
 			visit(entry.Dependencies)
@@ -69,27 +82,135 @@ func parsePackageLock(file string, data []byte) ([]model.Component, error) {
 // pnpmOldKey matches name/1.0.0 and name/1.0.0_peer@2.0.0.
 var pnpmOldKey = regexp.MustCompile(`^(.+)/(\d+\.\d+\.\d+[^/_@]*)(?:_.*)?$`)
 
-func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
-	var lock struct {
-		Packages map[string]any `yaml:"packages"`
+type pnpmLock struct {
+	Packages map[string]struct {
+		// Dev is written before version 9. It is missing for a package that is
+		// needed both ways.
+		Dev *bool `yaml:"dev"`
+	} `yaml:"packages"`
+	// Importers are the projects in the workspace.
+	Importers map[string]struct {
+		Dependencies map[string]pnpmDependency `yaml:"dependencies"`
+		Optional     map[string]pnpmDependency `yaml:"optionalDependencies"`
+		Development  map[string]pnpmDependency `yaml:"devDependencies"`
+	} `yaml:"importers"`
+	// Snapshots hold the dependencies of each package since version 9.
+	Snapshots map[string]struct {
+		Dependencies map[string]string `yaml:"dependencies"`
+		Optional     map[string]string `yaml:"optionalDependencies"`
+	} `yaml:"snapshots"`
+}
+
+// pnpmDependency is a table since version 6 and only the version before that.
+type pnpmDependency struct{ Version string }
+
+// UnmarshalYAML implements yaml.InterfaceUnmarshaler.
+func (d *pnpmDependency) UnmarshalYAML(decode func(any) error) error {
+	var table struct {
+		Version string `yaml:"version"`
 	}
+	if err := decode(&table); err == nil {
+		d.Version = table.Version
+		return nil
+	}
+	return decode(&d.Version)
+}
+
+func parsePnpmLock(file string, data []byte, production []string) ([]model.Component, error) {
+	var lock pnpmLock
 	if err := yaml.Unmarshal(data, &lock); err != nil {
 		return nil, fmt.Errorf("invalid YAML: %w", err)
 	}
+	scopes := lock.scopes(production)
 	var components []model.Component
-	for key := range lock.Packages {
-		// Keys are name@1.0.0 since version 9, /name@1.0.0(peer) in 6 and
-		// /name/1.0.0 before that.
-		key, _, _ = strings.Cut(strings.TrimPrefix(key, "/"), "(")
-		name, value, _ := cutLast(key, "@")
-		if match := pnpmOldKey.FindStringSubmatch(key); match != nil {
-			name, value = match[1], match[2]
+	for key, entry := range lock.Packages {
+		name, value := pnpmPackage(key)
+		component, ok := pkg(model.EcosystemNPM, name, value, file, 0)
+		if !ok {
+			continue
 		}
-		if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
-			components = append(components, component)
+		component.Scope = scopes[name+"@"+value]
+		if entry.Dev != nil {
+			component.Scope = model.ScopeRuntime
+			if *entry.Dev && !slices.Contains(production, npmDevelopment) {
+				component.Scope = model.ScopeDevelopment
+			}
 		}
+		components = append(components, component)
 	}
 	return components, nil
+}
+
+// pnpmPackage splits a key. Keys are name@1.0.0 since version 9,
+// /name@1.0.0(peer) in 6 and /name/1.0.0 before that.
+func pnpmPackage(key string) (name, value string) {
+	key, _, _ = strings.Cut(strings.TrimPrefix(key, "/"), "(")
+	if match := pnpmOldKey.FindStringSubmatch(key); match != nil {
+		return match[1], match[2]
+	}
+	name, value, _ = cutLast(key, "@")
+	return name, value
+}
+
+// scopes returns the scope of each package by name and version.
+func (l pnpmLock) scopes(production []string) map[string]model.Scope {
+	// find returns the snapshot for a dependency. An alias names the real
+	// package in its version.
+	find := func(name, value string) (string, bool) {
+		for _, key := range []string{name + "@" + value, value} {
+			if _, known := l.Snapshots[key]; known {
+				return key, true
+			}
+		}
+		return "", strings.HasPrefix(value, "link:") // another project of the workspace
+	}
+	complete := len(l.Snapshots) > 0
+	var runtime, development []string
+	for _, importer := range l.Importers {
+		add := func(to *[]string, dependencies map[string]pnpmDependency) {
+			for name, dependency := range dependencies {
+				key, known := find(name, dependency.Version)
+				complete = complete && known
+				if key != "" {
+					*to = append(*to, key)
+				}
+			}
+		}
+		add(&runtime, importer.Dependencies)
+		add(&runtime, importer.Optional)
+		if slices.Contains(production, npmDevelopment) {
+			add(&runtime, importer.Development)
+		} else {
+			add(&development, importer.Development)
+		}
+	}
+	if !complete {
+		return nil
+	}
+	scopes := map[string]model.Scope{}
+	reached := graph{func(key string) ([]string, bool) {
+		var next []string
+		all := true
+		entry := l.Snapshots[key]
+		for _, dependencies := range []map[string]string{entry.Dependencies, entry.Optional} {
+			for name, value := range dependencies {
+				found, known := find(name, value)
+				all = all && known
+				if found != "" {
+					next = append(next, found)
+				}
+			}
+		}
+		return next, all
+	}}.scopes(runtime, development)
+	for key, scope := range reached { // one package can have several snapshots
+		name, value := pnpmPackage(key)
+		if earlier, known := scopes[name+"@"+value]; known {
+			scope = wider(earlier, scope)
+		}
+		scopes[name+"@"+value] = scope
+	}
+	return scopes
 }
 
 var (
@@ -142,25 +263,117 @@ func yarnPackageName(header string) string {
 	return name
 }
 
-func parseBunLock(file string, data []byte) ([]model.Component, error) {
-	var lock struct {
-		Packages map[string][]json.RawMessage `json:"packages"`
-	}
+type bunLock struct {
+	Workspaces map[string]struct {
+		Name string `json:"name"`
+		bunDependencies
+		Development map[string]string `json:"devDependencies"`
+	} `json:"workspaces"`
+	Packages map[string][]json.RawMessage `json:"packages"`
+}
+
+type bunDependencies struct {
+	Dependencies map[string]string `json:"dependencies"`
+	Optional     map[string]string `json:"optionalDependencies"`
+	Peers        map[string]string `json:"peerDependencies"`
+}
+
+func parseBunLock(file string, data []byte, production []string) ([]model.Component, error) {
+	var lock bunLock
 	if err := json.Unmarshal(stripTrailingCommas(data), &lock); err != nil {
 		return nil, err
 	}
+	scopes := lock.scopes(production)
 	var components []model.Component
-	for _, entry := range lock.Packages {
+	for key, entry := range lock.Packages {
 		var identifier string
 		if len(entry) == 0 || json.Unmarshal(entry[0], &identifier) != nil {
 			continue
 		}
 		name, value, _ := cutLast(identifier, "@")
 		if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
+			component.Scope = scopes[key]
 			components = append(components, component)
 		}
 	}
 	return components, nil
+}
+
+// scopes returns the scope of each entry by its key. A key such as vitest/vite
+// is the vite that only vitest uses.
+func (l bunLock) scopes(production []string) map[string]model.Scope {
+	// needs lists the entries for some dependencies of the package at a key. Only
+	// optional and peer dependencies may be missing.
+	needs := func(key string, dependencies bunDependencies) ([]string, bool) {
+		var found []string
+		complete := true
+		for i, names := range []map[string]string{dependencies.Dependencies, dependencies.Optional, dependencies.Peers} {
+			for name := range names {
+				if entry := l.find(key, name); entry != "" {
+					found = append(found, entry)
+				} else if i == 0 {
+					complete = false
+				}
+			}
+		}
+		return found, complete
+	}
+	complete := len(l.Workspaces) > 0
+	var runtime, development []string
+	for path, workspace := range l.Workspaces {
+		key := workspace.Name
+		if path == "" {
+			key = ""
+		}
+		tools := bunDependencies{Dependencies: workspace.Development}
+		found, all := needs(key, workspace.bunDependencies)
+		foundTools, allTools := needs(key, tools)
+		complete = complete && all && allTools
+		runtime = append(runtime, found...)
+		if slices.Contains(production, npmDevelopment) {
+			runtime = append(runtime, foundTools...)
+		} else {
+			development = append(development, foundTools...)
+		}
+	}
+	if !complete {
+		return nil
+	}
+	return graph{func(key string) ([]string, bool) {
+		for _, part := range l.Packages[key][1:] {
+			var dependencies bunDependencies
+			if len(part) > 0 && part[0] == '{' && json.Unmarshal(part, &dependencies) == nil {
+				return needs(key, dependencies)
+			}
+		}
+		return nil, true // a project of the workspace has its own entry there
+	}}.scopes(runtime, development)
+}
+
+// find looks for a package first below the one that needs it, and then step by
+// step further up.
+func (l bunLock) find(key, name string) string {
+	for ; key != ""; key = bunParent(key) {
+		if candidate := key + "/" + name; len(l.Packages[candidate]) > 0 {
+			return candidate
+		}
+	}
+	if len(l.Packages[name]) > 0 {
+		return name
+	}
+	return ""
+}
+
+// bunParent returns the key one step further up. "@scope/name" is one step.
+func bunParent(key string) string {
+	parent, _, nested := cutLast(key, "/")
+	if !nested {
+		return ""
+	}
+	if start := strings.LastIndex(parent, "/") + 1; strings.HasPrefix(parent[start:], "@") {
+		return strings.TrimSuffix(parent[:start], "/")
+	}
+	return parent
 }
 
 // stripTrailingCommas turns the relaxed JSON that Bun writes into strict JSON.

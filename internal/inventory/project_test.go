@@ -122,7 +122,7 @@ func TestParsersReadEveryFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parserFor(tt.file)(tt.file, []byte(tt.text))
+			components, err := parserFor(tt.file, nil)(tt.file, []byte(tt.text))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -283,7 +283,7 @@ source = { registry = "x" }
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			components, err := parseUvLock("uv.lock", []byte(tt.lock))
+			components, err := parseUvLock("uv.lock", []byte(tt.lock), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +336,7 @@ func TestDockerfileNames(t *testing.T) {
 		"Dockerfile": true, "Dockerfile.dev": true, "api.Dockerfile": true, "Containerfile": true,
 		"Dockerfile.dockerignore": false, "dockerfile.go": true, "docker.go": false,
 	} {
-		if got := parserFor(name) != nil; got != want {
+		if got := parserFor(name, nil) != nil; got != want {
 			t.Errorf("parserFor(%q) found = %v, want %v", name, got, want)
 		}
 	}
@@ -353,7 +353,7 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	writeFile(t, dir, "node_modules/x/package-lock.json", "{ ignored")
 	writeFile(t, dir, "examples/uv.lock", "not toml [")
 
-	result, err := Project(dir, []string{"examples"})
+	result, err := Project(dir, Options{Exclude: []string{"examples"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, ".nvmrc"), filepath.Join(dir, ".nvmrc")); err != nil {
 		t.Skip(err)
 	}
-	result, err := Project(dir, nil)
+	result, err := Project(dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,6 +392,6 @@ func FuzzParsersDoNotPanic(f *testing.F) {
 	f.Add(uint8(8), "[[package]]\nname = \"a\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"b\" }]\n\n[[package]]\nname = \"b\"\nversion = \"1\"\ndependencies = [{ name = \"b\", extra = [\"x\"] }]\n")
 	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
 		name := names[int(choice)%len(names)]
-		_, _ = parserFor(name)(name, []byte(text))
+		_, _ = parserFor(name, nil)(name, []byte(text))
 	})
 }

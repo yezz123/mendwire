@@ -210,9 +210,9 @@ type checker func(ctx context.Context, dir string) (scan.Result, error)
 func (p *Pipeline) checker(repository config.Repository) checker {
 	engine := *p.Engine
 	engine.Ignore = p.Config.IgnoredIn(repository.Name)
-	excluded := slices.Concat(p.Config.ExcludePaths, repository.ExcludePaths)
+	reading := p.Config.Reading(repository)
 	return func(ctx context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, excluded)
+		found, err := inventory.Project(dir, reading)
 		if err != nil {
 			return scan.Result{}, err
 		}

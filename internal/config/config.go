@@ -20,6 +20,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/yezz123/mendwire/internal/glob"
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -51,7 +52,10 @@ type Config struct {
 	// PrivatePackages are never sent to an outside service.
 	PrivatePackages []string `yaml:"private_packages"`
 	ExcludePaths    []string `yaml:"exclude_paths"`
-	Ignore          []Ignore `yaml:"ignore"`
+	// ProductionGroups names groups of development packages that run in
+	// production all the same.
+	ProductionGroups []string `yaml:"production_groups"`
+	Ignore           []Ignore `yaml:"ignore"`
 
 	Repositories []Repository `yaml:"repositories"`
 	Limits       Limits       `yaml:"limits"`
@@ -106,6 +110,15 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 	return false
 }
 
+// Reading returns how to read the files of a repository. Its own settings add to
+// those for all repositories.
+func (c Config) Reading(repository Repository) inventory.Options {
+	return inventory.Options{
+		Exclude:    slices.Concat(c.ExcludePaths, repository.ExcludePaths),
+		Production: slices.Concat(c.ProductionGroups, repository.ProductionGroups),
+	}
+}
+
 // IgnoredIn returns the entries that apply to a repository. Without a name, it
 // returns those that apply everywhere.
 func (c Config) IgnoredIn(repository string) []Ignore {
@@ -130,8 +143,9 @@ type Repository struct {
 	// Facts is what the notes say. Load reads them.
 	Facts string `yaml:"-"`
 	// Test holds shell commands that must pass before a fix is proposed.
-	Test         []string `yaml:"test"`
-	ExcludePaths []string `yaml:"exclude_paths"`
+	Test             []string `yaml:"test"`
+	ExcludePaths     []string `yaml:"exclude_paths"`
+	ProductionGroups []string `yaml:"production_groups"`
 }
 
 // Limits caps what one run may do.

@@ -106,7 +106,7 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	if options.rootFS != "" {
 		found, err = inventory.RootFS(options.rootFS)
 	} else {
-		found, err = inventory.Project(options.dir, cfg.ExcludePaths)
+		found, err = inventory.Project(options.dir, cfg.Reading(config.Repository{}))
 	}
 	if err != nil {
 		return err

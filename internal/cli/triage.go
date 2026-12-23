@@ -109,13 +109,13 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			return err
 		}
 	}
-	notes := ""
+	repository := config.Repository{}
 	if options.repository != "" {
 		known := slices.IndexFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == options.repository })
 		if known < 0 {
 			return fmt.Errorf("%s is not in the configuration", options.repository)
 		}
-		notes = cfg.Repositories[known].Facts
+		repository = cfg.Repositories[known]
 	}
 	var expected []triage.Answer
 	if options.expect != "" {
@@ -134,7 +134,7 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if err := reader.ReadyHere(); err != nil {
 		return err
 	}
-	found, err := inventory.Project(options.dir, cfg.ExcludePaths)
+	found, err := inventory.Project(options.dir, cfg.Reading(repository))
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		return wrongID || len(options.packages) > 0 && !slices.ContainsFunc(options.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
 	})
 	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{
-		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: notes, Accepted: result.Ignored,
+		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: repository.Facts, Accepted: result.Ignored,
 	})
 	if err != nil {
 		return err

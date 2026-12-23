@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/registry"
@@ -49,7 +50,7 @@ func (a *App) fix(ctx context.Context, dir, configPath string, packages []string
 	}
 	engine := a.engine(cfg)
 	check := func(ctx context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, cfg.ExcludePaths)
+		found, err := inventory.Project(dir, cfg.Reading(config.Repository{}))
 		if err != nil {
 			return scan.Result{}, err
 		}

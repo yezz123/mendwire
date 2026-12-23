@@ -30,7 +30,7 @@ type uvDependency struct {
 	Extra   []string `toml:"extra"`
 }
 
-func parseUvLock(file string, data []byte) ([]model.Component, error) {
+func parseUvLock(file string, data []byte, production []string) ([]model.Component, error) {
 	var lock struct {
 		Package  []uvPackage `toml:"package"`
 		Manifest struct {
@@ -40,7 +40,7 @@ func parseUvLock(file string, data []byte) ([]model.Component, error) {
 	if err := toml.Unmarshal(data, &lock); err != nil {
 		return nil, err
 	}
-	scopes := uvScopes(lock.Package, lock.Manifest.Members)
+	scopes := uvScopes(lock.Package, lock.Manifest.Members, production)
 	var components []model.Component
 	for i, entry := range lock.Package {
 		if hasAnyKey(entry.Source, "editable", "virtual", "directory") {
@@ -55,9 +55,9 @@ func parseUvLock(file string, data []byte) ([]model.Component, error) {
 }
 
 // uvScopes follows the dependencies of the project's own packages. What their
-// dependencies and extras reach runs with the project. What only their
-// development groups reach does not.
-func uvScopes(packages []uvPackage, members []string) map[int]model.Scope {
+// dependencies, extras and production groups reach runs with the project. What
+// only their other groups reach does not.
+func uvScopes(packages []uvPackage, members, production []string) map[int]model.Scope {
 	byName := map[string][]int{}
 	for i, entry := range packages {
 		name := normalizePython(entry.Name)
@@ -71,7 +71,11 @@ func uvScopes(packages []uvPackage, members []string) map[int]model.Scope {
 			runtime = append(runtime, root.OptionalDependencies[extra]...)
 		}
 		for _, group := range slices.Sorted(maps.Keys(root.DevDependencies)) {
-			development = append(development, root.DevDependencies[group]...)
+			if slices.ContainsFunc(production, func(name string) bool { return normalizePython(name) == normalizePython(group) }) {
+				runtime = append(runtime, root.DevDependencies[group]...)
+			} else {
+				development = append(development, root.DevDependencies[group]...)
+			}
 		}
 	}
 	scopes := map[int]model.Scope{}

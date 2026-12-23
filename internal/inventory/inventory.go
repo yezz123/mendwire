@@ -32,31 +32,45 @@ type Result struct {
 	Notices  []model.Notice
 }
 
+// Options says how to read a project.
+type Options struct {
+	// Exclude leaves out paths that match a pattern.
+	Exclude []string
+	// Production names groups of development packages that run in production
+	// all the same: dependency groups in uv.lock, or "devDependencies".
+	Production []string
+}
+
 // parser reads the components declared in one file.
 type parser func(name string, data []byte) ([]model.Component, error)
 
-var parsersByName = map[string]parser{
+// groupParsers read files that tell development packages apart. They count the
+// production groups as part of the project.
+var groupParsers = map[string]func(name string, data []byte, production []string) ([]model.Component, error){
 	"package-lock.json":   parsePackageLock,
 	"npm-shrinkwrap.json": parsePackageLock,
 	"pnpm-lock.yaml":      parsePnpmLock,
-	"yarn.lock":           parseYarnLock,
 	"bun.lock":            parseBunLock,
 	"uv.lock":             parseUvLock,
-	"poetry.lock":         parsePoetryLock,
-	"pdm.lock":            parsePoetryLock,
-	"Pipfile.lock":        parsePipfileLock,
-	"go.mod":              parseGoMod,
-	"Cargo.lock":          parseCargoLock,
-	"Gemfile.lock":        parseGemfileLock,
-	"composer.lock":       parseComposerLock,
-	".nvmrc":              versionFile("node"),
-	".node-version":       versionFile("node"),
-	".python-version":     versionFile("python"),
-	".ruby-version":       versionFile("ruby"),
-	".php-version":        versionFile("php"),
-	".java-version":       versionFile("java"),
-	".go-version":         versionFile("go"),
-	".tool-versions":      parseToolVersions,
+}
+
+var parsersByName = map[string]parser{
+	"yarn.lock":       parseYarnLock,
+	"poetry.lock":     parsePoetryLock,
+	"pdm.lock":        parsePoetryLock,
+	"Pipfile.lock":    parsePipfileLock,
+	"go.mod":          parseGoMod,
+	"Cargo.lock":      parseCargoLock,
+	"Gemfile.lock":    parseGemfileLock,
+	"composer.lock":   parseComposerLock,
+	".nvmrc":          versionFile("node"),
+	".node-version":   versionFile("node"),
+	".python-version": versionFile("python"),
+	".ruby-version":   versionFile("ruby"),
+	".php-version":    versionFile("php"),
+	".java-version":   versionFile("java"),
+	".go-version":     versionFile("go"),
+	".tool-versions":  parseToolVersions,
 }
 
 var (
@@ -65,7 +79,10 @@ var (
 	composeName      = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
 )
 
-func parserFor(name string) parser {
+func parserFor(name string, production []string) parser {
+	if grouped, ok := groupParsers[name]; ok {
+		return func(name string, data []byte) ([]model.Component, error) { return grouped(name, data, production) }
+	}
 	if known, ok := parsersByName[name]; ok {
 		return known
 	}
@@ -97,9 +114,8 @@ var lockfiles = map[string][]string{
 	"Pipfile":       {"Pipfile.lock"},
 }
 
-// Project reads the dependency files of the repository in dir, leaving out
-// paths that match an exclude pattern.
-func Project(dir string, exclude []string) (Result, error) {
+// Project reads the dependency files of the repository in dir.
+func Project(dir string, options Options) (Result, error) {
 	root, err := os.OpenRoot(dir) // keeps symlinks from leading outside dir
 	if err != nil {
 		return Result{}, fmt.Errorf("open project: %w", err)
@@ -114,7 +130,7 @@ func Project(dir string, exclude []string) (Result, error) {
 			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
 			return skipUnreadable(entry)
 		}
-		if name != "." && glob.MatchAny(exclude, name) {
+		if name != "." && glob.MatchAny(options.Exclude, name) {
 			return skipUnreadable(entry)
 		}
 		if entry.IsDir() {
@@ -130,7 +146,7 @@ func Project(dir string, exclude []string) (Result, error) {
 		if _, ok := lockfiles[entry.Name()]; ok {
 			manifests = append(manifests, name)
 		}
-		if parse := parserFor(entry.Name()); parse != nil {
+		if parse := parserFor(entry.Name(), options.Production); parse != nil {
 			result.read(root, name, parse)
 		}
 		return nil
@@ -168,9 +184,15 @@ func (r *Result) read(root *os.Root, name string, parse parser) {
 // finish sorts and deduplicates the components and reports unpinned ones.
 func (r *Result) finish() {
 	slices.SortFunc(r.Components, model.CompareComponents)
-	r.Components = slices.CompactFunc(r.Components, func(a, b model.Component) bool {
-		return a.Key() == b.Key() && a.Path == b.Path
-	})
+	var kept []model.Component
+	for _, component := range r.Components {
+		if last := len(kept) - 1; last >= 0 && kept[last].Key() == component.Key() && kept[last].Path == component.Path {
+			kept[last].Scope = wider(kept[last].Scope, component.Scope)
+			continue
+		}
+		kept = append(kept, component)
+	}
+	r.Components = kept
 	unpinned := map[string]int{}
 	for _, component := range r.Components {
 		if component.Floating && component.Kind == model.KindPackage {
