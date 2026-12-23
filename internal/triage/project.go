@@ -1,0 +1,195 @@
+package triage
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+const (
+	maxFile = 2 << 20   // larger files are data or generated, so they are not searched
+	maxCode = 128 << 20 // for all files of a project together
+)
+
+// skippedFolders hold code of other projects.
+var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true}
+
+// skippedTypes are texts about the code. They often name features that the code
+// does not use.
+var skippedTypes = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true}
+
+// lockfiles only show that a package is installed, not how it is used.
+var lockfiles = map[string]bool{
+	"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "go.sum": true, "bun.lockb": true,
+}
+
+func isLockfile(name string) bool {
+	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
+}
+
+// Project looks up proofs in a checkout. Links cannot lead it out of there.
+type Project struct {
+	root *os.Root
+
+	once sync.Once
+	code []codeFile
+	err  error
+}
+
+type codeFile struct {
+	name string
+	text []byte // in lower case
+}
+
+// Open returns the project in dir. Close it after use.
+func Open(dir string) (*Project, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Project{root: root}, nil
+}
+
+// Close releases the folder.
+func (p *Project) Close() error { return p.root.Close() }
+
+// line finds the line a proof quotes, and corrects its number: the text is what
+// counts, and it may have moved since.
+func (p *Project) line(proof Proof) (Proof, error) {
+	name := path.Clean(filepath.ToSlash(proof.File))
+	if !filepath.IsLocal(name) {
+		return proof, fmt.Errorf("%s is not inside the project", proof.File)
+	}
+	wanted, _, _ := strings.Cut(strings.TrimSpace(proof.Text), "\n")
+	if wanted = tidy(wanted); len(wanted) < 3 {
+		return proof, fmt.Errorf("the proof in %s does not quote the line", name)
+	}
+	info, err := p.root.Stat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
+		return proof, fmt.Errorf("%s cannot be read", name)
+	}
+	data, err := p.root.ReadFile(name)
+	if err != nil {
+		return proof, fmt.Errorf("%s cannot be read", name)
+	}
+	best := 0
+	for i, line := range strings.Split(string(data), "\n") {
+		if number := i + 1; strings.Contains(tidy(line), wanted) && (best == 0 || distance(number, proof.Line) < distance(best, proof.Line)) {
+			best = number
+		}
+	}
+	if best == 0 {
+		return proof, fmt.Errorf("%s does not contain %q", name, wanted)
+	}
+	return Proof{File: name, Line: best, Text: wanted}, nil
+}
+
+func distance(a, b int) int { return max(a-b, b-a) }
+
+// absent confirms that no code contains a text, in upper or lower case.
+func (p *Project) absent(text string) error {
+	wanted := strings.ToLower(strings.TrimSpace(text))
+	if len(wanted) < 4 {
+		return fmt.Errorf("the search text %q is too short to mean anything", text)
+	}
+	if p.once.Do(func() { p.code, p.err = p.read() }); p.err != nil {
+		return p.err
+	}
+	if len(p.code) == 0 {
+		return errors.New("the project has no code to search")
+	}
+	for _, file := range p.code {
+		if bytes.Contains(file.text, []byte(wanted)) {
+			return fmt.Errorf("the search for %q does find something, in %s", text, file.name)
+		}
+	}
+	return nil
+}
+
+// read loads the project's own code.
+func (p *Project) read() ([]codeFile, error) {
+	var code []codeFile
+	size := 0
+	err := fs.WalkDir(p.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir():
+			if skippedFolders[entry.Name()] {
+				return fs.SkipDir
+			}
+			return nil
+		case !entry.Type().IsRegular() || skippedTypes[strings.ToLower(path.Ext(name))] || isLockfile(name):
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxFile {
+			return nil
+		}
+		data, err := p.root.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if bytes.IndexByte(data, 0) >= 0 { // not a text
+			return nil
+		}
+		if size += len(data); size > maxCode {
+			return errors.New("the project is too large to search")
+		}
+		code = append(code, codeFile{name, bytes.ToLower(data)})
+		return nil
+	})
+	return code, err
+}
+
+// verify looks up every proof of an answer and returns the answer with the
+// lines corrected. The advisory's text and the files that declare the package
+// show whether a proof says anything about this vulnerability.
+func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (Answer, error) {
+	if err := answer.Validate(); err != nil {
+		return answer, err
+	}
+	var proofs []Proof
+	shown, searched, relevant := false, false, false
+	for _, proof := range answer.Proof {
+		if proof.Search != "" {
+			if err := p.absent(proof.Search); err != nil {
+				return answer, err
+			}
+			searched = true
+			relevant = relevant || strings.Contains(strings.ToLower(advisory), strings.ToLower(strings.TrimSpace(proof.Search)))
+			proofs = append(proofs, Proof{Search: strings.TrimSpace(proof.Search)})
+			continue
+		}
+		found, err := p.line(proof)
+		if err != nil {
+			if answer.Verdict == NotSure {
+				continue // it decides nothing
+			}
+			return answer, err
+		}
+		if !isLockfile(found.File) && !slices.Contains(declaredIn, found.File) {
+			shown = true
+		}
+		proofs = append(proofs, found)
+	}
+	switch {
+	case answer.Verdict == NotSure:
+	case searched && !shown && !relevant:
+		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
+	case !searched && !shown:
+		return answer, errors.New("a file that lists the package only proves that it is installed, not how it is used")
+	}
+	answer.Proof = proofs
+	return answer, nil
+}

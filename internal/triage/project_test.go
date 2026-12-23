@@ -1,0 +1,134 @@
+package triage
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// checkout writes a small project that uses starlette, but not its StaticFiles.
+func checkout(t *testing.T) string {
+	t.Helper()
+	outside := t.TempDir()
+	dir := filepath.Join(outside, "project")
+	files := map[string]string{
+		"app/policy.py":               "import starlette\n\ndef path(request):\n    return   request.url.path\n",
+		"app/other.py":                "x = 1\n# again\nreturn request.url.path\n",
+		"docs/guide.md":               "Never use StaticFiles.\n",
+		"node_modules/x/index.js":     "StaticFiles\n",
+		"uv.lock":                     "name = \"starlette\"\nStaticFiles\n",
+		"logo.bin":                    "\x00StaticFiles",
+		"../secret.txt":               "hidden value\n",
+		"requirements/production.txt": "starlette==0.49.3\n",
+	}
+	for name, text := range files {
+		full := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("../secret.txt", filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+const (
+	advisory = "Paths in StaticFiles and HTTPEndpoint are not checked."
+	reason   = "The project does something with the path."
+)
+
+func TestProofsAreLookedUp(t *testing.T) {
+	t.Parallel()
+	project, err := Open(checkout(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = project.Close() }) // after the parallel cases
+	line := func(file string, number int, text string) Proof { return Proof{File: file, Line: number, Text: text} }
+	search := func(text string) Proof { return Proof{Search: text} }
+	tests := []struct {
+		name    string
+		verdict Verdict
+		proof   []Proof
+		problem string // "" means that the answer stands
+	}{
+		{"a line", Affected, []Proof{line("app/policy.py", 4, "return request.url.path")}, ""},
+		{"a wrong line number", Affected, []Proof{line("app/policy.py", 1, "request.url.path")}, ""},
+		{"a made-up line", Affected, []Proof{line("app/policy.py", 4, "request.headers")}, "does not contain"},
+		{"a made-up file", Affected, []Proof{line("app/none.py", 4, "request.url.path")}, "cannot be read"},
+		{"no quote", Affected, []Proof{line("app/policy.py", 4, " ")}, "does not quote"},
+		{"a file outside", Affected, []Proof{line("../secret.txt", 1, "hidden value")}, "not inside the project"},
+		{"an absolute path", Affected, []Proof{line("/etc/hosts", 1, "localhost")}, "not inside the project"},
+		{"a link to the outside", Affected, []Proof{line("link.txt", 1, "hidden value")}, "cannot be read"},
+		{"a folder", Affected, []Proof{line("app", 1, "policy")}, "cannot be read"},
+		{"only the lock file", Affected, []Proof{line("uv.lock", 1, `name = "starlette"`)}, "only proves that it is installed"},
+		{"only the declaring file", Affected, []Proof{line("requirements/production.txt", 1, "starlette==0.49.3")}, "only proves that it is installed"},
+		{"a search for an affected project", Affected, []Proof{search("StaticFiles")}, "cannot prove"},
+		{"a search", NotAffected, []Proof{search("staticfiles")}, ""},
+		{"a search that finds something", NotAffected, []Proof{search("Request.URL")}, "does find something, in app/"},
+		{"a search for nothing in particular", NotAffected, []Proof{search("xyzzy")}, "none of the texts"},
+		{"a search that is too short", NotAffected, []Proof{search("zz")}, "too short"},
+		{"one good and one wrong search", NotAffected, []Proof{search("StaticFiles"), search("starlette")}, "does find something"},
+		{"a line that rules it out", NotAffected, []Proof{line("app/other.py", 1, "x = 1")}, ""},
+		{"nothing", NotAffected, nil, "needs a proof"},
+		{"both kinds in one", NotAffected, []Proof{{File: "app/other.py", Text: "x = 1", Search: "StaticFiles"}}, "either a line"},
+		{"unsure without proof", NotSure, nil, ""},
+		{"unsure with a wrong proof", NotSure, []Proof{line("app/none.py", 1, "nothing")}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			answer := Answer{Verdict: tt.verdict, Reason: reason, Proof: tt.proof}
+			got, err := project.verify(answer, advisory, []string{"requirements/production.txt"})
+			if (err == nil) != (tt.problem == "") || err != nil && !strings.Contains(err.Error(), tt.problem) {
+				t.Fatalf("error = %v, want %q", err, tt.problem)
+			}
+			if tt.name == "a wrong line number" && got.Proof[0].Line != 4 {
+				t.Errorf("the line was not corrected: %+v", got.Proof)
+			}
+			if tt.name == "unsure with a wrong proof" && len(got.Proof) != 0 {
+				t.Errorf("a wrong proof was kept: %+v", got.Proof)
+			}
+		})
+	}
+}
+
+func TestNearestLineCounts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte("call()\n\n\n\ncall()\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer project.Close()
+	for asked, want := range map[int]int{0: 1, 2: 1, 4: 5, 99: 5} {
+		if got, err := project.line(Proof{File: "a.py", Line: asked, Text: "call()"}); err != nil || got.Line != want {
+			t.Errorf("line %d became %d (%v), want %d", asked, got.Line, err, want)
+		}
+	}
+}
+
+func TestAnswersNeedTheRightForm(t *testing.T) {
+	t.Parallel()
+	proof := []Proof{{File: "a.py", Line: 1, Text: "abc"}}
+	for name, answer := range map[string]Answer{
+		"unknown verdict": {Verdict: "safe", Reason: reason, Proof: proof},
+		"unknown reach":   {Verdict: Affected, Reach: "maybe", Reason: reason, Proof: proof},
+		"no reason":       {Verdict: Affected, Reason: "yes", Proof: proof},
+		"a long reason":   {Verdict: Affected, Reason: strings.Repeat("a", maxReason+1), Proof: proof},
+		"a key":           {Verdict: Affected, Reason: "The file holds ghp_" + strings.Repeat("a", 36) + ".", Proof: proof},
+		"many proofs":     {Verdict: Affected, Reason: reason, Proof: make([]Proof, maxProof+1)},
+	} {
+		if answer.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
