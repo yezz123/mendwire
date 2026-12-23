@@ -72,7 +72,8 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 	}{
 		{listTool, in{"files": "*.py"}, "app.py\nsrc/deep/b.py"},
 		{listTool, in{"files": "./src/**"}, "src/deep/b.py"},
-		{listTool, in{"files": "*.rb"}, "no files"},
+		{listTool, in{"files": "/src/"}, "src/deep/b.py"},
+		{listTool, in{"files": "src//deep/../**/*.py"}, "src/deep/b.py"},
 		{searchTool, in{"text": "yaml.load("}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)\nsrc/deep/b.py:1: YAML.Load(x)"},
 		{searchTool, in{"text": `load\(d`, "files": "app.py"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
 		{searchTool, in{"text": "yaml.load(", "files": "package-lock.json"}, `package-lock.json:1: {"yaml.load(": 1}`},
@@ -112,6 +113,38 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 	}
 	if got := use(w, listTool, in{"files": "*.rb"}); len(got) > maxOutput+1000 || !strings.HasSuffix(got, " of 100 files; ask for fewer with files]") {
 		t.Errorf("long names: %d characters, which end with %q", len(got), got[len(got)-50:])
+	}
+}
+
+// A model would take "nothing found" for an answer, so it has to hear when it
+// looked nowhere.
+func TestWorkspaceSaysWhenNoFileWasSearched(t *testing.T) {
+	t.Parallel()
+	w, _ := space(t, false)
+	for _, everything := range []string{".", "/", "./", " ", "**", "*"} {
+		if got, want := use(w, listTool, in{"files": everything}), use(w, listTool, nil); got != want {
+			t.Errorf("%q does not name all files, but:\n%s", everything, got)
+		}
+	}
+	for files, want := range map[string]string{
+		"*.{py,js}": "no file matches", "*.py,*.js": "no file matches", "*.rb": "no file matches", "../outside.txt": "no file matches",
+		".env": "may hold keys are left out", "node_modules/**": "code of other projects", "*-lock.json": "package-lock.json is only searched", "*.png": "picture.png is not a text",
+	} {
+		if got := use(w, searchTool, in{"text": "load", "files": files}); !strings.HasPrefix(got, failed) || !strings.Contains(got, want) {
+			t.Errorf("a search in %q: %s, want %q", files, got, want)
+		}
+	}
+	if got := use(w, searchTool, in{"text": "unsafe_load", "files": "*.py"}); got != "nothing found" {
+		t.Errorf("a search that finds nothing: %s", got)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	empty := &workspace{root: root}
+	if list, found := use(empty, listTool, nil), use(empty, searchTool, in{"text": "a"}); list != "no files" || found != "nothing found" {
+		t.Errorf("an empty project: %s, %s", list, found)
 	}
 }
 

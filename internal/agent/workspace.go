@@ -131,22 +131,40 @@ func (w *workspace) inside(name string) (string, error) {
 	return clean, nil
 }
 
-// each calls visit for every file that the pattern names.
-func (w *workspace) each(pattern string, visit func(name string) error) error {
-	if pattern = strings.TrimPrefix(strings.TrimSpace(pattern), "./"); !strings.Contains(pattern, "/") {
+// each calls visit for every file that files names. When there is none, or visit
+// could not use any, it says why: a model would take an empty result for an
+// answer.
+func (w *workspace) each(files string, visit func(name string) error) error {
+	pattern := path.Clean(strings.TrimSpace(files))
+	switch {
+	case pattern == "." || pattern == "/":
+		pattern = "**"
+	case !strings.Contains(pattern, "/"):
 		pattern = "**/" + pattern // "*.py" means all of them
 	}
-	return fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+	pattern = strings.TrimPrefix(pattern, "/") // the project's top folder
+	used := false
+	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and code of other projects and files that may hold keys are left out", files)
+	err := fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
 		case entry.IsDir() && triage.SkipFolder(entry.Name()):
 			return fs.SkipDir
-		case !entry.Type().IsRegular() || hidden(name) || pattern != "**/" && !glob.Match(pattern, name):
+		case !entry.Type().IsRegular() || hidden(name) || !glob.Match(pattern, name):
 			return nil
 		}
-		return visit(name)
+		if err := visit(name); err != nil {
+			problem = err
+		} else {
+			used = true
+		}
+		return nil
 	})
+	if err != nil || used || pattern == "**" {
+		return err
+	}
+	return problem
 }
 
 func (w *workspace) list(pattern string) (string, error) {
@@ -197,11 +215,11 @@ func (w *workspace) search(text, pattern string) (string, error) {
 	found, files := 0, 0
 	err := w.each(pattern, func(name string) error {
 		if triage.Lockfile(name) && !strings.Contains(pattern, path.Base(name)) {
-			return nil
+			return fmt.Errorf("%s is only searched under its full name", name)
 		}
 		data, err := w.load(name)
 		if err != nil {
-			return nil //nolint:nilerr // too large, or not a text
+			return err
 		}
 		before := found
 		for i, line := range strings.Split(redact.Text(data), "\n") {
