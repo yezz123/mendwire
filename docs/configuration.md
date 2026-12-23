@@ -26,13 +26,13 @@ sources:
 # several popular ones, such as Next.js, React, Django and FastAPI.
 watch:
   - repository: acme/sdk
-    ecosystem: npm      # as OSV writes it: npm, PyPI, Go, crates.io, RubyGems, Packagist
+    ecosystem: npm      # or PyPI, Go, crates.io, RubyGems, Packagist, written like this
     packages: ["@acme/sdk", "@acme/sdk-*"]
 
 # Names that are never sent to an outside service. They are not checked.
 private_packages: ["@acme/internal-*"]
 
-exclude_paths: ["examples/**"]
+exclude_paths: ["examples/**"] # from the root of the project, without ./
 
 # uv dependency groups that you deploy. All others count as development, like
 # devDependencies in npm, pnpm, Bun and Yarn.
@@ -40,7 +40,7 @@ production_groups: [worker]
 
 ignore:
   - id: CVE-2026-12345
-    package: lodash     # optional
+    package: lodash     # optional, only for vulnerabilities
     repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
