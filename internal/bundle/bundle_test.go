@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -19,6 +20,9 @@ func TestReadChecksTheBundle(t *testing.T) {
 	t.Parallel()
 	const good = "0123456789abcdef.patch"
 	fixes := func(items ...Fix) []Repository { return []Repository{{Name: "acme/web", Fixes: items}} }
+	checked := func(tools ...string) []Repository {
+		return []Repository{{Name: "acme/web", Weaknesses: scanner.Weaknesses{Checked: tools}}}
+	}
 	tests := []struct {
 		name         string
 		repositories []Repository
@@ -36,6 +40,9 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"workaround for nothing", fixes(Fix{Plan: fix.Plan{Workaround: true}}), "names no vulnerability"},
 		{"two repositories", []Repository{{Name: "acme/web"}, {Name: "acme/api"}}, ""},
 		{"repository twice", []Repository{{Name: "acme/web"}, {Name: "acme/api"}, {Name: "acme/web"}}, `"acme/web" is in the bundle twice`},
+		{"both tools", checked(scanner.Gitleaks, scanner.Zizmor), ""},
+		{"tool twice", checked(scanner.Gitleaks, scanner.Zizmor, scanner.Gitleaks), `unexpected tool "gitleaks"`},
+		{"tool that does not exist", checked("invented"), `unexpected tool "invented"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

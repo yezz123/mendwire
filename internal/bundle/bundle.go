@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/ci"
@@ -174,6 +175,11 @@ func Read(dir string) (Bundle, error) {
 		for _, answer := range repository.Triage.Answers {
 			if err := answer.Validate(); err != nil {
 				problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
+			}
+		}
+		for i, tool := range repository.Weaknesses.Checked { // each one can get an issue
+			if tool != scanner.Gitleaks && tool != scanner.Zizmor || slices.Contains(repository.Weaknesses.Checked[:i], tool) {
+				problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
 			}
 		}
 		for _, item := range repository.Fixes {
