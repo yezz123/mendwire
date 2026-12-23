@@ -56,6 +56,25 @@ func (t *Tracker) Check(ctx context.Context) error {
 	return nil
 }
 
+// tracked is the issue of one vulnerability, with the record in it.
+type tracked struct {
+	issue github.Issue
+	state record
+}
+
+// issues reads what the tracker holds, the newest issue first.
+func (t *Tracker) issues(ctx context.Context) ([]tracked, error) {
+	issues, err := t.GitHub.Issues(ctx, t.Config.Tracker.Repository, issueLabel)
+	var known []tracked
+	for _, issue := range issues {
+		var state record
+		if marker.Read(issue.Body, &state) && state.ID != "" {
+			known = append(known, tracked{issue, state})
+		}
+	}
+	return known, err
+}
+
 // Sync brings the issues in line with the results of a run.
 func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []publish.Result) (Summary, error) {
 	var summary Summary
@@ -69,16 +88,15 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	if err := t.GitHub.EnsureLabel(ctx, name, TriageLabel, labelColor, "Asks Mendwire's agent to read this issue and look at the code"); err != nil {
 		return summary, err
 	}
-	issues, err := t.GitHub.Issues(ctx, name, issueLabel)
+	issues, err := t.issues(ctx)
 	if err != nil {
 		return summary, err
 	}
 	known := map[string]github.Issue{}
 	records := map[string]*record{}
-	for _, issue := range issues {
-		var state record
-		if marker.Read(issue.Body, &state) && state.ID != "" && records[state.ID] == nil {
-			known[state.ID], records[state.ID] = issue, &state
+	for _, item := range issues {
+		if id := item.state.ID; records[id] == nil {
+			known[id], records[id] = item.issue, &item.state
 		}
 	}
 

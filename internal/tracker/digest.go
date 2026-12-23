@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -25,7 +24,7 @@ func (t *Tracker) Digest(ctx context.Context) (title, text string, err error) {
 	if err := t.Check(ctx); err != nil {
 		return "", "", err
 	}
-	issues, err := t.GitHub.Issues(ctx, t.Config.Tracker.Repository, issueLabel)
+	issues, err := t.issues(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -72,21 +71,17 @@ func (t *Tracker) Post(ctx context.Context, title, text string) (string, error) 
 }
 
 type openItem struct {
-	issue  github.Issue
-	state  record
+	tracked
 	places []place
 	late   int // days after the deadline
 }
 
-func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time) string {
+func (t *Tracker) digest(issues []tracked, costs costRecord, now time.Time) string {
 	var open []openItem
 	var found, resolved, waitingForReview, withoutFix, unconfirmed, late int
 	var ages []time.Duration // from publication to resolution, over a month
-	for _, issue := range issues {
-		var state record
-		if !marker.Read(issue.Body, &state) {
-			continue
-		}
+	for _, known := range issues {
+		issue, state := known.issue, known.state
 		var places []place
 		for _, p := range state.Places {
 			if now.Sub(p.FirstSeen) <= week {
@@ -118,7 +113,7 @@ func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time)
 			}) {
 				unconfirmed++
 			}
-			item := openItem{issue: issue, state: state, places: places}
+			item := openItem{tracked: known, places: places}
 			for _, p := range places {
 				item.late = max(item.late, p.late(now))
 			}
