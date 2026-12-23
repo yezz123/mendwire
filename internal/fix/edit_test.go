@@ -1,0 +1,95 @@
+package fix
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEditsKeepTheRestOfTheFile(t *testing.T) {
+	t.Parallel()
+	old, fresh := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	images := fakeImages{
+		"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh, "node:24.5.1": fresh,
+		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh, "eclipse-temurin:17.0.11_9": fresh,
+	}
+	tests := []struct{ name, file, before, after, detail string }{
+		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS v26.14.0\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS v26.14.0\nRUN echo 26.14.0\n", ""},
+		{"tag and digest", "Dockerfile", "FROM docker.io/library/node:26.14.0-slim@" + old + "\n", "FROM docker.io/library/node:26.15.1-slim@" + fresh + "\n", ""},
+		{"build argument", "Dockerfile", "ARG NODE=26.14.0\n\nFROM node:${NODE}\n", "ARG NODE=26.15.1\n\nFROM node:${NODE}\n", ""},
+		{"build argument with a suffix", "Dockerfile", "ARG NODE=26.14.0\nFROM --platform=linux/amd64 node:${NODE}-bookworm AS build\n", "", "node:26.15.1-bookworm does not exist"},
+		{"build argument with the only suffix there is", "Dockerfile", "ARG PG=15.3\nFROM postgres:${PG}-alpine\n", "ARG PG=15.13\nFROM postgres:${PG}-alpine\n", ""},
+		{"two arguments in one tag", "Dockerfile", "ARG NODE=26.14.0 ALPINE=\"3.20\"\nFROM node:${NODE}-alpine$ALPINE\n", "", "node:26.15.1-alpine3.20 does not exist"},
+		{"argument with an image", "Dockerfile", "ARG BASE=node:26.14.0\nFROM ${BASE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument that a stage sets again", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nARG NODE=1\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-bookworm\nFROM node:${NODE} AS build\nFROM node:${TAG}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument on a continued line", "Dockerfile", "arg NODE=26.14.0\r\nfrom \\\r\n  node:${NODE}-bookworm\r\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", ""},
+		{"argument in a text", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", "ARG NODE=26.15.1\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", ""},
+		{"argument of a private image too", "Dockerfile", "ARG VERSION=26.14.0\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", "ARG VERSION=26.15.1\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", ""},
+		{"environment variable", "Dockerfile", "FROM alpine:3.22\nENV NODE_VERSION 26.14.0\n", "FROM alpine:3.22\nENV NODE_VERSION 26.15.1\n", ""},
+		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
+		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
+		{"registry in an argument, tag and digest", "Dockerfile", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.14.0-slim@" + old + "\n", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.15.1-slim@" + fresh + "\n", ""},
+		{"image in an argument next to a digest", "Dockerfile", "ARG BASE=node:26.14.0-alpine\nFROM ${BASE}@" + old + "\n", "", "pinned by digest"},
+		{"argument and a digest of another image", "Dockerfile", "ARG NODE=26.14.0\nFROM --platform=$BUILDPLATFORM golang:1.27.5@" + old + " AS build\nFROM node:${NODE}\n", "ARG NODE=26.15.1\nFROM --platform=$BUILDPLATFORM golang:1.27.5@" + old + " AS build\nFROM node:${NODE}\n", ""},
+		{"argument and a digest of another argument", "Dockerfile", "ARG NODE=26.14.0\nARG ALPINE=3.22\nFROM alpine:${ALPINE}@" + old + "\nFROM node:${NODE}\n", "ARG NODE=26.15.1\nARG ALPINE=3.22\nFROM alpine:${ALPINE}@" + old + "\nFROM node:${NODE}\n", ""},
+		{"missing image", "Dockerfile", "FROM node:26.14.0-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"compose", "compose.yml", "services:\n  web:\n    image: \"node:26.14.0-alpine\"\n", "services:\n  web:\n    image: \"node:26.15.1-alpine\"\n", ""},
+		{"compose with a default", "compose.yml", "services:\n  web:\n    image: \"node:${NODE:-26.14.0}-alpine\"\n", "services:\n  web:\n    image: \"node:${NODE:-26.15.1}-alpine\"\n", ""},
+		{"compose with a default and a suffix", "compose.yml", "services:\n  web: {image: \"node:${NODE:-26.14.0}-bookworm\", restart: always}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"build number", "Dockerfile", "FROM eclipse-temurin:21.0.5_11-jre\n", "", "eclipse-temurin:21.0.9_11-jre has the build number of the old version"},
+		{"build number that fits by chance", "Dockerfile", "FROM eclipse-temurin:17.0.9_9\n", "FROM eclipse-temurin:17.0.11_9\n", ""},
+		{"nvmrc without a final newline", ".nvmrc", "v26.14.0", "v26.15.1", ""},
+		{"windows line endings", ".tool-versions", "nodejs 26.14.0\r\nterraform 1.0\r\n", "nodejs 26.15.1\r\nterraform 1.0\r\n", ""},
+		{"two stages", "Dockerfile", "FROM node:26.14.0 AS build\nRUN make\nFROM node:26.14.0-slim\n", "FROM node:26.15.1 AS build\nRUN make\nFROM node:26.15.1-slim\n", ""},
+		{"two stages with one argument", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", "ARG NODE=26.15.1\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", ""},
+		{"two services", "compose.yml", "services:\n  a:\n    image: node:26.14.0\n  b:\n    image: node:26.14.0\n", "services:\n  a:\n    image: node:26.15.1\n  b:\n    image: node:26.15.1\n", ""},
+		{"two release lines", "compose.yml", "services:\n  old:\n    image: postgres:13.10\n  new:\n    image: postgres:15.3-alpine\n", "services:\n  old:\n    image: postgres:13.21\n  new:\n    image: postgres:15.13-alpine\n", ""},
+		{"two release lines in stages", "Dockerfile", "FROM node:26.14.0 AS build\nFROM node:24.1.0\n", "FROM node:26.15.1 AS build\nFROM node:24.5.1\n", ""},
+		{"requirement for two systems", "requirements.txt", "requests==2.31.0 ; os_name == 'nt'\nrequests==2.31.0 ; os_name != 'nt'\n", "requests==2.33.0 ; os_name == 'nt'\nrequests==2.33.0 ; os_name != 'nt'\n", ""},
+		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
+		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, tt.file, tt.before)
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "requests": "2.33.0"})}
+			outcome := apply(t, fixer, dir)
+			if tt.detail != "" {
+				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {
+					t.Errorf("outcome = %+v, file = %q", outcome, read(t, dir, tt.file))
+				}
+				return
+			}
+			if got := read(t, dir, tt.file); got != tt.after || outcome.Status != StatusFixed {
+				t.Errorf("status %s %s, file:\n%q\nwant\n%q", outcome.Status, outcome.Detail, got, tt.after)
+			}
+		})
+	}
+}
+
+func FuzzReferences(f *testing.F) {
+	f.Add("ARG NODE=26.14.0 A='x'\nFROM --platform=$A node:${NODE}-alpine AS a\nFROM \\\n \"node:${X:-1}\"\n")
+	f.Add("services:\n  web: {image: \"${A:-${B:-1}}\"}\n  api:\n    image: node:$\n")
+	f.Fuzz(func(t *testing.T, text string) {
+		for _, reference := range references(strings.SplitAfter(text, "\n")) {
+			if !strings.Contains(text, "$") && !strings.Contains(text, reference) {
+				t.Errorf("reference = %q", reference)
+			}
+		}
+	})
+}
+
+func TestReplaceVersion(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"node:1.2-alpine": "node:9.9-alpine", "1.2.3 11.2 1.2": "1.2.3 11.2 9.9", "v1.2": "v9.9", "3.1.2": "", "1.2.x": "9.9.x", "1.20": "",
+	} {
+		got, ok := replaceVersion(text, "1.2", "9.9")
+		if ok != (want != "") || ok && got != want {
+			t.Errorf("replaceVersion(%q) = %q, %v, want %q", text, got, ok, want)
+		}
+	}
+}
