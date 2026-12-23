@@ -41,22 +41,22 @@ type Publisher struct {
 
 // Result says what happened to one update.
 type Result struct {
-	Repository string `json:"repository"`
-	Package    string `json:"package"`
-	Ecosystem  string `json:"ecosystem"`
-	Status     Status `json:"status"`
-	URL        string `json:"url,omitempty"`
-	Reason     string `json:"reason,omitempty"`
+	Repository string
+	Package    string
+	Ecosystem  string
+	Status     Status
+	URL        string
+	Reason     string
 	// Closed says that nobody has to review the last pull request any more: a
 	// person closed it, or it is merged and there is a newer fix.
-	Closed bool `json:"closed,omitempty"`
+	Closed bool
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
-	Workaround string `json:"workaround,omitempty"`
+	Workaround string
 	// Change is the text of a workaround that got no pull request.
-	Change string `json:"change,omitempty"`
+	Change string
 	// ChecksFail says that the project's own CI fails on the pull request.
-	ChecksFail bool `json:"checks_fail,omitempty"`
+	ChecksFail bool
 }
 
 // show takes over the last pull request, whose link only helps when it is about
