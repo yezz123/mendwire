@@ -156,6 +156,43 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			nil,
 		},
 		{
+			"PHP starts with a line, as in CVE-2026-109618", "php",
+			[]string{`{"product":"PHP","versions":[
+				{"version":"8.3.*","status":"affected","lessThan":"8.3.36"},{"version":"8.4.*","status":"affected","lessThan":"8.4.27"}]}`},
+			map[string]string{"8.2.30": "safe", "8.3.0": "affected, 8.3.36", "8.4.26": "affected, 8.4.27", "8.4.27": "safe"},
+			map[string]string{"8.2": "safe", "8.3": "Rebuild to pick up PHP 8.3.36"},
+		},
+		{
+			"a list that names safe versions too", "node",
+			[]string{`{"product":"node","versions":[
+				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"},{"version":"27.0.0","status":"unknown"}]}`},
+			map[string]string{"24.0.0": "safe", "26.1.0": "affected, 26.15.1"}, nil,
+		},
+		{
+			"every version that is not in the list is affected", "node",
+			[]string{`{"product":"node","defaultStatus":"affected","versions":[
+				{"version":"26.0.0","status":"affected","lessThan":"26.15.1"},{"version":"24.18.0","status":"unaffected"}]}`},
+			map[string]string{"26.1.0": "affected, 26.15.1", "24.17.0": "by hand"},
+			map[string]string{"24": "by hand", "26": "Rebuild to pick up Node.js 26.15.1"},
+		},
+		{
+			"no first version", "memcached",
+			[]string{
+				`{"product":"memcached","versions":[{"version":"unspecified","status":"affected","lessThan":"1.6.22"}]}`,
+				`{"product":"memcached","versions":[{"version":"*","status":"affected","lessThanOrEqual":"1.5.22"}]}`,
+			},
+			map[string]string{"1.4.0": "affected, 1.6.22 and affected, no fix", "1.6.1": "affected, 1.6.22", "1.6.22": "safe"},
+			map[string]string{"1.4": "by hand", "1.6": "Rebuild to pick up Memcached 1.6.22"},
+		},
+		{
+			"two flaws, and only one record is readable", "memcached",
+			[]string{
+				`{"product":"memcached","versions":[{"version":"1.6.0","status":"affected","lessThan":"1.6.22"}]}`,
+				`{"product":"memcached","versions":[{"version":"n/a","status":"affected"}]}`,
+			},
+			map[string]string{"1.6.1": "affected, 1.6.22 and by hand", "1.6.22": "by hand"}, nil,
+		},
+		{
 			"only exact versions, as Oracle writes them", "java",
 			[]string{`{"product":"Oracle Java SE","versions":[{"version":"21.0.13","status":"affected"}]}`},
 			map[string]string{"21.0.13": "affected, no fix", "21.0.5": "by hand"},
