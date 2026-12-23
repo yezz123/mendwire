@@ -153,7 +153,7 @@ func tokenize(value string) []token {
 			rank, known := wordRanks[word]
 			// OpenSSL numbers patches with a bare trailing letter: 1.1.1a is
 			// newer than 1.1.1, whereas 1.1a1 is a Python alpha.
-			lettered := len(word) == 1 && rank < rankEnd && end == len(value) && i > 0 && isDigit(value[i-1])
+			lettered := len(word) == 1 && end == len(value) && i > 0 && isDigit(value[i-1])
 			if !known || lettered {
 				// "-canary" and "~ubuntu" mark something before the release;
 				// a bare letter, as in 1.1.1w, marks something after it.
