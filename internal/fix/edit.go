@@ -30,6 +30,8 @@ var (
 	namedImage   = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bfrom=|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
 	variable     = regexp.MustCompile(`\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))`)
 	continuation = regexp.MustCompile(`\\\r?\n`)
+	// buildNumber matches a tag such as 21.0.5_11-jre.
+	buildNumber = regexp.MustCompile(`^[\d.]+_\d`)
 )
 
 var fileNamesHoldingVersions = regexp.MustCompile(`^(\.(nvmrc|(node|python|ruby|php|java|go)-version|tool-versions))$`)
@@ -185,7 +187,10 @@ func (f *Fixer) requireImage(ctx context.Context, image, tag string) (string, er
 	if err != nil {
 		return "", fmt.Errorf("look up %s:%s: %w", image, tag, err)
 	}
-	if !exists {
+	switch {
+	case !exists && buildNumber.MatchString(tag):
+		return "", fmt.Errorf("the tag %s:%s has the build number of the old version, so it must be chosen by hand", image, tag)
+	case !exists:
 		return "", fmt.Errorf("the image %s:%s does not exist yet", image, tag)
 	}
 	return digest, nil
