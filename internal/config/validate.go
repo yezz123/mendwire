@@ -71,7 +71,21 @@ func (c Config) checkRepositories(p *problems) {
 		p.check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
 		seen[repository.Name] = true
 		p.check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
+		for j, command := range repository.Test {
+			p.check(!runsNothing(command), "repositories[%d].test[%d] runs nothing, so it would always pass", i, j)
+		}
 	}
+}
+
+// runsNothing reports whether a shell command is blank or only has comments.
+// The shell calls that a success.
+func runsNothing(command string) bool {
+	for line := range strings.Lines(command) {
+		if line = strings.TrimSpace(line); line != "" && line[0] != '#' {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Config) checkLimits(p *problems) {

@@ -75,6 +75,9 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"agent attempts":     {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
 		"agent budget":       {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
 		"agent timeout":      {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
+		"empty test":         {"version: 1\nrepositories: [{name: a/b, test: [npm ci, ' ']}]\n", "repositories[0].test[1] runs nothing"},
+		"forgotten test":     {"version: 1\nrepositories: [{name: a/b, test: [~]}]\n", "repositories[0].test[0] runs nothing"},
+		"test is a comment":  {"version: 1\nrepositories: [{name: a/b, test: [\"# npm test\\n\\n  # later\"]}]\n", "repositories[0].test[0] runs nothing"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -82,6 +85,20 @@ func TestParseRejectsMistakes(t *testing.T) {
 			_, err := Parse("mendwire.yml", []byte(tt.text))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error = %v, want one mentioning %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseAccepts(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{
+		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := Parse("mendwire.yml", []byte(text)); err != nil {
+				t.Error(err)
 			}
 		})
 	}
