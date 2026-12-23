@@ -178,9 +178,9 @@ func (r weaknessRecord) write() (string, error) {
 	case !r.Project.open():
 		fmt.Fprintf(&out, " Resolved on %s.\n", r.Project.ResolvedAt.Format(time.DateOnly))
 	case r.Tool == scanner.Zizmor:
-		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, count(len(r.Found), "unsafe setting"), workflowAdvice)
+		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, report.Count(len(r.Found), "unsafe setting"), workflowAdvice)
 	default:
-		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", count(len(r.Found), "text"), repository, secretAdvice)
+		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", report.Count(len(r.Found), "text"), repository, secretAdvice)
 	}
 	if len(r.Found) > 0 {
 		out.WriteString("\n" + report.Weaknesses(r.Project.Repository, r.Commit, r.Found))
@@ -192,13 +192,6 @@ func (r weaknessRecord) write() (string, error) {
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", tool)
 	return marker.Append(out.String(), r)
-}
-
-func count(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // weaknessDigest lists the open issues about the projects' own files.

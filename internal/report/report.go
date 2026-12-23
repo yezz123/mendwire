@@ -76,12 +76,12 @@ func summary(report Report) string {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
 		}
 	}
-	checked := count(report.Components, "component") + " in " + count(len(report.Files), "file")
+	checked := Count(report.Components, "component") + " in " + Count(len(report.Files), "file")
 	switch {
 	case len(parts) > 0:
-		found := count(len(report.Findings), "vulnerability")
+		found := Count(len(report.Findings), "vulnerability")
 		if report.Known > 0 {
-			found = count(len(report.Findings), "new vulnerability")
+			found = Count(len(report.Findings), "new vulnerability")
 		}
 		return fmt.Sprintf("Found %s in %s: %s.", found, checked, strings.Join(parts, ", "))
 	case !report.Complete():
@@ -93,16 +93,6 @@ func summary(report Report) string {
 	default:
 		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
 	}
-}
-
-func count(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	if stem, ok := strings.CutSuffix(noun, "y"); ok {
-		noun = stem + "ie"
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // location renders where a component is declared.

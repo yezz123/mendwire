@@ -100,7 +100,7 @@ func SARIF(w io.Writer, report Report) error {
 			}
 			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRule{
 				ID: advisory.ID, HelpURI: advisory.URL,
-				ShortDescription: sarifText{cmp.Or(plain(advisory.Summary), advisory.ID)},
+				ShortDescription: sarifText{cmp.Or(Plain(advisory.Summary), advisory.ID)},
 				Properties:       sarifProperties{SecuritySeverity: level.score, Tags: tags},
 			})
 		}
@@ -109,7 +109,7 @@ func SARIF(w io.Writer, report Report) error {
 			message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
 		}
 		run.Results = append(run.Results, sarifResult{
-			RuleID: advisory.ID, Level: level.level, Message: sarifText{plain(message)},
+			RuleID: advisory.ID, Level: level.level, Message: sarifText{Plain(message)},
 			Locations: []sarifLocation{{sarifPhysical{
 				Artifact: sarifArtifact{component.Path}, Region: sarifRegion{max(component.Line, 1)},
 			}}},

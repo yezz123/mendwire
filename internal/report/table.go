@@ -1,13 +1,10 @@
 package report
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"strings"
 	"text/tabwriter"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -18,11 +15,11 @@ const maxSummary = 90
 func Table(w io.Writer, report Report) error {
 	var out strings.Builder
 	for _, row := range rows(report.Findings) {
-		where := plain(strings.Join(row.places, ", "))
+		where := Plain(strings.Join(row.places, ", "))
 		if row.development {
 			where += "  (development only)"
 		}
-		fmt.Fprintf(&out, "%s  %s\n", plain(row.component.String()), where)
+		fmt.Fprintf(&out, "%s  %s\n", Plain(row.component.String()), where)
 		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
 		for _, finding := range row.findings {
 			fixed := "no fix yet"
@@ -33,12 +30,12 @@ func Table(w io.Writer, report Report) error {
 			if finding.Advisory.Briefing != "" {
 				mark = "!"
 			}
-			text := plain(finding.Advisory.Summary)
+			text := Plain(finding.Advisory.Summary)
 			if known := threat(finding.Advisory); known != "" {
 				text = "(" + known + ") " + text
 			}
 			fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\n", mark, finding.Advisory.Severity,
-				plain(finding.Advisory.ID), plain(fixed), shorten(text, maxSummary))
+				Plain(finding.Advisory.ID), Plain(fixed), Shorten(text, maxSummary))
 		}
 		_ = table.Flush() // writes to memory
 		out.WriteString("\n")
@@ -46,25 +43,25 @@ func Table(w io.Writer, report Report) error {
 	if briefed := briefings(report.Findings); len(briefed) > 0 {
 		out.WriteString("! Zero Wire lists these as urgent:\n")
 		for _, line := range briefed {
-			fmt.Fprintf(&out, "  %s\n", plain(line))
+			fmt.Fprintf(&out, "  %s\n", Plain(line))
 		}
 		out.WriteString("\n")
 	}
 	if used := exploited(report.Findings); len(used) > 0 {
 		out.WriteString("Attackers already use these, according to CISA:\n")
 		for _, finding := range used {
-			fmt.Fprintf(&out, "  %s  %s\n", plain(finding.Advisory.ID), plain(joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added)))
+			fmt.Fprintf(&out, "  %s  %s\n", Plain(finding.Advisory.ID), Plain(joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added)))
 		}
 		out.WriteString("\n")
 	}
 	for _, notice := range report.Notices {
-		fmt.Fprintf(&out, "note: %s\n  %s\n", plain(joinNonEmpty(": ", notice.Path, notice.Title)), plain(joinNonEmpty(" ", notice.Detail, notice.URL)))
+		fmt.Fprintf(&out, "note: %s\n  %s\n", Plain(joinNonEmpty(": ", notice.Path, notice.Title)), Plain(joinNonEmpty(" ", notice.Detail, notice.URL)))
 	}
 	for _, problem := range report.Problems {
-		fmt.Fprintf(&out, "problem: %s\n", plain(problem))
+		fmt.Fprintf(&out, "problem: %s\n", Plain(problem))
 	}
 	for _, gap := range report.Gaps {
-		fmt.Fprintf(&out, "not added: %s\n", plain(gap))
+		fmt.Fprintf(&out, "not added: %s\n", Plain(gap))
 	}
 	if len(report.Notices)+len(report.Problems)+len(report.Gaps) > 0 {
 		out.WriteString("\n")
@@ -90,13 +87,13 @@ func footnotes(report Report) []string {
 		lines = append(lines, line)
 	}
 	if report.Known > 0 {
-		lines = append(lines, fmt.Sprintf("%s in the baseline too, and not listed here.", count(report.Known, "vulnerability")))
+		lines = append(lines, fmt.Sprintf("%s in the baseline too, and not listed here.", Count(report.Known, "vulnerability")))
 	}
 	if len(report.Ignored) > 0 {
-		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", count(len(report.Ignored), "finding")))
+		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", Count(len(report.Ignored), "finding")))
 	}
 	if report.Private > 0 {
-		lines = append(lines, fmt.Sprintf("%s skipped as private.", count(report.Private, "package")))
+		lines = append(lines, fmt.Sprintf("%s skipped as private.", Count(report.Private, "package")))
 	}
 	if !report.Complete() {
 		lines = append(lines, "The check is incomplete because of the problems listed above.")
@@ -131,57 +128,4 @@ func joinNonEmpty(separator string, parts ...string) string {
 		}
 	}
 	return strings.Join(kept, separator)
-}
-
-// plain drops control and invisible formatting characters and joins the text
-// into one line.
-func plain(text string) string {
-	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n', r == '\t', r == '\r':
-			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
-			return -1
-		}
-		return r
-	}, text)), " ")
-}
-
-func shorten(text string, limit int) string {
-	if runes := []rune(text); len(runes) > limit {
-		return string(runes[:limit-1]) + "…"
-	}
-	return text
-}
-
-var markdownEscapes = strings.NewReplacer(
-	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "|", `\|`, "~", `\~`,
-	"<", "&lt;", ">", "&gt;", "&", "&amp;",
-	"@", "@\u200b", "#", "#\u200b", // a zero-width space stops mentions and issue links
-)
-
-// Escape makes outside text safe to place in Markdown.
-func Escape(text string) string { return markdownEscapes.Replace(plain(text)) }
-
-// Link renders a Markdown link, or only the text when the address is not a
-// plain HTTPS URL.
-func Link(text, url string) string {
-	if !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\r\n()<>\"`") {
-		return Escape(text)
-	}
-	return "[" + Escape(text) + "](" + url + ")"
-}
-
-// Code renders text as inline code, which keeps versions and names literal.
-func Code(text string) string {
-	return "`" + strings.NewReplacer("`", "'", "|", "/").Replace(plain(cmp.Or(text, "?"))) + "`"
-}
-
-// Block shows a text literally, with a fence longer than any inside.
-func Block(language, text string) string {
-	fence := "```"
-	for strings.Contains(text, fence) {
-		fence += "`"
-	}
-	return fence + language + "\n" + strings.ToValidUTF8(strings.Trim(text, "\n"), "") + "\n" + fence
 }

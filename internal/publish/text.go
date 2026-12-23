@@ -61,7 +61,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 	var out strings.Builder
 	plan := item.Plan
 	fmt.Fprintf(&out, "Updates %s from %s to %s to fix %s.\n\n", report.Code(plan.Name), codes(plan.From()), report.Code(item.Outcome.Version(plan)),
-		plural(len(advisoryIDs(item.Outcome.Resolved)), "known vulnerability", "known vulnerabilities"))
+		report.Count(len(advisoryIDs(item.Outcome.Resolved)), "known vulnerability"))
 
 	out.WriteString(testSentence(item.Tests) + "\n")
 	if plan.CrossesMajor(item.Outcome.Installed) {
@@ -151,7 +151,7 @@ func failingText(item bundle.Fix, repairs int, draft bool) string {
 	case item.Agent != nil:
 		out.WriteString("An agent tried to repair it and found no change that helps. ")
 	case repairs > 0:
-		fmt.Fprintf(&out, "An agent has changed this pull request %s, and it still fails. ", plural(repairs, "time", "times"))
+		fmt.Fprintf(&out, "An agent has changed this pull request %s, and it still fails. ", report.Count(repairs, "time"))
 	}
 	out.WriteString("A person has to look at it. ")
 	if draft {
@@ -239,13 +239,6 @@ func codes(values []string) string {
 		quoted[i] = report.Code(value)
 	}
 	return strings.Join(quoted, ", ")
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }
 
 // codeBlock shows the end of a tool's output.

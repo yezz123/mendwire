@@ -32,7 +32,7 @@ func Markdown(w io.Writer, report Report) error {
 		if fix := scan.RequiredVersion(row.findings); fix != "" {
 			target = Code(fix)
 		}
-		where := Escape(shorten(strings.Join(row.places, ", "), 120))
+		where := Escape(Shorten(strings.Join(row.places, ", "), 120))
 		if row.development {
 			where += " (development only)"
 		}

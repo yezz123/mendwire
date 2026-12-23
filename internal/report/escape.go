@@ -1,0 +1,77 @@
+package report
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Names, summaries and answers come from outside. These functions make such a
+// text safe to print or to place in Markdown.
+
+// Plain drops control and invisible formatting characters and joins the text
+// into one line, so that outside text cannot take over a terminal.
+func Plain(text string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n', r == '\t', r == '\r':
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
+			return -1
+		}
+		return r
+	}, text)), " ")
+}
+
+// Shorten cuts a text to a number of characters, and shows that it did.
+func Shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return text
+}
+
+// Count writes a number with its noun, such as "1 file" or "3 vulnerabilities".
+func Count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	if stem, ok := strings.CutSuffix(noun, "y"); ok {
+		noun = stem + "ie"
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+var markdownEscapes = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "|", `\|`, "~", `\~`,
+	"<", "&lt;", ">", "&gt;", "&", "&amp;",
+	"@", "@\u200b", "#", "#\u200b", // a zero-width space stops mentions and issue links
+)
+
+// Escape makes outside text safe to place in Markdown.
+func Escape(text string) string { return markdownEscapes.Replace(Plain(text)) }
+
+// Link renders a Markdown link, or only the text when the address is not a
+// plain HTTPS URL.
+func Link(text, url string) string {
+	if !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\r\n()<>\"`") {
+		return Escape(text)
+	}
+	return "[" + Escape(text) + "](" + url + ")"
+}
+
+// Code renders text as inline code, which keeps versions and names literal.
+func Code(text string) string {
+	return "`" + strings.NewReplacer("`", "'", "|", "/").Replace(Plain(cmp.Or(text, "?"))) + "`"
+}
+
+// Block shows a text literally, with a fence longer than any inside.
+func Block(language, text string) string {
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + language + "\n" + strings.ToValidUTF8(strings.Trim(text, "\n"), "") + "\n" + fence
+}

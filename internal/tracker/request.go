@@ -78,9 +78,9 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 		parts = append(parts, comment.Body)
 	}
 	for i, part := range parts {
-		parts[i] = shorten(redact.Text(part), maxPart)
+		parts[i] = report.Shorten(redact.Text(part), maxPart)
 	}
-	request.Text = shorten(strings.Join(parts, "\n\n"), maxReport)
+	request.Text = report.Shorten(strings.Join(parts, "\n\n"), maxReport)
 	for _, id := range vulnerabilityID.FindAllString(request.Text, -1) {
 		if prefix, rest, _ := strings.Cut(id, "-"); strings.EqualFold(prefix, "GHSA") {
 			id = "GHSA-" + strings.ToLower(rest)
@@ -197,11 +197,4 @@ func (t *Tracker) Answer(ctx context.Context, request Request, text string) erro
 		return err
 	}
 	return t.GitHub.RemoveLabel(ctx, name, request.Number, TriageLabel)
-}
-
-func shorten(text string, limit int) string {
-	if runes := []rune(text); len(runes) > limit {
-		return string(runes[:limit-1]) + "…"
-	}
-	return text
 }
