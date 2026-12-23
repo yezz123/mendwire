@@ -166,7 +166,7 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 	if err != nil {
 		return err
 	}
-	t.assign(ctx, number, t.newOwners(state, issue != nil, done.now))
+	t.assign(ctx, number, t.newOwners(state, done.now))
 	return nil
 }
 
@@ -215,12 +215,16 @@ func sameText(onGitHub, text string) bool {
 	return plain(onGitHub) == plain(text)
 }
 
-// newOwners returns who has to know about an issue: everyone for a new issue,
-// and later only the owners of projects that joined in this run.
-func (t *Tracker) newOwners(state record, exists bool, now time.Time) []string {
+// newOwners returns the owners of the projects that joined an issue in this run.
+// For the others, a person may have changed who it is assigned to.
+func (t *Tracker) newOwners(state record, now time.Time) []string {
+	before := map[string]bool{}
+	for _, p := range state.Places {
+		before[p.Repository] = before[p.Repository] || p.FirstSeen.Before(now)
+	}
 	var owners []string
 	for _, p := range state.Places {
-		if owner := t.Config.Owner(p.Repository); p.open() && owner != "" && (!exists || p.FirstSeen.Equal(now)) && !slices.Contains(owners, owner) {
+		if owner := t.Config.Owner(p.Repository); p.open() && owner != "" && !before[p.Repository] && !slices.Contains(owners, owner) {
 			owners = append(owners, owner)
 		}
 	}

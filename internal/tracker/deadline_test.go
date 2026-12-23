@@ -90,7 +90,9 @@ func TestOwnersAreAssigned(t *testing.T) {
 
 	server.Issues[0].Assignees = []string{"someone"} // a person gave it to somebody else
 	at.now = at.now.AddDate(0, 0, 1)
-	both := results(map[string][]model.Finding{"acme/web": {high}, "acme/api": {high}})
+	another := high
+	another.Component.Path = "docs/package-lock.json"
+	both := results(map[string][]model.Finding{"acme/web": {high, another}, "acme/api": {high}})
 	sync(t, tracker, both)
 	sync(t, tracker, both)
 	if got := server.Issues[0].Assignees; !slices.Equal(got, []string{"someone", "kim"}) {
