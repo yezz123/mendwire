@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -321,6 +322,9 @@ func readFiles(dir string, files []string) (contents map[string][]byte, deleted 
 	contents = map[string][]byte{}
 	var size int64
 	for _, file := range files {
+		if !utf8.ValidString(file) { // GitHub would store it under another name
+			return nil, nil, fmt.Errorf("the file name %q is not UTF-8", file)
+		}
 		info, err := root.Stat(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			deleted = append(deleted, file)

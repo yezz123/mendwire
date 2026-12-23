@@ -320,6 +320,9 @@ func TestTheSizeOfFilesCountsBeforeTheirText(t *testing.T) {
 	if err != nil || len(contents) != 1 || string(contents["small"]) != "text" || !slices.Equal(deleted, []string{"gone"}) {
 		t.Errorf("contents = %q, deleted = %q, %v", contents, deleted, err)
 	}
+	if _, _, err := readFiles(dir, []string{"caf\xe9.txt"}); err == nil || !strings.Contains(err.Error(), "is not UTF-8") {
+		t.Errorf("a name in another encoding: %v", err)
+	}
 	if _, _, err := readFiles(dir, []string{"small", "huge"}); err == nil || err.Error() != "the change is larger than 32 MB" {
 		t.Errorf("reading files that are too large together: %v", err)
 	}
