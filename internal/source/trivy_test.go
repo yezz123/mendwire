@@ -109,8 +109,9 @@ func TestNearestFix(t *testing.T) {
 		{model.KindPackage, "", "1.0", ""},
 		{model.KindPackage, " , 2.0", "1.0", "2.0"},
 		{model.KindPackage, "v0.23.0", "0.17.0", "0.23.0"},
-		// Trivy says these are affected; a fix it names is never dropped.
 		{model.KindOS, "2.36.1-8+deb12u1", "2.36.1-8", "2.36.1-8+deb12u1"},
+		{model.KindOS, "2.36-9+deb12u10, 2.36-9+deb12u4", "2.36-9+deb12u3", "2.36-9+deb12u4"},
+		// Trivy says these are affected; a fix it names is never dropped.
 		{model.KindPackage, "1.0.1, 0.9", "1.0.1", "1.0.1"},
 	}
 	for _, tt := range tests {

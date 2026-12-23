@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 // Range is a span of affected versions. An empty bound is open.
@@ -118,10 +120,10 @@ func Patched(value string, fixes []string) bool {
 // NearestFix returns the smallest candidate newer than the version, which is on
 // the same release line when that line has a fix. It returns "" when none is
 // newer.
-func NearestFix(value string, candidates []string) string {
-	nearest := ""
+func NearestFix(kind model.Kind, value string, candidates []string) string {
+	compare, nearest := Order(kind), ""
 	for _, candidate := range candidates {
-		if candidate != "" && Compare(candidate, value) > 0 && (nearest == "" || Compare(candidate, nearest) < 0) {
+		if candidate != "" && compare(candidate, value) > 0 && (nearest == "" || compare(candidate, nearest) < 0) {
 			nearest = candidate
 		}
 	}

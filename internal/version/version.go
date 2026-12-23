@@ -3,8 +3,9 @@
 //
 // Ecosystems disagree about version syntax, so this is a tolerant comparison
 // that covers semantic versions, Python versions and the forms runtimes use
-// (8.4.0RC1, 10.6p2, 1.1.1w). OSV.dev does the exact per-ecosystem matching on
-// its side; this package handles the sources that only publish ranges.
+// (8.4.0RC1, 10.6p2, 1.1.1w). The packages of Linux distributions have an order
+// of their own. OSV.dev does the exact per-ecosystem matching on its side; this
+// package handles the sources that only publish ranges.
 package version
 
 import (

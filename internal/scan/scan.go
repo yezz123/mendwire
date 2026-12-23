@@ -237,7 +237,8 @@ func openNotices(notices []model.Notice, matches []source.Match) []model.Notice 
 func RequiredVersion(findings []model.Finding) string {
 	required := ""
 	for _, finding := range findings {
-		if finding.FixedVersion != "" && (required == "" || version.Compare(finding.FixedVersion, required) > 0) {
+		compare := version.Order(finding.Component.Kind)
+		if finding.FixedVersion != "" && (required == "" || compare(finding.FixedVersion, required) > 0) {
 			required = finding.FixedVersion
 		}
 	}

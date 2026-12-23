@@ -176,6 +176,7 @@ func combine(matches []source.Match) model.Finding {
 		return strings.Compare(a.Advisory.ID, b.Advisory.ID)
 	})
 	finding := model.Finding{Component: matches[0].Component, Advisory: matches[0].Advisory}
+	compare := version.Order(finding.Component.Kind)
 	merged := &finding.Advisory
 	merged.Sources = nil
 	var ids []string
@@ -193,7 +194,7 @@ func combine(matches []source.Match) model.Finding {
 		if merged.Published.IsZero() || !advisory.Published.IsZero() && advisory.Published.Before(merged.Published) {
 			merged.Published = advisory.Published
 		}
-		if version.Compare(match.Fixed, finding.FixedVersion) > 0 || finding.FixedVersion == "" {
+		if finding.FixedVersion == "" || compare(match.Fixed, finding.FixedVersion) > 0 {
 			finding.FixedVersion = match.Fixed
 		}
 	}

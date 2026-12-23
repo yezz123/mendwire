@@ -168,6 +168,22 @@ func TestReportsNeverJoinThroughBulletins(t *testing.T) {
 	}
 }
 
+func TestFixesOfLinuxPackagesAreCompared(t *testing.T) {
+	t.Parallel()
+	library := model.Component{Kind: model.KindOS, Ecosystem: "Debian:12", Name: "glibc", Version: "2.36-9+deb12u3"}
+	findings := Merge([]source.Match{
+		match(library, "CVE-1", model.SeverityLow, "2.36-9+deb12u4"),
+		match(library, "CVE-1", model.SeverityLow, "2.36-9+deb12u10"),
+		match(library, "CVE-2", model.SeverityHigh, "2.36-9+deb12u7"),
+	}, nil)
+	if len(findings) != 2 || findings[1].FixedVersion != "2.36-9+deb12u10" {
+		t.Fatalf("the fix must satisfy every source: %+v", findings)
+	}
+	if got := RequiredVersion(findings); got != "2.36-9+deb12u10" {
+		t.Errorf("RequiredVersion = %s", got)
+	}
+}
+
 func TestScanIsIncompleteWhenASourceFails(t *testing.T) {
 	t.Parallel()
 	broken := &fakeSource{name: "broken", err: errors.New("no route")}

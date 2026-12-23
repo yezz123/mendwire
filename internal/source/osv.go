@@ -135,7 +135,7 @@ func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, e
 			if !read || record.Withdrawn != nil {
 				continue
 			}
-			fixed := record.fix(queries[position])
+			fixed := record.fix(using[position][0]) // the others have the same name and version
 			for _, advisory := range record.advisories() {
 				for _, component := range using[position] {
 					result.Matches = append(result.Matches, Match{Component: component, Advisory: advisory, Fixed: fixed})
@@ -345,24 +345,25 @@ func (r osvRecord) severity() model.Severity {
 	return highest
 }
 
-// fix returns the version that ends the affected range the query falls in.
-func (r osvRecord) fix(query osvQuery) string {
+// fix returns the version that ends the affected range the component falls in.
+func (r osvRecord) fix(component model.Component) string {
+	target, compare := osvTarget(component), version.Order(component.Kind)
 	var fixes []string
 	for _, affected := range r.Affected {
-		if affected.Package.Ecosystem != query.Package.Ecosystem || !sameName(query.Package.Ecosystem, affected.Package.Name, query.Package.Name) {
+		if affected.Package.Ecosystem != target.Ecosystem || !sameName(target.Ecosystem, affected.Package.Name, target.Name) {
 			continue
 		}
 		for _, span := range affected.Ranges {
 			if span.Type == "GIT" {
 				continue
 			}
-			introduced := ""
+			started := false
 			for _, event := range span.Events {
 				switch {
 				case event.Introduced != "":
-					introduced = event.Introduced
+					started = event.Introduced == "0" || compare(component.Version, event.Introduced) >= 0
 				case event.Fixed != "":
-					if (version.Range{Introduced: introduced, Fixed: event.Fixed}).Contains(query.Version) {
+					if started && compare(component.Version, event.Fixed) < 0 {
 						return event.Fixed
 					}
 					fixes = append(fixes, event.Fixed)
@@ -370,7 +371,7 @@ func (r osvRecord) fix(query osvQuery) string {
 			}
 		}
 	}
-	return version.NearestFix(query.Version, fixes)
+	return version.NearestFix(component.Kind, component.Version, fixes)
 }
 
 func sameName(ecosystem, a, b string) bool {

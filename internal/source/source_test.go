@@ -287,6 +287,28 @@ func TestOSVFollowsPagesAndRatesAdvisories(t *testing.T) {
 	}
 }
 
+// Distributions put a security update behind the "+", or behind a letter.
+func TestOSVNamesTheFixOfLinuxPackages(t *testing.T) {
+	t.Parallel()
+	url := serve(t, map[string]string{
+		"/v1/querybatch": `{"results":[{"vulns":[{"id":"DEBIAN-CVE-1"}]},{"vulns":[{"id":"ALPINE-CVE-2"}]}]}`,
+		"/v1/vulns/DEBIAN-CVE-1": `{"id":"DEBIAN-CVE-1","affected":[{"package":{"ecosystem":"Debian:12","name":"glibc"},
+			"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.36-9+deb12u4"}]}]}]}`,
+		"/v1/vulns/ALPINE-CVE-2": `{"id":"ALPINE-CVE-2","affected":[{"package":{"ecosystem":"Alpine:v3.16","name":"openssl"},
+			"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"1.1.1-r0"},{"fixed":"1.1.1p-r0"}]}]}]}`,
+	})
+	result, err := NewOSV(httpx.New("test"), url).Find(t.Context(), []model.Component{
+		{Kind: model.KindOS, Ecosystem: "Debian:12", Name: "glibc", Version: "2.36-9+deb12u3"},
+		{Kind: model.KindOS, Ecosystem: "Alpine:v3.16", Name: "openssl", Version: "1.1.1o-r0"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, describe(result.Matches), []string{
+		"glibc@2.36-9+deb12u3 DEBIAN-CVE-1 unknown 2.36-9+deb12u4", "openssl@1.1.1o-r0 ALPINE-CVE-2 unknown 1.1.1p-r0",
+	})
+}
+
 func TestOSVKeepsWhatItCouldRead(t *testing.T) {
 	t.Parallel()
 	url := serve(t, map[string]string{
