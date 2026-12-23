@@ -19,27 +19,7 @@ func Markdown(w io.Writer, report Report) error {
 	for _, line := range footnotes(report) {
 		fmt.Fprintf(&out, "%s\n", line)
 	}
-	grouped := rows(report.Findings)
-	if len(grouped) > 0 {
-		out.WriteString("\n| Severity | Component | Update to | Advisories | Where |\n| --- | --- | --- | --- | --- |\n")
-	}
-	for i, row := range grouped {
-		if i == maxMarkdownRows {
-			fmt.Fprintf(&out, "\n%d more components are left out here.\n", len(grouped)-i)
-			break
-		}
-		target := "no fix yet"
-		if fix := scan.RequiredVersion(row.findings); fix != "" {
-			target = Code(fix)
-		}
-		where := Escape(Shorten(strings.Join(row.places, ", "), 120))
-		if row.development {
-			where += " (development only)"
-		}
-		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n",
-			row.severity(), Code(row.component.String()), target,
-			advisoryLinks(row.findings, 5), where)
-	}
+	writeRows(&out, rows(report.Findings))
 	writeList(&out, "Urgent according to Zero Wire", urgent(report.Findings), func(finding model.Finding) string {
 		return fmt.Sprintf("%s: %s", Link(finding.Advisory.ID, finding.Advisory.Briefing), Escape(finding.Advisory.Summary))
 	})
@@ -55,6 +35,29 @@ func Markdown(w io.Writer, report Report) error {
 	writeList(&out, "Not added", report.Gaps, Escape)
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// writeRows writes a table with a row for each component.
+func writeRows(out *strings.Builder, components []*row) {
+	if len(components) == 0 {
+		return
+	}
+	out.WriteString("\n| Severity | Component | Update to | Advisories | Where |\n| --- | --- | --- | --- | --- |\n")
+	for _, row := range components[:min(len(components), maxMarkdownRows)] {
+		target := "no fix yet"
+		if fix := scan.RequiredVersion(row.findings); fix != "" {
+			target = Code(fix)
+		}
+		where := Escape(Shorten(strings.Join(row.places, ", "), 120))
+		if row.development {
+			where += " (development only)"
+		}
+		fmt.Fprintf(out, "| %s | %s | %s | %s | %s |\n",
+			row.severity(), Code(row.component.String()), target, advisoryLinks(row.findings, 5), where)
+	}
+	if more := len(components) - maxMarkdownRows; more > 0 {
+		fmt.Fprintf(out, "\n%d more components are left out here.\n", more)
+	}
 }
 
 // writeList writes a section with a line for each item, or nothing without

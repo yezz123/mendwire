@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 const maxSummary = 90
@@ -18,24 +20,7 @@ func Table(w io.Writer, report Report) error {
 			where += "  (development only)"
 		}
 		fmt.Fprintf(&out, "%s  %s\n", Plain(row.component.String()), where)
-		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
-		for _, finding := range row.findings {
-			fixed := "no fix yet"
-			if finding.FixedVersion != "" {
-				fixed = "fixed in " + finding.FixedVersion
-			}
-			mark := " "
-			if finding.Advisory.Briefing != "" {
-				mark = "!"
-			}
-			text := Plain(finding.Advisory.Summary)
-			if known := threat(finding.Advisory); known != "" {
-				text = "(" + known + ") " + text
-			}
-			fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\n", mark, finding.Advisory.Severity,
-				Plain(finding.Advisory.ID), Plain(fixed), Shorten(text, maxSummary))
-		}
-		_ = table.Flush() // writes to memory
+		writeAdvisories(&out, row.findings)
 		out.WriteString("\n")
 	}
 	if listed := urgent(report.Findings); len(listed) > 0 {
@@ -70,6 +55,28 @@ func Table(w io.Writer, report Report) error {
 	}
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// writeAdvisories writes the advisories of one component in columns.
+func writeAdvisories(out *strings.Builder, findings []model.Finding) {
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	for _, finding := range findings {
+		advisory := finding.Advisory
+		mark := " "
+		if advisory.Briefing != "" {
+			mark = "!"
+		}
+		fixed := "no fix yet"
+		if finding.FixedVersion != "" {
+			fixed = "fixed in " + finding.FixedVersion
+		}
+		text := Plain(advisory.Summary)
+		if known := threat(advisory); known != "" {
+			text = "(" + known + ") " + text
+		}
+		fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\n", mark, advisory.Severity, Plain(advisory.ID), Plain(fixed), Shorten(text, maxSummary))
+	}
+	_ = table.Flush() // writes to memory
 }
 
 func counting(report Report) string {
