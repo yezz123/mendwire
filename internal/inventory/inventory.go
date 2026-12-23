@@ -74,8 +74,10 @@ var (
 	// requirementsPath matches a whole path, because a file in a folder named
 	// requirements can have any name.
 	requirementsPath = regexp.MustCompile(`(?i)(^|/)(([^/]+[-_.])?(requirements|constraints)[^/]*|requirements/.+)\.txt$`)
-	dockerfileName   = regexp.MustCompile(`(?i)^((docker|container)file([-_.].+)?|.+[-_.](docker|container)file)$`)
-	composeName      = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
+	// dockerfileName knows Dockerfile-php8.3, but not dockerfile_test.go, which has
+	// an ending of its own.
+	dockerfileName = regexp.MustCompile(`(?i)^((docker|container)file(\..+|[-_]([^.]|\.\d)+)?|.+[-_.](docker|container)file)$`)
+	composeName    = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
 )
 
 // RequirementsFile reports whether a path names a list of requirements for pip.

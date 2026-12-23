@@ -509,9 +509,9 @@ func TestProjectFindsFilesByTheirPath(t *testing.T) {
 	dir := t.TempDir()
 	var want []string
 	for name, known := range map[string]bool{
-		"Dockerfile": true, "Dockerfile.dev": true, "Dockerfile-dev": true, "Dockerfile_dev": true, "api.Dockerfile": true,
+		"Dockerfile": true, "Dockerfile.dev": true, "Dockerfile-dev": true, "Dockerfile_dev": true, "Dockerfile-php8.3": true, "api.Dockerfile": true,
 		"api-dockerfile": true, "Containerfile": true, "dockerfile.go": true,
-		"docker.go": false, "Dockerfiles": false, "Dockerfile.dockerignore": false,
+		"docker.go": false, "Dockerfiles": false, "Dockerfile.dockerignore": false, "dockerfile_test.go": false, "dockerfile-lint.yml": false,
 		"requirements.txt": true, "Requirements-dev.txt": true, "dev-requirements.txt": true, "test_requirements.txt": true,
 		"requirements3.txt": true, "dev-requirements-linux.txt": true, "api/constraints.txt": true, "requirements/base.txt": true, "api/requirements/ci/lint.txt": true,
 		"notes.txt": false, "myrequirements.txt": false, "requirements/README.md": false,
