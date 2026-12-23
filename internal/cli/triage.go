@@ -92,6 +92,9 @@ func (a *App) triageCommand() *cobra.Command {
 	for _, name := range []string{"repository", "expect", "package", "id", "format"} {
 		command.MarkFlagsMutuallyExclusive("issue", name)
 	}
+	for _, name := range []string{"package", "id"} { // the file with the answers says what to ask
+		command.MarkFlagsMutuallyExclusive("expect", name)
+	}
 	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
 	return command
 }
