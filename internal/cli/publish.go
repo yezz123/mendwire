@@ -64,6 +64,9 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 	if err != nil {
 		return err
 	}
+	if results.Issue != 0 {
+		return fmt.Errorf("the results in %s are only about issue %d: add --issue %d", input, results.Issue, results.Issue)
+	}
 	if cfg.Mode == config.ModeReport && cfg.Tracker.Repository == "" {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to publish: report mode is on and no tracker is configured.")
 		return err

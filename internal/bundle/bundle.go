@@ -33,9 +33,12 @@ const (
 
 // Bundle is the outcome of one run.
 type Bundle struct {
-	Version      int          `json:"version"`
-	StartedAt    time.Time    `json:"started_at"`
-	FinishedAt   time.Time    `json:"finished_at"`
+	Version    int       `json:"version"`
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at"`
+	// Issue is the number of the issue that asked for these results. It is 0 for
+	// those of a whole run.
+	Issue        int          `json:"issue,omitempty"`
 	Repositories []Repository `json:"repositories"`
 }
 
