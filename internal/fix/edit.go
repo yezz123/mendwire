@@ -2,7 +2,6 @@ package fix
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,19 +23,9 @@ type Images interface {
 // instructions that continue over several lines.
 const maxContinuation = 20
 
-// maxExpansion is how much text the variables of a file may add up to. A few
-// lines can ask for more than fits into memory, when each repeats the last one.
-const maxExpansion = 1 << 20
-
 var (
 	// imageReference matches name:tag with an optional digest.
 	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
-	// namedImage matches where the name of an image can have variables: FROM in
-	// a Dockerfile, and image in a Compose file.
-	namedImage = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
-	// variable matches $NAME, ${NAME} and ${NAME:-default}.
-	variable     = regexp.MustCompile(`\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))`)
-	continuation = regexp.MustCompile(`\\\r?\n`)
 	// buildNumber matches a tag such as 21.0.5_11-jre.
 	buildNumber = regexp.MustCompile(`^[\d.]+_\d`)
 )
@@ -76,11 +65,17 @@ func (f *Fixer) edit(ctx context.Context, wanted request) error {
 			return fmt.Errorf("%s:%d: %w", wanted.file, place.Line, err)
 		}
 	}
+	edited := []byte(strings.Join(lines, ""))
+	if isContainerFile(path.Base(wanted.file)) {
+		if err := f.checkImages(ctx, wanted, inventory.ImagesIn(wanted.file, data), inventory.ImagesIn(wanted.file, edited)); err != nil {
+			return fmt.Errorf("%s: %w", wanted.file, err)
+		}
+	}
 	info, err := root.Stat(wanted.file)
 	if err != nil {
 		return err
 	}
-	return root.WriteFile(wanted.file, []byte(strings.Join(lines, "")), info.Mode().Perm())
+	return root.WriteFile(wanted.file, edited, info.Mode().Perm())
 }
 
 func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) error {
@@ -101,93 +96,30 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 			return errors.New("the requirement is pinned by hash, so the file must be generated again")
 		}
 	case isContainerFile(path.Base(place.Path)):
-		return f.editImage(ctx, lines, index, place)
+		if done, err := f.editReference(ctx, lines, index, place); done || err != nil {
+			return err
+		}
 	}
 	lines[index], _ = replaceVersion(line, place.Version, place.to)
 	return nil
 }
 
-// editImage updates an image tag, or the variable a tag is built from, after
-// checking that the new images exist.
-func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place change) error {
-	before := references(lines)
-	checked, err := f.editReference(ctx, lines, index, place)
-	if err != nil {
-		return err
-	}
-	if !checked {
-		lines[index], _ = replaceVersion(lines[index], place.Version, place.to)
-	}
-	for _, reference := range references(lines) {
-		repository, tag, digest := inventory.SplitImage(reference)
-		switch {
-		case slices.Contains(before, reference), strings.Contains(lines[index], strings.TrimPrefix(reference, repository)):
-			// It did not change, or editReference checked it.
-		case digest != "":
-			return errors.New("an image tag built from a variable is pinned by digest, so changing the variable has no effect")
-		case inventory.Runtime(repository) == place.Name: // nobody else should learn the names of private images
-			if _, err := f.requireImage(ctx, inventory.ImageName(repository), tag); err != nil {
-				return err
-			}
-			checked = true
-		}
-	}
-	image := inventory.OfficialImage(place.Name)
-	if checked || image == "" {
-		return nil
-	}
-	_, err = f.requireImage(ctx, image, place.to)
-	return err
-}
-
-// references lists the images that a file names, with the values of variables.
-func references(lines []string) []string {
-	var images []string
-	values, left := map[string]string{}, maxExpansion
-	expand := func(text string) string {
-		return variable.ReplaceAllStringFunc(text, func(use string) string {
-			parts := variable.FindStringSubmatch(use)
-			value := cmp.Or(values[parts[1]+parts[3]], parts[2])
-			if left -= len(value); left < 0 {
-				return ""
-			}
-			return value
-		})
-	}
-	for line := range strings.Lines(continuation.ReplaceAllString(strings.Join(lines, ""), " ")) {
-		fields := strings.Fields(line)
-		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
-			continue
-		}
-		if strings.EqualFold(fields[0], "ARG") && len(images) == 0 { // later ones are for one stage only
-			for _, field := range fields[1:] {
-				name, value, _ := strings.Cut(field, "=")
-				values[name] = expand(strings.Trim(value, `"'`))
-			}
-		}
-		for _, match := range namedImage.FindAllStringSubmatch(line, -1) {
-			images = append(images, expand(match[1]))
-		}
-	}
-	return images
-}
-
-// editReference updates a tag that stands in a line together with its image. It
-// reports false when there is none.
+// editReference updates a tag that stands in a line together with its image, and
+// the digest behind it. It reports false when there is none.
 func (f *Fixer) editReference(ctx context.Context, lines []string, index int, place change) (bool, error) {
 	line := lines[index]
 	for _, match := range imageReference.FindAllStringSubmatchIndex(line, -1) {
 		repository, tag := line[match[2]:match[3]], line[match[4]:match[5]]
 		newTag, ok := replaceVersion(tag, place.Version, place.to)
-		if !ok {
+		if !ok || inventory.Runtime(repository) != place.Name {
 			continue
-		}
-		digest, err := f.requireImage(ctx, inventory.ImageName(repository), newTag)
-		if err != nil {
-			return false, err
 		}
 		reference := repository + ":" + newTag
 		if match[6] >= 0 {
+			digest, err := f.requireImage(ctx, inventory.ImageName(repository), newTag)
+			if err != nil {
+				return false, err
+			}
 			if digest == "" {
 				return false, fmt.Errorf("the registry gave no digest for %s", reference)
 			}
@@ -197,6 +129,48 @@ func (f *Fixer) editReference(ctx context.Context, lines []string, index int, pl
 		return true, nil
 	}
 	return false, nil
+}
+
+// checkImages looks up the images that a file only names since its edit, because
+// a version can be out before its image is.
+func (f *Fixer) checkImages(ctx context.Context, wanted request, before, after []string) error {
+	known := map[string]bool{}
+	for _, reference := range before {
+		known[reference] = true
+	}
+	var tags []string
+	for _, reference := range after {
+		repository, tag, digest := inventory.SplitImage(reference)
+		if known[reference] || inventory.Runtime(repository) != wanted.name { // nobody else should learn the names of private images
+			continue
+		}
+		known[reference] = true
+		found, err := f.requireImage(ctx, inventory.ImageName(repository), tag)
+		if err != nil {
+			return err
+		}
+		if digest != "" && digest != found {
+			return errors.New("an image tag built from a variable is pinned by digest, so changing only the tag has no effect")
+		}
+		tags = append(tags, tag)
+	}
+
+	// A version can also stand where no image shows it, as in ENV NODE_VERSION.
+	image := inventory.OfficialImage(wanted.name)
+	for _, place := range wanted.changes {
+		isChecked := func(tag string) bool {
+			_, ok := replaceVersion(tag, place.to, "")
+			return ok
+		}
+		if slices.ContainsFunc(tags, isChecked) {
+			continue
+		}
+		if _, err := f.requireImage(ctx, image, place.to); err != nil {
+			return err
+		}
+		tags = append(tags, place.to)
+	}
+	return nil
 }
 
 func (f *Fixer) requireImage(ctx context.Context, image, tag string) (string, error) {

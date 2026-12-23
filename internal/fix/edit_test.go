@@ -1,6 +1,8 @@
 package fix
 
 import (
+	"context"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -23,14 +25,24 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"argument that a stage sets again", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nARG NODE=1\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-bookworm\nFROM node:${NODE} AS build\nFROM node:${TAG}\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument only in another argument", "Dockerfile", "ARG NODE=26.14.0\nARG TAG=${NODE}-alpine\nFROM node:${TAG}\n", "ARG NODE=26.15.1\nARG TAG=${NODE}-alpine\nFROM node:${TAG}\n", ""},
+		{"argument without a value", "Dockerfile", "ARG NODE=26.14.0\nARG VARIANT\nFROM node:${NODE}-$VARIANT\n", "ARG NODE=26.15.1\nARG VARIANT\nFROM node:${NODE}-$VARIANT\n", ""},
+		{"argument that is named again", "Dockerfile", "ARG NODE=26.14.0\nARG NODE\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument after the version", "Dockerfile", "ARG VARIANT=alpine\nFROM node:26.14.0-${VARIANT}\n", "ARG VARIANT=alpine\nFROM node:26.15.1-${VARIANT}\n", ""},
+		{"argument after the version, and no such image", "Dockerfile", "ARG VARIANT=bookworm\nFROM node:26.14.0-${VARIANT}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument after the version, and a digest", "Dockerfile", "ARG VARIANT=alpine\nFROM node:26.14.0-${VARIANT}@" + old + "\n", "", "pinned by digest"},
+		{"argument after a byte order mark", "Dockerfile", "\ufeffARG NODE=26.14.0\nFROM node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
+		{"argument on a line with a space at its end", "Dockerfile", "ARG NODE=26.14.0\nFROM \\ \n  node:${NODE}-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument on a continued line", "Dockerfile", "arg NODE=26.14.0\r\nfrom \\\r\n  node:${NODE}-bookworm\r\n", "", "node:26.15.1-bookworm does not exist"},
 		{"argument in a comment", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", "ARG NODE=26.15.1\nFROM node:${NODE}\n# The old image: node:${NODE}-bookworm\n", ""},
 		{"argument in a text", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", "ARG NODE=26.15.1\nFROM node:${NODE}\nLABEL was=\"built from node:${NODE}-bookworm\"\n", ""},
 		{"argument of a private image too", "Dockerfile", "ARG VERSION=26.14.0\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", "ARG VERSION=26.15.1\nFROM registry.example.com/app:${VERSION}-bookworm\nFROM node:${VERSION}\n", ""},
 		{"argument of another image with the same program", "Dockerfile", "ARG NGINX=1.29.0\nFROM nginxinc/nginx-unprivileged:${NGINX}-alpine\n", "", "nginxinc/nginx-unprivileged:1.29.3-alpine does not exist"},
 		{"argument with a variant that a stage takes over", "Dockerfile", "ARG NODE_VERSION=26.14.0-alpine\nFROM node:${NODE_VERSION}\nARG NODE_VERSION\n", "ARG NODE_VERSION=26.15.1-alpine\nFROM node:${NODE_VERSION}\nARG NODE_VERSION\n", ""},
+		{"private image on the same line", "Dockerfile", "FROM alpine:3.22\nRUN --mount=from=registry.example.com/app:26.14.0,target=/a --mount=from=node:26.14.0-slim,target=/b true\n", "FROM alpine:3.22\nRUN --mount=from=registry.example.com/app:26.14.0,target=/a --mount=from=node:26.15.1-slim,target=/b true\n", ""},
+		{"version in front of the image", "compose.yml", "services:\n  web: {container_name: web-26.14.0, image: node:26.14.0-alpine}\n", "services:\n  web: {container_name: web-26.14.0, image: node:26.15.1-alpine}\n", ""},
 		{"environment variable", "Dockerfile", "FROM alpine:3.22\nENV NODE_VERSION 26.14.0\n", "FROM alpine:3.22\nENV NODE_VERSION 26.15.1\n", ""},
 		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
+		{"digest that is newer than its tag", "Dockerfile", "FROM node:26.14.0@" + fresh + "\n", "FROM node:26.15.1@" + fresh + "\n", ""},
 		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
 		{"registry in an argument, tag and digest", "Dockerfile", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.14.0-slim@" + old + "\n", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.15.1-slim@" + fresh + "\n", ""},
 		{"image in an argument next to a digest", "Dockerfile", "ARG BASE=node:26.14.0-alpine\nFROM ${BASE}@" + old + "\n", "", "pinned by digest"},
@@ -47,6 +59,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"windows line endings", ".tool-versions", "nodejs 26.14.0\r\nterraform 1.0\r\n", "nodejs 26.15.1\r\nterraform 1.0\r\n", ""},
 		{"two stages", "Dockerfile", "FROM node:26.14.0 AS build\nRUN make\nFROM node:26.14.0-slim\n", "FROM node:26.15.1 AS build\nRUN make\nFROM node:26.15.1-slim\n", ""},
 		{"two stages with one argument", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", "ARG NODE=26.15.1\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", ""},
+		{"another image that stays", "Dockerfile", "FROM node:26.14.0\nFROM node:26.20.0-gone\n", "FROM node:26.15.1\nFROM node:26.20.0-gone\n", ""},
 		{"two services", "compose.yml", "services:\n  a:\n    image: node:26.14.0\n  b:\n    image: node:26.14.0\n", "services:\n  a:\n    image: node:26.15.1\n  b:\n    image: node:26.15.1\n", ""},
 		{"two release lines", "compose.yml", "services:\n  old:\n    image: postgres:13.10\n  new:\n    image: postgres:15.3-alpine\n", "services:\n  old:\n    image: postgres:13.21\n  new:\n    image: postgres:15.13-alpine\n", ""},
 		{"two release lines in stages", "Dockerfile", "FROM node:26.14.0 AS build\nFROM node:24.1.0\n", "FROM node:26.15.1 AS build\nFROM node:24.5.1\n", ""},
@@ -78,27 +91,33 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 	}
 }
 
-func TestArgumentsDoNotGrowWithoutEnd(t *testing.T) {
-	t.Parallel()
-	lines := []string{"ARG A=" + strings.Repeat("a", 64) + "\n"}
-	for range 16 {
-		lines = append(lines, "ARG A=$A$A\n")
-	}
-	if got := references(append(lines, "FROM $A\n")); len(got) != 1 || len(got[0]) > maxExpansion {
-		t.Errorf("%d references, the first has %d characters", len(got), len(got[0]))
-	}
+// lookups counts how often somebody asks for each image.
+type lookups map[string]int
+
+func (l lookups) Digest(_ context.Context, image, tag string) (string, bool, error) {
+	l[image+":"+tag]++
+	return "", true, nil
 }
 
-func FuzzReferences(f *testing.F) {
-	f.Add("ARG NODE=26.14.0 A='x'\nFROM --platform=$A node:${NODE}-alpine AS a\nFROM \\\n \"node:${X:-1}\"\n")
-	f.Add("services:\n  web: {image: \"${A:-${B:-1}}\"}\n  api:\n    image: node:$\n")
-	f.Fuzz(func(t *testing.T, text string) {
-		for _, reference := range references(strings.SplitAfter(text, "\n")) {
-			if !strings.Contains(text, "$") && !strings.Contains(text, reference) {
-				t.Errorf("reference = %q", reference)
+func TestEachImageIsLookedUpOnce(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		text string
+		want lookups
+	}{
+		"images":    {"FROM node:26.14.0 AS a\nFROM node:26.14.0\nENV NODE_VERSION 26.14.0\nFROM node:26.14.0-slim\n", lookups{"node:26.15.1": 1, "node:26.15.1-slim": 1}},
+		"variables": {"FROM alpine:3\nENV NODE_VERSION 26.14.0\nFROM alpine:3\nENV NODE_VERSION=26.14.0\n", lookups{"node:26.15.1": 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, asked := t.TempDir(), lookups{}
+			write(t, dir, "Dockerfile", tt.text)
+			outcome := apply(t, &Fixer{Runner: &fakeTools{}, Images: asked, Scan: vulnerable(map[string]string{"node": "26.15.1"})}, dir)
+			if outcome.Status != StatusFixed || !maps.Equal(asked, tt.want) {
+				t.Errorf("status %s %s, lookups %v, want %v", outcome.Status, outcome.Detail, asked, tt.want)
 			}
-		}
-	})
+		})
+	}
 }
 
 func TestReplaceVersion(t *testing.T) {
