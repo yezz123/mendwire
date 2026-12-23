@@ -128,4 +128,6 @@ jobs:
       - name: Post the weekly summary
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
         run: mendwire digest --post

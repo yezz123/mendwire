@@ -33,7 +33,7 @@ Or save the token that the `gh` command already has. This is quicker, but that t
 gh auth token | gh secret set MENDWIRE_WRITE_TOKEN --repo acme/security
 ```
 
-Only the `publish` job gets this token, and that job never runs code from your projects.
+Only the jobs `publish` and `digest` get this token, and they never run code from your projects.
 
 Then turn pull requests on, and say how to test each project:
 
