@@ -47,6 +47,9 @@ type Result struct {
 	Status     Status `json:"status"`
 	URL        string `json:"url,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// Closed says that nobody has to review the last pull request any more: a
+	// person closed it, or it is merged and there is a newer fix.
+	Closed bool `json:"closed,omitempty"`
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
 	Workaround string `json:"workaround,omitempty"`
@@ -54,6 +57,16 @@ type Result struct {
 	Change string `json:"change,omitempty"`
 	// ChecksFail says that the project's own CI fails on the pull request.
 	ChecksFail bool `json:"checks_fail,omitempty"`
+}
+
+// show takes over the last pull request, whose link only helps when it is about
+// the same version.
+func (r *Result) show(last proposal.Proposal) {
+	if last.Status != proposal.None {
+		r.URL = last.PullRequest.URL
+	}
+	inUse := r.Workaround != "" && last.PullRequest.MergedAt != nil
+	r.Closed = last.PullRequest.State == "closed" && !inUse
 }
 
 // Status is the result of publishing one update.
@@ -167,7 +180,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	if err != nil {
 		return err
 	}
-	result.URL = existing.PullRequest.URL
+	result.show(existing)
 	if reason := leaveAlone(item, existing.Status); reason != "" {
 		result.Status, result.Reason = StatusSkipped, reason
 		return nil
@@ -212,7 +225,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	if err != nil {
 		return err
 	}
-	result.Status, result.URL = StatusCreated, created.URL
+	result.Status, result.URL, result.Closed = StatusCreated, created.URL, false
 	return nil
 }
 

@@ -181,18 +181,39 @@ func (t *Tracker) findings(records map[string]*record, repository bundle.Reposit
 // link takes over what this run has published. An update is for a package, and
 // a workaround is for one vulnerability in it.
 func (p *place) link(published []publish.Result, finding model.Finding) {
+	if finding.FixedVersion == "" {
+		// Its link is the update for another vulnerability, which can be merged.
+		p.PullRequest, p.ChecksFail = "", false
+	}
 	for _, made := range published {
-		if made.Repository != p.Repository || made.Ecosystem != finding.Component.Ecosystem || made.Package != finding.Component.Name {
-			continue
-		}
+		about := made.Repository == p.Repository && made.Ecosystem == finding.Component.Ecosystem && made.Package == finding.Component.Name
 		switch {
-		case made.Workaround == "" && made.URL != "":
-			p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail
-		case made.Workaround == finding.Advisory.ID && made.URL != "":
-			p.Workaround, p.Change = made.URL, ""
-		case made.Workaround == finding.Advisory.ID && made.Change != "":
-			p.Workaround, p.Change = "", made.Change
+		case about && made.Workaround == "":
+			p.linkUpdate(made)
+		case about && made.Workaround == finding.Advisory.ID:
+			p.linkWorkaround(made)
 		}
+	}
+}
+
+// linkUpdate keeps the link when the run has no news.
+func (p *place) linkUpdate(made publish.Result) {
+	switch {
+	case made.Closed:
+		p.PullRequest, p.ChecksFail = "", false
+	case made.URL != "":
+		p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail
+	}
+}
+
+func (p *place) linkWorkaround(made publish.Result) {
+	switch {
+	case made.Closed:
+		p.Workaround = ""
+	case made.URL != "":
+		p.Workaround, p.Change = made.URL, ""
+	case made.Change != "":
+		p.Workaround, p.Change = "", made.Change
 	}
 }
 

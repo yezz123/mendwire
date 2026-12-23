@@ -30,15 +30,17 @@ func TestWorkaroundPullRequest(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
 	s.publisher.Config.Triage.Mode = config.TriageLead
-	publish := func() Result {
+	publish := func(patch string) Result {
 		t.Helper()
-		results, err := s.publisher.Publish(context.Background(), s.dir, s.workaround())
+		run := s.workaround()
+		run.Repositories[0].Fixes[0].Patch = patch
+		results, err := s.publisher.Publish(context.Background(), s.dir, run)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return results[0]
 	}
-	result := publish()
+	result := publish(patchFile)
 	s.want(result, StatusCreated, "")
 	pull := s.server.Pulls[0]
 	if pull.Title != "[mendwire] Temporary workaround for CVE-2026-1 in @acme/next" || !pull.Draft || pull.Head.Ref != "mendwire/workaround/acme-next/cve-2026-1" || result.Workaround != "CVE-2026-1" {
@@ -52,12 +54,21 @@ func TestWorkaroundPullRequest(t *testing.T) {
 	if message := s.server.Commits[pull.Head.SHA].Message; !strings.HasPrefix(message, "Work around CVE-2026-1 in @acme/next") {
 		t.Errorf("message = %q", message)
 	}
-	s.want(publish(), StatusUnchanged, "")
+	s.want(publish(patchFile), StatusUnchanged, "")
+	pull.State = "closed" // nobody wants it
+	if got := publish(""); got.Status != StatusSkipped || got.URL != pull.URL || !got.Closed {
+		t.Errorf("a closed workaround: %+v", got)
+	}
 	// Merged workarounds do not come back, although the scan still reports the
 	// vulnerability.
 	merged := time.Now()
-	pull.State, pull.MergedAt = "closed", &merged
-	s.want(publish(), StatusSkipped, "in the project already")
+	pull.MergedAt = &merged
+	result = publish(patchFile)
+	s.want(result, StatusSkipped, "in the project already")
+	pull.Body = strings.Replace(pull.Body, `"plan":"`, `"plan":"0`, 1) // it was for fewer files, but it is still there
+	if older := publish(""); result.URL != pull.URL || result.Closed || older.Closed {
+		t.Errorf("a merged workaround: %+v, and for an older plan: %+v", result, older)
+	}
 }
 
 func TestWorkaroundsForPublicRepositoriesStayPrivate(t *testing.T) {

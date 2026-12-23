@@ -179,6 +179,59 @@ func TestIssuesLinkWhatWasPublished(t *testing.T) {
 	}
 }
 
+func TestIssuesForgetClosedPullRequests(t *testing.T) {
+	t.Parallel()
+	const (
+		since      = "open since 2026-12-01"
+		update     = "[review the pull request](https://github.test/pull/7), which fails the project's own checks"
+		workaround = ", [temporary workaround](https://github.test/pull/8)"
+	)
+	for name, tt := range map[string]struct {
+		later   func(update, workaround *publish.Result)
+		want    string
+		reviews string
+	}{
+		"both are open":        {func(_, _ *publish.Result) {}, update + workaround, "1"},
+		"a closed update":      {func(u, _ *publish.Result) { u.Closed, u.ChecksFail = true, false }, since + workaround, "0"},
+		"one for an older fix": {func(u, _ *publish.Result) { u.URL, u.Closed, u.ChecksFail = "", true, false }, since + workaround, "0"},
+		"a closed workaround":  {func(_, w *publish.Result) { w.Closed = true }, update, "1"},
+		"no news":              {func(u, w *publish.Result) { u.URL, w.URL = "", "" }, update + workaround, "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, _ := newTracker(t)
+			run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+			first := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7", ChecksFail: true}
+			second := first
+			second.URL, second.Workaround = "https://github.test/pull/8", "CVE-2026-1"
+			sync(t, tracker, run, first, second)
+			tt.later(&first, &second)
+			sync(t, tracker, run, first, second)
+			requireText(t, server.Issues[0].Body, " | "+tt.want+" |\n")
+			_, digest, err := tracker.Digest(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireText(t, digest, "| Waiting for a review | "+tt.reviews+" |\n")
+		})
+	}
+}
+
+// Such a vulnerability has no update of its own. The one that it shows is for
+// another vulnerability in the package, and no run mentions it after the merge.
+func TestWithoutAFixTheLinkDoesNotStay(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	waiting, fixable := finding("CVE-2026-1", model.SeverityCritical), finding("CVE-2026-2", model.SeverityHigh)
+	waiting.FixedVersion = ""
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	sync(t, tracker, checked([]model.Finding{waiting, fixable}), pull)
+	requireText(t, server.Issues[0].Title, "CVE-2026-1")
+	requireText(t, server.Issues[0].Body, "[review the pull request](https://github.test/pull/7)")
+	sync(t, tracker, checked([]model.Finding{waiting}))
+	requireText(t, server.Issues[0].Body, " | waiting for a fix |\n")
+}
+
 func TestTheSummaryCountsOnlyWhatWorked(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
@@ -156,6 +157,32 @@ func TestPullRequestLifecycle(t *testing.T) {
 	if len(s.server.Pulls) != 2 || s.server.Pulls[1].Head.SHA != s.server.Branches["mendwire/npm/acme-next"] {
 		t.Errorf("pull requests = %+v", s.server.Pulls)
 	}
+}
+
+func TestAClosedPullRequestWaitsForNobody(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	want := func(item bundle.Fix, url string, closed bool) {
+		t.Helper()
+		if got := s.publish(item); got.URL != url || got.Closed != closed {
+			t.Errorf("%s: %+v, want URL %q, closed %t", item.Plan.To(), got, url, closed)
+		}
+	}
+	const first, second = "https://github.test/pull/1", "https://github.test/pull/2"
+	item := s.update("2.0.0")
+	want(item, first, false)
+	want(item, first, false)
+	s.server.Pulls[0].State = "closed" // by a person, so nobody wants this version
+	want(item, first, true)
+
+	newer := s.update("2.0.1")
+	failed := newer
+	failed.Patch = ""
+	want(failed, "", true) // the old one says nothing about this version
+	want(newer, second, false)
+	s.server.Pulls[1].State, s.server.Pulls[1].MergedAt = "closed", new(time.Now())
+	failed.Plan = s.update("2.0.2").Plan
+	want(failed, "", true)
 }
 
 func TestTheSameChangeCanFixMore(t *testing.T) {
