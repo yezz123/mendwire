@@ -38,9 +38,6 @@ func New(client *httpx.Client, baseURL, token string) *Client {
 	return &Client{http: client, baseURL: strings.TrimSuffix(baseURL, "/"), token: token}
 }
 
-// HasToken reports whether requests are authenticated.
-func (c *Client) HasToken() bool { return c.token != "" }
-
 func (c *Client) header() http.Header {
 	header := http.Header{
 		"Accept":               {"application/vnd.github+json"},

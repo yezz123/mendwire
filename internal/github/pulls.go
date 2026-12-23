@@ -10,10 +10,8 @@ import (
 
 // Repository is the part of a repository's description that Mendwire needs.
 type Repository struct {
-	FullName      string `json:"full_name"`
-	DefaultBranch string `json:"default_branch"`
-	Private       bool   `json:"private"`
-	Archived      bool   `json:"archived"`
+	FullName string `json:"full_name"`
+	Private  bool   `json:"private"`
 }
 
 // Repository describes a repository.
@@ -25,15 +23,14 @@ func (c *Client) Repository(ctx context.Context, name string) (Repository, error
 
 // PullRequest is a pull request.
 type PullRequest struct {
-	Number    int        `json:"number"`
-	NodeID    string     `json:"node_id"`
-	URL       string     `json:"html_url"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	State     string     `json:"state"`
-	Draft     bool       `json:"draft"`
-	CreatedAt time.Time  `json:"created_at"`
-	MergedAt  *time.Time `json:"merged_at"`
+	Number   int        `json:"number"`
+	NodeID   string     `json:"node_id"`
+	URL      string     `json:"html_url"`
+	Title    string     `json:"title"`
+	Body     string     `json:"body"`
+	State    string     `json:"state"`
+	Draft    bool       `json:"draft"`
+	MergedAt *time.Time `json:"merged_at"`
 	// Mergeable is only set by PullRequest, and only once GitHub knows it.
 	Mergeable *bool `json:"mergeable"`
 	Head      struct {

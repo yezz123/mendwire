@@ -155,8 +155,7 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
 	if issue == nil {
 		return
 	}
-	id := issue.Number*1000 + len(issue.Comments)
-	comment := github.Comment{ID: int64(id), Body: text, URL: fmt.Sprintf("%s#comment-%d", issue.URL, id), Association: "NONE"}
+	comment := github.Comment{ID: int64(issue.Number*1000 + len(issue.Comments)), Body: text, Association: "NONE"}
 	comment.User.Type = "Bot" // the token belongs to an app
 	issue.Comments = append(issue.Comments, comment)
 	reply(w, http.StatusCreated, comment)

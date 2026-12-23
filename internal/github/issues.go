@@ -17,13 +17,12 @@ func itoa(number int) string { return strconv.Itoa(number) }
 
 // Issue is an issue.
 type Issue struct {
-	Number    int        `json:"number"`
-	URL       string     `json:"html_url"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	State     string     `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	ClosedAt  *time.Time `json:"closed_at"`
+	Number   int        `json:"number"`
+	URL      string     `json:"html_url"`
+	Title    string     `json:"title"`
+	Body     string     `json:"body"`
+	State    string     `json:"state"`
+	ClosedAt *time.Time `json:"closed_at"`
 	// PullRequest is set when the issue is really a pull request.
 	PullRequest *struct{} `json:"pull_request"`
 }
@@ -63,7 +62,6 @@ func (c *Client) Issue(ctx context.Context, repository string, number int) (Issu
 // Comment is a comment on an issue.
 type Comment struct {
 	ID   int64  `json:"id"`
-	URL  string `json:"html_url"`
 	Body string `json:"body"`
 	// Association is what the author is to the repository, such as "MEMBER".
 	Association string `json:"author_association"`

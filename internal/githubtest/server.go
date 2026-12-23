@@ -126,9 +126,7 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) repository(w http.ResponseWriter, r *http.Request) {
-	reply(w, http.StatusOK, github.Repository{
-		FullName: r.PathValue("owner") + "/" + r.PathValue("name"), DefaultBranch: "main", Private: s.Private,
-	})
+	reply(w, http.StatusOK, github.Repository{FullName: r.PathValue("owner") + "/" + r.PathValue("name"), Private: s.Private})
 }
 
 // mutation is the input of a change that GitHub only makes through GraphQL.
