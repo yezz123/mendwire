@@ -385,7 +385,13 @@ func TestVendorAdvisories(t *testing.T) {
 		{"ghsa_id":"GHSA-6","severity":"high","summary":"A release line, fixed in the installed version","vulnerabilities":[
 			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"1.x","patched_versions":"1.0.1"}]},
 		{"ghsa_id":"GHSA-7","severity":"high","summary":"A release line without a fix","vulnerabilities":[
-			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"1.x","patched_versions":""}]}]`})
+			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"1.x","patched_versions":""}]},
+		{"ghsa_id":"GHSA-8","severity":"high","summary":"A release line with an unreadable fix","vulnerabilities":[
+			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"1.x","patched_versions":"None"}]},
+		{"ghsa_id":"GHSA-9","severity":"high","summary":"No end and an unreadable fix","vulnerabilities":[
+			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":">=1.0.0","patched_versions":"None"}]},
+		{"ghsa_id":"GHSA-10","severity":"high","summary":"One of two ranges is readable","vulnerabilities":[
+			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":">= 1.0.0, < 1.0.2 || >= 0.9.0, < 0.9.0","patched_versions":"1.0.2"}]}]`})
 	watch := []config.Watch{
 		{Repository: "acme/ui", Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}},
 		{Repository: "acme/moved", Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}},
@@ -395,11 +401,13 @@ func TestVendorAdvisories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, describe(result.Matches), []string{"ui@1.0.1 GHSA-1 high 1.0.2", "ui@1.0.1 GHSA-5 high ", "ui@1.0.1 GHSA-7 high "})
+	expect(t, describe(result.Matches), []string{
+		"ui@1.0.1 GHSA-1 high 1.0.2", "ui@1.0.1 GHSA-10 high 1.0.2", "ui@1.0.1 GHSA-5 high ", "ui@1.0.1 GHSA-7 high ", "ui@1.0.1 GHSA-8 high ",
+	})
 	var titles []string
 	for _, notice := range result.Notices {
 		titles = append(titles, notice.Title)
 	}
 	slices.Sort(titles)
-	expect(t, titles, []string{"A watched repository was not found", "Unreadable"})
+	expect(t, titles, []string{"A watched repository was not found", "No end and an unreadable fix", "One of two ranges is readable", "Unreadable"})
 }

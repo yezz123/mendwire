@@ -125,7 +125,7 @@ func (v cveVersion) ranges() (affected, unclear version.Ranges) {
 	}
 	affected, err := v.parse()
 	if err != nil {
-		return nil, everything
+		unclear = everything // next to what it could read
 	}
 	if v.Status != "affected" {
 		return nil, append(unclear, affected...) // nobody checked these
@@ -163,7 +163,10 @@ func (v cveVersion) parse() (version.Ranges, error) {
 	default:
 		span.LastAffected = upper
 	}
-	return version.Ranges{span}, span.Check()
+	if err := span.Check(); err != nil {
+		return nil, err
+	}
+	return version.Ranges{span}, nil
 }
 
 // fixes returns the fixes inside the range. F5 names one for each release line

@@ -211,6 +211,12 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"6": "by hand", "7.4": "Rebuild to pick up Redis 7.4.2", "8": "safe"},
 		},
 		{
+			"one range of two is readable", "redis",
+			[]string{`{"product":"redis","versions":[{"version":">= 7.4.0, < 7.4.2 || 7.2.x and older","status":"affected"}]}`},
+			map[string]string{"7.2.7": "by hand", "7.4.1": "affected, 7.4.2", "7.4.2": "by hand"},
+			nil,
+		},
+		{
 			"a list that names safe versions too", "node",
 			[]string{`{"product":"node","versions":[
 				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"}]}`},

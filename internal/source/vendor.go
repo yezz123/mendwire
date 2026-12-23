@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -115,9 +116,11 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 			}
 			ranges, err := version.ParseRanges(vulnerability.VulnerableRange)
 			patched, readable := version.ParseList(vulnerability.PatchedVersions)
-			if err == nil && !readable && slices.ContainsFunc(ranges, version.Range.Open) {
-				err = fmt.Errorf("affected versions %q have no end, and patched versions %q are not versions",
-					vulnerability.VulnerableRange, vulnerability.PatchedVersions)
+			endless := func(span version.Range) bool { return span.Fixed == "" && span.LastAffected == "" }
+			if !readable && slices.ContainsFunc(ranges, endless) {
+				err = cmp.Or(err, fmt.Errorf("affected versions %q have no end, and patched versions %q are not versions",
+					vulnerability.VulnerableRange, vulnerability.PatchedVersions))
+				ranges = slices.DeleteFunc(ranges, endless)
 			}
 			if err != nil {
 				notices = append(notices, model.Notice{
@@ -127,7 +130,6 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 
 					Advisories: vendorAdvisory(advisory).IDs(),
 				})
-				continue
 			}
 			for _, component := range affected {
 				span, ok := ranges.Affected(component.Version)

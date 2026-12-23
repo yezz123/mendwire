@@ -63,6 +63,7 @@ func TestParseRanges(t *testing.T) {
 		outside    []string
 	}{
 		{"bounded", ">= 19.0.0, < 19.0.9", []string{"19.0.0", "19.0.8"}, []string{"18.9.9", "19.0.9"}},
+		{"a full stop at the end", ">= 1.0, < 1.2.", []string{"1.0", "1.1"}, []string{"0.9", "1.2"}},
 		{"alternatives", "< 1.2 || >= 2.0, < 2.1", []string{"0.1", "2.0.5"}, []string{"1.2", "2.1"}},
 		{"spans separated by commas", ">= 1.0, < 1.2, >= 2.0, < 2.1", []string{"1.1", "2.0"}, []string{"1.5", "2.1"}},
 		{"written backwards", "<=2.0.5,>2", []string{"2.0.1", "2.0.5"}, []string{"1.9", "2", "2.0.6"}},
@@ -117,6 +118,18 @@ func TestParseRangesRejectsProse(t *testing.T) {
 	} {
 		if ranges, err := ParseRanges(text); err == nil {
 			t.Errorf("ParseRanges(%q) = %v, want an error", text, ranges)
+		}
+	}
+}
+
+func TestParseRangesKeepsWhatItCanRead(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"< 1.2 || later", "2.x and later; < 1.2", "< 1.2 || 1.x.0 - 2.0", "1.x.0 - 2.0, < 1.2"} {
+		ranges, err := ParseRanges(text)
+		_, inside := ranges.Affected("1.1")
+		_, outside := ranges.Affected("2.0")
+		if err == nil || !inside || outside {
+			t.Errorf("ParseRanges(%q) = %+v, %v", text, ranges, err)
 		}
 	}
 }

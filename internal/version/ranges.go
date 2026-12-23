@@ -195,7 +195,8 @@ var (
 // Maintainers type this field by hand, so it accepts the forms seen in
 // practice: ">= 1.0, < 1.2", "< 1.2 || >= 2.0, < 2.1", "< 6.2; 7.0.0 < 7.2.0",
 // "1.0 - 1.5", "1.0.0-1.5.0", "16.x", and plain lists of versions. Anything
-// else is an error, because guessing could hide a vulnerability.
+// else is an error, because guessing could hide a vulnerability. The ranges
+// next to the error are the ones that it could read.
 func ParseRanges(text string) (Ranges, error) {
 	text = strings.TrimSpace(text)
 	if text == "*" || strings.EqualFold(text, "all") || strings.EqualFold(text, "all versions") {
@@ -206,14 +207,15 @@ func ParseRanges(text string) (Ranges, error) {
 		return nil, errors.New("no affected versions given")
 	}
 	var ranges Ranges
+	var unread error
 	for _, group := range groups {
 		parsed, err := parseGroup(group)
-		if err != nil {
-			return nil, fmt.Errorf("affected versions %q: %w", text, err)
+		if err != nil && unread == nil {
+			unread = fmt.Errorf("affected versions %q: %w", text, err)
 		}
 		ranges = append(ranges, parsed...)
 	}
-	return ranges, nil
+	return ranges, unread
 }
 
 // spelling rewrites operators that maintainers type in other ways.
@@ -233,12 +235,13 @@ func parseGroup(group string) (Ranges, error) {
 	if len(parsed.ranges) == 0 {
 		return nil, errors.New("no versions found")
 	}
-	for _, r := range parsed.ranges {
-		if err := r.Check(); err != nil {
-			return nil, err
-		}
-	}
-	return parsed.ranges, nil
+	var unread error
+	ranges := slices.DeleteFunc(parsed.ranges, func(r Range) bool {
+		err := r.Check()
+		unread = cmp.Or(unread, err)
+		return err != nil
+	})
+	return ranges, unread
 }
 
 // groupParser joins the terms of a group. A lower and an upper bound make one
@@ -341,7 +344,7 @@ func splitTerms(group string) []string {
 	group = spacedPattern.ReplaceAllString(group, ",$1")
 	var terms []string
 	for term := range strings.SplitSeq(group, ",") {
-		term = strings.TrimSpace(term)
+		term = strings.TrimSpace(strings.TrimRight(term, " .")) // a full stop ends the text, not a version
 		switch {
 		case term == "":
 		case listPattern.MatchString(term) && !spanPattern.MatchString(term):
