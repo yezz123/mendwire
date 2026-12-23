@@ -42,10 +42,6 @@ type Result struct {
 const (
 	maxLogs = 3 // of this many jobs
 	maxLog  = 6000
-
-	// held is the status of a run that waits for an approval, which can take
-	// weeks. The jobs that need none have ended.
-	held = "waiting"
 )
 
 // Look reads the checks of a commit. A job that also fails for the base commit
@@ -69,9 +65,8 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 			return Result{}, err
 		}
 	}
-	isHeld := func(run github.WorkflowRun) bool { return run.Status == held }
 	switch {
-	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, isHeld):
+	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, held):
 		return Result{Status: Waiting}, nil
 	case len(failing) == 0:
 		return Result{Status: Passed}, nil
@@ -104,7 +99,7 @@ func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
 		key := run.Path + "\x00" + run.Event
 		switch {
 		case seen[key]: // a newer run of the same workflow counts
-		case run.Status == "completed" || run.Status == held:
+		case run.Status == "completed" || held(run):
 			seen[key] = true
 			ended = append(ended, run)
 		default:
@@ -112,6 +107,12 @@ func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
 		}
 	}
 	return ended, running
+}
+
+// held reports whether a run waits for an approval, which can take weeks. The
+// jobs that need none have ended.
+func held(run github.WorkflowRun) bool {
+	return run.Status == "waiting" || run.Conclusion == "action_required"
 }
 
 // newSince leaves out the jobs that also fail for the base commit. That is not
@@ -147,7 +148,7 @@ func (f failure) isIn(run github.WorkflowRun) bool { return f.workflow == run.Pa
 func failures(ctx context.Context, client *github.Client, repository string, runs []github.WorkflowRun) ([]failure, error) {
 	var failed []failure
 	for _, run := range runs {
-		if run.Status != held && run.Conclusion != "failure" && run.Conclusion != "timed_out" {
+		if !held(run) && run.Conclusion != "failure" && run.Conclusion != "timed_out" {
 			continue
 		}
 		jobs, err := client.Jobs(ctx, repository, run.ID)
