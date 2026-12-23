@@ -118,11 +118,11 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 		{"the agent is off", idle, func(cfg *config.Config) { cfg.Agent.Enabled = false }, nil, 0, ""},
 		{"the agent had its attempts", idle, nil, func(r *proposal.Record) { r.Repairs = 2 }, 0, ""},
 		{"the agent has no run left", idle, func(cfg *config.Config) { cfg.Limits.AgentRuns = 0 }, nil, 0, ""},
-		{"the agent changes nothing", idle, nil, nil, 1, "the agent changed nothing that helps"},
+		{"the agent changes nothing", idle, nil, nil, 1, "it changed nothing, and said: I found nothing."},
 		{"the agent breaks the rules", func(dir string) (string, error) {
 			gittest.Write(t, dir, ".github/workflows/ci.yml", "on: push")
 			return idle(dir)
-		}, nil, nil, 1, "the agent changed protected files"},
+		}, nil, nil, 1, "it changed protected files"},
 		{"the agent breaks the tests", func(dir string) (string, error) {
 			gittest.Write(t, dir, "code.txt", "broken\n")
 			return idle(dir)

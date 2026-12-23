@@ -95,4 +95,4 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
-The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](architecture.md#two-jobs). When the agent's work on an update breaks a rule, it is thrown away, and the summary of the run says why.
+The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](architecture.md#two-jobs). When the agent's work on an update breaks a rule or does not help, it is thrown away, and the summary of the run says why.

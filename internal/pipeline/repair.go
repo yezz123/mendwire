@@ -67,8 +67,9 @@ func (*worker) unsolved(result bundle.Fix) bool {
 }
 
 // askAgent lets the agent edit the update once, then locks, scans and tests
-// again. The earlier result stands when the agent makes things worse. Alone is
-// the patch without any work of the agent, to see whether some of it is left.
+// again. The earlier result stands when that does not help, and the agent is not
+// asked again then: it would get the same question. Alone is the patch without
+// any work of the agent, to see whether some of it is left.
 func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte) (bundle.Fix, error) {
 	patch, err := w.restore(ctx, earlier)
 	if err != nil {
@@ -86,20 +87,20 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	w.count(&record, answer, err)
 	var improved bundle.Fix
 	if err == nil {
-		improved, err = w.checkAgent(ctx, earlier, patch)
+		improved, err = w.checkAgent(ctx, earlier, patch, answer.Summary)
 	}
 	if err != nil { // a problem of the agent's work, so the update without it stays
 		record.Error = redact.Text(err.Error())
-	}
-	if err != nil || improved.Patch == "" || score(improved) < score(earlier) {
 		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, patch))
 	}
 
 	after, err := w.savedPatch(improved.Plan)
 	switch {
+	case bytes.Equal(after, patch):
+		record.Error = "nothing was left of its change after the dependencies were locked again"
 	case bytes.Equal(after, alone):
 		record.Changed, record.Summary = false, ""
-	case !bytes.Equal(after, patch):
+	default:
 		record.Changed, record.Summary = true, strings.TrimSpace(record.Summary+"\n"+answer.Summary)
 	}
 	return improved, err
@@ -130,22 +131,24 @@ func (w *worker) restore(ctx context.Context, item bundle.Fix) ([]byte, error) {
 
 // checkAgent makes a result of what the agent left in the checkout. It has to
 // keep to the rules, and is then locked, scanned and tested like every update.
-// Patch is the change before the agent worked on it.
-func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, patch []byte) (bundle.Fix, error) {
+// Patch is the change before the agent worked on it, and reply its last message.
+func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, patch []byte, reply string) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: earlier.Plan, Tests: earlier.Tests, Agent: earlier.Agent}
 	files, err := w.repo.Changed(ctx)
 	if err != nil {
 		return result, err
 	}
 	if touched := bundle.Protected(files); len(touched) > 0 {
-		return result, fmt.Errorf("the agent changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
+		return result, fmt.Errorf("it changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
 	}
 	// After this, a package manager can change the lockfile without the agent.
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return result, err
 	}
-	if now, err := w.savedPatch(result.Plan); err != nil || bytes.Equal(now, patch) {
-		return earlier, err
+	if now, err := w.savedPatch(result.Plan); err != nil {
+		return result, err
+	} else if bytes.Equal(now, patch) {
+		return result, fmt.Errorf("it changed nothing, and said: %s", reply)
 	}
 	if err := w.fixer.Sync(ctx, w.repo.Dir, result.Plan); err != nil {
 		return result, err
@@ -154,8 +157,13 @@ func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, patch []byt
 		return result, err
 	}
 	result.Outcome.Commands = earlier.Outcome.Commands
-	err = w.record(ctx, &result)
-	return result, err
+	if err := w.record(ctx, &result); err != nil {
+		return result, err
+	}
+	if result.Patch == "" || score(result) < score(earlier) {
+		return result, errors.New("its change did not help, so it was discarded")
+	}
+	return result, nil
 }
 
 // putBack makes the patch of a result the saved one again, after the agent's

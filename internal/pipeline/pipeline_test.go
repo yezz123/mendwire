@@ -304,18 +304,22 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 			t.Error(err)
 		}
 	}, "The helper did not help."}
+	relock := attempt{func(t *testing.T, dir string) { gittest.Write(t, dir, "package-lock.json", lock("1.5.0")) }, "Changed the lockfile."}
+	const said = "The agent's last attempt failed: it changed nothing, and said: Found nothing."
 	tests := []struct {
 		name     string
 		attempts []attempt
 		changed  bool
 		summary  string
+		problem  string
 	}{
-		{"one attempt", []attempt{helps}, true, "Uses version 2."},
-		{"two that are kept", []attempt{helper, helps}, true, "Added a helper.\nUses version 2."},
-		{"a second one without a change", []attempt{helper, {idle, "Found nothing else."}}, true, "Added a helper."},
-		{"a second one that fails", []attempt{helper, {idle, ""}}, true, "Added a helper."},
-		{"a second one that undoes the first", []attempt{helper, undone}, false, ""},
-		{"no change at all", []attempt{{idle, "Found nothing."}, {idle, "Still nothing."}}, false, ""},
+		{"one attempt", []attempt{helps}, true, "Uses version 2.", ""},
+		{"two that are kept", []attempt{helper, helps}, true, "Added a helper.\nUses version 2.", ""},
+		{"a second one without a change", []attempt{helper, {idle, "Found nothing."}}, true, "Added a helper.", said},
+		{"a second one that fails", []attempt{helper, {idle, ""}}, true, "Added a helper.", "The agent's last attempt failed: "},
+		{"a second one that undoes the first", []attempt{helper, undone}, false, "", ""},
+		{"no change at all", []attempt{{idle, "Found nothing."}}, false, "", said},
+		{"a change that does not last", []attempt{relock}, false, "", "failed: nothing was left of its change"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -342,7 +346,8 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 			if err := Summary(&page, config.Default(), bundle.Bundle{Repositories: []bundle.Repository{got}}); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(page.String(), "fixed, with changes by the agent") != tt.changed {
+			if text := page.String(); strings.Contains(text, "fixed, with changes by the agent") != tt.changed ||
+				!strings.Contains(text, tt.problem) || strings.Contains(text, "failed: ") != (tt.problem != "") {
 				t.Errorf("the summary is wrong about the agent:\n%s", page.String())
 			}
 		})
@@ -395,33 +400,60 @@ func TestIgnoredFilesDoNotCount(t *testing.T) {
 	}
 }
 
-// An agent can make the tests pass by taking a part of the update back. The
-// update without its work is worth more.
-func TestTheUpdateStandsWhenTheAgentTakesAPartBack(t *testing.T) {
+// An agent can make the tests pass by taking a part of the update back, or break
+// what worked. The update without its work is worth more.
+func TestTheUpdateStandsWhenTheAgentDoesNotHelp(t *testing.T) {
 	t.Parallel()
-	fake := &tools{
-		npm: func(dir string) (string, error) {
-			version := "2.0.0"
-			if _, err := os.Stat(filepath.Join(dir, "pinned")); err == nil {
-				version = "1.0.0"
+	for name, tt := range map[string]struct {
+		before string // what npm cannot update
+		test   string
+		edits  map[string]string
+		status fix.Status
+		tests  bundle.TestStatus
+	}{
+		"it takes a part back":     {"", needsNewCode, map[string]string{"code.txt": "uses ui 2\n", "web/pinned": ""}, fix.StatusFixed, bundle.TestsFailed},
+		"it breaks the tests":      {"web/pinned", "! grep -q broken code.txt", map[string]string{"code.txt": "broken\n"}, fix.StatusPartial, bundle.TestsPassed},
+		"it misses what is pinned": {"pinned", alwaysPasses, map[string]string{"code.txt": "uses ui 2\n"}, fix.StatusFailed, bundle.TestsSkipped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := &tools{
+				npm: func(dir string) (string, error) {
+					version := "2.0.0"
+					if _, err := os.Stat(filepath.Join(dir, "pinned")); err == nil {
+						version = "1.0.0"
+					}
+					gittest.Write(t, dir, "package-lock.json", lock(version))
+					return "", nil
+				},
+				claude: func(dir string) (string, error) {
+					for name, text := range tt.edits {
+						gittest.Write(t, dir, name, text)
+					}
+					return `{"subtype":"success","result":"It works now.","total_cost_usd":0.1}`, nil
+				},
 			}
-			gittest.Write(t, dir, "package-lock.json", lock(version))
-			return "", nil
-		},
-		claude: func(dir string) (string, error) {
-			gittest.Write(t, dir, "code.txt", "uses ui 2\n")
-			gittest.Write(t, dir, "web/pinned", "")
-			return `{"subtype":"success","result":"Tests pass now.","total_cost_usd":0.1}`, nil
-		},
-	}
-	got, dir := runWith(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} }, func(p *Pipeline) {
-		origin := p.CloneURL("acme/web")
-		gittest.Write(t, origin, "web/package-lock.json", lock("1.0.0"))
-		gittest.Commit(t, origin)
-	})
-	fixed := got.Fixes[0]
-	if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || fixed.Agent.Changed || strings.Contains(patch(t, dir, fixed), "pinned") {
-		t.Errorf("%s, tests %s, agent = %+v\n%s", fixed.Outcome.Status, fixed.Tests.After, fixed.Agent, patch(t, dir, fixed))
+			got, dir := runWith(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{tt.test} }, func(p *Pipeline) {
+				origin := p.CloneURL("acme/web")
+				if tt.before != "pinned" {
+					gittest.Write(t, origin, "web/package-lock.json", lock("1.0.0"))
+				}
+				if tt.before != "" {
+					gittest.Write(t, origin, tt.before, "")
+				}
+				gittest.Commit(t, origin)
+			})
+			fixed := got.Fixes[0]
+			if fixed.Outcome.Status != tt.status || fixed.Tests.After != tt.tests || (fixed.Patch == "") != (tt.status == fix.StatusFailed) {
+				t.Errorf("%s, tests %s, patch %q", fixed.Outcome.Status, fixed.Tests.After, fixed.Patch)
+			}
+			if record := fixed.Agent; record.Changed || record.Attempts != 1 || !strings.Contains(record.Error, "did not help") {
+				t.Errorf("agent = %+v", record)
+			}
+			if fixed.Patch != "" && strings.Contains(patch(t, dir, fixed), "code.txt") {
+				t.Errorf("the patch holds the agent's work:\n%s", patch(t, dir, fixed))
+			}
+		})
 	}
 }
 
@@ -499,21 +531,20 @@ func TestPeopleLearnWhyTheAgentStopped(t *testing.T) {
 	}
 }
 
-func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
+func TestAgentWorkIsDiscarded(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
 		edit  func(t *testing.T, dir string)
 		error string
-		runs  int
 	}{
-		{"touches CI", func(t *testing.T, dir string) { gittest.Write(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files", 1},
+		{"touches CI", func(t *testing.T, dir string) { gittest.Write(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files"},
 		{"writes Git settings with Windows line ends", func(t *testing.T, dir string) {
 			gittest.Write(t, dir, ".gitattributes", "* text=auto\r\n*.js -diff\r\n")
-		}, "protected files", 1},
-		{"leaves a repository without a commit", func(t *testing.T, dir string) { gittest.Git(t, dir, "init", "--quiet", "fixture") }, "does not have a commit checked out", 1},
-		{"adds a large file", func(t *testing.T, dir string) { gittest.Write(t, dir, "data.txt", strings.Repeat("a", 33<<20)) }, "larger than 32 MB", 1},
-		{"undoes the update", func(t *testing.T, dir string) { gittest.Write(t, dir, "package-lock.json", lock("1.0.0")) }, "", 2},
+		}, "protected files"},
+		{"leaves a repository without a commit", func(t *testing.T, dir string) { gittest.Git(t, dir, "init", "--quiet", "fixture") }, "does not have a commit checked out"},
+		{"adds a large file", func(t *testing.T, dir string) { gittest.Write(t, dir, "data.txt", strings.Repeat("a", 33<<20)) }, "larger than 32 MB"},
+		{"undoes the update", func(t *testing.T, dir string) { gittest.Write(t, dir, "package-lock.json", lock("1.0.0")) }, "did not help"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -535,7 +566,7 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || fixed.Agent == nil {
 				t.Fatalf("fix = %+v", fixed)
 			}
-			if !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs || fixed.Agent.CostUSD != 0.1*float64(tt.runs) || fixed.Agent.Changed {
+			if !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != 1 || fixed.Agent.CostUSD != 0.1 || fixed.Agent.Changed {
 				t.Errorf("agent = %+v", fixed.Agent)
 			}
 			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".git") {
