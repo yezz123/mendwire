@@ -316,3 +316,19 @@ func TestNotes(t *testing.T) {
 		}
 	}
 }
+
+// FuzzSecondDocument looks for a file that hides a second document. Only the
+// first one counts, so its settings would have no effect.
+func FuzzSecondDocument(f *testing.F) {
+	f.Add("version: 1\n")
+	f.Add("--- # start\nversion: 1\n...\n# end")
+	f.Add("version: 1\nignore:\n- id: a\n  reason: |\n    ---\n    text")
+	f.Fuzz(func(t *testing.T, text string) {
+		if _, err := Parse("mendwire.yml", []byte(text)); err != nil {
+			return
+		}
+		if _, err := Parse("mendwire.yml", []byte(text+"\n---\nfail_on: low\n")); err == nil {
+			t.Errorf("a second document goes unnoticed after %q", text)
+		}
+	})
+}
