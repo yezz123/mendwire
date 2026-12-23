@@ -30,7 +30,7 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | GitHub | which advisories, repositories and pull requests are read |
 | Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | Docker Hub | the image tags that an update would use |
-| Package registries | what the package managers send during an update |
+| Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
 | Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
 

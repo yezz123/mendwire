@@ -97,6 +97,8 @@ var safeVariables = map[string]bool{
 	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
 	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
 	"GOROOT": true, "GOPATH": true, "GOCACHE": true, "GOMODCACHE": true, "GOPROXY": true, "GOTOOLCHAIN": true,
+	// Without these, go asks public servers about private modules.
+	"GOPRIVATE": true, "GONOPROXY": true, "GONOSUMDB": true, "GOSUMDB": true,
 	"UV_CACHE_DIR": true, "UV_PYTHON_INSTALL_DIR": true, "npm_config_cache": true, "PNPM_HOME": true,
 	"CARGO_HOME": true, "RUSTUP_HOME": true, "JAVA_HOME": true,
 }

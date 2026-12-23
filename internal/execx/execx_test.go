@@ -59,8 +59,12 @@ func TestTailKeepsTheEnd(t *testing.T) {
 
 func TestSafeEnvironIsAnAllowList(t *testing.T) {
 	t.Parallel()
-	got := SafeEnviron([]string{"PATH=/bin", "AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x", "HOME=/root"})
-	if want := []string{"PATH=/bin", "HOME=/root"}; !slices.Equal(got, want) {
-		t.Errorf("SafeEnviron = %v, want %v", got, want)
+	settings := []string{
+		"PATH=/bin", "HOME=/root",
+		"GOPROXY=https://proxy.test", "GOPRIVATE=git.test/*", "GONOPROXY=git.test/*", "GONOSUMDB=git.test/*", "GOSUMDB=off",
+	}
+	got := SafeEnviron(append([]string{"AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x"}, settings...))
+	if !slices.Equal(got, settings) {
+		t.Errorf("SafeEnviron = %v, want %v", got, settings)
 	}
 }
