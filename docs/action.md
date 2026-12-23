@@ -66,7 +66,7 @@ After an `error`, the numbers can be too low, and what is not known is empty. So
 
 ### Show the result in code scanning
 
-The upload has to run after a failed check too, which is what the `if` is for:
+The upload has to run after a failed check too, but not after an `error`. That report lacks what could not be checked, and GitHub would close the alerts about it as fixed. For the same reason, leave out `allow-partial` here. `only-new` is not needed: in a pull request, code scanning shows only the alerts in what changed.
 
 ```yaml
 permissions:
@@ -78,7 +78,7 @@ permissions:
       - uses: yezz123/mendwire@v0.2.0
         id: mendwire
       - uses: github/codeql-action/upload-sarif@v4
-        if: ${{ !cancelled() && steps.mendwire.outputs.sarif-file }}
+        if: ${{ !cancelled() && steps.mendwire.outputs.sarif-file && steps.mendwire.outputs.result != 'error' }}
         with:
           sarif_file: ${{ steps.mendwire.outputs.sarif-file }}
 ```
