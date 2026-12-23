@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -101,11 +102,15 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 	if err != nil {
 		return outputs, err
 	}
+	partial := options.allowPartial && !checked.Decided()
+	if partial {
+		a.workflow().annotate("warning", incomplete(slices.Concat(checked.Problems, checked.Undecided)).Error())
+	}
 	err = verdict(checked, options.allowPartial)
 	switch {
 	case errors.Is(err, errFindings):
 		a.workflow().annotate("error", report.Verdict(checked))
-	case err == nil && checked.Components == 0 && checked.Reports == 0: // maybe the wrong folder
+	case err == nil && !partial && checked.Components == 0 && checked.Reports == 0: // maybe the wrong folder
 		a.workflow().annotate("warning", report.Verdict(checked))
 	}
 	return outputs, err

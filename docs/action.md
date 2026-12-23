@@ -60,7 +60,7 @@ They are also there when the check fails the job.
 | `sarif-file`, `json-file`, `markdown-file` | where the reports are |
 | `version` | the version of Mendwire |
 
-After an `error`, the numbers can be too low, and what is not known is empty. So look at `result` before you trust a 0. The JSON report has it too.
+After an `error`, the numbers can be too low, and what is not known is empty. So look at `result` before you trust a 0. The JSON report has it too. With `allow-partial`, the numbers can be too low after `passed` and `failed` too. Then the job shows a warning that says why.
 
 ## Examples
 

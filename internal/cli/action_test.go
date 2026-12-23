@@ -107,6 +107,14 @@ func TestAction(t *testing.T) {
 			files: broken,
 			with:  map[string]string{"allow-partial": "true"},
 			want:  map[string]string{"result": "passed"},
+			log:   "::warning title=Mendwire::the check is incomplete: package-lock.json",
+		},
+		"incomplete, but allowed, and vulnerable": {
+			files: map[string]string{"a/package-lock.json": "{", "b/package-lock.json": lockfile("1.0.0")},
+			with:  map[string]string{"allow-partial": "true"},
+			code:  ExitFindings,
+			want:  map[string]string{"result": "failed", "findings": "1"},
+			log:   "::warning title=Mendwire::the check is incomplete: a/package-lock.json",
 		},
 		"nothing to check": {
 			want: map[string]string{"result": "passed", "findings": "0"},
@@ -163,6 +171,9 @@ func TestAction(t *testing.T) {
 			}
 			if got.outputs["version"] == "" {
 				t.Error("no version")
+			}
+			if strings.Count(got.log, "::warning ") > 1 {
+				t.Errorf("one warning is enough:\n%s", got.log)
 			}
 		})
 	}
