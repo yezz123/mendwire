@@ -4,8 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/yezz123/mendwire/internal/triage"
 )
+
+func answers(proof ...triage.Proof) triage.Result {
+	return triage.Result{Answers: []triage.Answer{{Vulnerability: "CVE-1", Verdict: triage.Affected, Reason: "The project uses it everywhere.", Proof: proof}}}
+}
 
 func TestReadChecksTheBundle(t *testing.T) {
 	t.Parallel()
@@ -18,6 +25,10 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"valid", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: good}, {}}}}}, true},
 		{"path in the patch name", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: "../" + good}}}}}, false},
 		{"missing patch", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: "ffffffffffffffff.patch"}}}}}, false},
+		{"valid answer", Bundle{Repositories: []Repository{{Name: "acme/web", Commit: strings.Repeat("a", 40), Triage: answers(triage.Proof{File: "a.py", Line: 1})}}}, true},
+		{"answer about a file outside", Bundle{Repositories: []Repository{{Name: "acme/web", Triage: answers(triage.Proof{File: "../../x", Line: 1})}}}, false},
+		{"answer without proof", Bundle{Repositories: []Repository{{Name: "acme/web", Triage: answers()}}}, false},
+		{"bad commit", Bundle{Repositories: []Repository{{Name: "acme/web", Commit: "main/../x"}}}, false},
 		{"bad repository", Bundle{Repositories: []Repository{{Name: "acme/web/../../x"}}}, false},
 	}
 	for _, tt := range tests {

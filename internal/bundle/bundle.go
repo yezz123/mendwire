@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
@@ -38,9 +39,10 @@ type Repository struct {
 	Branch string `json:"branch,omitempty"`
 	Commit string `json:"commit,omitempty"`
 	// Error says why the project could not be checked at all.
-	Error string      `json:"error,omitempty"`
-	Scan  scan.Result `json:"scan"`
-	Fixes []Fix       `json:"fixes,omitempty"`
+	Error  string        `json:"error,omitempty"`
+	Scan   scan.Result   `json:"scan"`
+	Triage triage.Result `json:"triage,omitzero"`
+	Fixes  []Fix         `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`
@@ -88,7 +90,10 @@ type Agent struct {
 	Error    string  `json:"error,omitempty"`
 }
 
-var patchName = regexp.MustCompile(`^[0-9a-f]{16}\.patch$`)
+var (
+	patchName = regexp.MustCompile(`^[0-9a-f]{16}\.patch$`)
+	commitID  = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+)
 
 // PatchPath returns the path of a patch inside the bundle directory. It refuses
 // names that Mendwire would not have chosen.
@@ -126,6 +131,14 @@ func Read(dir string) (Bundle, error) {
 	for _, repository := range bundle.Repositories {
 		if !config.ValidRepository(repository.Name) {
 			problems = append(problems, fmt.Errorf("invalid repository name %q", repository.Name))
+		}
+		if repository.Commit != "" && !commitID.MatchString(repository.Commit) {
+			problems = append(problems, fmt.Errorf("invalid commit %q", repository.Commit))
+		}
+		for _, answer := range repository.Triage.Answers {
+			if err := answer.Validate(); err != nil {
+				problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
+			}
 		}
 		for _, item := range repository.Fixes {
 			if item.Patch == "" {
