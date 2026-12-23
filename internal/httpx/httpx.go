@@ -104,7 +104,7 @@ func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Heade
 		payload = encoded
 	}
 	header, body, err := c.do(ctx, request, payload)
-	if err != nil || out == nil || len(body) == 0 {
+	if err != nil || out == nil {
 		return header, err
 	}
 	if err := json.Unmarshal(body, out); err != nil {

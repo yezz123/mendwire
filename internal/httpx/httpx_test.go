@@ -76,6 +76,19 @@ func TestJSONRecoversAfterFailure(t *testing.T) {
 	}
 }
 
+func TestJSONReportsAnEmptyAnswer(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	var out struct{ Name string }
+	if _, err := newTestClient().JSON(t.Context(), Request{URL: server.URL}, &out); err == nil {
+		t.Error("an empty answer counts as a result")
+	}
+	if _, err := newTestClient().JSON(t.Context(), Request{URL: server.URL}, nil); err != nil {
+		t.Errorf("nobody asked for a result: %v", err)
+	}
+}
+
 func TestBytes(t *testing.T) {
 	t.Parallel()
 	var calls atomic.Int32
