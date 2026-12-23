@@ -6,7 +6,7 @@ All numbers are from 23 December 2026. They change when new vulnerabilities are 
 
 ## Where we are
 
-Everything that needs code is built: Y1 to Y9 and A1 to A5. What is left needs a person. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
+Everything that needs code is built: Y1 to Y9 and A1 to A5. What is left needs a person. Triage is in `watch` mode: the agent answers, and only the summary of each run shows it. Pull requests are still off, because no token is set.
 
 | Step | State |
 | --- | --- |
@@ -22,7 +22,7 @@ In this order.
 | | What | Who |
 | --- | --- | --- |
 | 1 | [Y1](#y1-go-live): create the tokens, set `mode: pull-request` | Yasser |
-| 2 | [Y4](#y4-connect-it): add an API key, set `triage.mode` to `watch` | Yasser |
+| 2 | [Y4](#y4-connect-it): read the answers in the summaries, then set `triage.mode` to `suggest` | Yasser |
 | 3 | Review the parts of A1, A2 and A5 that Yasser added: `internal/scanner`, `internal/inventory/scope.go` | Ali |
 | 4 | Agree on question 1 below | both |
 | 5 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali |
@@ -93,7 +93,8 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 - [x] Show the answer in the issue, the pull request and the weekly summary. In public repositories, the pull request leaves it out.
 - [x] Save each answer. Ask again when the version, the advisory or the code in the proof changes, and after 30 days.
 - [x] Start triage when someone adds the label `triage` to an issue, and read the logs in that issue.
-- [ ] Add the secret `ANTHROPIC_API_KEY` or `LLM_GATEWAY_API_KEY`, and set `triage.mode` to `watch`, then `suggest`, then `lead`.
+- [x] Add the secret `ANTHROPIC_API_KEY`, and set `triage.mode` to `watch`. The secret `LLM_GATEWAY_API_KEY` is there too, for models whose name starts with `llmgateway/`.
+- [ ] When the answers are good, set it to `suggest`, and later to `lead`.
 
 **Done when:** the most urgent authx finding gets the first pull request.
 
@@ -112,7 +113,7 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 - [x] List the models with prices: `mendwire models`.
 - [x] Test a model before we use it: `mendwire models test MODEL`.
 - [x] Move the instructions into [skill files](../../skills) that name no model and no vendor.
-- [ ] Run the test once through the real LLM Gateway. We had no key, so until now we tested with a local server that uses the same format.
+- [ ] Run the test once through the real LLM Gateway. Until now we tested with a local server that uses the same format. The key is a secret of this repository now, and nobody can read it back, so whoever has the key runs the test on their own computer.
 
 **Done when:** a model through LLM Gateway passes `mendwire models test`.
 
