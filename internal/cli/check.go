@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
@@ -128,7 +129,11 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err != nil {
 		return report.Report{}, err
 	}
-	target, found, err := inventoryOf(options, cfg)
+	target, folder, err := subject(options)
+	if err != nil {
+		return report.Report{}, err
+	}
+	found, err := inventoryOf(options, cfg)
 	if err != nil {
 		return report.Report{}, err
 	}
@@ -162,7 +167,7 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	}
 	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
 	return report.Report{
-		Result: result, Target: target, Tool: Version(),
+		Result: result, Target: target, Folder: folder, Tool: Version(),
 		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
 	}, nil
 }
@@ -189,18 +194,20 @@ func checkConfig(options checkOptions) (config.Config, error) {
 	return cfg, nil
 }
 
-// inventoryOf returns the name of what is checked, and what it uses.
-func inventoryOf(options checkOptions, cfg config.Config) (string, inventory.Result, error) {
+// subject names what is checked, and the folder of a project in its repository.
+func subject(options checkOptions) (target, folder string, err error) {
 	if options.rootFS != "" {
-		found, err := inventory.RootFS(options.rootFS)
-		return "container filesystem", found, err
+		return "container filesystem", "", nil
 	}
-	absolute, err := filepath.Abs(options.dir)
-	if err != nil {
-		return "", inventory.Result{}, err
+	dir, err := filepath.Abs(options.dir)
+	return filepath.Base(dir), gitx.Inside(dir), err
+}
+
+func inventoryOf(options checkOptions, cfg config.Config) (inventory.Result, error) {
+	if options.rootFS != "" {
+		return inventory.RootFS(options.rootFS)
 	}
-	found, err := inventory.Project(options.dir, cfg.Reading(config.Repository{}))
-	return filepath.Base(absolute), found, err
+	return inventory.Project(options.dir, cfg.Reading(config.Repository{}))
 }
 
 // reportFile is a file for the report in one format.

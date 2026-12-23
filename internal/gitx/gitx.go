@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +28,22 @@ type Repo struct {
 
 // Open returns the checkout in dir.
 func Open(runner execx.Runner, dir string) *Repo { return &Repo{Dir: dir, runner: runner} }
+
+// Inside returns the path of an absolute folder in its repository, with slashes,
+// or "" for the top and for a folder that is in none. It does not need git.
+func Inside(dir string) string {
+	inside := ""
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return inside
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir, inside = parent, path.Join(filepath.Base(dir), inside)
+	}
+}
 
 // Clone makes a shallow clone of one branch, or of the default branch when
 // branch is empty. The token may be empty for public repositories.

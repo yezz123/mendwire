@@ -60,6 +60,26 @@ func TestCheckWritesReportFiles(t *testing.T) {
 	contains(t, read(t, created), `"failing": 1`)
 }
 
+// GitHub reads the paths of a SARIF report from the top of the repository.
+func TestSARIFPathsStartAtTheTopOfTheRepository(t *testing.T) {
+	t.Parallel()
+	lock := lockfile("1.0.0")
+	repository := project(t, map[string]string{".git/HEAD": "", "package-lock.json": lock, "my web/package-lock.json": lock, "my web/app/package-lock.json": lock})
+	for dir, want := range map[string][]string{
+		"my web":     {`"uri": "my%20web/package-lock.json"`, `"uri": "my%20web/app/package-lock.json"`},
+		"my web/app": {`"uri": "my%20web/app/package-lock.json"`},
+		".":          {`"uri": "package-lock.json"`, `"uri": "my%20web/package-lock.json"`},
+	} {
+		app := newApp(t)
+		app.do(ExitFindings, "check", "--format", "sarif", filepath.Join(repository, filepath.FromSlash(dir)))
+		contains(t, app.stdout.String(), want...)
+	}
+	image := project(t, map[string]string{"app/node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.0.0"}`, ".git/HEAD": ""})
+	app := newApp(t)
+	app.do(ExitFindings, "check", "--format", "sarif", "--rootfs", filepath.Join(image, "app"))
+	contains(t, app.stdout.String(), `"uri": "node_modules/left-pad/package.json"`)
+}
+
 // An option on the command line wins over the configuration, whatever it says.
 func TestIgnoreUnfixed(t *testing.T) {
 	t.Parallel()
