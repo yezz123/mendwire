@@ -28,7 +28,8 @@ var (
 	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
 	// namedImage matches where the name of an image can have variables: FROM in
 	// a Dockerfile, and image in a Compose file.
-	namedImage   = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
+	namedImage = regexp.MustCompile(`(?i)(?:^\s*FROM\s+(?:--\S+\s+)*|\bimage["']?:\s*)["']?((?:\$\{[^}]*\}|[^\s"',}])+)`)
+	// variable matches $NAME, ${NAME} and ${NAME:-default}.
 	variable     = regexp.MustCompile(`\$(?:\{(\w+)(?::?-([^}]*))?\}|(\w+))`)
 	continuation = regexp.MustCompile(`\\\r?\n`)
 	// buildNumber matches a tag such as 21.0.5_11-jre.
@@ -101,7 +102,7 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 // editImage updates an image tag, or the variable a tag is built from, after
 // checking that the new images exist.
 func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place change) error {
-	known, image := references(lines), inventory.OfficialImage(place.Name)
+	before := references(lines)
 	checked, err := f.editReference(ctx, lines, index, place)
 	if err != nil {
 		return err
@@ -109,20 +110,20 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 	if !checked {
 		lines[index], _ = replaceVersion(lines[index], place.Version, place.to)
 	}
+	image := inventory.OfficialImage(place.Name)
 	for _, reference := range references(lines) {
 		repository, tag, digest := inventory.SplitImage(reference)
 		switch {
-		case slices.Contains(known, reference) || strings.Contains(lines[index], strings.TrimPrefix(reference, repository)):
-			continue // it did not change, or editReference checked it
+		case slices.Contains(before, reference), strings.Contains(lines[index], strings.TrimPrefix(reference, repository)):
+			// It did not change, or editReference checked it.
 		case digest != "":
 			return errors.New("an image tag built from a variable is pinned by digest, so changing the variable has no effect")
-		case inventory.ImageName(repository) != image:
-			continue // Docker Hub should not learn the names of private images
+		case inventory.ImageName(repository) == image: // nobody else should learn the names of private images
+			if _, err := f.requireImage(ctx, image, tag); err != nil {
+				return err
+			}
+			checked = true
 		}
-		if _, err := f.requireImage(ctx, image, tag); err != nil {
-			return err
-		}
-		checked = true
 	}
 	if checked || image == "" {
 		return nil

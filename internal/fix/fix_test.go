@@ -455,7 +455,7 @@ func TestInstalledVersions(t *testing.T) {
 		{"only removed", found("1.0.0", "2.0.0"), found("2.0.0"), "2.0.0"},
 		{"unknown", scan.Result{}, scan.Result{}, "1.2.0"},
 	} {
-		outcome := Outcome{Installed: installed(plan, tt.before, tt.after, "package-lock.json")}
+		outcome := Outcome{Installed: newVersions(plan, tt.before, tt.after, "package-lock.json")}
 		plan := plan
 		plan.Findings = []model.Finding{{FixedVersion: "1.2.0"}}
 		if got := outcome.Version(plan); got != tt.want {

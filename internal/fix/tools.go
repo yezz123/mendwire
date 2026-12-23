@@ -60,9 +60,9 @@ func newRequest(dir string, plan Plan, file string, now scan.Result) request {
 
 // fix returns what a version has to become, or "" when it can stay.
 func (r request) fix(from string) string {
-	for _, change := range r.changes {
-		if change.Version == from {
-			return change.to
+	for _, known := range r.changes {
+		if known.Version == from {
+			return known.to
 		}
 	}
 	return ""

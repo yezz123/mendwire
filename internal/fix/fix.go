@@ -115,7 +115,7 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, 
 		}
 		lines, err := f.run(ctx, manager, attempt, wanted)
 		ran = append(ran, lines...)
-		if len(lines) > 0 || problem == nil {
+		if len(lines) > 0 || problem == nil { // without commands, what failed before still counts
 			problem = err
 		}
 	}
@@ -190,7 +190,7 @@ func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.R
 	}
 	outcome := Outcome{
 		Resolved: resolved(plan, before, after), Remaining: stillThere(plan, after),
-		Installed: installed(plan, before, after, files...),
+		Installed: newVersions(plan, before, after, files...),
 	}
 	existing := map[string]bool{}
 	for _, finding := range before.Findings {
@@ -210,13 +210,13 @@ func (f *Fixer) Verify(ctx context.Context, dir string, plan Plan, before scan.R
 		outcome.Status = StatusFailed
 	}
 	if len(outcome.Remaining) > 0 {
-		outcome.Detail = "still vulnerable: " + versions(outcome.Remaining)
+		outcome.Detail = "still vulnerable: " + locations(outcome.Remaining)
 	}
 	return outcome, nil
 }
 
-// versions lists what is installed where, such as "1.0 in uv.lock".
-func versions(findings []model.Finding) string {
+// locations lists what is installed where, such as "1.0 in uv.lock".
+func locations(findings []model.Finding) string {
 	var all []string
 	for _, finding := range findings {
 		all = append(all, finding.Component.Version+" in "+finding.Component.Path)
@@ -264,7 +264,7 @@ func resolved(plan Plan, before, after scan.Result) []model.Finding {
 	var gone []model.Finding
 	for _, finding := range plan.Findings {
 		old := finding.Component
-		next := successor(old.Version, installed(plan, before, after, old.Path))
+		next := successor(old.Version, newVersions(plan, before, after, old.Path))
 		if !left[at(finding, old.Version)] && !left[at(finding, next)] {
 			gone = append(gone, finding)
 		}
@@ -286,9 +286,9 @@ func successor(old string, installed []string) string {
 	return installed[len(installed)-1]
 }
 
-// installed lists the versions that are new after the update, or all of them
-// when the update only removed some.
-func installed(plan Plan, before, after scan.Result, files ...string) []string {
+// newVersions lists the versions that an update brought, or all of them when it
+// only removed some.
+func newVersions(plan Plan, before, after scan.Result, files ...string) []string {
 	old, all := plan.inUse(before, files...), plan.inUse(after, files...)
 	added := slices.DeleteFunc(slices.Clone(all), func(value string) bool { return slices.Contains(old, value) })
 	if len(added) == 0 {
