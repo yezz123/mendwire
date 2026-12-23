@@ -87,7 +87,6 @@ func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.
 
 func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*config.Config), adjust func(*Pipeline)) bundle.Repository {
 	t.Helper()
-	both := `{"packages":{"node_modules/ui":{"version":"1.0.0"},"node_modules/zip":{"version":"1.0.0"}}}`
 	fake := &tools{npm: func(string) (string, error) { return "", errors.New("offline") }}
 	got, _ := runWith(t, fake, change, func(p *Pipeline) {
 		p.Engine = &scan.Engine{Sources: []source.Source{sources{}}}
@@ -95,7 +94,7 @@ func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*con
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)
-			put(t, dir, "package-lock.json", both)
+			put(t, dir, "package-lock.json", lockBoth("1.0.0"))
 			commit(t, dir)
 			return dir
 		}

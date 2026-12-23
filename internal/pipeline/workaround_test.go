@@ -20,13 +20,17 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-// unfixed reports ui, for which there is no update yet.
-type unfixed struct{}
+// unfixed lists vulnerabilities of ui for which there is no update yet.
+type unfixed []string
 
 func (unfixed) Name() string { return "unfixed" }
 
-func (unfixed) Find(_ context.Context, components []model.Component) (source.Result, error) {
-	return source.Result{Matches: []source.Match{{Component: components[0], Advisory: model.Advisory{ID: "CVE-1", Severity: model.SeverityHigh}}}}, nil
+func (u unfixed) Find(_ context.Context, components []model.Component) (source.Result, error) {
+	var result source.Result
+	for _, id := range u {
+		result.Matches = append(result.Matches, source.Match{Component: components[0], Advisory: model.Advisory{ID: id, Severity: model.SeverityHigh}})
+	}
+	return result, nil
 }
 
 func runWorkaround(t *testing.T, fake *tools, feed source.Source, memory *Memory, change func(*config.Config), hub *githubtest.Server) (bundle.Repository, string) {
@@ -61,7 +65,7 @@ const goodWorkaround = "uses ui 1\n# Temporary workaround for CVE-1. Remove it a
 func TestWorkaroundWithoutAnUpdate(t *testing.T) {
 	t.Parallel()
 	fake := claudeWrites(t, "code.txt", goodWorkaround)
-	got, dir := runWorkaround(t, fake, unfixed{}, LoadMemory(""), nil, nil)
+	got, dir := runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(""), nil, nil)
 	if len(got.Fixes) != 1 {
 		t.Fatalf("result = %+v", got)
 	}
@@ -106,7 +110,7 @@ func TestWorkaroundsFollowTheRules(t *testing.T) {
 			t.Parallel()
 			fake := claudeWrites(t, tt.file, tt.text)
 			ran := filepath.Join(t.TempDir(), "ran")
-			got, dir := runWorkaround(t, fake, unfixed{}, LoadMemory(""), func(cfg *config.Config) {
+			got, dir := runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(""), func(cfg *config.Config) {
 				cfg.Repositories[0].Test = append(cfg.Repositories[0].Test, "echo x >> '"+ran+"'")
 			}, nil)
 			tests, err := os.ReadFile(ran)
@@ -138,7 +142,7 @@ func TestNoWorkaround(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake := claudeWrites(t, "code.txt", goodWorkaround)
-			got, _ := runWorkaround(t, fake, unfixed{}, LoadMemory(""), change, nil)
+			got, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(""), change, nil)
 			if len(got.Fixes) != 0 || len(fake.prompts) != 0 {
 				t.Errorf("fixes = %+v", got.Fixes)
 			}
@@ -157,9 +161,9 @@ func TestAWorkaroundIsNotMadeTwice(t *testing.T) {
 	memory := LoadMemory("")
 	fake := claudeWrites(t, "code.txt", goodWorkaround)
 	for range 2 {
-		runWorkaround(t, fake, unfixed{}, memory, nil, nil)
+		runWorkaround(t, fake, unfixed{"CVE-1"}, memory, nil, nil)
 	}
-	got, _ := runWorkaround(t, fake, unfixed{}, memory, nil, githubtest.New(t))
+	got, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, memory, nil, githubtest.New(t))
 	if len(fake.prompts) != 1 || !strings.Contains(got.Fixes[0].Skipped, "less than a week ago") {
 		t.Errorf("the agent ran %d times, then %+v", len(fake.prompts), got.Fixes)
 	}

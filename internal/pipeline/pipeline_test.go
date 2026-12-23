@@ -79,6 +79,11 @@ func lock(version string) string {
 	return `{"packages":{"node_modules/ui":{"version":"` + version + `"}}}` + "\n"
 }
 
+// lockBoth is a lock file with a second package, zip.
+func lockBoth(version string) string {
+	return `{"packages":{"node_modules/ui":{"version":"` + version + `"},"node_modules/zip":{"version":"` + version + `"}}}` + "\n"
+}
+
 func command(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)

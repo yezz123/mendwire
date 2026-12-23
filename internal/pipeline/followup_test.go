@@ -1,11 +1,14 @@
 package pipeline
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -15,7 +18,23 @@ import (
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/triage"
 )
+
+// pullRequest is the open pull request for a plan, as the publisher leaves it.
+func pullRequest(t *testing.T, plan fix.Plan, record proposal.Record) *github.PullRequest {
+	t.Helper()
+	record.To, record.Plan = plan.To(), proposal.ID(plan)
+	body, err := marker.Append("Text", record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pull := &github.PullRequest{Number: 1, State: "open", Body: body}
+	pull.Head.Ref, pull.Head.SHA = proposal.Branch(plan), record.Head
+	return pull
+}
 
 // runOpen runs with an open pull request that updates ui to 2.0.0. Its CI ends
 // as given.
@@ -46,18 +65,11 @@ func runOpen(t *testing.T, fake *tools, conclusion string, change func(*config.C
 			Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: "1.0.0", Path: "package-lock.json"},
 			FixedVersion: "2.0.0", Advisory: model.Advisory{ID: "CVE-ui", Severity: model.SeverityHigh},
 		}
-		plan := fix.Plans([]model.Finding{finding})[0]
-		saved := proposal.Record{Head: head, Base: base, To: plan.To(), Plan: proposal.ID(plan)}
+		saved := proposal.Record{Head: head, Base: base}
 		if record != nil {
 			record(&saved)
 		}
-		body, err := marker.Append("Text", saved)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pull := &github.PullRequest{Number: 1, State: "open", Body: body}
-		pull.Head.Ref, pull.Head.SHA = "mendwire/npm/ui", head
-		server.Pulls = append(server.Pulls, pull)
+		server.Pulls = append(server.Pulls, pullRequest(t, fix.Plans([]model.Finding{finding})[0], saved))
 		server.Runs[head] = []github.WorkflowRun{{ID: 1, Path: "ci.yml", Status: "completed", Conclusion: conclusion}}
 		server.Jobs[1] = []github.Job{{ID: 2, Name: "types", Conclusion: conclusion, URL: "https://github.test/job/2"}}
 		server.Logs[2] = "ui 2 has no type Foo\n##[error]Process completed with exit code 1.\n"
@@ -124,6 +136,74 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 			}
 			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
 				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
+// The second run finds what a person did with the first pull request. There is
+// room for only one, so what comes next shows whether it takes the place.
+func TestPeopleDecideAboutPullRequests(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	update := []source.Source{fakeSource{}, unfixed{"CVE-1"}} // updates come first, and leave no room for a workaround
+	workaround := []source.Source{unfixed{"CVE-1", "CVE-2"}}
+	leave := func(*github.PullRequest) {}
+	push := func(pull *github.PullRequest) { pull.Head.SHA = "pushed by a person" }
+	decline := func(pull *github.PullRequest) { pull.State = "closed" }
+	merge := func(pull *github.PullRequest) { pull.State, pull.MergedAt = "closed", &now }
+	const (
+		open   = "a pull request is open"
+		edited = "someone else has worked on the pull request"
+		closed = "a pull request for this version was closed"
+		merged = "the workaround is in the project already"
+	)
+	tests := []struct {
+		name   string
+		feeds  []source.Source
+		decide func(*github.PullRequest)
+		want   []string
+		waits  int
+	}{
+		{"an open update", update, leave, []string{open}, 1},
+		{"an edited update", update, push, []string{edited}, 1},
+		{"a closed update", update, decline, []string{closed, "fixed"}, 0},
+		{"a merged update that is needed again", update, merge, []string{"fixed"}, 1},
+		{"an open workaround", workaround, leave, []string{open}, 0},
+		{"an edited workaround", workaround, push, []string{edited}, 0},
+		{"a closed workaround", workaround, decline, []string{closed, "temporary workaround"}, 0},
+		{"a merged workaround", workaround, merge, []string{merged, "temporary workaround"}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := claudeWrites(t, "code.txt", "uses ui 1\n# CVE-1 CVE-2\n")
+			fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }
+			hub := githubtest.New(t)
+			run := func() bundle.Repository {
+				got, _ := runWith(t, fake, func(cfg *config.Config) {
+					cfg.Triage.Mode, cfg.Limits.PullRequests = config.TriageLead, 1
+				}, func(p *Pipeline) {
+					origin := p.CloneURL("acme/web")
+					put(t, origin, "package-lock.json", lockBoth("1.0.0"))
+					commit(t, origin)
+					p.Engine = &scan.Engine{Sources: tt.feeds}
+					p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+					p.GitHub = hub.Client()
+				})
+				return got
+			}
+			pull := pullRequest(t, run().Fixes[0].Plan, proposal.Record{Head: "made by Mendwire"})
+			tt.decide(pull)
+			hub.Pulls = append(hub.Pulls, pull)
+
+			second := run()
+			var got []string
+			for _, item := range second.Fixes {
+				got = append(got, cmp.Or(item.Skipped, string(item.Outcome.Status)))
+			}
+			if !slices.Equal(got, tt.want) || second.Postponed != tt.waits {
+				t.Errorf("got %q and %d waiting, want %q and %d", got, second.Postponed, tt.want, tt.waits)
 			}
 		})
 	}
