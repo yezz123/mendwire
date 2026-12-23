@@ -114,12 +114,22 @@ func (a *App) check(ctx context.Context, options checkOptions, format string, ou
 func verdict(checked report.Report, allowPartial bool) error {
 	switch {
 	case !checked.Decided() && !allowPartial:
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(slices.Concat(checked.Problems, checked.Undecided), "; "))
+		return incomplete(slices.Concat(checked.Problems, checked.Undecided))
 	case checked.Failing > 0:
 		return errFindings
 	default:
 		return nil
 	}
+}
+
+// incomplete names the first reasons why nobody can tell.
+func incomplete(reasons []string) error {
+	const most = 3
+	text := strings.Join(reasons[:min(len(reasons), most)], "; ")
+	if left := len(reasons) - most; left > 0 {
+		text += fmt.Sprintf("; and %d more, which are in the report", left)
+	}
+	return fmt.Errorf("the check is incomplete: %s", text)
 }
 
 // examine lists what a project or a container filesystem uses, and asks the

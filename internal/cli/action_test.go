@@ -97,6 +97,12 @@ func TestAction(t *testing.T) {
 			want:  map[string]string{"result": "error", "findings": "0"},
 			log:   "::error title=Mendwire::the check is incomplete: package-lock.json",
 		},
+		"incomplete in many places": {
+			files: map[string]string{"a/package-lock.json": "{", "b/package-lock.json": "{", "c/package-lock.json": "{", "d/package-lock.json": "{", "e/package-lock.json": "{"},
+			code:  ExitError,
+			want:  map[string]string{"result": "error"},
+			log:   "; and 2 more, which are in the report\n",
+		},
 		"incomplete, but allowed": {
 			files: broken,
 			with:  map[string]string{"allow-partial": "true"},
