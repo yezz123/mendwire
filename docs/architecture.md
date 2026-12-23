@@ -28,7 +28,8 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | --- | --- |
 | OSV.dev | names and versions of packages and runtimes, except `private_packages` |
 | GitHub | which advisories, repositories and pull requests are read |
-| Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
+| Cloudflare Radar, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
+| cveawg.mitre.org | which CVE records are read: those of urgent threats to the runtimes you use |
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
