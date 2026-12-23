@@ -113,7 +113,7 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
 		summary.Created, summary.Updated, summary.Closed, summary.Waiting)
 	if summary.OnlyInTools > 0 {
-		fmt.Fprintf(a.Stdout, "%d more vulnerabilities get no issue, because only development tools have them.\n", summary.OnlyInTools)
+		fmt.Fprintf(a.Stdout, "No issue for %s that only development tools have.\n", report.Count(summary.OnlyInTools, "more vulnerability"))
 	}
 	return errors.Join(err, issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
 }
