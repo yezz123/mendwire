@@ -9,11 +9,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/pipeline"
-	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tracker"
 )
 
@@ -29,13 +27,7 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Tracker.Repository == "" {
-		return errors.New("--issue needs tracker.repository in the configuration")
-	}
-	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
-	if options.maxCost > 0 {
-		cfg.Triage.MaxBudgetUSD = options.maxCost
-	}
+	options.apply(&cfg)
 	issues, err := a.tracker(cfg)
 	if err != nil {
 		return err
@@ -59,30 +51,22 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
 		return err
 	}
-	cost := 0.0
-	for _, repository := range results.Repositories {
-		cost += repository.Triage.CostUSD
-	}
-	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, cost, options.issue)
+	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, results.CostUSD(), options.issue)
 	return err
 }
 
-func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory string) ([]bundle.Repository, error) {
-	reader := &agent.Reader{Host: a.host(cfg)}
-	if err := reader.Ready(); err != nil {
+func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memoryPath string) ([]bundle.Repository, error) {
+	memory := pipeline.LoadMemory(memoryPath)
+	runner := a.pipeline(cfg, memory)
+	triager, err := a.triager(cfg, runner.Engine, memory)
+	if err != nil {
 		return nil, fmt.Errorf("the agent cannot run: %w", err)
 	}
-	engine := a.engine(cfg)
-	remembered := pipeline.LoadMemory(memory)
-	runner := &pipeline.Pipeline{
-		Config: cfg, Engine: engine, Tools: a.Runner, Triager: a.triager(cfg, engine, reader, remembered),
-		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
-		CloneURL: a.cloneURL, ReadToken: a.Getenv(readTokenVariable), Log: a.logger(),
-	}
+	runner.Triager = triager
 	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })
 	results, err := runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
-	if err == nil && memory != "" {
-		err = remembered.Save(memory)
+	if err == nil && memoryPath != "" {
+		err = memory.Save(memoryPath)
 	}
 	return results, err
 }
@@ -90,9 +74,6 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 // reply answers the issue in which a person asked the agent to look at
 // something. It answers without results too, so that nobody waits in vain.
 func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue int) error {
-	if cfg.Tracker.Repository == "" {
-		return errors.New("--issue needs tracker.repository in the configuration")
-	}
 	issues, err := a.tracker(cfg)
 	if err != nil {
 		return err

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -92,19 +93,9 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if options.format != "text" && options.format != "json" {
 		return fmt.Errorf("unknown format %q (use text or json)", options.format)
 	}
-	cfg, path, err := loadConfig(options.configPath, options.dir)
+	cfg, repository, err := options.settings()
 	if err != nil {
 		return err
-	}
-	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
-	if options.configPath == "" {
-		if err := safeProvider(cfg, path, cfg.Triage.Model); err != nil {
-			return err
-		}
-	}
-	repository, known := cfg.Repository(options.repository)
-	if options.repository != "" && !known {
-		return fmt.Errorf("%s is not in the configuration", options.repository)
 	}
 	var expected []triage.Answer
 	if options.expect != "" {
@@ -116,43 +107,33 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			options.packages = append(options.packages, answer.Package)
 		}
 	}
-	if options.maxCost > 0 {
-		cfg.Triage.MaxBudgetUSD = options.maxCost
-	}
-	reader := &agent.Reader{Host: a.host(cfg)}
-	if err := reader.Ready(); err != nil {
+	engine := a.engine(cfg)
+	engine.Ignore = cfg.IgnoredIn(options.repository)
+	triager, err := a.triager(cfg, engine, nil)
+	if err != nil {
 		return err
 	}
 	found, err := inventory.Project(options.dir, cfg.Reading(repository))
 	if err != nil {
 		return err
 	}
-	engine := a.engine(cfg)
-	engine.Ignore = cfg.IgnoredIn(options.repository)
 	result := engine.Scan(ctx, found)
 	if !result.Complete() {
 		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
 	}
-	findings := slices.DeleteFunc(result.Findings, func(finding model.Finding) bool {
-		wrongID := len(options.ids) > 0 && !slices.ContainsFunc(options.ids, func(id string) bool { return hasID(finding, id) })
-		return wrongID || len(options.packages) > 0 && !slices.ContainsFunc(options.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
-	})
-	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{
+	findings := slices.DeleteFunc(result.Findings, func(finding model.Finding) bool { return !options.wants(finding) })
+	answers, err := triager.Run(ctx, triage.Request{
 		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: repository.Facts, Accepted: result.Ignored,
 	})
 	if err != nil {
 		return err
 	}
 	answered := triageReport{triage.Decisions(findings, answers.Answers), answers.CostUSD, answers.Waiting, answers.Problems}
+	write := writeDecisions
 	if options.format == "json" {
-		encoder := json.NewEncoder(a.Stdout)
-		encoder.SetIndent("", "  ")
-		encoder.SetEscapeHTML(false)
-		err = encoder.Encode(answered)
-	} else {
-		err = writeDecisions(a.Stdout, answered)
+		write = writeJSON
 	}
-	if err != nil {
+	if err := write(a.Stdout, answered); err != nil {
 		return err
 	}
 	if len(answered.Problems) > 0 {
@@ -162,6 +143,49 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		return a.compare(expected, answered)
 	}
 	return nil
+}
+
+// settings returns the configuration, and the repository that DIR is a checkout
+// of, if one was named.
+func (o triageOptions) settings() (config.Config, config.Repository, error) {
+	cfg, path, err := loadConfig(o.configPath, o.dir)
+	if err != nil {
+		return cfg, config.Repository{}, err
+	}
+	o.apply(&cfg)
+	if o.configPath == "" {
+		if err := safeProvider(cfg, path, cfg.Triage.Model); err != nil {
+			return cfg, config.Repository{}, err
+		}
+	}
+	repository, known := cfg.Repository(o.repository)
+	if o.repository != "" && !known {
+		return cfg, repository, fmt.Errorf("%s is not in the configuration", o.repository)
+	}
+	return cfg, repository, nil
+}
+
+// apply puts what the command line says over the configuration.
+func (o triageOptions) apply(cfg *config.Config) {
+	cfg.Triage.Model = cmp.Or(o.model, cfg.Triage.Model)
+	if o.maxCost > 0 {
+		cfg.Triage.MaxBudgetUSD = o.maxCost
+	}
+}
+
+// wants reports whether the command line asks for a finding. Without --id and
+// --package, it asks for all of them.
+func (o triageOptions) wants(finding model.Finding) bool {
+	id := len(o.ids) == 0 || slices.ContainsFunc(o.ids, func(id string) bool { return hasID(finding, id) })
+	name := len(o.packages) == 0 || slices.ContainsFunc(o.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
+	return id && name
+}
+
+func writeJSON(w io.Writer, report triageReport) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(report)
 }
 
 func writeDecisions(w io.Writer, report triageReport) error {

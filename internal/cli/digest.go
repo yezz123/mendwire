@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -18,9 +17,6 @@ func (a *App) digestCommand() *cobra.Command {
 			cfg, _, err := loadConfig(configPath, ".")
 			if err != nil {
 				return err
-			}
-			if cfg.Tracker.Repository == "" {
-				return errors.New("the digest needs tracker.repository in the configuration")
 			}
 			issues, err := a.tracker(cfg)
 			if err != nil {

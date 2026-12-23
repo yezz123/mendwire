@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,7 +11,10 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/pipeline"
+	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -29,20 +34,14 @@ func (a *App) host(cfg config.Config) agent.Host {
 	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv}
 }
 
-// readToken returns the token used to read public advisories, if there is one.
-func (a *App) readToken() string {
-	if token := a.Getenv("GITHUB_TOKEN"); token != "" {
-		return token
-	}
-	return a.Getenv("GH_TOKEN")
+// githubToken returns the everyday token of a workflow or of the gh command. It
+// reads public advisories, and the issues of the workflow's own repository.
+func (a *App) githubToken() string {
+	return cmp.Or(a.Getenv("GITHUB_TOKEN"), a.Getenv("GH_TOKEN"))
 }
 
 func (a *App) cloneURL(name string) string {
-	base := a.Endpoints.Clone
-	if base == "" {
-		base = "https://github.com/"
-	}
-	return base + name + ".git"
+	return cmp.Or(a.Endpoints.Clone, "https://github.com/") + name + ".git"
 }
 
 // engine builds the scan engine a configuration describes.
@@ -57,7 +56,7 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 	}
 	if cfg.Sources.Vendor {
 		watch := append(append([]config.Watch{}, source.DefaultWatch...), cfg.Watch...)
-		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.readToken()), watch))
+		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.githubToken()), watch))
 	}
 	if cfg.Sources.KEV {
 		engine.Enrichers = append(engine.Enrichers, source.NewKEV(client, a.Endpoints.KEV))
@@ -68,25 +67,46 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 	return engine
 }
 
+// pipeline connects what looks at the configured repositories. It gets no token
+// that can write.
+func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pipeline {
+	readToken := a.Getenv(readTokenVariable)
+	return &pipeline.Pipeline{
+		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
+		Agent:    &agent.Agent{Host: a.host(cfg)},
+		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
+		Memory:   memory,
+		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
+		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.githubToken())),
+	}
+}
+
 // triager connects the agent to the advisories and to the answers of earlier
-// runs.
-func (a *App) triager(cfg config.Config, engine *scan.Engine, asker triage.Asker, memory triage.Memory) *triage.Triager {
-	triager := &triage.Triager{Asker: asker, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD), Memory: memory, Now: time.Now}
-	triager.Details = source.Details(engine.Sources)
-	return triager
+// runs. It fails when the model cannot be reached, for example without a key.
+func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memory) (*triage.Triager, error) {
+	reader := &agent.Reader{Host: a.host(cfg)}
+	if err := reader.Ready(); err != nil {
+		return nil, err
+	}
+	return &triage.Triager{
+		Asker: reader, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD),
+		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
+	}, nil
 }
 
 // tracker connects to the issues. GitHub gives every workflow a token for its
 // own repository, so only issues in another repository need the personal one.
 func (a *App) tracker(cfg config.Config) (*tracker.Tracker, error) {
-	token := a.readToken()
-	here := a.Getenv(hereVariable)
-	if token == "" || here != "" && !strings.EqualFold(here, cfg.Tracker.Repository) {
+	name := cfg.Tracker.Repository
+	if name == "" {
+		return nil, errors.New("this needs tracker.repository in the configuration")
+	}
+	token, here := a.githubToken(), a.Getenv(hereVariable)
+	if token == "" || here != "" && !strings.EqualFold(here, name) {
 		token = a.Getenv(writeTokenVariable)
 	}
 	if token == "" {
-		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", cfg.Tracker.Repository, writeTokenVariable)
+		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", name, writeTokenVariable)
 	}
-	client := github.New(a.http(), a.Endpoints.GitHub, token)
-	return &tracker.Tracker{GitHub: client, Config: cfg, Log: a.logger(), Now: time.Now}, nil
+	return &tracker.Tracker{GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Log: a.logger(), Now: time.Now}, nil
 }

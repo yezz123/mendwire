@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/tracker"
 )
 
@@ -187,7 +188,7 @@ func TestTriageReadsTheAdvisoryText(t *testing.T) {
 	t.Cleanup(server.Close)
 	app := &App{Getenv: func(string) string { return "" }, Endpoints: Endpoints{OSV: server.URL, GitHub: server.URL}}
 	cfg := config.Default()
-	details := app.triager(cfg, app.engine(cfg), nil, nil).Details
+	details := source.Details(app.engine(cfg).Sources)
 	for ghsa, want := range map[string]string{"GHSA-1": "The text in OSV.", "GHSA-2": "The repository's text."} {
 		got, err := details(context.Background(), model.Advisory{
 			ID: "CVE-2026-1", Aliases: []string{ghsa}, URL: "https://github.com/Kludex/starlette/security/advisories/" + ghsa,
