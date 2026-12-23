@@ -34,9 +34,10 @@ func pnpmSync(r request) ([][]string, error) {
 // of its own, as it is in pnpm-workspace.yaml and in .npmrc.
 var ownLockfiles = regexp.MustCompile(`(?m)^\s*(sharedWorkspaceLockfile\s*:|shared-workspace-lockfile\s*=)\s*false\b`)
 
-// pnpmScope tells pnpm which packages the lockfile is for. It would skip some
-// of a workspace, and change a workspace that the project only lies in. Outside
-// of a workspace, --recursive would change unrelated projects below.
+// pnpmScope tells pnpm which packages the lockfile is for. Without it, pnpm
+// skips some packages of a workspace, and changes a workspace that the project
+// only lies in. Outside of a workspace, --recursive would change unrelated
+// projects below.
 func pnpmScope(r request) []string {
 	const settings = "pnpm-workspace.yaml"
 	workspace := r.nearest(settings)
