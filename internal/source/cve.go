@@ -33,15 +33,17 @@ type cveRecord struct {
 }
 
 type cveAffected struct {
-	Vendor        string `json:"vendor"`
-	Product       string `json:"product"`
-	DefaultStatus string `json:"defaultStatus"`
-	Versions      []struct {
-		Version         string `json:"version"`
-		LessThan        string `json:"lessThan"`
-		LessThanOrEqual string `json:"lessThanOrEqual"`
-		Status          string `json:"status"`
-	} `json:"versions"`
+	Vendor        string       `json:"vendor"`
+	Product       string       `json:"product"`
+	DefaultStatus string       `json:"defaultStatus"`
+	Versions      []cveVersion `json:"versions"`
+}
+
+type cveVersion struct {
+	Version         string `json:"version"`
+	LessThan        string `json:"lessThan"`
+	LessThanOrEqual string `json:"lessThanOrEqual"`
+	Status          string `json:"status"`
 }
 
 // name returns the name of the product in lower case. Go writes itself into the
@@ -79,33 +81,37 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 			if entry.Status != "affected" {
 				continue
 			}
-			span := version.Range{Introduced: entry.Version}
-			upper := cmp.Or(entry.LessThan, entry.LessThanOrEqual)
-			switch {
-			case rangeOperator.MatchString(entry.Version):
-				parsed, err := version.ParseRanges(entry.Version)
-				if err != nil {
-					conclusive = false
-				}
-				ranges = append(ranges, parsed...)
-				continue
-			case upper == "*": // no end
-			case strings.HasSuffix(upper, "*"): // a whole release line, which gets no fix of its own
-				span.LastAffected = version.EndOf(upper)
-			case entry.LessThan != "":
-				span.Fixed = entry.LessThan
-			case entry.LessThanOrEqual != "":
-				span.LastAffected = entry.LessThanOrEqual
-			default:
-				span = version.Exact(entry.Version)
+			read, err := entry.ranges()
+			if err != nil {
+				conclusive = false
 			}
-			ranges = append(ranges, span)
+			ranges = append(ranges, read...)
 		}
 	}
 	if !slices.ContainsFunc(ranges, func(span version.Range) bool { return !span.IsExact() }) {
 		conclusive = false
 	}
 	return ranges, conclusive
+}
+
+// ranges returns the versions that the entry describes.
+func (v cveVersion) ranges() (version.Ranges, error) {
+	if rangeOperator.MatchString(v.Version) {
+		return version.ParseRanges(v.Version)
+	}
+	span := version.Range{Introduced: v.Version}
+	switch upper := cmp.Or(v.LessThan, v.LessThanOrEqual); {
+	case upper == "":
+		span = version.Exact(v.Version)
+	case upper == "*": // no end
+	case strings.HasSuffix(upper, "*"): // a whole release line, which gets no fix of its own
+		span.LastAffected = version.EndOf(upper)
+	case v.LessThan != "":
+		span.Fixed = v.LessThan
+	default:
+		span.LastAffected = v.LessThanOrEqual
+	}
+	return version.Ranges{span}, nil
 }
 
 func (r cveRecord) severity() model.Severity {
