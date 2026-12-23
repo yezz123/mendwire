@@ -291,6 +291,22 @@ func TestSARIFSaysWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestFootnotesFitEveryFormat(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Problems, report.Gaps = []string{"osv: down"}, []string{"epss: down"}
+	for _, format := range []string{"table", "markdown"} {
+		text := render(t, format, report)
+		requireContains(t, text,
+			"The check is incomplete because of the problems in this report.",
+			`Some findings may lack what is known about attacks on them. See "not added" in this report.`,
+		)
+		if strings.Contains(text, "above") {
+			t.Errorf("in Markdown, the lists are below:\n%s", text)
+		}
+	}
+}
+
 func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	t.Parallel()
 	incomplete := Report{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}
