@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -17,19 +18,22 @@ func answers(proof ...triage.Proof) triage.Result {
 func TestReadChecksTheBundle(t *testing.T) {
 	t.Parallel()
 	const good = "0123456789abcdef.patch"
+	fixes := func(items ...Fix) []Repository { return []Repository{{Name: "acme/web", Fixes: items}} }
 	tests := []struct {
-		name   string
-		bundle Bundle
-		ok     bool
+		name         string
+		repositories []Repository
+		problem      string
 	}{
-		{"valid", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: good}, {}}}}}, true},
-		{"path in the patch name", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: "../" + good}}}}}, false},
-		{"missing patch", Bundle{Repositories: []Repository{{Name: "acme/web", Fixes: []Fix{{Patch: "ffffffffffffffff.patch"}}}}}, false},
-		{"valid answer", Bundle{Repositories: []Repository{{Name: "acme/web", Commit: strings.Repeat("a", 40), Triage: answers(triage.Proof{File: "a.py", Line: 1})}}}, true},
-		{"answer about a file outside", Bundle{Repositories: []Repository{{Name: "acme/web", Triage: answers(triage.Proof{File: "../../x", Line: 1})}}}, false},
-		{"answer without proof", Bundle{Repositories: []Repository{{Name: "acme/web", Triage: answers()}}}, false},
-		{"bad commit", Bundle{Repositories: []Repository{{Name: "acme/web", Commit: "main/../x"}}}, false},
-		{"bad repository", Bundle{Repositories: []Repository{{Name: "acme/web/../../x"}}}, false},
+		{"valid", fixes(Fix{Patch: good}, Fix{}), ""},
+		{"path in the patch name", fixes(Fix{Patch: "../" + good}), "invalid patch name"},
+		{"missing patch", fixes(Fix{Patch: "ffffffffffffffff.patch"}), "no such file"},
+		{"valid answer", []Repository{{Name: "acme/web", Commit: strings.Repeat("a", 40), Triage: answers(triage.Proof{File: "a.py", Line: 1})}}, ""},
+		{"answer about a file outside", []Repository{{Name: "acme/web", Triage: answers(triage.Proof{File: "../../x", Line: 1})}}, `about "CVE-1"`},
+		{"answer without proof", []Repository{{Name: "acme/web", Triage: answers()}}, `about "CVE-1"`},
+		{"bad commit", []Repository{{Name: "acme/web", Commit: "main/../x"}}, "invalid commit"},
+		{"bad commit of checks", fixes(Fix{Checks: &Checks{Commit: "main"}}), "invalid commit"},
+		{"bad repository", []Repository{{Name: "acme/web/../../x"}}, "invalid repository name"},
+		{"workaround for nothing", fixes(Fix{Plan: fix.Plan{Workaround: true}}), "names no vulnerability"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,11 +42,12 @@ func TestReadChecksTheBundle(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, good), []byte("x"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := Write(dir, tt.bundle); err != nil {
+			if err := Write(dir, Bundle{Repositories: tt.repositories}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Read(dir); (err == nil) != tt.ok {
-				t.Errorf("err = %v", err)
+			_, err := Read(dir)
+			if tt.problem == "" && err != nil || tt.problem != "" && (err == nil || !strings.Contains(err.Error(), tt.problem)) {
+				t.Errorf("err = %v, want %q", err, tt.problem)
 			}
 		})
 	}
