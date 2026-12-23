@@ -2,10 +2,12 @@ package tracker
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
 )
@@ -89,4 +91,94 @@ func TestEachToolHasItsOwnIssue(t *testing.T) {
 	}
 	requireText(t, text, "| [Unsafe workflows in acme/web (high)](https://github.test/issues/1) | 1 | **1 day late** |\n"+
 		"| [Leaked secrets in acme/web (critical)](https://github.test/issues/2) | 1 | 2027-01-08 |\n")
+}
+
+// GitHub refuses a text that is too long. So an issue about many problems does
+// not name them all, but it still has to notice a new one.
+func TestManyProblemsFitIntoOneIssue(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a folder @ (1)/", 14)
+	for name, tt := range map[string]struct {
+		rules, files, lines int
+		folder              string
+	}{
+		"in many files":        {1, 400, 1, ".github/workflows/"},
+		"in one file":          {1, 1, 3000, ".github/workflows/"},
+		"with long names":      {1, 400, 2, long},
+		"of many kinds":        {150, 12, 1, "src/testdata/"},
+		"with very long names": {30, 10, 1, long + long + long + long},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var found []model.Weakness
+			for rule := range tt.rules {
+				for file := range tt.files {
+					for line := range tt.lines {
+						one := unsafe(fmt.Sprintf("rule-%03d", rule), fmt.Sprintf("%s%04d.yml", tt.folder, file), model.SeverityHigh)
+						one.Title, one.Line = strings.Repeat("an action is not pinned to a hash ", 4), line+1
+						found = append(found, one)
+					}
+				}
+			}
+			tracker, server, _ := newTracker(t)
+			if got := sync(t, tracker, files(found...)); got != (Summary{Created: 1}) {
+				t.Fatalf("summary = %+v", got)
+			}
+			issue := server.Issues[0]
+			requireText(t, issue.Body, fmt.Sprintf("have %d unsafe settings", len(found)))
+			if len(issue.Body) > maxIssue {
+				t.Errorf("the issue has %d bytes", len(issue.Body))
+			}
+			_, digest, err := tracker.Digest(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireText(t, digest, fmt.Sprintf("| %d | 2026-12-31 |\n", len(found)))
+
+			later := files(found...)
+			later.Repositories[0].Commit = strings.Repeat("b", 40)
+			if got := sync(t, tracker, later); got != (Summary{}) {
+				t.Errorf("only the commit changed: %+v", got)
+			}
+			issue.State = "closed" // by a person
+			for left := range 3 {
+				if got := sync(t, tracker, files(found[left:]...)); got != (Summary{}) || issue.State != "closed" {
+					t.Errorf("nothing new, and %d are gone: %+v, issue %s", left, got, issue.State)
+				}
+			}
+			if got := sync(t, tracker, files(append(found, unsafe("rule-999", "new.yml", model.SeverityHigh))...)); got != (Summary{Updated: 1}) || issue.State != "open" {
+				t.Errorf("something new: %+v, issue %s", got, issue.State)
+			}
+		})
+	}
+}
+
+// The first versions stored every problem with its title and its line.
+func TestAnOldRecordOfFilesStillCounts(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"open", "closed"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			known := unsafe("unpinned-uses", "a.yml", model.SeverityHigh)
+			tracker, server, at := newTracker(t)
+			issue := &githubtest.Issue{Number: 1, Title: "Old", Body: "Old text.\n\n" + oldRecordOfFiles + "\n", State: state, Names: []string{weaknessLabel}}
+			server.Issues = []*githubtest.Issue{issue}
+			at.now = at.now.AddDate(0, 0, 2)
+			if _, digest, err := tracker.Digest(t.Context()); err != nil || strings.Contains(digest, "| 1 | 2026-12-31 |\n") != (state == "open") {
+				t.Errorf("%v\n%s", err, digest)
+			}
+
+			known.Line = 40 // somebody has edited the file
+			sync(t, tracker, files(known))
+			if issue.State != state || len(server.Issues) != 1 {
+				t.Errorf("the issue is %s, and there are %d", issue.State, len(server.Issues))
+			}
+			if state == "open" {
+				requireText(t, issue.Body, "Due on 2026-12-31", "/a.yml#L40")
+			}
+			if sync(t, tracker, files(known, unsafe("unpinned-uses", "b.yml", model.SeverityHigh))); issue.State != "open" {
+				t.Error("something new did not open the issue")
+			}
+		})
+	}
 }

@@ -23,9 +23,13 @@ const weaknessLabel = "mendwire-files"
 
 // weaknessRecord is the state of such an issue.
 type weaknessRecord struct {
-	Tool   string           `json:"tool"`
-	Commit string           `json:"commit"`
-	Found  []model.Weakness `json:"found,omitempty"`
+	Tool   string `json:"tool"`
+	Commit string `json:"commit"`
+	// Found holds all problems of a run. In an issue, it only holds the kinds of
+	// them that fit. More counts the other kinds, and Count all problems.
+	Found []model.Weakness `json:"found,omitempty"`
+	More  int              `json:"more,omitempty"`
+	Count int              `json:"count,omitempty"`
 	// Project names no component and no path, because the issue is about all of
 	// the project's own files.
 	Project place `json:"project"`
@@ -114,10 +118,7 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 		priority := next.Project.Priority
 		next.Project = earlier.state.Project
 		next.Project.Priority = priority
-		if slices.Equal(next.Found, earlier.state.Found) {
-			next.Commit = earlier.state.Commit // the links still work
-		}
-	case earlier.state.Project.open() && !hasNew(next.Found, earlier.state.Found):
+	case earlier.state.Project.open() && !next.hasNew(earlier.state):
 		return nil // a person closed it
 	default: // it came back, or something new needs a new decision
 		change.State = "open"
@@ -125,7 +126,7 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	if needed {
 		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), now)
 	}
-	text, err := next.write()
+	text, err := next.textAfter(earlier)
 	if err != nil {
 		return err
 	}
@@ -148,11 +149,27 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	return nil
 }
 
-// hasNew compares without the line, which changes with every edit above it.
-func hasNew(found, earlier []model.Weakness) bool {
-	return slices.ContainsFunc(found, func(w model.Weakness) bool {
-		return !slices.ContainsFunc(earlier, func(e model.Weakness) bool { return e.ID() == w.ID() && e.File == w.File })
+// kinds returns the first problem of each rule and file. A later run compares
+// these, without the line, which changes with every edit above it.
+func kinds(found []model.Weakness) []model.Weakness {
+	var all []model.Weakness
+	seen := map[[2]string]bool{}
+	for _, w := range found {
+		if key := [2]string{w.ID(), w.File}; !seen[key] {
+			seen[key] = true
+			all = append(all, model.Weakness{Tool: w.Tool, Rule: w.Rule, File: w.File, Severity: w.Severity})
+		}
+	}
+	return all
+}
+
+// hasNew reports whether there is a problem that the issue does not know. Some
+// of those that it cannot name were there before.
+func (r weaknessRecord) hasNew(issue weaknessRecord) bool {
+	unknown := slices.DeleteFunc(kinds(r.Found), func(w model.Weakness) bool {
+		return slices.ContainsFunc(issue.Found, func(known model.Weakness) bool { return known.ID() == w.ID() && known.File == w.File })
 	})
+	return len(unknown) > issue.More
 }
 
 const (
@@ -162,7 +179,53 @@ const (
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
 )
 
+// textAfter writes the text of an issue. A new commit alone changes nothing,
+// because the links to the earlier one still work.
+func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
+	if earlier != nil {
+		same := r
+		same.Commit = earlier.state.Commit
+		if text, err := same.write(); err != nil || sameText(earlier.issue.Body, text) {
+			return text, err
+		}
+	}
+	return r.write()
+}
+
+// write puts everything into one text, with as much of the record as fits.
 func (r weaknessRecord) write() (string, error) {
+	visible, all := r.text(), kinds(r.Found)
+	r.Count = len(r.Found)
+	for room := len(all); ; room /= 2 {
+		r.Found, r.More = all[:room], len(all)-room
+		text, err := marker.Append(visible, r)
+		if err != nil || len(text) <= maxIssue {
+			return text, err
+		}
+		if room == 0 {
+			return "", errors.New("the names of the files are too long for an issue")
+		}
+	}
+}
+
+// maxTable leaves room in the issue for the other text and for the record.
+const maxTable = 40_000
+
+// table lists the problems, the most severe ones first, as long as they fit.
+func (r weaknessRecord) table() string {
+	shown := r.Found
+	table := report.Weaknesses(r.Project.Repository, r.Commit, shown)
+	for len(table) > maxTable {
+		shown = shown[:len(shown)/2]
+		table = report.Weaknesses(r.Project.Repository, r.Commit, shown)
+	}
+	if more := len(r.Found) - len(shown); more > 0 {
+		table += fmt.Sprintf("\nand %d more.\n", more)
+	}
+	return table
+}
+
+func (r weaknessRecord) text() string {
 	var out strings.Builder
 	repository := report.Escape(r.Project.Repository)
 	tool := "Gitleaks"
@@ -182,7 +245,7 @@ func (r weaknessRecord) write() (string, error) {
 		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", report.Count(len(r.Found), "text"), repository, secretAdvice)
 	}
 	if len(r.Found) > 0 {
-		out.WriteString("\n" + report.Weaknesses(r.Project.Repository, r.Commit, r.Found))
+		out.WriteString("\n" + r.table())
 	}
 	if r.Project.open() {
 		first := r.Found[0]
@@ -190,7 +253,7 @@ func (r weaknessRecord) write() (string, error) {
 			quote(first.ID()), quote(first.File), quote(r.Project.Repository))
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", tool)
-	return marker.Append(out.String(), r)
+	return out.String()
 }
 
 // weaknessDigest lists the open issues about the projects' own files.
@@ -206,7 +269,7 @@ func weaknessDigest(known []weaknessIssue, now time.Time) string {
 	out.WriteString("\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n")
 	for _, item := range open {
 		project := item.state.Project
-		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), len(item.state.Found), deadline(project.Due, project.late(now)))
+		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), max(item.state.Count, len(item.state.Found)), deadline(project.Due, project.late(now)))
 	}
 	return out.String()
 }
