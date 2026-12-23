@@ -16,8 +16,18 @@ outputs:
 runs:
   using: composite
   steps:
+    # setup-go changes the Go of the whole job. This remembers the one that was
+    # there, and the build puts it back.
+    - name: Remember the Go of the job
+      id: job
+      shell: bash
+      run: |
+        echo "toolchain=$GOTOOLCHAIN" >> "$GITHUB_OUTPUT"
+        if root=$(GOTOOLCHAIN=local go env GOROOT 2>/dev/null); then echo "go=$root/bin" >> "$GITHUB_OUTPUT"; fi
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      env:
+        GOTOOLCHAIN: "" # an earlier setup-go left "local" here, which would pick an older version from go.mod
       with:
         go-version-file: ${{ github.action_path }}/../go.mod
         cache: false # other jobs could fill a cache with something harmful
@@ -27,10 +37,18 @@ runs:
       working-directory: ${{ github.action_path }}/..
       env:
         CGO_ENABLED: "0"
+        # The job can have these for its own code.
+        GOFLAGS: ""
+        GOOS: ""
+        GOARCH: ""
         VERSION: ${{ github.action_ref || 'dev' }}
-      run: |
+        JOB_GO: ${{ steps.job.outputs.go }}
+        JOB_TOOLCHAIN: ${{ steps.job.outputs.toolchain }}
+      run: | # zizmor: ignore[github-env] only gets values that the job had before
         folder="$RUNNER_TEMP/mendwire-bin"
         go build -trimpath -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=${VERSION#v}" -o "$folder/" ./cmd/mendwire
+        echo "GOTOOLCHAIN=$JOB_TOOLCHAIN" >> "$GITHUB_ENV"
+        if [ -n "$JOB_GO" ]; then echo "$JOB_GO" >> "$GITHUB_PATH"; fi
         echo "$folder" >> "$GITHUB_PATH"
         echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
         echo "path=$folder/mendwire" >> "$GITHUB_OUTPUT"
