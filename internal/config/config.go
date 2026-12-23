@@ -12,11 +12,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
 
@@ -357,13 +359,13 @@ func Parse(path string, data []byte) (Config, error) {
 	err := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict()).Decode(&config)
 	empty := errors.Is(err, io.EOF)
 	if err != nil && !empty {
-		return Config{}, fmt.Errorf("%s: %s", path, yaml.FormatError(err, false, true))
+		return Config{}, mistake(path, err)
 	}
 	switch count := countDocuments(data); {
 	case count == 0:
 		return Config{}, fmt.Errorf(`%s is empty: add at least "version: 1"`, path)
 	case count > 1 || empty:
-		return Config{}, fmt.Errorf("%s has more than one YAML document, and only the first is read; remove the --- in the middle", path)
+		return Config{}, fmt.Errorf("%s has more than one YAML document, and only the first is read; remove the --- or ... in the middle", path)
 	}
 	if err := config.Validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
@@ -371,9 +373,42 @@ func Parse(path string, data []byte) (Config, error) {
 	return config, nil
 }
 
+// mistake says what is wrong in a YAML file, and where. It does not show the
+// line, as the YAML package would, because a secret can stand in it.
+func mistake(path string, err error) error {
+	var found yaml.Error
+	if !errors.As(err, &found) || found.GetToken() == nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	message := found.GetMessage()
+	if wanted := expected(err); wanted != "" {
+		message = "this must be " + wanted
+	}
+	at := found.GetToken().Position
+	return fmt.Errorf("%s:%d:%d: %s", path, at.Line, at.Column, message)
+}
+
+// expected says in plain words what a setting takes, or returns "" when the
+// mistake is another one.
+func expected(err error) string {
+	var value *yaml.TypeError
+	if errors.As(err, &value) {
+		return map[reflect.Kind]string{
+			reflect.Bool: "true or false", reflect.Int: "a whole number", reflect.Float64: "a number",
+			reflect.Int64: "a time such as 20m", reflect.String: "a text",
+		}[value.DstType.Kind()]
+	}
+	var several *yaml.UnexpectedNodeTypeError
+	if errors.As(err, &several) {
+		return map[ast.NodeType]string{ast.SequenceType: "a list", ast.MappingType: "a group of settings"}[several.Expected]
+	}
+	return ""
+}
+
 // countDocuments returns how many YAML documents of a file say something. The
 // decoder reads the first one, even when it is empty, and does not mention the
-// others.
+// others. Decoding again would not find them all, because the decoder drops what
+// follows an empty document.
 func countDocuments(data []byte) int {
 	count, inside, directive := 0, false, 0
 	for _, item := range lexer.Tokenize(string(data)) {

@@ -80,7 +80,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"no version":         {"fail_on: critical\n", `mendwire.yml: version is required: add "version: 1"`},
 		"empty file":         {"", `mendwire.yml is empty: add at least "version: 1"`},
 		"only a comment":     {"---\n# version: 1\n", `mendwire.yml is empty: add at least "version: 1"`},
-		"second document":    {"version: 1\n---\nfail_on: low\n", "more than one YAML document"},
+		"second document":    {"version: 1\n---\nfail_on: low\n", "more than one YAML document, and only the first is read; remove the --- or ... in the middle"},
 		"after an empty one": {"version: 1\n---\n# nothing here\n--- {fail_on: low}\n", "more than one YAML document"},
 		"after the end":      {"version: 1\n...\nfail_on: low\n", "more than one YAML document"},
 		"first one is empty": {"---\n---\nversion: 1\nfail_on: low\n", "more than one YAML document"},
@@ -105,6 +105,28 @@ func TestParseRejectsMistakes(t *testing.T) {
 				t.Errorf("error = %v, want one mentioning %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// Somebody can put a key into the file by mistake. It must not get into a log.
+func TestMistakesAreNamedWithoutTheirLine(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"providers:\n  - {name: acme, api_key: sk-secret}": `3:18: unknown field "api_key"`,
+		"triage: {max_budget_usd: sk-secret}":              "2:26: this must be a number",
+		"limits:\n  parallel: sk-secret":                   "3:13: this must be a whole number",
+		"sources: {kev: sk-secret}":                        "2:16: this must be true or false",
+		"agent: {timeout: 5}":                              "2:18: this must be a time such as 20m",
+		"mode: [sk-secret]":                                "2:7: this must be a text",
+		"providers: sk-secret":                             "2:12: this must be a list",
+		"tracker: sk-secret":                               "2:10: this must be a group of settings",
+		"mode: report\nmode: sk-secret":                    `3:1: mapping key "mode" already defined at [2:1]`,
+		"agent: {model: 'sk-secret}":                       "2:16: could not find end character of single-quoted text",
+	} {
+		_, err := Parse("mendwire.yml", []byte("version: 1\n"+text+"\n"))
+		if got := fmt.Sprint(err); got != "mendwire.yml:"+want {
+			t.Errorf("%s:\n%s\nwant mendwire.yml:%s", text, got, want)
+		}
 	}
 }
 
