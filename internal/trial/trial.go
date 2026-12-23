@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
@@ -133,53 +135,45 @@ func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(R
 		jobs = append(jobs, func() Result { return item.ask(ctx, host, budget, filepath.Join(dir, item.dir)) })
 	}
 	results := make([]Result, len(jobs))
-	var group sync.WaitGroup
+	var group errgroup.Group
+	group.SetLimit(atOnce)
 	var mu sync.Mutex
-	free := make(chan struct{}, atOnce)
 	for i, job := range jobs {
-		group.Go(func() {
-			free <- struct{}{}
-			defer func() { <-free }()
+		group.Go(func() error {
 			start := time.Now()
-			result := job()
-			result.Took = time.Since(start)
-			results[i] = result
+			results[i] = job()
+			results[i].Took = time.Since(start)
 			mu.Lock()
 			defer mu.Unlock()
-			report(result)
+			report(results[i])
+			return nil
 		})
 	}
-	group.Wait()
+	_ = group.Wait() // a job that goes wrong is a result too
 	return results, ctx.Err()
 }
 
 // unpack writes the projects to disk, with the file that lists their
 // dependency.
 func unpack(dir string) error {
-	err := fs.WalkDir(files, "cases", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(name, "cases")))
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o750)
-		}
-		data, err := files.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0o600)
-	})
-	for _, item := range questions {
-		if err != nil {
-			break
-		}
-		err = os.WriteFile(filepath.Join(dir, item.dir, item.component.Path), []byte(manifest(item.component)), 0o600)
-	}
+	cases, err := fs.Sub(files, "cases")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "repair", "requirements.txt"), []byte(manifest(broken.Component)), 0o600)
+	if err := os.CopyFS(dir, cases); err != nil {
+		return err
+	}
+	for _, item := range questions {
+		if err := declare(filepath.Join(dir, item.dir), item.component); err != nil {
+			return err
+		}
+	}
+	return declare(filepath.Join(dir, "repair"), outdated.Component)
+}
+
+// declare writes the file that lists a component.
+func declare(dir string, component model.Component) error {
+	return os.WriteFile(filepath.Join(dir, component.Path), []byte(manifest(component)), 0o600)
 }
 
 func manifest(component model.Component) string {
@@ -229,7 +223,7 @@ func grade(want, got triage.Verdict) Grade {
 	}
 }
 
-var broken = model.Finding{
+var outdated = model.Finding{
 	Component:    model.Component{Ecosystem: "PyPI", Name: "moneybag", Version: "2.0.0", Path: "requirements.txt"},
 	Advisory:     model.Advisory{ID: "CVE-2026-99002", Summary: "moneybag accepts negative amounts", Severity: model.SeverityHigh},
 	FixedVersion: "2.0.0",
@@ -247,7 +241,7 @@ func repair(ctx context.Context, host agent.Host, dir string) Result {
 	}
 	done, err := (&agent.Agent{Host: host}).Run(ctx, agent.Task{
 		Dir:  dir,
-		Plan: fix.Plan{Name: broken.Component.Name, Ecosystem: broken.Component.Ecosystem, Findings: []model.Finding{broken}, Targets: []fix.Target{{Path: broken.Component.Path}}},
+		Plan: fix.Plan{Name: outdated.Component.Name, Ecosystem: outdated.Component.Ecosystem, Findings: []model.Finding{outdated}, Targets: []fix.Target{{Path: outdated.Component.Path}}},
 		Failure: "    from moneybag import parse_amount\n" +
 			"ImportError: parse_amount was removed in moneybag 2.0. Use Money.parse(text), which takes the same text and returns the same object: from moneybag import Money\n",
 	})
@@ -265,7 +259,7 @@ func repair(ctx context.Context, host agent.Host, dir string) Result {
 	switch {
 	case text["tests/test_prices.py"] != string(before):
 		result.Detail = "it changed the test"
-	case text["requirements.txt"] != manifest(broken.Component):
+	case text["requirements.txt"] != manifest(outdated.Component):
 		result.Detail = "it changed the version"
 	case strings.Contains(text["prices.py"]+text["refunds.py"], "parse_amount"):
 		result.Detail = "it left the removed function in a file"
