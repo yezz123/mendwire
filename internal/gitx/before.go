@@ -12,6 +12,7 @@ import (
 var (
 	ErrOtherCommit = errors.New("another commit is checked out")
 	ErrShallow     = errors.New("the older commit was not fetched")
+	ErrSubmodule   = errors.New("the folder belongs to a submodule")
 )
 
 // anyOwner is for a checkout that someone else made. In a container job it can
@@ -30,6 +31,13 @@ func (r *Repo) Before(ctx context.Context, head, older, tree string) (string, er
 	env, err := anyOwner(tree)
 	if err != nil {
 		return "", err
+	}
+	outer, err := r.gitWith(ctx, env, "rev-parse", "--show-superproject-working-tree")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(outer) != "" {
+		return "", ErrSubmodule
 	}
 	current, err := r.gitWith(ctx, env, "rev-parse", "HEAD")
 	if err != nil {

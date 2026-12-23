@@ -152,4 +152,4 @@ The image is never started. Its files are only copied out:
 - All paths start at the top of the workspace, whatever `working-directory` says.
 - A pull request can also change `mendwire.yml`, and accept a vulnerability there. [Code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) can protect the file.
 - `pull_request` is the right event for forks too, because the action needs no secrets. With `pull_request_target`, GitHub checks out the branch and not the change.
-- With `only-new`, everything in a git submodule counts as new.
+- With `only-new`, a git submodule has no older version to compare with. What it has counts as new, unless the rest of the project had it before.

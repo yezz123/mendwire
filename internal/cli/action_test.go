@@ -250,7 +250,7 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 	origin := t.TempDir()
 	git := func(dir string, args ...string) string {
 		t.Helper()
-		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
 		command.Dir = dir
 		output, err := command.CombinedOutput()
 		if err != nil {
@@ -266,6 +266,9 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 	}
 	git(origin, "init", "--quiet", "--initial-branch", "main")
 	commit(map[string]string{"old/package-lock.json": lockfile("1.0.0")})
+	module := repository(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	git(origin, "submodule", "--quiet", "add", "file://"+filepath.ToSlash(module)+"/acme/web.git", "module")
+	commit(nil)
 	git(origin, "switch", "--quiet", "--create", "change")
 	commit(map[string]string{"new/package-lock.json": lockfile("1.0.0"), "old/notes": "text"})
 	git(origin, "switch", "--quiet", "main")
@@ -281,7 +284,7 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 		git(origin, slices.Concat([]string{"clone", "--quiet", "--depth", depth}, args, []string{"file://" + filepath.ToSlash(origin), dir})...)
 		return dir
 	}
-	merged := clone("2")
+	merged, withModule := clone("2"), clone("2", "--recurse-submodules")
 	event := func(ref, base string) map[string]string {
 		return map[string]string{"GITHUB_REF": ref, "GITHUB_SHA": tested, "MERGE_QUEUE_BASE": base}
 	}
@@ -300,6 +303,8 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 		"in a merge queue":                {queue, filepath.Join(merged, "old"), "passed", "1 vulnerability in the baseline too"},
 		"a merge queue adds the folder":   {queue, filepath.Join(merged, "new"), "failed", "Found 1 vulnerability"},
 		// Also after a pull request was merged, where the commit before can have a part of it.
+		"a submodule":          {pull, filepath.Join(withModule, "module"), "failed", "::notice title=Mendwire::only-new has no effect in a git submodule"},
+		"a project with one":   {pull, withModule, "passed", "3 vulnerabilities in the baseline too"},
 		"another event":        {event("refs/heads/main", ""), filepath.Join(merged, "old"), "failed", "::notice title=Mendwire::only-new has no effect here"},
 		"too little history":   {pull, clone("1"), "error", "set fetch-depth: 2 in actions/checkout"},
 		"not the merged state": {pull, clone("2", "--branch", "change"), "error", "leave ref out of actions/checkout"},

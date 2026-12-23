@@ -188,6 +188,9 @@ func (a *App) beforeChange(ctx context.Context, options checkOptions, tree strin
 	repository := gitx.Open(a.Runner, options.dir)
 	dir, err = repository.Before(ctx, a.Getenv("GITHUB_SHA"), older, tree)
 	switch {
+	case errors.Is(err, gitx.ErrSubmodule): // its commits are not those of the pull request
+		a.workflow().annotate("notice", "only-new has no effect in a git submodule. Everything there counts.")
+		return "", func() {}, nil
 	case errors.Is(err, gitx.ErrShallow):
 		return "", nil, errors.New("set fetch-depth: 2 in actions/checkout, or 0 for a merge queue, so that it also gets the branch without the change")
 	case errors.Is(err, gitx.ErrOtherCommit):
