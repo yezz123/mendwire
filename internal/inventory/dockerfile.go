@@ -124,8 +124,13 @@ type instruction struct {
 	line       int
 }
 
+// newInstruction splits the text of an instruction. ONBUILD only says when the
+// instruction behind it runs, so that one counts.
 func newInstruction(text string, line int) instruction {
 	name, args := cutSpace(text)
+	if strings.EqualFold(name, "ONBUILD") {
+		name, args = cutSpace(args)
+	}
 	return instruction{name: strings.ToUpper(name), args: args, line: line}
 }
 

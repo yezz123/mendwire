@@ -374,6 +374,11 @@ FROM registry.example.test:5000/node:20.0.0
 			[]string{"nginx@1.30.0:08"},
 		},
 		{
+			"the instruction behind ONBUILD",
+			"FROM debian:12\nONBUILD COPY --from=node:20.0.0 /a /a\nonbuild\tRUN <<EOF\nFROM node:1.0.0\nEOF\nONBUILD ENV PHP_VERSION=8.4.20\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:07", "node@20.0.0:02", "php@8.4.20:06"},
+		},
+		{
 			"only a whole line ends a heredoc",
 			"FROM debian:12\r\nRUN <<EOF\r\n  EOF\r\n\tEOF\r\nEOF \r\nFROM node:1.0.0\r\nEOF\r\nFROM nginx:1.30.0\r\n",
 			[]string{"nginx@1.30.0:08"},
