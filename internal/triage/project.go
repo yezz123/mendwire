@@ -27,9 +27,19 @@ var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor
 // files.
 func SkipFolder(name string) bool { return skippedFolders[name] }
 
-// skippedTypes are texts about the code. They often name features that the code
-// does not use.
-var skippedTypes = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true}
+// Texts about the code have one of these types, or one of these names with no
+// type or .txt.
+var (
+	textTypes = map[string]bool{".md": true, ".mdx": true, ".markdown": true, ".rst": true, ".adoc": true, ".asciidoc": true, ".svg": true}
+	textNames = map[string]bool{"readme": true, "changelog": true, "changes": true, "license": true}
+)
+
+// describes reports whether a file is a text about the code. Such a text often
+// names features that the code does not use.
+func describes(name string) bool {
+	base := strings.ToLower(path.Base(name))
+	return textTypes[path.Ext(base)] || textNames[strings.TrimSuffix(base, ".txt")]
+}
 
 var (
 	lockfiles = map[string]bool{
@@ -49,6 +59,12 @@ func Lockfile(name string) bool {
 // how the project uses it.
 func Declares(name string) bool {
 	return Lockfile(name) || manifests[path.Base(name)] || inventory.RequirementsFile(name)
+}
+
+// shows reports whether a line of a file can show how the project uses a package.
+func shows(name string) bool {
+	folders := strings.Split(path.Dir(name), "/")
+	return !slices.ContainsFunc(folders, SkipFolder) && !describes(name) && !Declares(name)
 }
 
 // Project is a checkout that a model looks at or changes. Mendwire looks up the
@@ -152,7 +168,7 @@ func (p *Project) read() ([]codeFile, error) {
 				return fs.SkipDir
 			}
 			return nil
-		case !entry.Type().IsRegular() || skippedTypes[strings.ToLower(path.Ext(name))] || Lockfile(name):
+		case !entry.Type().IsRegular() || describes(name) || Lockfile(name):
 			return nil
 		}
 		info, err := entry.Info()
@@ -204,7 +220,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 			}
 			return answer, err
 		}
-		if !Declares(found.File) && !slices.Contains(declaredIn, found.File) {
+		if shows(found.File) && !slices.Contains(declaredIn, found.File) {
 			shown = true
 		}
 		proofs = append(proofs, found)
@@ -214,7 +230,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 	case searched && !shown && !relevant:
 		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
 	case !searched && !shown:
-		return answer, errors.New("a file that lists the package only proves that it is installed, not how it is used")
+		return answer, errors.New("documentation, installed packages and files that list the package do not show how the code uses it")
 	}
 	answer.Proof = proofs
 	return answer, nil
