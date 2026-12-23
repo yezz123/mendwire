@@ -19,21 +19,24 @@ import (
 	"github.com/yezz123/mendwire/internal/source"
 )
 
+// checkOptions says what to check, and what makes the check fail.
 type checkOptions struct {
-	dir           string
-	rootFS        string
-	config        string
-	format        string
-	outputs       []string
-	failOn        string
-	ignoreUnfixed bool
+	dir         string
+	rootFS      string // checked instead of dir, when it is set
+	config      string
+	trivyReport string
+	baseline    string
+	failOn      string
+	// ignoreUnfixed is nil when the configuration decides.
+	ignoreUnfixed *bool
 	allowPartial  bool
-	trivyReport   string
-	baseline      string
 }
 
 func (a *App) checkCommand() *cobra.Command {
 	var options checkOptions
+	var format string
+	var outputs []string
+	var ignoreUnfixed bool
 	command := &cobra.Command{
 		Use:   "check [DIR]",
 		Short: "Check a project or a container filesystem for known vulnerabilities",
@@ -59,71 +62,80 @@ func (a *App) checkCommand() *cobra.Command {
 			if options.baseline != "" && options.rootFS != "" {
 				return errors.New("--baseline compares two versions of a project, so it does not work with --rootfs")
 			}
-			return a.check(command.Context(), options, command.Flags().Changed("ignore-unfixed"))
+			if command.Flags().Changed("ignore-unfixed") {
+				options.ignoreUnfixed = &ignoreUnfixed
+			}
+			return a.check(command.Context(), options, format, outputs)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&options.rootFS, "rootfs", "", "check the software installed in this filesystem instead of a project")
 	flags.StringVarP(&options.config, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
-	flags.StringVarP(&options.format, "format", "f", "table", "output format: "+strings.Join(report.Formats(), ", "))
-	flags.StringArrayVarP(&options.outputs, "output", "o", nil, "also write a report to a file, as FORMAT=PATH (repeatable)")
+	flags.StringVarP(&format, "format", "f", "table", "output format: "+strings.Join(report.Formats(), ", "))
+	flags.StringArrayVarP(&outputs, "output", "o", nil, "also write a report to a file, as FORMAT=PATH (repeatable)")
 	flags.StringVar(&options.failOn, "fail-on", "", "lowest severity that fails the check: low, medium, high or critical")
-	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
+	flags.BoolVar(&ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file, a source or the list of exploited vulnerabilities could not be read")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	flags.StringVar(&options.baseline, "baseline", "", "folder with an older version of the project: leave out the vulnerabilities it has too")
 	return command
 }
 
-func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) error {
-	write, err := report.For(options.format)
+// check prints a report in one format, writes it to files in others, and ends
+// with errFindings when something counts against the project.
+func (a *App) check(ctx context.Context, options checkOptions, format string, outputs []string) error {
+	write, err := report.For(format)
 	if err != nil {
 		return err
 	}
-	outputs, err := parseOutputs(options.outputs)
+	files, err := parseOutputs(outputs)
 	if err != nil {
 		return err
 	}
-
-	target := "container filesystem"
-	if options.rootFS == "" {
-		absolute, err := filepath.Abs(options.dir)
-		if err != nil {
+	checked, err := a.examine(ctx, options)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if err := file.save(checked); err != nil {
 			return err
 		}
-		target = filepath.Base(absolute)
 	}
-	var cfg config.Config
-	if options.rootFS != "" && options.config == "" {
-		cfg = config.Default() // a file inside the image must not decide
-	} else if cfg, _, err = loadConfig(options.config, options.dir); err != nil {
+	if err := write(a.Stdout, checked); err != nil {
 		return err
 	}
-	if options.failOn != "" {
-		severity, err := model.ParseSeverity(options.failOn)
-		if err != nil || severity == model.SeverityUnknown {
-			return fmt.Errorf("--fail-on %q: use low, medium, high or critical", options.failOn)
-		}
-		cfg.FailOn = severity.String()
-	}
-	if unfixedSet {
-		cfg.IgnoreUnfixed = options.ignoreUnfixed
-	}
+	return verdict(checked, options.allowPartial)
+}
 
-	var found inventory.Result
-	if options.rootFS != "" {
-		found, err = inventory.RootFS(options.rootFS)
-	} else {
-		found, err = inventory.Project(options.dir, cfg.Reading(config.Repository{}))
+// verdict returns nil when a check passes, errFindings when something counts
+// against the project, and another error when nobody can tell.
+func verdict(checked report.Report, allowPartial bool) error {
+	switch {
+	case !checked.Decided() && !allowPartial:
+		return fmt.Errorf("the check is incomplete: %s", strings.Join(slices.Concat(checked.Problems, checked.Undecided), "; "))
+	case checked.Failing > 0:
+		return errFindings
+	default:
+		return nil
 	}
+}
+
+// examine lists what a project or a container filesystem uses, and asks the
+// sources about it.
+func (a *App) examine(ctx context.Context, options checkOptions) (report.Report, error) {
+	cfg, err := checkConfig(options)
 	if err != nil {
-		return err
+		return report.Report{}, err
+	}
+	target, found, err := inventoryOf(options, cfg)
+	if err != nil {
+		return report.Report{}, err
 	}
 	engine := a.engine(cfg)
 	if options.trivyReport != "" {
 		trivy, err := readTrivyReport(options.trivyReport)
 		if err != nil {
-			return err
+			return report.Report{}, err
 		}
 		engine.Reports = append(engine.Reports, trivy)
 	}
@@ -133,53 +145,82 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 		// look like part of the change.
 		older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
 		if err != nil {
-			return fmt.Errorf("--baseline: %w", err)
+			return report.Report{}, fmt.Errorf("--baseline: %w", err)
 		}
 		result = result.Without(engine.Scan(ctx, older))
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return report.Report{}, err
 	}
-
 	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	full := report.Report{Result: result, Target: target, Threshold: cfg.Threshold(), Failing: len(failing), Tool: Version()}
-	for _, output := range outputs {
-		if err := writeFile(output.path, func(w io.Writer) error { return output.write(w, full) }); err != nil {
-			return err
-		}
-	}
-	if err := write(a.Stdout, full); err != nil {
-		return err
-	}
-	switch {
-	case !result.Decided() && !options.allowPartial:
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(slices.Concat(result.Problems, result.Undecided), "; "))
-	case len(failing) > 0:
-		return errFindings
-	default:
-		return nil
-	}
+	return report.Report{Result: result, Target: target, Threshold: cfg.Threshold(), Failing: len(failing), Tool: Version()}, nil
 }
 
-type output struct {
+// checkConfig loads the configuration. The options win over it.
+func checkConfig(options checkOptions) (config.Config, error) {
+	cfg := config.Default()
+	if options.rootFS == "" || options.config != "" { // a file inside an image must not decide
+		var err error
+		if cfg, _, err = loadConfig(options.config, options.dir); err != nil {
+			return cfg, err
+		}
+	}
+	if options.failOn != "" {
+		severity, err := model.ParseSeverity(options.failOn)
+		if err != nil || severity == model.SeverityUnknown {
+			return cfg, fmt.Errorf("--fail-on %q: use low, medium, high or critical", options.failOn)
+		}
+		cfg.FailOn = severity.String()
+	}
+	if options.ignoreUnfixed != nil {
+		cfg.IgnoreUnfixed = *options.ignoreUnfixed
+	}
+	return cfg, nil
+}
+
+// inventoryOf returns the name of what is checked, and what it uses.
+func inventoryOf(options checkOptions, cfg config.Config) (string, inventory.Result, error) {
+	if options.rootFS != "" {
+		found, err := inventory.RootFS(options.rootFS)
+		return "container filesystem", found, err
+	}
+	absolute, err := filepath.Abs(options.dir)
+	if err != nil {
+		return "", inventory.Result{}, err
+	}
+	found, err := inventory.Project(options.dir, cfg.Reading(config.Repository{}))
+	return filepath.Base(absolute), found, err
+}
+
+// reportFile is a file for the report in one format.
+type reportFile struct {
 	path  string
 	write report.Writer
 }
 
-func parseOutputs(values []string) ([]output, error) {
-	var outputs []output
+func newReportFile(format, path string) (reportFile, error) {
+	write, err := report.For(format)
+	return reportFile{path, write}, err
+}
+
+func (f reportFile) save(checked report.Report) error {
+	return writeFile(f.path, func(w io.Writer) error { return f.write(w, checked) })
+}
+
+func parseOutputs(values []string) ([]reportFile, error) {
+	var files []reportFile
 	for _, value := range values {
 		format, path, found := strings.Cut(value, "=")
 		if !found || path == "" {
 			return nil, fmt.Errorf("--output %q: use FORMAT=PATH, such as sarif=mendwire.sarif", value)
 		}
-		write, err := report.For(format)
+		file, err := newReportFile(format, path)
 		if err != nil {
 			return nil, err
 		}
-		outputs = append(outputs, output{path, write})
+		files = append(files, file)
 	}
-	return outputs, nil
+	return files, nil
 }
 
 func writeFile(path string, write func(io.Writer) error) (err error) {
