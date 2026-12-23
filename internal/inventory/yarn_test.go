@@ -694,7 +694,7 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	})
 	t.Run("what is understood still parses", func(t *testing.T) {
 		t.Parallel()
-		lock := "\ufeff# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n"
+		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n"
 		components, err := parseYarnLock("yarn.lock", []byte(lock))
 		if err != nil {
 			t.Fatal(err)

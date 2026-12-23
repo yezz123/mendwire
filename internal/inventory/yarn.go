@@ -111,8 +111,7 @@ func readYarnLock(file string, data []byte) ([]model.Component, []yarnEntry, err
 	// explicit is the key of a `? key` line, which YAML asks for when a key
 	// is longer than 1024 characters. A line with only ":" has to follow.
 	explicit, waiting := "", false
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	for number, line := range strings.Split(text, "\n") {
+	for number, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		header := ""
 		switch {

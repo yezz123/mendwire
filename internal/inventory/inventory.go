@@ -4,6 +4,8 @@
 package inventory
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
@@ -247,7 +250,27 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 	if len(data) > maxFileSize {
 		return nil, fmt.Errorf("larger than %d bytes", maxFileSize)
 	}
-	return data, nil
+	return plainText(data), nil
+}
+
+// plainText drops a byte order mark, which would hide the first line from the
+// parsers, and turns UTF-16 into UTF-8. "pip freeze >" writes UTF-16 in
+// Windows PowerShell.
+func plainText(data []byte) []byte {
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(data, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(data, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	default:
+		return bytes.TrimPrefix(data, []byte("\ufeff"))
+	}
+	units := make([]uint16, len(data)/2-1)
+	for i := range units {
+		units[i] = order.Uint16(data[2*i+2:])
+	}
+	return []byte(string(utf16.Decode(units)))
 }
 
 // plainError drops the operation and path that os errors repeat.

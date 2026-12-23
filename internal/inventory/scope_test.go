@@ -281,11 +281,3 @@ func TestBunParent(t *testing.T) {
 		}
 	}
 }
-
-func TestPnpmByteOrderMark(t *testing.T) {
-	t.Parallel()
-	got, err := parsePnpmLock("pnpm-lock.yaml", []byte("\ufeffpackages:\n  a@1.0.0: {}\n"), nil)
-	if err != nil || len(got) != 1 || got[0].Name != "a" {
-		t.Fatalf("got %v, %v", got, err)
-	}
-}

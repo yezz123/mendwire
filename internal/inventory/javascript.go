@@ -126,7 +126,6 @@ func (d *pnpmDependency) UnmarshalYAML(decode func(any) error) error {
 // The file is split here and each document is decoded on its own, because the
 // decoder stops at an empty document and so hides the ones after it.
 func parsePnpmLock(file string, data []byte, production []string) ([]model.Component, error) {
-	data = bytes.TrimPrefix(data, []byte("\ufeff")) // a byte order mark would hide the first key
 	var components []model.Component
 	for _, document := range yamlDocuments(data) {
 		parsed, err := yamlparser.ParseBytes(document, 0)

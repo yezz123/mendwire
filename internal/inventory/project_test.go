@@ -2,12 +2,14 @@ package inventory
 
 import (
 	"cmp"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -441,6 +443,52 @@ func TestDockerfileNames(t *testing.T) {
 		if got := parserFor(name, nil) != nil; got != want {
 			t.Errorf("parserFor(%q) found = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestProjectReadsEveryEncoding(t *testing.T) {
+	t.Parallel()
+	utf16With := func(order binary.AppendByteOrder) func(string) string {
+		return func(text string) string {
+			var data []byte
+			for _, unit := range utf16.Encode([]rune("\ufeff" + text)) {
+				data = order.AppendUint16(data, unit)
+			}
+			return string(data)
+		}
+	}
+	encodings := map[string]func(string) string{
+		"UTF-8":                        func(text string) string { return text },
+		"UTF-8 with a byte order mark": func(text string) string { return "\ufeff" + text },
+		"UTF-16, little endian":        utf16With(binary.LittleEndian), // "pip freeze >" in PowerShell
+		"UTF-16, big endian":           utf16With(binary.BigEndian),
+	}
+	want := []string{"a@1.0.0", "b@2.0.0", "c@3.0.0", "d@4.0.0:03", "django@4.2.0:01", "go@1.27.1:01", "nginx@1.30.0:03", "node@20.0.0:01", "ruby@3.4.1:01"}
+	for name, encode := range encodings {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for file, text := range map[string]string{
+				"requirements.txt":  "django==4.2.0\r\n# Zoë\r\n",
+				"Dockerfile":        "FROM node:20.0.0\n",
+				".tool-versions":    "ruby 3.4.1\n",
+				".go-version":       "1.27.1\n",
+				"compose.yaml":      "services:\n  web:\n    image: nginx:1.30.0\n",
+				"package-lock.json": `{"packages":{"node_modules/a":{"version":"1.0.0"}}}`,
+				"pnpm-lock.yaml":    "packages:\n  b@2.0.0: {}\n",
+				"poetry.lock":       "[[package]]\nname = \"c\"\nversion = \"3.0.0\"\n",
+				"yarn.lock":         "# yarn lockfile v1\nd@^4.0.0:\n  version \"4.0.0\"\n",
+			} {
+				writeFile(t, dir, file, encode(text))
+			}
+			result, err := Project(dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(result.Components); len(result.Problems) != 0 || !slices.Equal(got, want) {
+				t.Errorf("got  %v %v\nwant %v", got, result.Problems, want)
+			}
+		})
 	}
 }
 
