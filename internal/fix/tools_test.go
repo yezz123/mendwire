@@ -52,7 +52,7 @@ func TestCommands(t *testing.T) {
 		}, nil},
 		{"npm, a tilde range", "package-lock.json", npmLock, map[string]string{"package.json": `{"optionalDependencies":{"ui":"~1.0.0"}}`}, []string{
 			"npm update ui" + quietNPM,
-			"npm install ui@1.1.0" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM + " --save-prefix=~",
 		}, nil},
 		{"npm, a pinned version next to a newer major version", "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0"},"node_modules/other/node_modules/ui":{"version":"2.0.0"}}}`, map[string]string{
 			"package.json": `{"dependencies":{"other":"^1.0.0","ui":"1.0.0"}}`,

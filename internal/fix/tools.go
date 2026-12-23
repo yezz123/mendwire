@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -244,8 +245,11 @@ func npmInstall(r request) [][]string {
 		return nil
 	}
 	install := append([]string{"install", r.name + "@" + to}, npmFlags...)
-	if exactVersion.MatchString(requirement) {
+	switch { // keep the range as wide as it is, npm would write ^
+	case exactVersion.MatchString(requirement):
 		install = append(install, "--save-exact")
+	case strings.HasPrefix(requirement, "~"):
+		install = append(install, "--save-prefix=~")
 	}
 	return [][]string{install}
 }
