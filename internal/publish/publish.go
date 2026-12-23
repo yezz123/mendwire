@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const maxCommitSize = 32 << 20
@@ -79,6 +80,7 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
 		ready := 0
+		answers := p.answers(ctx, repository)
 		for _, item := range repository.Fixes {
 			if item.Patch != "" {
 				ready++
@@ -86,7 +88,7 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 			result := Result{Repository: repository.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
 			if ready > p.Config.Limits.PullRequests {
 				result.Status, result.Reason = StatusSkipped, "over the limit for one run"
-			} else if err := p.publish(ctx, dir, configured, item, &result); err != nil {
+			} else if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
 				result.Status, result.Reason = StatusFailed, err.Error()
 			}
 			if err := ctx.Err(); err != nil {
@@ -100,7 +102,25 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 	return all, nil
 }
 
-func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, result *Result) error {
+// answers returns what the agent found out, if the pull requests may show it.
+// In a public repository it would tell attackers how to get in, so there the
+// answers only appear in the tracking issues.
+func (p *Publisher) answers(ctx context.Context, repository bundle.Repository) []triage.Answer {
+	if !p.Config.Triage.Mode.Shows() || len(repository.Triage.Answers) == 0 {
+		return nil
+	}
+	found, err := p.GitHub.Repository(ctx, repository.Name)
+	if err != nil {
+		p.Log.Warn("could not tell whether the repository is private, so its pull requests leave out the answers", "repository", repository.Name, "error", err)
+		return nil
+	}
+	if !found.Private {
+		return nil
+	}
+	return repository.Triage.Answers
+}
+
+func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
 	name, branch := repository.Name, proposal.Branch(item.Plan)
 	existing, err := proposal.Find(ctx, p.GitHub, name, item.Plan)
 	if err != nil {
@@ -146,7 +166,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
 		return err
 	}
-	text, err := marker.Append(body(item), next)
+	text, err := marker.Append(body(item, answers), next)
 	if err != nil {
 		return err
 	}

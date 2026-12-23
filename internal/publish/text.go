@@ -7,6 +7,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
@@ -45,8 +46,8 @@ func advisoryIDs(findings []model.Finding) []string {
 }
 
 // body explains the update to the person who reviews it. It leads with what
-// they have to decide on.
-func body(item bundle.Fix) string {
+// they have to decide on. The answers may be nil.
+func body(item bundle.Fix, answers []triage.Answer) string {
 	var out strings.Builder
 	plan := item.Plan
 	fmt.Fprintf(&out, "Updates %s from %s to %s to fix %s.\n\n", report.Code(plan.Name), codes(plan.From()), report.Code(item.Outcome.Version(plan)),
@@ -74,7 +75,17 @@ func body(item bundle.Fix) string {
 		if finding.Advisory.Briefing != "" {
 			severity += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
 		}
+		if finding.Advisory.Exploited != nil {
+			severity += " (attackers use it)"
+		}
 		fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", name, severity, report.Code(finding.Component.Version), report.Code(finding.FixedVersion))
+	}
+
+	if decided := triage.Decisions(item.Outcome.Resolved, answers); len(decided) > 0 {
+		out.WriteString("\n### Does it affect this project?\n\nAn agent read the code, and Mendwire looked up its proofs. No person has confirmed this.\n\n")
+		for _, answer := range decided {
+			fmt.Fprintf(&out, "- %s: **%s**, priority %s. %s\n", report.Escape(answer.Vulnerability), answer.Verdict, answer.Priority, report.Escape(answer.Reason))
+		}
 	}
 
 	if agent := item.Agent; agent != nil && agent.Error == "" {
