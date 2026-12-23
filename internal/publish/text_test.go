@@ -2,12 +2,17 @@ package publish
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 )
 
 func vulnerability(id, component string) model.Finding {
@@ -91,4 +96,35 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The results come from a job that ran code of strangers.
+func FuzzBundle(f *testing.F) {
+	const plan = `"plan":{"ecosystem":"npm","name":"ui","targets":[{"path":"package-lock.json","to":"2.0.0"}],"findings":[{"advisory":{"id":"CVE-1"}}]`
+	f.Add([]byte(`{"version":1,"repositories":[{"name":"acme/web","fixes":[{` + plan + `},"outcome":{"status":"fixed","resolved":[{"advisory":{"id":"CVE-1"}}]},"agent":{"changed":true}}]}]}`))
+	f.Add([]byte(`{"version":1,"repositories":[{"name":"acme/web","fixes":[{` + plan + `,"workaround":true},"checks":{"commit":"` + strings.Repeat("0", 40) + `","failed":[{"name":"types"}]}}]}]}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "result.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		results, err := bundle.Read(dir)
+		if err != nil {
+			return
+		}
+		for _, repository := range results.Repositories {
+			for _, item := range repository.Fixes {
+				if name := title(item); utf8.RuneCountInString(name) > github.MaxTitle {
+					t.Errorf("the title is too long: %s", name)
+				}
+				proposal.Branch(item.Plan)
+				commitMessage(item)
+				body(item, repository.Triage.Answers)
+				if item.Checks != nil {
+					failingText(item, 1, true)
+					repairedText(item)
+				}
+			}
+		}
+	})
 }
