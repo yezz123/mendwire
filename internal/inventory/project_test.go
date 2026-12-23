@@ -311,7 +311,13 @@ source = { registry = "x" }
 
 func TestParseDockerfile(t *testing.T) {
 	t.Parallel()
-	text := `# syntax=docker/dockerfile:1
+	tests := []struct {
+		name, text string
+		want       []string
+	}{
+		{
+			"every instruction that names an image or a version",
+			`# syntax=docker/dockerfile:1
 ARG NODE=26.14.0
 ARG VARIANT=alpine
 FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE}-${VARIANT} AS build
@@ -329,14 +335,46 @@ FROM build
 RUN --mount=type=bind,from=golang:1.27.1,target=/go true
 FROM scratch
 FROM registry.example.test:5000/node:20.0.0
-`
-	components, err := parseDockerfile("Dockerfile", []byte(text))
-	if err != nil {
-		t.Fatal(err)
+`,
+			[]string{"go@1.27.1:16", "nginx@1.30.0:14", "node@26.14.0:02", "php@8.4.20:12", "~python@3.13:11"},
+		},
+		{"a here-string", "FROM debian:12\nRUN cat <<< hello\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
+		{"a shift", "FROM debian:12\nRUN echo $((1 << BITS)) $((1<<2))\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
+		{"a heredoc without an end", "FROM debian:12\nRUN cat <<EOF\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
+		{"a heredoc without a name", "FROM debian:12\nRUN cat <<-\nFROM nginx:1.30.0\n-\n", []string{"nginx@1.30.0:03"}},
+		{"a quote without an end", "FROM debian:12\nRUN cat <<EOF don't\nFROM nginx:1.30.0\nEOF\n", []string{"nginx@1.30.0:03"}},
+		{
+			"a heredoc in quotes is one of the inner shell",
+			"FROM debian:12\nRUN sh -c 'cat <<EOF > /x\\nhi\\nEOF'\nFROM nginx:1.30.0\nRUN <<EOF\nFROM node:1.0.0\nEOF\n",
+			[]string{"nginx@1.30.0:03"},
+		},
+		{
+			"several heredocs in one line",
+			"FROM debian:12\nRUN <<A cat > a && <<-'B C' cat > b && cat 3<< \"D\"\nFROM node:1.0.0\nA\nFROM node:2.0.0\n\tB C\nFROM node:3.0.0\nD\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:09"},
+		},
+		{
+			"heredocs of ADD and COPY",
+			"FROM debian:12\nADD <<EOF /a\nFROM node:1.0.0\nEOF\nCOPY <<EOF /b\nFROM node:2.0.0\nEOF\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:08"},
+		},
+		{
+			"only a whole line ends a heredoc",
+			"FROM debian:12\r\nRUN <<EOF\r\n  EOF\r\n\tEOF\r\nEOF \r\nFROM node:1.0.0\r\nEOF\r\nFROM nginx:1.30.0\r\n",
+			[]string{"nginx@1.30.0:08"},
+		},
 	}
-	want := []string{"go@1.27.1:16", "nginx@1.30.0:14", "node@26.14.0:02", "php@8.4.20:12", "~python@3.13:11"}
-	if got := describe(components); !slices.Equal(got, want) {
-		t.Errorf("got  %v\nwant %v", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parseDockerfile("Dockerfile", []byte(tt.text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(components); !slices.Equal(got, tt.want) {
+				t.Errorf("got  %v\nwant %v", got, tt.want)
+			}
+		})
 	}
 }
 

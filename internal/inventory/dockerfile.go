@@ -53,9 +53,15 @@ var versionVariables = map[string]string{
 var (
 	tagVersion    = regexp.MustCompile(`^v?(\d+(?:\.\d+)*(?:(?:rc|beta|alpha)\d+)?)(?:[-_].*)?$`)
 	variable      = regexp.MustCompile(`\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))`)
-	heredoc       = regexp.MustCompile(`<<-?\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
+	// shellWord matches a word the way a shell reads it: quotes hold it together.
+	shellWord = regexp.MustCompile(`(?s)(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+`)
+	// heredocWord matches the start of a heredoc, such as <<EOF or 3<<-"EOF".
+	heredocWord = regexp.MustCompile(`^\d*<<(-?)([^<]*)$`)
+	heredocGap  = regexp.MustCompile(`<<[ \t]+`)
+	quotes      = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
+
 	registryPaths = []string{
 		"docker.io/library/", "index.docker.io/library/", "docker.io/", "library/",
 		"public.ecr.aws/docker/library/", "mirror.gcr.io/library/", "mirror.gcr.io/",
@@ -112,6 +118,61 @@ func imageComponent(reference, file string, line int) (model.Component, bool) {
 type instruction struct {
 	name, args string
 	line       int
+}
+
+func newInstruction(text string, line int) instruction {
+	name, args, _ := strings.Cut(text, " ")
+	return instruction{name: strings.ToUpper(name), args: strings.TrimSpace(args), line: line}
+}
+
+// heredocs lists the heredocs that start in an instruction. As in Docker, only a
+// whole word starts one, so "<<<" does not, and neither does "<<" inside quotes.
+func (i instruction) heredocs() []heredoc {
+	if i.name != "RUN" && i.name != "COPY" && i.name != "ADD" {
+		return nil
+	}
+	args := heredocGap.ReplaceAllString(i.args, "<<") // "<< EOF" is "<<EOF"
+	if strings.TrimSpace(shellWord.ReplaceAllString(args, "")) != "" {
+		return nil // a quote has no end, and Docker gives up
+	}
+	var found []heredoc
+	for _, word := range shellWord.FindAllString(args, -1) {
+		match := heredocWord.FindStringSubmatch(word)
+		if match == nil {
+			continue
+		}
+		if name := quotes.Replace(match[2]); name != "" {
+			found = append(found, heredoc{name: name, tabs: match[1] != ""})
+		}
+	}
+	return found
+}
+
+// heredocLines counts the lines below an instruction that are the text of its
+// heredocs. It returns false when one of them has no end.
+func (i instruction) heredocLines(below []string) (count int, ok bool) {
+	for _, heredoc := range i.heredocs() {
+		end := slices.IndexFunc(below[count:], heredoc.endsWith)
+		if end < 0 {
+			return count, false
+		}
+		count += end + 1
+	}
+	return count, true
+}
+
+// heredoc is text that ends with a line that holds only its name.
+type heredoc struct {
+	name string
+	// tabs says that the last line can start with tabs, as after "<<-".
+	tabs bool
+}
+
+func (h heredoc) endsWith(line string) bool {
+	if h.tabs {
+		line = strings.TrimLeft(line, "\t")
+	}
+	return strings.TrimRight(line, "\r") == h.name
 }
 
 // argument is an ARG default, remembered so that a version taken from it points
@@ -212,38 +273,35 @@ func (d *dockerfile) addImage(reference string, line int) {
 }
 
 // dockerInstructions splits a Dockerfile, joining continued lines and leaving
-// out comments and heredoc bodies.
+// out comments and the text of heredocs.
 func dockerInstructions(text string) []instruction {
+	lines := strings.Split(text, "\n")
 	var steps []instruction
 	var current strings.Builder
-	start, terminator := 0, ""
-	for number, line := range strings.Split(text, "\n") {
-		line = strings.TrimRight(line, " \t\r")
-		if terminator != "" {
-			if strings.TrimSpace(line) == terminator {
-				terminator = ""
-			}
-			continue
-		}
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || trimmed[0] == '#' {
+	start, heredocs := 0, true
+	for number := 0; number < len(lines); number++ {
+		line := strings.TrimSpace(lines[number])
+		if line == "" || line[0] == '#' {
 			continue
 		}
 		if current.Len() == 0 {
 			start = number + 1
 		}
-		if body, continued := strings.CutSuffix(trimmed, `\`); continued {
+		if body, continued := strings.CutSuffix(line, `\`); continued {
 			current.WriteString(body + " ")
 			continue
 		}
-		current.WriteString(trimmed)
-		name, args, _ := strings.Cut(current.String(), " ")
-		step := instruction{name: strings.ToUpper(name), args: strings.TrimSpace(args), line: start}
-		if match := heredoc.FindStringSubmatch(step.args); match != nil && (step.name == "RUN" || step.name == "COPY") {
-			terminator = match[1]
-		}
+		current.WriteString(line)
+		step := newInstruction(current.String(), start)
 		steps = append(steps, step)
 		current.Reset()
+		if heredocs {
+			// Docker refuses a heredoc without an end. From there on, every line
+			// is read as an instruction, so that no image is lost.
+			var skipped int
+			skipped, heredocs = step.heredocLines(lines[number+1:])
+			number += skipped
+		}
 	}
 	return steps
 }
