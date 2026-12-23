@@ -30,10 +30,10 @@ scanners:
   gitleaks: true # passwords and keys in the files
   zizmor: true   # unsafe GitHub Actions workflows
 
-# Both need an API key. `mendwire models` lists models for model:, and
-# docs/agent.md explains how to choose one.
+# Both need an API key, saved as a secret of this repository. `mendwire models`
+# lists models for model:, and docs/agent.md explains how to choose one.
 agent:
   enabled: false
 triage:
-  mode: "off" # then watch, suggest, lead
+  mode: watch # the answers are only in the run's summary; then suggest, lead
   model: claude-sonnet-5-6
