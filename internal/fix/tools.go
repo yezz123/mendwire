@@ -83,12 +83,22 @@ func (r request) has(file string) bool {
 // readJSON decodes a file from the folder of the request. A file that is
 // missing, too large or broken gives false.
 func (r request) readJSON(name string, into any) bool {
-	file, err := os.OpenInRoot(r.root, path.Join(path.Dir(r.file), name))
+	return json.Unmarshal(readFile(r.root, path.Join(path.Dir(r.file), name)), into) == nil
+}
+
+// readFile returns nothing for a file that is missing or too large, or that
+// links to a place outside of the folder.
+func readFile(folder, name string) []byte {
+	file, err := os.OpenInRoot(folder, name)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer file.Close()
-	return json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(into) == nil
+	data, err := io.ReadAll(io.LimitReader(file, maxFileSize+1))
+	if err != nil || len(data) > maxFileSize {
+		return nil
+	}
+	return data
 }
 
 // step returns the arguments of the commands that answer a request.
