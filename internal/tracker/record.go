@@ -1,0 +1,134 @@
+package tracker
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/triage"
+)
+
+// record is the state of one vulnerability, kept in its issue. Its JSON names
+// must not change, because Mendwire still has to read the issues that exist.
+type record struct {
+	ID        string         `json:"id"`
+	Severity  model.Severity `json:"severity"`
+	Summary   string         `json:"summary"`
+	URL       string         `json:"url,omitempty"`
+	Briefing  string         `json:"briefing,omitempty"`
+	Exploited string         `json:"exploited,omitempty"` // the day CISA listed it
+	Published time.Time      `json:"published,omitzero"`
+	Places    []place        `json:"projects"`
+	Answers   []answer       `json:"answers,omitempty"`
+}
+
+// place is one component in one file of a repository.
+type place struct {
+	Repository  string    `json:"repository"`
+	Component   string    `json:"component"`
+	Path        string    `json:"path"`
+	Fixed       string    `json:"fixed,omitempty"`
+	FirstSeen   time.Time `json:"first_seen"`
+	ResolvedAt  time.Time `json:"resolved_at,omitzero"`
+	PullRequest string    `json:"pull_request,omitempty"`
+	// ChecksFail says that the project's own CI fails on the pull request.
+	ChecksFail bool `json:"checks_fail,omitempty"`
+	// Due is the last day to resolve it, and Days is how long that priority
+	// allows.
+	Due  time.Time `json:"due,omitzero"`
+	Days int       `json:"days,omitempty"`
+	// Accepted is why the configuration ignores the vulnerability here.
+	Accepted string `json:"accepted,omitempty"`
+
+	Priority model.Severity `json:"priority,omitempty"`
+	Why      string         `json:"why,omitempty"`
+	// Workaround links to the pull request with a temporary change, and Change
+	// is its text when there is no pull request.
+	Workaround string `json:"workaround,omitempty"`
+	Change     string `json:"change,omitempty"`
+	// OnlyInTools marks a component that only development tools use.
+	OnlyInTools bool `json:"only_in_tools,omitempty"`
+}
+
+// answer is what the agent found out about one repository.
+type answer struct {
+	Repository string `json:"repository"`
+	// Commit is the version of the code that the agent read.
+	Commit string `json:"commit"`
+	triage.Answer
+}
+
+func (p place) open() bool { return p.ResolvedAt.IsZero() }
+
+// schedule sets the deadline. When something becomes more urgent, its new time
+// starts now. When it becomes less urgent, its time counts from the first day.
+func (p *place) schedule(days int, now time.Time) {
+	today := now.Truncate(24 * time.Hour)
+	switch {
+	case days == 0:
+		p.Due = time.Time{}
+	case days == p.Days:
+	case p.Due.IsZero():
+		p.Due = today.AddDate(0, 0, days)
+	case days < p.Days:
+		if due := today.AddDate(0, 0, days); due.Before(p.Due) {
+			p.Due = due
+		}
+	default:
+		if due := p.FirstSeen.Truncate(24*time.Hour).AddDate(0, 0, days); due.After(p.Due) {
+			p.Due = due
+		}
+	}
+	p.Days = days
+}
+
+// late returns how many days ago the deadline was, or 0.
+func (p place) late(now time.Time) int {
+	if !p.open() || p.Due.IsZero() {
+		return 0
+	}
+	return max(0, int(now.Truncate(24*time.Hour).Sub(p.Due).Hours()/24))
+}
+
+func (r record) open() bool { return slices.ContainsFunc(r.Places, place.open) }
+
+// urgent returns the place with the highest priority. Resolved ones only count
+// when nothing is open.
+func (r record) urgent() place {
+	var most place
+	for i, p := range r.Places {
+		if i == 0 || p.open() && !most.open() || p.open() == most.open() && p.Priority > most.Priority {
+			most = p
+		}
+	}
+	return most
+}
+
+// onlyInTools reports whether no open place runs the component.
+func (r record) onlyInTools() bool {
+	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
+}
+
+// keep stores the answer about a component, or removes an outdated one.
+func (r *record) keep(repository string, component model.Component, found *answer) {
+	about := func(a answer) bool {
+		return a.Repository == repository && a.Package == component.Name && a.Ecosystem == component.Ecosystem
+	}
+	index := slices.IndexFunc(r.Answers, about)
+	switch {
+	case found == nil:
+		r.Answers = slices.DeleteFunc(r.Answers, about)
+	case index < 0:
+		r.Answers = append(r.Answers, *found)
+	default:
+		r.Answers[index] = *found
+	}
+}
+
+func nameOf(component string) string {
+	if i := strings.LastIndex(component, "@"); i > 0 {
+		return component[:i]
+	}
+	return component
+}
