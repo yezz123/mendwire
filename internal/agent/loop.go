@@ -34,8 +34,9 @@ const refused = failed + "the answer was not accepted: "
 // notLooked refuses an answer that can only be a guess.
 const notLooked = "You have not looked at the project yet. Search and read its files with your tools first."
 
-// tooMuch keeps one turn from filling the whole conversation.
-const tooMuch = failed + "this turn has returned too much already; ask again, for less at once"
+// noRoom keeps one turn from filling the conversation, and the conversation from
+// growing without end.
+const noRoom = failed + "there is no room left for this; ask again, for less at once, or finish with what you know"
 
 // toolNote tells a model how to work here. The skills leave that out, because
 // it differs between programs.
@@ -144,7 +145,7 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 		return finished, problem
 	}
 	looked := s.looked // the model sees the outputs only in its next turn
-	room := maxTurnOutput
+	room := min(maxTurnOutput, maxTalk-size(s.talk.Messages))
 	for _, call := range answer.Calls { // each of them needs an output
 		submits := s.work.schema != "" && call.Name == submitTool
 		var output string
@@ -157,8 +158,8 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 				return true, ""
 			}
 			output = refused + err.Error()
-		case room <= 0:
-			output = tooMuch
+		case room <= 0 && !changes(call.Name): // half a repair is worse than a long conversation
+			output = noRoom
 		default:
 			output = s.space.do(call)
 			room -= len(output)

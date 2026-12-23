@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -237,6 +238,36 @@ func TestOneTurnCannotFillTheConversation(t *testing.T) {
 	}
 	if outputs := strings.Count(second, `"role":"tool"`); outputs != reads || !strings.Contains(second, "ask again, for less at once") {
 		t.Errorf("%d of %d calls have an output", outputs, reads)
+	}
+}
+
+// A model that goes on reading has to end, before its conversation is longer than
+// the smallest model can take. What it began to change, it can still finish.
+func TestALongConversationHasToEnd(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	if err := os.WriteFile(filepath.Join(dir, "large.py"), []byte(strings.Repeat(strings.Repeat("x", 99)+"\n", 1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := calls(readTool, in{"path": "large.py"})
+	turn := both(read, both(read, both(read, read)))
+	host, bodies := provider(t, turn)
+	_, err := (&Reader{host}).Ask(t.Context(), dir, question(), 100)
+	last := (*bodies)[len(*bodies)-1]
+	if !errors.Is(err, triage.ErrUnfinished) || !strings.Contains(last, "almost reached the limit") || len(last) > maxTalk*11/10 {
+		t.Errorf("%d requests, the last with %d characters, %v", len(*bodies), len(last), err)
+	}
+
+	turns := slices.Repeat([]string{turn}, len(*bodies)-closingTurns)
+	host, bodies = provider(t, append(turns, both(read, calls(editTool, in{"path": "a.py", "old": "old()", "new": "new()"})), says("Done."))...)
+	work := task(t)
+	work.Dir = dir
+	if _, err := (&Agent{host}).Run(t.Context(), work); err != nil {
+		t.Fatal(err)
+	}
+	last = (*bodies)[len(*bodies)-1]
+	if code, _ := os.ReadFile(filepath.Join(dir, "a.py")); string(code) != "new()\n" || !strings.Contains(last, noRoom) {
+		t.Errorf("after %d characters, the model could not finish its change: %s", len(last), code)
 	}
 }
 

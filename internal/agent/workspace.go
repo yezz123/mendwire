@@ -418,6 +418,9 @@ func cut(line string) string {
 	return line
 }
 
+// changes reports whether a tool changes the project. Its output is short.
+func changes(tool string) bool { return tool == editTool || tool == writeTool }
+
 // names returns the tools' names, for messages.
 func names(tools []llm.Tool) string {
 	list := make([]string, len(tools))
