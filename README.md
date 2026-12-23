@@ -43,8 +43,8 @@ bin/mendwire check path/to/project
 ## Look after many repositories
 
 1. List your repositories in [`mendwire.yml`](mendwire.yml).
-2. The [Mendwire workflow](.github/workflows/mendwire.yml) checks them every morning. It starts in report mode, which only writes a summary.
-3. When you trust the results, [set up the GitHub App](docs/setup.md) and change `mode` to `pull-request`.
+2. The [Mendwire workflow](.github/workflows/mendwire.yml) checks them twice a day. It starts in report mode, which writes a summary and keeps an issue for each vulnerability.
+3. When you trust the results, [add a token](docs/setup.md#3-pull-requests) and change `mode` to `pull-request`.
 
 ## Check inside a docker build
 
@@ -87,7 +87,7 @@ Mendwire only looks at exact versions. A dependency without a lockfile is listed
 
 ## Documentation
 
-- [Setup](docs/setup.md): the GitHub App, secrets, and the step from reports to pull requests
+- [Setup](docs/setup.md): the token, the agent, and the step from reports to pull requests
 - [Configuration](docs/configuration.md): every option in `mendwire.yml`
 - [Docker](docs/docker.md): checks during a build, and the published images
 - [How it works](docs/how-it-works.md): the design, what is sent where, and the limits

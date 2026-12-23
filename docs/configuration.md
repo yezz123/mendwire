@@ -72,6 +72,7 @@ A finding counts against a check when its severity is at or above `fail_on`, whe
 | Variable | Used by | For |
 | --- | --- | --- |
 | `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit for public advisories; needs no permissions |
+| the same | `publish`, `digest` | the issues in `tracker.repository`; needs **Issues** write |
 | `MENDWIRE_READ_TOKEN` | `run` | cloning private repositories and reading their pull requests |
-| `MENDWIRE_WRITE_TOKEN` | `publish`, `digest` | writing; `run` refuses to start when it is set |
+| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
 | `ANTHROPIC_API_KEY` | `run` | the agent |
