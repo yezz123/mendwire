@@ -265,7 +265,7 @@ func pnpmInRange(r request) ([][]string, error) {
 func pnpmByVersion(r request) ([][]string, error) {
 	to := pnpmVersion(r)
 	if to == "" {
-		return nil, nil
+		return nil, fmt.Errorf("%s: %s is in use as %s, and pnpm can only set the same version for all of them", r.file, r.name, strings.Join(r.inUse, " and "))
 	}
 	return [][]string{pnpmUpdate(r, r.name+"@"+to)}, nil
 }

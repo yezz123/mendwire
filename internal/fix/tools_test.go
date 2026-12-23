@@ -213,13 +213,15 @@ func TestReasons(t *testing.T) {
 		{"a line that ends with the update", "go.mod", strings.Replace(goMod, "v1.0.0", "v0.9.0", 1) + "\nreplace example.com/ui v0.9.0 => example.com/ui v1.0.0\n", 2, left + "go.mod"},
 		{"a line for another module", "go.mod", goMod + "\nreplace example.com/old => example.com/fork v1.0.0\n", 2, left + "go.mod"},
 		{"a line with a good version", "go.mod", goMod + "\nreplace example.com/old => example.com/ui v1.3.0\n", 2, left + "go.mod"},
+		{"pnpm", "pnpm-lock.yaml", pnpmLock, 2, left + "pnpm-lock.yaml"},
+		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.4: {}\n", 1, "pnpm-lock.yaml: ui is in use as 1.0.0 and 2.0.4, and pnpm can only set the same version for all of them"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.text)
 			tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return "", nil }}
-			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"example.com/ui": "1.1.0"})}, dir)
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"example.com/ui": "1.1.0", "ui": "1.1.0 2.0.4"})}, dir)
 			if outcome.Status != StatusFailed || outcome.Detail != tt.want || len(tools.ran) != tt.ran {
 				t.Errorf("status %s, detail %q, ran %q", outcome.Status, outcome.Detail, tools.ran)
 			}
