@@ -22,7 +22,7 @@ import (
 
 const (
 	perMillion   = 1e6
-	leastContext = 32_000 // tokens; less has no room for code
+	leastContext = 128_000 // tokens; the agent lets a conversation grow to 100,000
 )
 
 // Client sends requests to one provider.

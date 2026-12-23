@@ -139,7 +139,7 @@ func TestOffersLeaveOutWhatCannotWork(t *testing.T) {
 		{"id":"router-style","supported_parameters":["tools"],"pricing":{"prompt":"-1","completion":"?"}},
 		{"id":"no-tools","providers":[{"tools":false}],"supported_parameters":["tools"]},
 		{"id":"text-and-pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["text","image"]}},
-		{"id":"tiny","context_length":8000,"providers":[{"tools":true}]},
+		{"id":"small","context_length":100000,"providers":[{"tools":true}]},
 		{"id":"pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["image"]}},
 		{"id":"gone","providers":[{"tools":true}],"deactivated_at":"2026-01-01T00:00:00.000Z"},
 		{"id":"leaving","providers":[{"tools":true}],"deactivated_at":"2027-01-01T00:00:00.000Z"}]}`)
