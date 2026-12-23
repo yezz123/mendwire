@@ -15,9 +15,10 @@ func scoped(components []model.Component) string {
 	for _, component := range components {
 		text := component.String()
 		switch component.Scope {
+		case model.ScopeRuntime:
 		case model.ScopeDevelopment:
 			text += "(dev)"
-		case "":
+		default:
 			text += "(?)"
 		}
 		out = append(out, text)
