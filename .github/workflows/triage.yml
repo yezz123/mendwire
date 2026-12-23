@@ -1,7 +1,7 @@
 # Answers an issue when someone adds the label "triage" to it. The agent reads
 # the issue and its comments, looks at the code again, and Mendwire writes a
-# comment. Only people who may add labels here can start it. It needs
-# ANTHROPIC_API_KEY.
+# comment. Only people who may add labels here can start it. It needs the API key
+# for triage.model: ANTHROPIC_API_KEY or LLM_GATEWAY_API_KEY.
 name: Triage
 
 on:
@@ -27,6 +27,8 @@ jobs:
       issues: read
     outputs:
       saved: ${{ steps.results.outputs.saved }}
+    env:
+      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +41,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Install Claude Code
+      - name: Install Claude Code, which runs the models from Anthropic
+        if: env.HAS_CLAUDE == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # The same file as in mendwire.yml, so the next run knows the answers.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -53,6 +56,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
           ISSUE: ${{ github.event.issue.number }}
         run: >-
           bin/mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"

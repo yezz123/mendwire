@@ -27,7 +27,8 @@ jobs:
     outputs:
       saved: ${{ steps.results.outputs.saved }}
     env:
-      HAS_AGENT: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      HAS_AGENT: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.LLM_GATEWAY_API_KEY != '' }}
+      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,8 +46,8 @@ jobs:
           version: 0.14.0
           enable-cache: false
       # Add other tools that your projects need here.
-      - name: Install Claude Code for the agent
-        if: env.HAS_AGENT == 'true'
+      - name: Install Claude Code, which runs the models from Anthropic
+        if: env.HAS_CLAUDE == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # Remembers what the agent answered and which updates it could not solve,
       # so that it does not pay for the same work every day.
@@ -61,7 +62,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
+          # One of these is enough. Add the key of your own provider here.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
         run: >-
           bin/mendwire run --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
