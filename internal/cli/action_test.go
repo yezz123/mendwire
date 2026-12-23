@@ -112,6 +112,11 @@ func TestAction(t *testing.T) {
 			want: map[string]string{"result": "passed", "findings": "0"},
 			log:  "::warning title=Mendwire::Nothing to check: no supported",
 		},
+		"no exact version": {
+			files: map[string]string{"Dockerfile": "FROM node:26\n"},
+			want:  map[string]string{"result": "passed", "findings": "0"},
+			log:   "::warning title=Mendwire::Nothing was checked in 1 file.",
+		},
 		"two things to check": {
 			with: map[string]string{"rootfs": t.TempDir()},
 			code: ExitError,

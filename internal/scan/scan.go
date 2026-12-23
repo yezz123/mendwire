@@ -35,12 +35,16 @@ type Engine struct {
 
 // Result is the outcome of one scan.
 type Result struct {
-	ScannedAt  time.Time       `json:"scanned_at"`
-	Files      []string        `json:"files"`
-	Components int             `json:"components"`
-	Findings   []model.Finding `json:"findings"`
-	Ignored    []Ignored       `json:"ignored,omitempty"`
-	Notices    []model.Notice  `json:"notices,omitempty"`
+	ScannedAt time.Time `json:"scanned_at"`
+	Files     []string  `json:"files"`
+	// Components counts what was checked. Without an exact version, a component
+	// gets a notice instead.
+	Components int `json:"components"`
+	// Reports counts the reports of other tools that were read.
+	Reports  int             `json:"reports,omitempty"`
+	Findings []model.Finding `json:"findings"`
+	Ignored  []Ignored       `json:"ignored,omitempty"`
+	Notices  []model.Notice  `json:"notices,omitempty"`
 	// Problems lists what could not be read or answered. A result with
 	// problems is incomplete, and having no findings does not make it clean.
 	Problems []string `json:"problems,omitempty"`
@@ -56,7 +60,7 @@ type Result struct {
 	// Private counts components that were not checked because they match
 	// private_packages.
 	Private int `json:"private,omitempty"`
-	// Found holds the components that were checked. It is not saved.
+	// Found holds all components that are not private. It is not saved.
 	Found []model.Component `json:"-"`
 }
 
@@ -148,15 +152,20 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	gaps, undecided := e.enrich(ctx, findings)
 
 	result := Result{
-		ScannedAt:  now.UTC(),
-		Files:      found.Files,
-		Components: len(components),
-		Notices:    openNotices(slices.Concat(found.Notices, known.Notices), known.Matches),
-		Problems:   slices.Concat(found.Problems, problems),
-		Gaps:       gaps,
-		Undecided:  undecided,
-		Private:    len(found.Components) - len(components),
-		Found:      components,
+		ScannedAt: now.UTC(),
+		Files:     found.Files,
+		Reports:   len(e.Reports),
+		Notices:   openNotices(slices.Concat(found.Notices, known.Notices), known.Matches),
+		Problems:  slices.Concat(found.Problems, problems),
+		Gaps:      gaps,
+		Undecided: undecided,
+		Private:   len(found.Components) - len(components),
+		Found:     components,
+	}
+	for _, component := range components {
+		if !component.Floating {
+			result.Components++
+		}
 	}
 	for _, finding := range findings {
 		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now) })

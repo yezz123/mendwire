@@ -289,8 +289,19 @@ func TestScanReadsReportsEvenWithoutComponents(t *testing.T) {
 	if feed.asked != nil {
 		t.Error("a feed was asked about nothing")
 	}
-	if len(result.Findings) != 1 || result.Findings[0].Component.Name != "org.example:lib" {
-		t.Errorf("findings = %+v", result.Findings)
+	if len(result.Findings) != 1 || result.Findings[0].Component.Name != "org.example:lib" || result.Components != 0 || result.Reports != 1 {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+// Nobody can say anything about an image such as node:26.
+func TestScanCountsOnlyWhatItChecked(t *testing.T) {
+	t.Parallel()
+	floating := model.Component{Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: "node", Version: "26", Path: "Dockerfile", Floating: true}
+	engine := Engine{Sources: []source.Source{&fakeSource{name: "feed"}}}
+	result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{floating, pkg("a", "1.0")}})
+	if result.Components != 1 || len(result.Found) != 2 {
+		t.Errorf("%d components checked of %d", result.Components, len(result.Found))
 	}
 }
 

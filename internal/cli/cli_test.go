@@ -298,6 +298,11 @@ func TestCheckReadsATrivyReport(t *testing.T) {
 	for _, name := range []string{"old.json", "missing.json"} {
 		app.do(ExitError, "check", dir, "--trivy-report", filepath.Join(dir, name))
 	}
+
+	// Trivy also reads files that Mendwire does not.
+	maven := project(t, map[string]string{"pom.xml": "<project/>", "trivy.json": trivyReport, "clean.json": `{"SchemaVersion":2}`})
+	contains(t, app.do(ExitFindings, "check", maven, "--trivy-report", filepath.Join(maven, "trivy.json")), "Found 2 vulnerabilities: 1 high, 1 low.")
+	contains(t, app.do(ExitOK, "check", maven, "--trivy-report", filepath.Join(maven, "clean.json")), "No known vulnerabilities in the report of the other tool.")
 }
 
 func TestCheckWritesFiles(t *testing.T) {

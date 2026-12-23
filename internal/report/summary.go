@@ -18,6 +18,37 @@ func Verdict(report Report) string {
 
 // summary describes the result in one sentence.
 func summary(report Report) string {
+	files := Count(len(report.Files), "file")
+	where := "" // when only another tool found something
+	if report.Components > 0 {
+		where = " in " + Count(report.Components, "component") + " in " + files
+	}
+	switch {
+	case len(report.Findings) > 0:
+		noun := "vulnerability"
+		if report.Known > 0 {
+			noun = "new vulnerability"
+		}
+		return fmt.Sprintf("Found %s%s: %s.", Count(len(report.Findings), noun), where, severities(report))
+	case !report.Complete() && report.Components == 0:
+		return "The check is incomplete. Nothing could be checked."
+	case !report.Complete():
+		return "The check is incomplete. Nothing was found" + where + "."
+	case report.Known > 0:
+		return "No new vulnerabilities" + where + "."
+	case report.Components > 0:
+		return "No known vulnerabilities" + where + "."
+	case report.Reports > 0:
+		return "No known vulnerabilities in the report of the other tool. Mendwire itself found nothing to check."
+	case len(report.Files) > 0:
+		return fmt.Sprintf("Nothing was checked in %s.", files)
+	default:
+		return "Nothing to check: no supported dependency files or packages were found."
+	}
+}
+
+// severities counts the findings of each severity, the worst first.
+func severities(report Report) string {
 	counts := report.Severities()
 	var parts []string
 	for _, severity := range []model.Severity{
@@ -27,23 +58,7 @@ func summary(report Report) string {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
 		}
 	}
-	checked := Count(report.Components, "component") + " in " + Count(len(report.Files), "file")
-	switch {
-	case len(parts) > 0:
-		found := Count(len(report.Findings), "vulnerability")
-		if report.Known > 0 {
-			found = Count(len(report.Findings), "new vulnerability")
-		}
-		return fmt.Sprintf("Found %s in %s: %s.", found, checked, strings.Join(parts, ", "))
-	case !report.Complete():
-		return fmt.Sprintf("The check is incomplete. Nothing was found in the %s that could be checked.", checked)
-	case report.Components == 0:
-		return "Nothing to check: no supported dependency files or packages were found."
-	case report.Known > 0:
-		return fmt.Sprintf("No new vulnerabilities in %s.", checked)
-	default:
-		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
-	}
+	return strings.Join(parts, ", ")
 }
 
 func counting(report Report) string {

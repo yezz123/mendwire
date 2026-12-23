@@ -189,19 +189,23 @@ func (a *App) scan(ctx context.Context, options checkOptions, cfg config.Config)
 		return scan.Result{}, err
 	}
 	engine := a.engine(cfg)
-	engine.Reports = []source.Source{trivy}
-	result := engine.Scan(ctx, found)
-	if options.baseline != "" {
-		// Checked now as well, so that a vulnerability published since then does not
-		// look like part of the change.
-		older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
-		if err != nil {
-			return scan.Result{}, fmt.Errorf("--baseline: %w", err)
-		}
-		engine.Reports = []source.Source{trivy.About(older.Components)}
-		result = result.Without(engine.Scan(ctx, older))
+	if trivy != nil {
+		engine.Reports = []source.Source{trivy}
 	}
-	return result, ctx.Err()
+	result := engine.Scan(ctx, found)
+	if options.baseline == "" {
+		return result, ctx.Err()
+	}
+	// Checked now as well, so that a vulnerability published since then does not
+	// look like part of the change.
+	older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
+	if err != nil {
+		return scan.Result{}, fmt.Errorf("--baseline: %w", err)
+	}
+	if trivy != nil {
+		engine.Reports = []source.Source{trivy.About(older.Components)}
+	}
+	return result.Without(engine.Scan(ctx, older)), ctx.Err()
 }
 
 // checkConfig loads the configuration. The options win over it.
@@ -283,10 +287,10 @@ func parseOutputs(values []string) ([]reportFile, error) {
 }
 
 // foundByTrivy reads a report by Trivy, without the paths that the configuration
-// excludes. It is empty when there is none.
+// excludes. It returns nil when there is none.
 func foundByTrivy(options checkOptions, cfg config.Config) (*source.Trivy, error) {
 	if options.trivyReport == "" {
-		return &source.Trivy{}, nil
+		return nil, nil
 	}
 	trivy, err := readTrivyReport(options.trivyReport)
 	if err != nil || options.rootFS != "" { // the excluded paths are those of a project

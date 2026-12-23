@@ -579,7 +579,28 @@ func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	if want := "not added: epss: down\n\nNo known vulnerabilities in 1 component in 1 file.\n"; clean != want {
 		t.Errorf("without findings, there is nothing to explain:\n%s", clean)
 	}
-	requireContains(t, render(t, "table", Report{}), "Nothing to check")
+}
+
+func TestVerdictSaysWhatWasChecked(t *testing.T) {
+	t.Parallel()
+	files, finding := []string{"a", "b"}, model.Finding{Advisory: model.Advisory{ID: "CVE-1", Severity: model.SeverityHigh}}
+	for want, report := range map[string]Report{
+		"No known vulnerabilities in 3 components in 2 files.":                                              {Components: 3, Files: files},
+		"No new vulnerabilities in 3 components in 2 files.":                                                {Components: 3, Files: files, Known: 1},
+		"Found 1 vulnerability in 3 components in 2 files: 1 high.":                                         {Components: 3, Files: files, Findings: []model.Finding{finding}},
+		"Found 1 new vulnerability in 3 components in 2 files: 1 high.":                                     {Components: 3, Files: files, Known: 1, Findings: []model.Finding{finding}},
+		"The check is incomplete. Nothing was found in 3 components in 2 files.":                            {Components: 3, Files: files, Problems: []string{"osv: down"}},
+		"The check is incomplete. Nothing could be checked.":                                                {Files: files, Problems: []string{"a: broken"}},
+		"Nothing was checked in 2 files.":                                                                   {Files: files},
+		"Nothing to check: no supported dependency files or packages were found.":                           {},
+		"Found 1 vulnerability: 1 high.":                                                                    {Reports: 1, Findings: []model.Finding{finding}},
+		"No new vulnerabilities.":                                                                           {Reports: 1, Known: 1},
+		"No known vulnerabilities in the report of the other tool. Mendwire itself found nothing to check.": {Reports: 1, Files: files},
+	} {
+		if got, _, _ := strings.Cut(Verdict(report), " 0 of them"); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
 }
 
 func TestUnknownFormat(t *testing.T) {
