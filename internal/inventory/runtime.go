@@ -41,17 +41,18 @@ func versionFile(name string) parser {
 	}
 }
 
-// parseToolVersions reads .tool-versions, shared by asdf and mise.
+// parseToolVersions reads .tool-versions, shared by asdf and mise. A line can
+// list several versions of one tool.
 func parseToolVersions(file string, data []byte) ([]model.Component, error) {
 	var components []model.Component
 	for number, line := range strings.Split(string(data), "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) == 0 || toolNames[fields[0]] == "" {
 			continue
 		}
-		if name, ok := toolNames[fields[0]]; ok {
-			components = append(components, runtime(name, toolVersion(fields[1]), file, number+1, 3))
+		for _, value := range fields[1:] {
+			components = append(components, runtime(toolNames[fields[0]], toolVersion(value), file, number+1, 3))
 		}
 	}
 	return components, nil

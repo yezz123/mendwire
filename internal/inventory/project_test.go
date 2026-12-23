@@ -154,8 +154,8 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		{"go version", ".go-version", "go1.27.1\n", []string{"go@1.27.1:01"}},
 		{
 			"tool versions", ".tool-versions",
-			"nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\nruby latest\nphp\njava temurin-21.0.5+11.0.LTS\njava zulu-21.38.21\n",
-			[]string{"java@21.0.5:06", "node@26.14.0:01", "python@3.13.1:03", "~java:07", "~ruby:04"},
+			"nodejs 26.14.0\nterraform 1.0.0\npython\t3.13.1 3.12.5 system # main\nruby latest\nphp\njava temurin-21.0.5+11.0.LTS\njava zulu-21.38.21\n",
+			[]string{"java@21.0.5:06", "node@26.14.0:01", "python@3.12.5:03", "python@3.13.1:03", "~java:07", "~python:03", "~ruby:04"},
 		},
 		{
 			"compose", "compose.yaml",
