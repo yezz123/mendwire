@@ -89,12 +89,15 @@ func (r request) readJSON(name string, into any) bool {
 	return json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(into) == nil
 }
 
+// attempt returns the commands of one way to update a package.
+type attempt func(request) [][]string
+
 // tool updates one kind of lockfile with its package manager.
 type tool struct {
 	program string
-	// update lists the ways to update a package, gentlest first. Each is tried
-	// only when the previous one left the package vulnerable.
-	update func(request) [][]string
+	// attempts start with the gentlest. Each one is asked to fix what is still
+	// vulnerable after the one before it, which can be another version by then.
+	attempts []attempt
 	// sync rewrites the lockfile after someone edited the manifest.
 	sync [][]string
 	env  []string
@@ -105,69 +108,86 @@ var tools = map[string]tool{
 	"package-lock.json":   npm,
 	"npm-shrinkwrap.json": npm,
 	"pnpm-lock.yaml": {
-		program: "pnpm",
-		update: func(r request) [][]string {
-			steps := [][]string{pnpmUpdate(r, r.name)}
-			if to := pnpmVersion(r); to != "" {
-				steps = append(steps, pnpmUpdate(r, r.name+"@"+to))
-			}
-			return steps
-		},
-		sync: [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
+		program:  "pnpm",
+		attempts: []attempt{pnpmInRange, pnpmByVersion},
+		sync:     [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
 	},
 	"uv.lock": {
-		program: "uv",
-		update:  func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} },
-		sync:    [][]string{{"lock"}},
+		program:  "uv",
+		attempts: []attempt{func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} }},
+		sync:     [][]string{{"lock"}},
 	},
 	"poetry.lock": {
-		program: "poetry",
-		update:  func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} },
-		sync:    [][]string{{"lock", "--no-interaction"}},
+		program:  "poetry",
+		attempts: []attempt{func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} }},
+		sync:     [][]string{{"lock", "--no-interaction"}},
 	},
 	"pdm.lock": {
-		program: "pdm",
-		update:  func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} },
-		sync:    [][]string{{"lock", "--update-reuse"}},
+		program:  "pdm",
+		attempts: []attempt{func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} }},
+		sync:     [][]string{{"lock", "--update-reuse"}},
 	},
 	"go.mod": {
-		program: "go",
-		update: func(r request) [][]string {
-			to := highest(r.changes) // go.mod has one version of a module
-			if r.name == "go" {
-				return [][]string{{"get", "toolchain@go" + to}}
-			}
-			return [][]string{{"get", r.name + "@v" + to}}
-		},
-		sync: [][]string{{"mod", "tidy"}},
-		env:  []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
+		program:  "go",
+		attempts: []attempt{goGet},
+		sync:     [][]string{{"mod", "tidy"}},
+		env:      []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
 	},
 	"Cargo.lock": {
-		program: "cargo",
-		update: func(r request) [][]string {
-			var steps [][]string
-			for _, crate := range r.changes {
-				steps = append(steps, []string{"update", "--package", crate.String()})
-			}
-			for _, crate := range r.changes {
-				steps = append(steps, []string{"update", "--package", crate.String(), "--precise", crate.to})
-			}
-			return steps
-		},
-		sync: [][]string{{"update", "--workspace"}},
+		program:  "cargo",
+		attempts: []attempt{cargoInRange, cargoByVersion},
+		sync:     [][]string{{"update", "--workspace"}},
 	},
 	"Gemfile.lock": {
-		program: "bundle",
-		update:  func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} },
-		sync:    [][]string{{"lock"}},
+		program:  "bundle",
+		attempts: []attempt{func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} }},
+		sync:     [][]string{{"lock"}},
 	},
 	"composer.lock": {
 		program: "composer",
-		update: func(r request) [][]string {
+		attempts: []attempt{func(r request) [][]string {
 			return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}
-		},
+		}},
 		sync: [][]string{{"update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}},
 	},
+}
+
+func goGet(r request) [][]string {
+	to := highest(r.changes) // go.mod has one version of a module
+	if r.name == "go" {
+		return [][]string{{"get", "toolchain@go" + to}}
+	}
+	return [][]string{{"get", r.name + "@v" + to}}
+}
+
+// Cargo.lock can have several versions of a crate, so the old one is a part of
+// its name.
+func cargoInRange(r request) [][]string {
+	var commands [][]string
+	for _, crate := range r.changes {
+		commands = append(commands, []string{"update", "--package", crate.String()})
+	}
+	return commands
+}
+
+func cargoByVersion(r request) [][]string {
+	var commands [][]string
+	for _, crate := range r.changes {
+		commands = append(commands, []string{"update", "--package", crate.String(), "--precise", crate.to})
+	}
+	return commands
+}
+
+func pnpmInRange(r request) [][]string {
+	return [][]string{pnpmUpdate(r, r.name)}
+}
+
+func pnpmByVersion(r request) [][]string {
+	to := pnpmVersion(r)
+	if to == "" {
+		return nil
+	}
+	return [][]string{pnpmUpdate(r, r.name+"@"+to)}
 }
 
 // pnpmUpdate reaches every package of a workspace. Outside of one, --recursive
@@ -204,14 +224,16 @@ func compatible(a, b string) bool {
 }
 
 var npm = tool{
-	program: "npm",
-	update: func(r request) [][]string {
-		return append([][]string{append([]string{"update", r.name}, npmFlags...)}, npmInstall(r)...)
-	},
-	sync: [][]string{append([]string{"install"}, npmFlags...)},
+	program:  "npm",
+	attempts: []attempt{npmUpdate, npmInstall},
+	sync:     [][]string{append([]string{"install"}, npmFlags...)},
 }
 
 var npmFlags = []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
+
+func npmUpdate(r request) [][]string {
+	return [][]string{append([]string{"update", r.name}, npmFlags...)}
+}
 
 // npmInstall changes what package.json asks for. The new version follows from
 // the one that the project itself uses, not from one that another package brings.

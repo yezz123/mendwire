@@ -36,7 +36,7 @@ func TestCommands(t *testing.T) {
 	tests := []struct {
 		name, file, text string
 		more             map[string]string // other files next to the lockfile
-		commands         []string          // gentlest first
+		attempts         []string          // the commands of each one, gentlest first
 		finish           []string          // after an update that worked
 	}{
 		{"npm, used by another package", "package-lock.json", npmLock, map[string]string{"package.json": `{"dependencies":{"other":"^1.0.0"}}`}, []string{
@@ -101,6 +101,9 @@ func TestCommands(t *testing.T) {
 		{"Poetry", "poetry.lock", tomlLock, nil, []string{"poetry update --no-interaction --lock ui"}, nil},
 		{"PDM", "pdm.lock", tomlLock, nil, []string{"pdm update --no-sync ui"}, nil},
 		{"Go", "go.mod", goMod, nil, []string{goEnv + "go get example.com/ui@v1.1.0"}, []string{goEnv + "go mod tidy"}},
+		{"Go, a module that go.mod names twice", "go.mod", "module example.com/app\n\ngo 1.0\n\nrequire example.com/ui v0.2.0\nrequire example.com/ui v1.0.0\n", nil, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy"}},
 		{"Go, a vendor folder", "go.mod", goMod, map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
 			goEnv + "go get example.com/ui@v1.1.0",
 		}, []string{goEnv + "go mod tidy"}},
@@ -112,10 +115,8 @@ func TestCommands(t *testing.T) {
 			"cargo update --package ui@1.0.0 --precise 1.1.0",
 		}, nil},
 		{"Cargo, two versions", "Cargo.lock", cargoLock + strings.ReplaceAll(cargoLock, "1.0.0", "2.0.0"), nil, []string{
-			"cargo update --package ui@1.0.0",
-			"cargo update --package ui@2.0.0",
-			"cargo update --package ui@1.0.0 --precise 1.1.0",
-			"cargo update --package ui@2.0.0 --precise 2.0.4",
+			"cargo update --package ui@1.0.0\ncargo update --package ui@2.0.0",
+			"cargo update --package ui@1.0.0 --precise 1.1.0\ncargo update --package ui@2.0.0 --precise 2.0.4",
 		}, nil},
 		{"Bundler", "Gemfile.lock", gemLock, nil, []string{"bundle lock --update ui"}, nil},
 		{"Composer", "composer.lock", phpLock, nil, []string{
@@ -126,8 +127,8 @@ func TestCommands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			for helps, want := range map[bool][]string{
-				false: slices.Concat(tt.commands, tt.finish),
-				true:  slices.Concat(tt.commands[:1], tt.finish),
+				false: slices.Concat(tt.attempts, tt.finish),
+				true:  slices.Concat(tt.attempts[:1], tt.finish),
 			} {
 				dir := t.TempDir()
 				write(t, dir, "app/"+tt.file, tt.text)
@@ -145,10 +146,10 @@ func TestCommands(t *testing.T) {
 					}
 					return "", nil
 				}}
-				fixes := map[string]string{"ui": "0.2.5 1.1.0 2.0.4", "example.com/ui": "1.1.0", "acme/ui": "1.1.0", "go": "1.1.0"}
+				fixes := map[string]string{"ui": "0.2.5 1.1.0 2.0.4", "example.com/ui": "0.2.5 1.1.0", "acme/ui": "1.1.0", "go": "1.1.0"}
 				apply(t, &Fixer{Runner: tools, Scan: vulnerable(fixes)}, dir)
-				if !slices.Equal(ran, want) {
-					t.Errorf("helps %v: ran\n\t%s\nwant\n\t%s", helps, strings.Join(ran, "\n\t"), strings.Join(want, "\n\t"))
+				if ran, want := strings.Join(ran, "\n"), strings.Join(want, "\n"); ran != want {
+					t.Errorf("helps %v: ran\n%s\nwant\n%s", helps, ran, want)
 				}
 			}
 		})

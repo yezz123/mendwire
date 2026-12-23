@@ -82,73 +82,64 @@ func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Re
 	return outcome, err
 }
 
-// update changes one file and reports the commands it ran.
-func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, before scan.Result) ([]string, error) {
-	wanted := newRequest(dir, plan, file, before)
-	if len(wanted.changes) == 0 {
-		return nil, nil
-	}
+// update changes one file and reports the commands it ran. It starts from the
+// last scan of the project.
+func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, now scan.Result) ([]string, error) {
 	manager, known := toolFor(file)
-	if !known {
-		if !editable(file) {
-			return nil, fmt.Errorf("%s: %w: Mendwire cannot update this file", file, errUnsupported)
-		}
-		return nil, f.edit(ctx, wanted)
-	}
-	if !f.Runner.Available(manager.program) {
+	switch {
+	case !known && !editable(file):
+		return nil, fmt.Errorf("%s: %w: Mendwire cannot update this file", file, errUnsupported)
+	case !known:
+		return nil, f.edit(ctx, newRequest(dir, plan, file, now))
+	case !f.Runner.Available(manager.program):
 		return nil, fmt.Errorf("%s: %w: %s is not installed", file, errUnsupported, manager.program)
 	}
 
 	var ran []string
-	var last error
-	for _, args := range manager.update(wanted) {
-		line, err := f.run(ctx, manager, wanted, args)
-		ran, last = append(ran, line), err
-		if err != nil {
-			continue
+	var problem error
+	for i, attempt := range manager.attempts {
+		if i > 0 {
+			var err error
+			if now, err = f.scan(ctx, dir); err != nil {
+				return ran, err
+			}
 		}
-		left, err := f.remaining(ctx, dir, plan, file)
-		if err != nil {
-			return ran, err
-		}
-		if len(left) == 0 {
+		wanted := newRequest(dir, plan, file, now)
+		if len(wanted.changes) == 0 {
+			problem = nil // whatever failed was not needed
 			break
 		}
-	}
-	if last == nil && path.Base(file) == "go.mod" {
-		line, err := f.run(ctx, manager, wanted, manager.sync[0])
-		ran, last = append(ran, line), err
-	}
-	return ran, last
-}
-
-// run gives a package manager one command. It returns the command as text, and
-// what the package manager says when it fails.
-func (f *Fixer) run(ctx context.Context, manager tool, wanted request, args []string) (string, error) {
-	command := execx.Command{Dir: wanted.folder(), Name: manager.program, Args: args, Env: manager.env}
-	line := command.String()
-	if folder := path.Dir(wanted.file); folder != "." {
-		line = folder + "$ " + line
-	}
-	output, err := f.Runner.Run(ctx, command)
-	if err != nil {
-		return line, fmt.Errorf("%s: %w\n%s", line, err, tail(output, 30))
-	}
-	return line, nil
-}
-
-func (f *Fixer) remaining(ctx context.Context, dir string, plan Plan, file string) ([]model.Finding, error) {
-	result, err := f.scan(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	var left []model.Finding
-	for _, finding := range stillThere(plan, result) {
-		if finding.Component.Path == file {
-			left = append(left, finding)
+		if commands := attempt(wanted); len(commands) > 0 {
+			var lines []string
+			lines, problem = f.run(ctx, manager, wanted, commands)
+			ran = append(ran, lines...)
 		}
 	}
-	return left, nil
+	if problem == nil && len(ran) > 0 && path.Base(file) == "go.mod" {
+		var lines []string
+		lines, problem = f.run(ctx, manager, request{root: dir, file: file}, manager.sync)
+		ran = append(ran, lines...)
+	}
+	return ran, problem
+}
+
+// run gives a package manager its commands. It returns them as text, and what
+// the package manager says when some of them fail.
+func (f *Fixer) run(ctx context.Context, manager tool, wanted request, commands [][]string) ([]string, error) {
+	var ran []string
+	var problems []error
+	for _, args := range commands {
+		command := execx.Command{Dir: wanted.folder(), Name: manager.program, Args: args, Env: manager.env}
+		line := command.String()
+		if folder := path.Dir(wanted.file); folder != "." {
+			line = folder + "$ " + line
+		}
+		ran = append(ran, line)
+		if output, err := f.Runner.Run(ctx, command); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w\n%s", line, err, tail(output, 30)))
+		}
+	}
+	return ran, errors.Join(problems...)
 }
 
 // scan refuses incomplete results, which would make a failed update look like
@@ -168,10 +159,8 @@ func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
 		if !known {
 			continue
 		}
-		for _, args := range manager.sync {
-			if _, err := f.run(ctx, manager, request{root: dir, file: target.Path, name: plan.Name}, args); err != nil {
-				return err
-			}
+		if _, err := f.run(ctx, manager, request{root: dir, file: target.Path}, manager.sync); err != nil {
+			return err
 		}
 	}
 	return nil

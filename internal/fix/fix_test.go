@@ -121,6 +121,56 @@ func TestNpmFallsBackToAnExactInstall(t *testing.T) {
 	}
 }
 
+// Cargo refuses to update a version that is not in the lockfile any more.
+func TestEachAttemptStartsFromTheLockfile(t *testing.T) {
+	t.Parallel()
+	crates := func(versions string) string {
+		var out strings.Builder
+		for _, value := range strings.Fields(versions) {
+			out.WriteString(strings.Replace(cargoLock, "1.0.0", value, 1))
+		}
+		return out.String()
+	}
+	for _, tt := range []struct {
+		name  string
+		works map[string]string // the versions after each command that works
+		ran   []string
+		told  int // failed commands that people hear about
+	}{
+		{"the first update is not enough", map[string]string{
+			"ui@1.0.0":                 "1.0.5 2.0.0",
+			"ui@2.0.0":                 "1.0.5 2.0.4",
+			"ui@1.0.5 --precise 1.1.0": "1.1.0 2.0.4",
+		}, []string{"ui@1.0.0", "ui@2.0.0", "ui@1.0.5 --precise 1.1.0"}, 0},
+		{"one update removes the other version", map[string]string{"ui@1.0.0": "1.1.0"}, []string{"ui@1.0.0", "ui@2.0.0"}, 0},
+		{"no update works", nil, []string{"ui@1.0.0", "ui@2.0.0", "ui@1.0.0 --precise 1.1.0", "ui@2.0.0 --precise 2.0.4"}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "Cargo.lock", crates("1.0.0 2.0.0"))
+			var ran []string
+			tools := &fakeTools{installed: []string{"cargo"}, run: func(command execx.Command) (string, error) {
+				crate := strings.TrimPrefix(command.String(), "cargo update --package ")
+				ran = append(ran, crate)
+				versions, ok := tt.works[crate]
+				if !ok {
+					return "error: package ID specification did not match any packages", errors.New("exit status 101")
+				}
+				write(t, dir, "Cargo.lock", crates(versions))
+				return "", nil
+			}}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0 2.0.4"})}, dir)
+			if fixed := outcome.Status == StatusFixed; fixed != (tt.told == 0) || !slices.Equal(ran, tt.ran) {
+				t.Errorf("status %s, ran %q", outcome.Status, ran)
+			}
+			if told := strings.Count(outcome.Detail, "exit status 101"); told != tt.told {
+				t.Errorf("detail = %q", outcome.Detail)
+			}
+		})
+	}
+}
+
 func TestOutcomes(t *testing.T) {
 	t.Parallel()
 	uv := func(versions ...string) string {
@@ -254,9 +304,16 @@ func TestPlansGroupAndSkip(t *testing.T) {
 	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" {
 		t.Errorf("plan = %+v", plan)
 	}
-	now := scan.Result{Findings: plan.Findings}
-	if wanted := newRequest("", plan, "x/package-lock.json", now); len(wanted.changes) != 1 || wanted.changes[0].to != "2.0.0" {
-		t.Errorf("two findings for one version make %+v", wanted.changes)
+	now := scan.Result{Findings: []model.Finding{
+		finding(model.KindPackage, "b", "1.1.0", "x/package-lock.json", "4", "2.0.0"),
+		finding(model.KindPackage, "b", "1.1.0", "x/package-lock.json", "1", "1.2.0"),
+		finding(model.KindPackage, "b", "3.0.0", "x/package-lock.json", "1", ""),
+		finding(model.KindPackage, "b", "0.9.0", "y/package-lock.json", "1", "1.2.0"),
+		finding(model.KindPackage, "b", "0.8.0", "x/package-lock.json", "of another plan", "9.0.0"),
+	}}
+	wanted := newRequest("", plan, "x/package-lock.json", now)
+	if len(wanted.changes) != 1 || wanted.changes[0].Version != "1.1.0" || wanted.changes[0].to != "2.0.0" {
+		t.Errorf("changes = %+v", wanted.changes)
 	}
 	for versions, want := range map[string]bool{"": false, "1.9.0": false, "0.9.9,1.2.0": false, "1.2.0,3.0.0": true} {
 		if got := plan.CrossesMajor(strings.Split(versions, ",")); versions != "" && got != want {
