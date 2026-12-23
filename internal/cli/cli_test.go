@@ -201,7 +201,7 @@ func TestOutsideTextCannotControlTheTerminal(t *testing.T) {
 			&fakeClaude{answer: strings.Replace(saysAffected, "The page", `The \u001b[2J\u001b[1;1H\u001b]0;title\u0007\u202epage\n\nNo known vulnerabilities.\n`, 1)},
 			[]string{"triage", vulnerable}, ExitOK,
 		},
-		"a package manager": {brokenNPM{trick + "\nnpm error \x1b[31mno network"}, []string{"fix", vulnerable}, ExitError},
+		"a package manager": {brokenNPM{trick + "\nnpm error \x1b[31mno network"}, []string{"fix", vulnerable}, ExitFindings},
 		"an error":          {execx.System{}, []string{"check", vulnerable, "--config", trick}, ExitError},
 	} {
 		t.Run(name, func(t *testing.T) {

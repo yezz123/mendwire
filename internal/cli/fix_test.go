@@ -35,6 +35,17 @@ func (b brokenNPM) Run(context.Context, execx.Command) (string, error) {
 	return b.says, errors.New("npm: exit status 1")
 }
 
+// A script can tell an update that failed from a check that could not finish.
+func TestFixExitCodes(t *testing.T) {
+	t.Parallel()
+	vulnerable := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	app := newApp(t)
+	app.Runner = brokenNPM{"npm error no network"}
+	contains(t, app.do(ExitFindings, "fix", vulnerable), "failed, now 1.0.0: 0 resolved, 1 left, 0 new", "npm error no network", "Some vulnerabilities are left.")
+	app.Endpoints.OSV += "/missing"
+	contains(t, app.do(ExitError, "fix", vulnerable), "the check is incomplete: osv: ")
+}
+
 func TestFixOnlyNamedPackages(t *testing.T) {
 	t.Parallel()
 	vulnerable, clean := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})

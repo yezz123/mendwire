@@ -75,7 +75,7 @@ Both scripts compare the checksum of the download and need no administrator. You
 | `mendwire run`, `publish`, `digest` | Look after many repositories, usually in a workflow |
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
 
-`check` exits with 0 when nothing serious was found, 1 when something was, and 2 when the check could not finish.
+`check` and `fix` exit with 0 when nothing serious is left, 1 when something is, and 2 when they could not finish.
 
 ## Check every pull request
 

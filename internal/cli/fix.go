@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,7 +32,9 @@ func (a *App) fixCommand() *cobra.Command {
 		Short: "Update vulnerable dependencies and runtimes in a project",
 		Long: "Fix updates what `mendwire check` would fail on, using the project's own package\n" +
 			"manager, and scans again to confirm the result. It changes files in DIR and nothing\n" +
-			"else: review the difference and run your tests before you commit it.",
+			"else: review the difference and run your tests before you commit it.\n\n" +
+			"Exit codes: 0 when nothing is left to update, 1 when some vulnerabilities are left,\n" +
+			"and 2 when fix could not finish.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			options.dir = "."
@@ -107,7 +108,8 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 		plans = options.plans(cfg, now)
 	}
 	if len(plans) > 0 {
-		return errors.New("some vulnerabilities are left")
+		fmt.Fprintln(a.Stdout, "Some vulnerabilities are left.")
+		return errFindings
 	}
 	return nil
 }

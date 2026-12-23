@@ -15,7 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/report"
 )
 
-// Exit codes. A script can tell a vulnerable project from a check that could
+// Exit codes. A script can tell a vulnerable project from a command that could
 // not finish.
 const (
 	ExitOK       = 0
@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	// errFindings ends a check that worked and found something.
+	// errFindings ends a command that worked, while the project is vulnerable.
 	errFindings = errors.New("vulnerabilities found")
 	// errShown ends a command that has already said what went wrong.
 	errShown = errors.New("see the message above")
