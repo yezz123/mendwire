@@ -104,7 +104,8 @@ func (w *workspace) do(call llm.Call) string {
 // private lists files that usually hold passwords or keys. They are not in a
 // good repository, but may lie in a folder on somebody's computer.
 var private = []string{
-	"**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa", "**/id_ed25519", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/.git",
+	"**/.env", "**/.env.*", "**/.envrc", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/.pgpass", "**/.git-credentials", "**/.git",
+	"**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ed25519", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx",
 }
 
 var harmless = []string{"**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist"}

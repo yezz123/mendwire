@@ -183,9 +183,10 @@ func TestClaudeCodeKeepsOutOfPrivateFiles(t *testing.T) {
 	for name, private := range map[string]bool{
 		".env": true, "web/.env": true, "web/.ENV": true, ".env.local": true, "a/b/.Env.Local": true, ".env.d/keys": true,
 		"Server.PEM": true, "keys/server.key": true, "a.p12": true, "a.PFX": true, "home/id_rsa": true, "ID_ED25519": true,
+		"home/id_ecdsa": true, "id_dsa": true, ".git-credentials": true, "home/.pgpass": true, "web/.envrc": true,
 		".netrc": true, "web/.npmrc": true, ".pypirc": true, ".git/config": true, "sub/.git/hooks/x": true,
 		".env.example": false, "web/.ENV.Sample": false, ".env.template": false, ".env.dist": false,
-		"app.py": false, "env.py": false, "web/key.js": false, "id_rsa.pub": false, ".gitignore": false, ".github/workflows/ci.yml": false,
+		"app.py": false, "env.py": false, "web/key.js": false, "id_rsa.pub": false, "id_ecdsa.pub": false, ".gitignore": false, ".github/workflows/ci.yml": false,
 	} {
 		if hidden(name) != private {
 			t.Errorf("Mendwire's own tools: %s is private: %t", name, !private)
