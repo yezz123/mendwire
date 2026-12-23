@@ -165,8 +165,11 @@ func TestConfigValidateAndVersion(t *testing.T) {
 	if got := app.Run(context.Background(), []string{"config", "validate", filepath.Join(dir, "mendwire.yml")}); got != ExitOK || !strings.Contains(stdout.String(), "Mode: report, repositories: 1") {
 		t.Errorf("exit %d: %s%s", got, stdout.String(), stderr.String())
 	}
-	stdout.Reset()
-	if got := app.Run(context.Background(), []string{"version"}); got != ExitOK || !strings.HasPrefix(stdout.String(), "mendwire ") {
-		t.Errorf("exit %d: %s", got, stdout.String())
+	// Homebrew and Chocolatey expect --version.
+	for _, argument := range []string{"version", "--version"} {
+		stdout.Reset()
+		if got := app.Run(context.Background(), []string{argument}); got != ExitOK || !strings.HasPrefix(stdout.String(), "mendwire ") {
+			t.Errorf("%s: exit %d: %s", argument, got, stdout.String())
+		}
 	}
 }

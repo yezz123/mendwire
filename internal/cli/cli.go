@@ -59,12 +59,14 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		Long: "Mendwire checks a project or a container filesystem against OSV.dev, vendor advisories\n" +
 			"and Cloudflare Zero Wire. From a central repository it also prepares tested fixes for\n" +
 			"many projects and opens pull requests for people to review.",
+		Version:       Version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	root.SetArgs(args)
 	root.SetOut(a.Stdout)
 	root.SetErr(a.Stderr)
+	root.SetVersionTemplate(versionText())
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(
 		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
