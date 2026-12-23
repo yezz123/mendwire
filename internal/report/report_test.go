@@ -143,6 +143,29 @@ func TestAttackData(t *testing.T) {
 	}
 }
 
+func TestUnreadListOfExploitedVulnerabilities(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Gaps = []string{"cisa-kev: GET https://kev.test: 503", "epss: GET https://epss.test: 503"}
+	report.Undecided = report.Gaps[:1]
+	const reason = "The check is incomplete because the list of vulnerabilities that attackers use could not be read."
+	for _, format := range []string{"table", "markdown"} {
+		requireContains(t, render(t, format, report), reason, "cisa-kev: GET https://kev.test: 503")
+	}
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	if log.Runs[0].Invocations[0].ExecutionSuccessful {
+		t.Error("sarif calls an incomplete check successful")
+	}
+
+	report.Undecided = nil
+	if text := render(t, "table", report); strings.Contains(text, "incomplete") {
+		t.Errorf("a missing score changes no verdict:\n%s", text)
+	}
+}
+
 func TestPercent(t *testing.T) {
 	t.Parallel()
 	for share, want := range map[float64]string{0.74037: "74%", 0.1: "10%", 0.095: "10%", 0.0941: "9.4%", 0.0012: "0.1%", 0.0004: "<0.1%", 0: "<0.1%", 1: "100%"} {

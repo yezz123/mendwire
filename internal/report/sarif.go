@@ -85,7 +85,7 @@ func SARIF(w io.Writer, report Report) error {
 		Tool: sarifTool{sarifDriver{
 			Name: "Mendwire", InformationURI: "https://github.com/yezz123/mendwire", Version: report.Tool, Rules: []sarifRule{},
 		}},
-		Invocations: []sarifInvocation{{ExecutionSuccessful: report.Complete()}},
+		Invocations: []sarifInvocation{{ExecutionSuccessful: report.Decided()}},
 		Results:     []sarifResult{},
 	}
 	known := map[string]bool{}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -38,7 +39,8 @@ func (a *App) checkCommand() *cobra.Command {
 		Long: "Check reads lockfiles, Dockerfiles and runtime version files in DIR, or with --rootfs\n" +
 			"what is installed in a container filesystem.\n\n" +
 			"Exit codes: 0 when nothing at or above --fail-on was found, 1 when something was,\n" +
-			"and 2 when the check could not finish.",
+			"and 2 when the check could not finish. That includes a check that could not read\n" +
+			"the list of vulnerabilities that attackers use, because a finding on it always counts.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
@@ -62,7 +64,7 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.StringArrayVarP(&options.outputs, "output", "o", nil, "also write a report to a file, as FORMAT=PATH (repeatable)")
 	flags.StringVar(&options.failOn, "fail-on", "", "lowest severity that fails the check: low, medium, high or critical")
 	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
-	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file or a source could not be read")
+	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file, a source or the list of exploited vulnerabilities could not be read")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	return command
 }
@@ -135,8 +137,8 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 		return err
 	}
 	switch {
-	case !result.Complete() && !options.allowPartial:
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
+	case !result.Decided() && !options.allowPartial:
+		return fmt.Errorf("the check is incomplete: %s", strings.Join(slices.Concat(result.Problems, result.Undecided), "; "))
 	case len(failing) > 0:
 		return errFindings
 	default:

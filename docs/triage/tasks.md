@@ -34,7 +34,7 @@ In this order.
 2. **How fast do we fix critical and high findings?** Yasser chose 3 days if attackers already use it, 7 days for critical and 30 days for high. The numbers are in `mendwire.yml`.
 3. **Which model, and how much may it cost each month?** We start with `claude-sonnet-5-6`. Triage with it cost 4 to 5 cents for each vulnerability in authx, so we expect about $3 a month. In a small test, `claude-haiku-5-5` cost less than a tenth of that. The test set from A4 tells us whether that is good enough. The limit is $2 in each run, and there are two runs a day.
 
-One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating.
+One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating. A check that could not read the KEV list is incomplete, so it never passes silently.
 
 Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `skills`, `internal/agent`, `internal/llm`, `internal/trial`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There are exceptions for Ali to review: `internal/source/details.go`, which gives the agent the full text of an advisory, and the parts of A1, A2 and A5 that Yasser added.
 

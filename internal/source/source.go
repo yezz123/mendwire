@@ -36,6 +36,9 @@ type Match struct {
 // Enricher adds what another feed knows to findings after they are merged.
 type Enricher interface {
 	Name() string
+	// Decides reports whether what the feed adds can change whether a check
+	// passes. A check that could not read such a feed is incomplete.
+	Decides() bool
 	// Enrich changes the findings in place. An error means that some findings
 	// may lack what the feed would have added, never that it has nothing.
 	Enrich(ctx context.Context, findings []model.Finding) error

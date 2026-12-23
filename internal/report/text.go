@@ -94,6 +94,9 @@ func footnotes(report Report) []string {
 	if !report.Complete() {
 		lines = append(lines, "The check is incomplete because of the problems listed above.")
 	}
+	if len(report.Undecided) > 0 {
+		lines = append(lines, "The check is incomplete because the list of vulnerabilities that attackers use could not be read. A finding on that list fails the check, whatever its rating.")
+	}
 	if len(report.Gaps) > 0 && len(report.Findings) > 0 {
 		lines = append(lines, "Some findings may lack what is known about attacks on them, as listed above.")
 	}
