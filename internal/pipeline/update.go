@@ -90,8 +90,7 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 		return result, err
 	}
 
-	memoryKey := w.repository.Name + " " + proposal.ID(plan)
-	if w.pipeline.Memory.gaveUp(memoryKey) {
+	if w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
 		return result, nil
 	}
 	for w.needsAgent(result) {
@@ -102,9 +101,14 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 		result = again
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || w.unsolved(result)) {
-		w.pipeline.Memory.giveUp(memoryKey)
+		w.pipeline.Memory.giveUp(w.memoryKey(plan))
 	}
 	return result, nil
+}
+
+// memoryKey names a plan for the memory.
+func (w *worker) memoryKey(plan fix.Plan) string {
+	return w.repository.Name + " " + proposal.ID(plan)
 }
 
 // record saves the current change as a patch and then tests it. The order

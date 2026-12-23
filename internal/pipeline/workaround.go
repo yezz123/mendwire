@@ -12,7 +12,6 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -31,8 +30,7 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 			break
 		}
 		decided := w.decided(ctx, plan)
-		key := w.repository.Name + " " + proposal.ID(plan)
-		if decided.reason == "" && w.pipeline.Memory.gaveUp(key) {
+		if decided.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
 			decided.reason = "the agent worked on this less than a week ago"
 		}
 		if decided.reason != "" {
@@ -58,7 +56,7 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 			prepared.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}
 		}
 		if prepared.Agent != nil {
-			w.pipeline.Memory.giveUp(key) // an open pull request is found before this counts
+			w.pipeline.Memory.giveUp(w.memoryKey(plan)) // an open pull request is found before this counts
 		}
 		if prepared.Patch != "" {
 			limit--
