@@ -1,0 +1,21 @@
+name: Set up Mendwire
+description: Build Mendwire at the version of this action, and put it on the PATH.
+author: yezz123
+branding: { icon: shield, color: green }
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../go.mod
+        cache: false # other jobs could fill a cache with something harmful
+    - name: Build Mendwire
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      env:
+        CGO_ENABLED: "0"
+        VERSION: ${{ github.action_ref || 'dev' }}
+      run: |
+        go build -trimpath -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=${VERSION#v}" -o "$RUNNER_TEMP/mendwire-bin/" ./cmd/mendwire
+        echo "$RUNNER_TEMP/mendwire-bin" >> "$GITHUB_PATH"
