@@ -150,22 +150,25 @@ func (w *workspace) each(pattern string, visit func(name string) error) error {
 }
 
 func (w *workspace) list(pattern string) (string, error) {
-	var names []string
+	var out strings.Builder
+	found, shown := 0, 0
 	err := w.each(pattern, func(name string) error {
-		names = append(names, name)
+		if found++; found <= maxFiles && out.Len() < maxOutput {
+			fmt.Fprintln(&out, name)
+			shown++
+		}
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if len(names) == 0 {
+	if found == 0 {
 		return "no files", nil
 	}
-	text := strings.Join(names[:min(len(names), maxFiles)], "\n")
-	if len(names) > maxFiles {
-		text += fmt.Sprintf("\n[%d of %d files; ask for fewer with files]", maxFiles, len(names))
+	if shown < found {
+		fmt.Fprintf(&out, "[%d of %d files; ask for fewer with files]", shown, found)
 	}
-	return text, nil
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 func (w *workspace) search(text, pattern string) (string, error) {

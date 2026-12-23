@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ type in = map[string]any
 
 func TestWorkspaceShowsTheProject(t *testing.T) {
 	t.Parallel()
-	w, _ := space(t, false)
+	w, dir := space(t, false)
 	for _, tt := range []struct {
 		tool  string
 		input in
@@ -91,6 +92,18 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 	}
 	if got := use(w, readTool, in{"path": "src/deep/b.py"}); len(got) > 600 {
 		t.Errorf("a long line is not cut: %d characters", len(got))
+	}
+	names := filepath.Join(dir, strings.Repeat("a", 200), strings.Repeat("b", 200))
+	if err := os.MkdirAll(names, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if err := os.WriteFile(filepath.Join(names, strconv.Itoa(i)+".rb"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := use(w, listTool, in{"files": "*.rb"}); len(got) > maxOutput+1000 || !strings.HasSuffix(got, " of 100 files; ask for fewer with files]") {
+		t.Errorf("long names: %d characters, which end with %q", len(got), got[len(got)-50:])
 	}
 }
 
