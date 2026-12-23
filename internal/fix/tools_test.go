@@ -107,6 +107,18 @@ func TestCommands(t *testing.T) {
 			"pnpm update --recursive --lockfile-only --ignore-scripts ui",
 			"pnpm update --recursive --lockfile-only --ignore-scripts ui@1.1.0",
 		}, nil},
+		{"pnpm, below a workspace that it is no part of", "pnpm-lock.yaml", pnpmLock, map[string]string{"../../pnpm-workspace.yaml": "packages: [web]\n"}, []string{
+			"pnpm update --ignore-workspace --lockfile-only --ignore-scripts ui",
+			"pnpm update --ignore-workspace --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
+		{"pnpm, a workspace with a lockfile for each package", "pnpm-lock.yaml", pnpmLock, map[string]string{"../pnpm-workspace.yaml": "packages: [app]\nsharedWorkspaceLockfile: false\n"}, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
+		{"pnpm, the same in .npmrc", "pnpm-lock.yaml", pnpmLock, map[string]string{"../pnpm-workspace.yaml": "packages: [app]\n", "../.npmrc": "shared-workspace-lockfile = false\n"}, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
 		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.0: {}\n", nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
@@ -153,7 +165,7 @@ func TestCommands(t *testing.T) {
 				false: slices.Concat(tt.attempts, tt.finish),
 				true:  slices.Concat(tt.attempts[:1], tt.finish),
 			} {
-				dir := t.TempDir()
+				dir := filepath.Join(t.TempDir(), "project")
 				write(t, dir, "app/"+tt.file, tt.text)
 				for name, text := range tt.more {
 					write(t, dir, "app/"+name, text)
@@ -189,6 +201,8 @@ func TestSync(t *testing.T) {
 		{"package-lock.json", nil, []string{"npm install" + quietNPM}},
 		{"npm-shrinkwrap.json", nil, []string{"npm install" + quietNPM}},
 		{"pnpm-lock.yaml", nil, []string{"pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
+		{"pnpm-lock.yaml", map[string]string{"pnpm-workspace.yaml": "packages: [web]\n"}, []string{"pnpm install --recursive --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
+		{"pnpm-lock.yaml", map[string]string{"../pnpm-workspace.yaml": "packages: [web]\n"}, []string{"pnpm install --ignore-workspace --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
 		{"uv.lock", nil, []string{"uv lock"}},
 		{"poetry.lock", nil, []string{"poetry lock --no-interaction"}},
 		{"pdm.lock", nil, []string{"pdm lock --update-reuse"}},

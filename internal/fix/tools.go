@@ -80,6 +80,23 @@ func (r request) has(file string) bool {
 	return err == nil
 }
 
+// nearest returns the closest folder with a file, from this one upwards. It can
+// be outside of the project, because package managers look there as well.
+func (r request) nearest(file string) string {
+	folder, err := filepath.Abs(r.folder())
+	for err == nil {
+		if _, err := os.Stat(filepath.Join(folder, file)); err == nil {
+			return folder
+		}
+		above := filepath.Dir(folder)
+		if above == folder {
+			break
+		}
+		folder = above
+	}
+	return ""
+}
+
 // readJSON decodes a file from the folder of the request. A file that is
 // missing, too large or broken gives false.
 func (r request) readJSON(name string, into any) bool {
@@ -129,7 +146,7 @@ var tools = map[string]tool{
 	"pnpm-lock.yaml": {
 		program:  "pnpm",
 		attempts: []step{pnpmInRange, pnpmByVersion},
-		sync:     always("install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"),
+		sync:     pnpmSync,
 	},
 	"uv.lock": {
 		program:  "uv",
@@ -219,14 +236,31 @@ func pnpmByVersion(r request) [][]string {
 	return [][]string{pnpmUpdate(r, r.name+"@"+to)}
 }
 
-// pnpmUpdate reaches every package of a workspace. Outside of one, --recursive
-// would change unrelated projects below, and skip what only dependencies use.
 func pnpmUpdate(r request, what string) []string {
-	args := []string{"update"}
-	if r.has("pnpm-workspace.yaml") {
-		args = append(args, "--recursive")
+	return slices.Concat([]string{"update"}, pnpmScope(r), []string{"--lockfile-only", "--ignore-scripts", what})
+}
+
+func pnpmSync(r request) [][]string {
+	return [][]string{slices.Concat([]string{"install"}, pnpmScope(r), []string{"--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"})}
+}
+
+// ownLockfiles is the setting of a workspace where every package has a lockfile
+// of its own, as it is in pnpm-workspace.yaml and in .npmrc.
+var ownLockfiles = regexp.MustCompile(`(?m)^\s*(sharedWorkspaceLockfile\s*:|shared-workspace-lockfile\s*=)\s*false\b`)
+
+// pnpmScope tells pnpm which packages the lockfile is for. It would skip some
+// of a workspace, and change a workspace that the project only lies in. Outside
+// of a workspace, --recursive would change unrelated projects below.
+func pnpmScope(r request) []string {
+	const settings = "pnpm-workspace.yaml"
+	workspace := r.nearest(settings)
+	switch {
+	case r.has(settings):
+		return []string{"--recursive"}
+	case workspace == "", ownLockfiles.Match(readFile(workspace, settings)), ownLockfiles.Match(readFile(workspace, ".npmrc")):
+		return nil
 	}
-	return append(args, "--lockfile-only", "--ignore-scripts", what)
+	return []string{"--ignore-workspace"}
 }
 
 // pnpmVersion returns the version to ask for by name, or "" for none. Every
