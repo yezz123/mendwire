@@ -3,6 +3,7 @@ package tracker
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestAnIssueAboutManyProjectsFits(t *testing.T) {
 	found := answered(high, triage.NotAffected, triage.Proof{Search: "ui"}, triage.Proof{File: "src/a.py", Line: 7})
 	found.Reason = strings.Repeat("No code of the project imports it. ", 15)
 	for _, projects := range []int{5, 30, 80} {
-		t.Run(fmt.Sprint(projects), func(t *testing.T) {
+		t.Run(strconv.Itoa(projects), func(t *testing.T) {
 			t.Parallel()
 			tracker, server, at := newTracker(t)
 			tracker.Config.Triage.Mode = config.TriageSuggest

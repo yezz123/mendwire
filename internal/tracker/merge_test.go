@@ -235,8 +235,7 @@ func TestAnIssueFollowsItsVulnerabilityToANewID(t *testing.T) {
 		title   string
 		want    []string
 	}{
-		"it is still there": {checked([]model.Finding{numbered}), Summary{Updated: 1}, after,
-			[]string{"| 2026-12-31 | open since 2026-12-01 |", "### acme/web: affected"}},
+		"it is still there":    {checked([]model.Finding{numbered}), Summary{Updated: 1}, after, []string{"| 2026-12-31 | open since 2026-12-01 |", "### acme/web: affected"}},
 		"a person accepted it": {accepted, Summary{Closed: 1}, after, []string{"accepted on 2026-12-21: not used"}},
 		"it is fixed":          {checked(nil), Summary{Closed: 1}, before, []string{"resolved on 2026-12-21"}},
 		"the scan failed":      {unread, Summary{}, before, []string{"open since 2026-12-01"}},
