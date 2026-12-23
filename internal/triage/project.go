@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/yezz123/mendwire/internal/inventory"
 )
@@ -80,7 +81,7 @@ type Project struct {
 
 type codeFile struct {
 	name string
-	text []byte // in lower case
+	text []byte // squeezed
 }
 
 // Open returns the project in dir. The files with secrets stay closed for models
@@ -135,9 +136,21 @@ func (p *Project) line(proof Proof) (Proof, error) {
 
 func distance(a, b int) int { return max(a-b, b-a) }
 
-// absent confirms that no code contains a text, in upper or lower case.
+// squeeze leaves out what can differ between two ways to write the same code:
+// spaces, quotation marks, and upper or lower case. Letters that nobody can see
+// go too, because a text that was copied from a website may hold some.
+func squeeze(text []byte) []byte {
+	return bytes.Map(func(letter rune) rune {
+		if strings.ContainsRune(" \"'`", letter) || !unicode.IsPrint(letter) {
+			return -1
+		}
+		return unicode.ToLower(letter)
+	}, text)
+}
+
+// absent confirms that no code contains a text, however it is written.
 func (p *Project) absent(text string) error {
-	wanted := strings.ToLower(strings.TrimSpace(text))
+	wanted := squeeze([]byte(text))
 	if len(wanted) < 4 {
 		return fmt.Errorf("the search text %q is too short to mean anything", text)
 	}
@@ -148,7 +161,7 @@ func (p *Project) absent(text string) error {
 		return errors.New("the project has no code to search")
 	}
 	for _, file := range p.code {
-		if bytes.Contains(file.text, []byte(wanted)) {
+		if bytes.Contains(file.text, wanted) {
 			return fmt.Errorf("the search for %q does find something, in %s", text, file.name)
 		}
 	}
@@ -188,7 +201,7 @@ func (p *Project) read() ([]codeFile, error) {
 		if size += len(data); size > maxCode {
 			return errors.New("the project is too large to search")
 		}
-		code = append(code, codeFile{name, bytes.ToLower(data)})
+		code = append(code, codeFile{name, squeeze(data)})
 		return nil
 	})
 	return code, err
@@ -209,7 +222,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 				return answer, err
 			}
 			searched = true
-			relevant = relevant || strings.Contains(strings.ToLower(advisory), strings.ToLower(strings.TrimSpace(proof.Search)))
+			relevant = relevant || bytes.Contains(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
 			proofs = append(proofs, Proof{Search: strings.TrimSpace(proof.Search)})
 			continue
 		}
