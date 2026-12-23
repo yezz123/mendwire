@@ -10,7 +10,12 @@ import (
 func TestModels(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/models" {
+		switch r.URL.Path {
+		case "/v1/models":
+		case "/dear/v1/chat/completions":
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Let me think."}}],"usage":{"cost":1}}`))
+			return
+		default:
 			http.Error(w, `{"error":{"message":"The key is wrong"}}`, http.StatusUnauthorized)
 			return
 		}
@@ -19,6 +24,7 @@ func TestModels(t *testing.T) {
 	t.Cleanup(server.Close)
 	own := settings(t, "version: 1\nproviders:\n  - {name: llmgateway, url: '"+server.URL+"/v1', key: LLM_GATEWAY_API_KEY}\n"+
 		"  - {name: local, url: '"+server.URL+"/v1', prices: [{model: small-2, input: 0.045, output: 0}]}\n")
+	dear := settings(t, "version: 1\nproviders: [{name: dear, url: '"+server.URL+"/dear/v1'}]\n")
 	for name, tt := range map[string]struct {
 		args        []string
 		want        int
@@ -35,6 +41,8 @@ func TestModels(t *testing.T) {
 		"no key":         {[]string{"models", "test", "llmgateway/big-1"}, ExitError, "LLM_GATEWAY_API_KEY is not set", ""},
 		"a wrong key":    {[]string{"models", "test", "-c", own, "local/big-1"}, ExitError, "The key is wrong", ""},
 		"a bad model":    {[]string{"models", "test", "-c", own, "local/big-1"}, ExitError, "do not use local/big-1 for triage or changing code", ""},
+		"no money":       {[]string{"models", "test", "-c", own, "local/big-1", "--max-cost", "0"}, ExitError, "the cost limit of $0.00 is too low: a test needs at least $0.80", "broken"},
+		"a dear model":   {[]string{"models", "test", "-c", dear, "dear/m", "--max-cost", "2"}, ExitError, "questions were not asked, because the cost limit was reached", "do not use"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

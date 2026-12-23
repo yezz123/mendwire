@@ -150,7 +150,7 @@ func (a *App) testModelCommand(configPath *string) *cobra.Command {
 			return a.testModel(command.Context(), cfg, maxCost)
 		},
 	}
-	command.Flags().Float64Var(&maxCost, "max-cost", 3, "most dollars to spend")
+	command.Flags().Float64Var(&maxCost, "max-cost", 3, fmt.Sprintf("most dollars to spend, at least %.2f", trial.LeastCost))
 	return command
 }
 
@@ -168,6 +168,9 @@ func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64)
 	verdict := trial.Judge(results)
 	fmt.Fprintf(a.Stdout, "\nTriage:        %s, %d of %d right, %d wrongly \"not affected\"\nChanging code: %s\nCost:          $%.2f\n",
 		passed(verdict.Triage), verdict.Right, verdict.Total, verdict.Dangers, passed(verdict.Changes), verdict.CostUSD)
+	if verdict.Skipped > 0 {
+		return fmt.Errorf("%d questions were not asked, because the cost limit was reached; try again with a higher --max-cost", verdict.Skipped)
+	}
 	var bad []string
 	if !verdict.Triage {
 		bad = append(bad, "triage")

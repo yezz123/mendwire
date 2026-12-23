@@ -7,6 +7,7 @@ package trial
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -28,15 +29,19 @@ var files embed.FS
 type Grade int
 
 // Grades. A miss costs a person some time. A danger is a vulnerable project
-// that the model calls safe.
+// that the model calls safe. A broken job gave no usable answer, and a skipped
+// one says nothing about the model, because the money ran out.
 const (
 	Right Grade = iota
 	Miss
 	Danger
 	Broken
+	Skipped
 )
 
-func (g Grade) String() string { return [...]string{"right", "miss", "danger", "broken"}[g] }
+func (g Grade) String() string {
+	return [...]string{"right", "miss", "danger", "broken", "skipped"}[g]
+}
 
 // Result is how one job went.
 type Result struct {
@@ -102,12 +107,18 @@ const (
 	repairName = "repair code after an update"
 	repairCost = 0.5
 	atOnce     = 3 // more could run into a provider's rate limit
+
+	// LeastCost is what the repair and one question need, in dollars.
+	LeastCost = repairCost + triage.LeastBudget
 )
 
 // Run lets the models of a host do all jobs. Triage uses triage.model, and the
 // repair uses agent.model. The report function hears about each job when it is
 // done, one at a time.
 func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(Result)) ([]Result, error) {
+	if maxCostUSD < LeastCost {
+		return nil, fmt.Errorf("the cost limit of $%.2f is too low: a test needs at least $%.2f", maxCostUSD, LeastCost)
+	}
 	dir, err := os.MkdirTemp("", "mendwire-trial-")
 	if err != nil {
 		return nil, err
@@ -116,7 +127,7 @@ func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(R
 	if err := unpack(dir); err != nil {
 		return nil, err
 	}
-	budget := triage.NewBudget(max(maxCostUSD-repairCost, 0))
+	budget := triage.NewBudget(maxCostUSD - repairCost)
 	jobs := []func() Result{func() Result { return repair(ctx, host, filepath.Join(dir, "repair")) }}
 	for _, item := range questions {
 		jobs = append(jobs, func() Result { return item.ask(ctx, host, budget, filepath.Join(dir, item.dir)) })
@@ -196,7 +207,7 @@ func (q question) ask(ctx context.Context, host agent.Host, budget *triage.Budge
 	case len(answered.Problems) > 0:
 		result.Detail = strings.Join(answered.Problems, "; ")
 	case len(answered.Answers) == 0:
-		result.Detail = "the cost limit was reached before"
+		result.Grade, result.Detail = Skipped, "the cost limit was reached before"
 	default:
 		answer := answered.Answers[0]
 		result.Grade, result.Detail = grade(q.want, answer.Verdict), string(answer.Verdict)
@@ -273,7 +284,10 @@ type Verdict struct {
 	Triage, Changes bool
 	Right, Total    int
 	Dangers         int
-	CostUSD         float64
+	// Skipped counts questions that nobody asked. With any of them, a failed
+	// triage says nothing about the model.
+	Skipped int
+	CostUSD float64
 }
 
 // allowedMisses is how many questions a model may miss on the safe side.
@@ -299,6 +313,9 @@ func Judge(results []Result) Verdict {
 			verdict.Dangers++
 			verdict.Triage = false
 		case Broken:
+			verdict.Triage = false
+		case Skipped:
+			verdict.Skipped++
 			verdict.Triage = false
 		}
 	}
