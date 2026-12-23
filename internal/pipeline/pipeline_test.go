@@ -129,7 +129,7 @@ func runWith(t *testing.T, fake *tools, change func(*config.Config), adjust func
 	origin := project(t)
 	pipeline := &Pipeline{
 		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{fakeSource{}}}, Tools: fake,
-		Agent:    &agent.Agent{Host: agent.Host{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }}},
+		Agent:    &agent.Agent{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }},
 		CloneURL: func(name string) string { return map[string]string{"acme/web": origin}[name] },
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}

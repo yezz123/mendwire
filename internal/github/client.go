@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -88,9 +89,7 @@ func list[T any](ctx context.Context, c *Client, path string, query url.Values) 
 	var all []T
 	for page := 1; page <= maxPages; page++ {
 		values := url.Values{"per_page": {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
-		for name, value := range query {
-			values[name] = value
-		}
+		maps.Copy(values, query)
 		var items []T
 		if err := c.call(ctx, http.MethodGet, path, values, nil, &items); err != nil {
 			return nil, err

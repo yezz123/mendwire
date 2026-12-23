@@ -334,7 +334,7 @@ func osRelease(root *os.Root) map[string]string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			if key, value, found := strings.Cut(line, "="); found {
 				values[key] = strings.Trim(strings.TrimSpace(value), `"'`)
 			}
@@ -352,9 +352,9 @@ func osPackage(name, value, file string) model.Component {
 
 func parseApk(file string, data []byte) []model.Component {
 	var components []model.Component
-	for _, record := range strings.Split(string(data), "\n\n") {
+	for record := range strings.SplitSeq(string(data), "\n\n") {
 		fields := map[byte]string{}
-		for _, line := range strings.Split(record, "\n") {
+		for line := range strings.SplitSeq(record, "\n") {
 			if len(line) > 2 && line[1] == ':' {
 				fields[line[0]] = line[2:]
 			}
@@ -372,7 +372,7 @@ func parseApk(file string, data []byte) []model.Component {
 
 func parseDpkg(file string, data []byte) []model.Component {
 	var components []model.Component
-	for _, record := range bytes.Split(data, []byte("\n\n")) {
+	for record := range bytes.SplitSeq(data, []byte("\n\n")) {
 		fields := headerFields(record)
 		name, value := fields["Package"], fields["Version"]
 		if status := fields["Status"]; name == "" || value == "" || status != "" && !strings.HasSuffix(status, " installed") {

@@ -316,7 +316,7 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 		reply(w, http.StatusOK, found)
 	case http.MethodPost:
 		number := len(s.Issues) + 1
-		issue := &Issue{Names: body.Labels, Issue: github.Issue{Number: number, Title: body.Title, Body: body.Body, State: "open", URL: fmt.Sprintf("https://github.test/issues/%d", number)}}
+		issue := &Issue{Names: body.Labels, Number: number, Title: body.Title, Body: body.Body, State: "open", URL: fmt.Sprintf("https://github.test/issues/%d", number)}
 		s.Issues = append(s.Issues, issue)
 		reply(w, http.StatusCreated, issue.Issue)
 	case http.MethodPatch:

@@ -5,6 +5,7 @@ package scan
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -171,9 +172,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 			matches = append(matches, match)
 		}
 		result.Notices = append(result.Notices, answers[i].Notices...)
-		for id, url := range answers[i].Briefings {
-			briefings[id] = url
-		}
+		maps.Copy(briefings, answers[i].Briefings)
 	}
 
 	matches = slices.DeleteFunc(matches, func(match source.Match) bool {

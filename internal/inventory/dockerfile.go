@@ -230,7 +230,7 @@ func assignments(args string) map[string]string {
 		}
 		return values
 	}
-	for _, field := range strings.Fields(args) {
+	for field := range strings.FieldsSeq(args) {
 		if name, value, found := strings.Cut(field, "="); found {
 			values[name] = strings.Trim(value, `"'`)
 		}

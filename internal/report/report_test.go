@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/scan"
 )
 
 const hostile = "\x1b[2Jrun `rm` | <img src=x onerror=alert(1)> @octocat #1 [click](javascript:alert(1))\u202e\nnext"
@@ -23,16 +22,14 @@ func sample() Report {
 	urgent := model.Advisory{ID: "CVE-2026-3", Summary: "Third", Severity: model.SeverityCritical, Briefing: "https://zw.test/3"}
 	return Report{
 		Target: "demo", Threshold: model.SeverityHigh, Failing: 3, Tool: "1.0.0",
-		Result: scan.Result{
-			Components: 9, Files: []string{"a", "b"},
-			Findings: []model.Finding{
-				{Component: node, Advisory: urgent, FixedVersion: "26.15.1"},
-				{Component: next, Advisory: advisory, FixedVersion: "16.0.9"},
-				{Component: elsewhere, Advisory: advisory, FixedVersion: "16.0.9"},
-				{Component: next, Advisory: other, FixedVersion: "16.1.0"},
-			},
-			Notices: []model.Notice{{Title: hostile, Detail: "Look", URL: "https://zw.test/notice"}},
+		Components: 9, Files: []string{"a", "b"},
+		Findings: []model.Finding{
+			{Component: node, Advisory: urgent, FixedVersion: "26.15.1"},
+			{Component: next, Advisory: advisory, FixedVersion: "16.0.9"},
+			{Component: elsewhere, Advisory: advisory, FixedVersion: "16.0.9"},
+			{Component: next, Advisory: other, FixedVersion: "16.1.0"},
 		},
+		Notices: []model.Notice{{Title: hostile, Detail: "Look", URL: "https://zw.test/notice"}},
 	}
 }
 
@@ -81,13 +78,13 @@ func TestScopes(t *testing.T) {
 		return model.Component{Kind: model.KindPackage, Ecosystem: "PyPI", Name: name, Version: "1.0", Path: path, Scope: scope}
 	}
 	advisory := model.Advisory{ID: "CVE-2026-9", Severity: model.SeverityHigh}
-	report := Report{Result: scan.Result{Components: 3, Files: []string{"uv.lock", "examples/uv.lock"}, Findings: []model.Finding{
+	report := Report{Components: 3, Files: []string{"uv.lock", "examples/uv.lock"}, Findings: []model.Finding{
 		{Component: component("starlette", "uv.lock", model.ScopeRuntime), Advisory: advisory},
 		{Component: component("mkdocs", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "examples/uv.lock", model.ScopeRuntime), Advisory: advisory},
 		{Component: component("idna", "requirements.txt", ""), Advisory: advisory},
-	}}}
+	}}
 	table := render(t, "table", report)
 	requireContains(t, table,
 		"mkdocs@1.0  uv.lock  (development only)\n",
@@ -232,14 +229,14 @@ func TestSARIF(t *testing.T) {
 
 func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	t.Parallel()
-	incomplete := Report{Result: scan.Result{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}}
+	incomplete := Report{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}
 	for _, format := range []string{"table", "markdown"} {
 		text := render(t, format, incomplete)
 		if strings.Contains(text, "No known vulnerabilities") || !strings.Contains(text, "incomplete") {
 			t.Errorf("%s calls it clean:\n%s", format, text)
 		}
 	}
-	requireContains(t, render(t, "table", Report{Result: scan.Result{Components: 1, Files: []string{"a"}}}), "No known vulnerabilities in 1 component in 1 file.")
+	requireContains(t, render(t, "table", Report{Components: 1, Files: []string{"a"}}), "No known vulnerabilities in 1 component in 1 file.")
 	requireContains(t, render(t, "table", Report{}), "Nothing to check")
 }
 

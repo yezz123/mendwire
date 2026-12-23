@@ -48,7 +48,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 	}
 	var components []model.Component
 	for location, entry := range lock.Packages {
-		_, name, installed := cutLast(location, "node_modules/")
+		_, name, installed := strings.CutLast(location, "node_modules/")
 		if !installed || entry.Link {
 			continue // the project itself, or a workspace
 		}
@@ -69,7 +69,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 		for name, entry := range dependencies {
 			value := entry.Version
 			if alias, ok := strings.CutPrefix(value, "npm:"); ok {
-				name, value, _ = cutLast(alias, "@")
+				name, value, _ = strings.CutLast(alias, "@")
 			}
 			if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
 				component.Scope = scope(entry.Dev)
@@ -235,7 +235,7 @@ func pnpmPackage(key string) (name, value string) {
 	if match := pnpmOldKey.FindStringSubmatch(key); match != nil {
 		return match[1], match[2]
 	}
-	name, value, _ = cutLast(key, "@")
+	name, value, _ = strings.CutLast(key, "@")
 	return name, value
 }
 
@@ -327,7 +327,7 @@ func parseBunLock(file string, data []byte, production []string) ([]model.Compon
 		if len(entry) == 0 || json.Unmarshal(entry[0], &identifier) != nil {
 			continue
 		}
-		name, value, _ := cutLast(identifier, "@")
+		name, value, _ := strings.CutLast(identifier, "@")
 		if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
 			component.Scope = scopes[key]
 			components = append(components, component)
@@ -403,7 +403,7 @@ func (l bunLock) find(key, name string) string {
 
 // bunParent returns the key one step further up. "@scope/name" is one step.
 func bunParent(key string) string {
-	parent, _, nested := cutLast(key, "/")
+	parent, _, nested := strings.CutLast(key, "/")
 	if !nested {
 		return ""
 	}
@@ -438,12 +438,4 @@ func stripTrailingCommas(data []byte) []byte {
 		out = append(out, b)
 	}
 	return out
-}
-
-// cutLast is strings.Cut around the last separator.
-func cutLast(text, separator string) (before, after string, found bool) {
-	if i := strings.LastIndex(text, separator); i >= 0 {
-		return text[:i], text[i+len(separator):], true
-	}
-	return text, "", false
 }

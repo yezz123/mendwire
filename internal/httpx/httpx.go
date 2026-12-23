@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,12 +89,7 @@ func HasStatus(err error, codes ...int) bool {
 	if !errors.As(err, &status) {
 		return false
 	}
-	for _, code := range codes {
-		if status.Code == code {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(codes, status.Code)
 }
 
 // JSON sends the request and decodes a successful response into out, which may
@@ -148,9 +145,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 	if err != nil {
 		return nil, nil, fmt.Errorf("build request: %w", err)
 	}
-	for name, values := range request.Header {
-		message.Header[name] = values
-	}
+	maps.Copy(message.Header, request.Header)
 	message.Header.Set("User-Agent", c.userAgent)
 	if message.Header.Get("Accept") == "" {
 		message.Header.Set("Accept", "application/json")
@@ -161,8 +156,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 
 	response, err := c.http.Do(message)
 	if err != nil {
-		var urlError *url.Error
-		if errors.As(err, &urlError) {
+		if urlError, ok := errors.AsType[*url.Error](err); ok {
 			err = urlError.Err // the wrapper repeats the full URL
 		}
 		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, redact(request.URL), err)
@@ -190,8 +184,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 // retryDelay decides whether a failure is worth repeating, and how long to wait.
 func retryDelay(request Request, header http.Header, err error, attempt int) (time.Duration, bool) {
 	repeatable := request.Repeatable || request.Method == http.MethodGet || request.Method == http.MethodHead
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		switch {
 		case status.Code == http.StatusTooManyRequests:
 			repeatable = true // the server did not process the request

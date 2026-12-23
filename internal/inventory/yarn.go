@@ -216,7 +216,7 @@ func yarnPackageName(header string) string {
 		return ""
 	}
 	if alias, ok := strings.CutPrefix(specifier, "npm:"); ok {
-		if target, _, found := cutLast(alias, "@"); found && target != "" {
+		if target, _, found := strings.CutLast(alias, "@"); found && target != "" {
 			return target
 		}
 	}

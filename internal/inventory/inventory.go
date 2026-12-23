@@ -245,8 +245,7 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 
 // plainError drops the operation and path that os errors repeat.
 func plainError(err error) error {
-	var pathError *fs.PathError
-	if errors.As(err, &pathError) {
+	if pathError, ok := errors.AsType[*fs.PathError](err); ok {
 		return pathError.Err
 	}
 	return err

@@ -229,7 +229,7 @@ func splitTerms(group string) []string {
 	group = bareLower.ReplaceAllString(group, "$1>=$2,$3")
 	group = spacedPattern.ReplaceAllString(group, ",$1")
 	var terms []string
-	for _, term := range strings.Split(group, ",") {
+	for term := range strings.SplitSeq(group, ",") {
 		term = strings.TrimSpace(term)
 		switch {
 		case term == "":

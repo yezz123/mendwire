@@ -8,7 +8,6 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
@@ -143,8 +142,8 @@ func TestRequest(t *testing.T) {
 	tracker, server, _ := newTracker(t)
 	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/web"}}
 	server.Issues = []*githubtest.Issue{
-		{Issue: github.Issue{Number: 1, Title: "Odd logs in acme/web", Body: "See cve-2026-1234 and ghsa-AAAA-bbbb-cccc.\nkey ghp_ABCDEFGHIJ1234567890"}, Names: []string{TriageLabel}},
-		{Issue: github.Issue{Number: 2, Title: "Is ui safe?", Body: "Not acme/website."}, Names: []string{TriageLabel}},
+		{Number: 1, Title: "Odd logs in acme/web", Body: "See cve-2026-1234 and ghsa-AAAA-bbbb-cccc.\nkey ghp_ABCDEFGHIJ1234567890", Names: []string{TriageLabel}},
+		{Number: 2, Title: "Is ui safe?", Body: "Not acme/website.", Names: []string{TriageLabel}},
 	}
 	request, err := tracker.Request(context.Background(), 1)
 	if err != nil || strings.Join(request.IDs, " ") != "CVE-2026-1234 GHSA-aaaa-bbbb-cccc" {

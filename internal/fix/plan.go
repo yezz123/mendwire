@@ -98,7 +98,7 @@ func newPlan(findings []model.Finding) Plan {
 			plan.Targets = append(plan.Targets, Target{Path: place.Path})
 		}
 		target := &plan.Targets[position]
-		if !contains(target.Places, place) {
+		if !slices.Contains(target.Places, place) {
 			target.Places = append(target.Places, place)
 		}
 		byFile[place.Path] = append(byFile[place.Path], finding)
@@ -107,13 +107,4 @@ func newPlan(findings []model.Finding) Plan {
 		plan.Targets[i].To = report.RequiredVersion(byFile[plan.Targets[i].Path])
 	}
 	return plan
-}
-
-func contains(places []model.Component, wanted model.Component) bool {
-	for _, place := range places {
-		if place == wanted {
-			return true
-		}
-	}
-	return false
 }
