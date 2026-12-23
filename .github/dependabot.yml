@@ -15,7 +15,7 @@ updates:
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: docker
-    directories: [/, /examples/docker]
+    directories: [/, /examples/docker, /internal/scanner]
     schedule: { interval: weekly }
     groups:
       images: { patterns: ["*"] }

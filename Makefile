@@ -32,7 +32,7 @@ lint: lint-docker ## Run every linter (needs Docker)
 	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
 lint-docker: ## Lint the Dockerfiles (needs Docker)
-	docker run --rm -v "$(CURDIR):/src:ro" -w /src $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile
+	docker run --rm -v "$(CURDIR):/src:ro" -w /src $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile
 
 check: build ## Let Mendwire check itself
 	bin/mendwire check --ignore-unfixed
