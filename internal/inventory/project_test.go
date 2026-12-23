@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -707,19 +708,32 @@ func TestProjectKeepsEveryPlaceToUpdate(t *testing.T) {
 	}
 }
 
-func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
+// A link can lead outside the project. Not following it is no reason to stay
+// silent about the packages behind it.
+func TestProjectDoesNotFollowLinks(t *testing.T) {
 	t.Parallel()
 	outside, dir := t.TempDir(), t.TempDir()
 	writeFile(t, outside, ".nvmrc", "26.14.0")
-	if err := os.Symlink(filepath.Join(outside, ".nvmrc"), filepath.Join(dir, ".nvmrc")); err != nil {
-		t.Skip(err)
+	writeFile(t, dir, "locks/web.json", `{"packages": {"node_modules/a": {"version": "1.0.0"}}}`)
+	writeFile(t, dir, "package.json", `{"dependencies": {"a": "^1"}}`)
+	for name, target := range map[string]string{".nvmrc": filepath.Join(outside, ".nvmrc"), "package-lock.json": "locks/web.json", "notes.txt": "locks/web.json"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skip(err)
+		}
 	}
 	result, err := Project(dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Components) != 0 {
+	if len(result.Components) != 0 || len(result.Files) != 0 {
 		t.Errorf("read %v through a link", result.Components)
+	}
+	want := []model.Notice{
+		{Title: "A link was not followed", Detail: ".nvmrc is no regular file, so it was not checked.", Path: ".nvmrc"},
+		{Title: "A link was not followed", Detail: "package-lock.json is no regular file, so it was not checked.", Path: "package-lock.json"},
+	}
+	if !reflect.DeepEqual(result.Notices, want) {
+		t.Errorf("notices = %+v", result.Notices)
 	}
 }
 

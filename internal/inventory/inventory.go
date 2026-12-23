@@ -132,14 +132,23 @@ func Project(dir string, options Options) (Result, error) {
 			}
 			return nil
 		}
+		parse := parserFor(name, root, options)
 		if !entry.Type().IsRegular() {
+			if parse != nil {
+				present[name] = true // somebody locked the packages, although nobody checks them here
+				result.Notices = append(result.Notices, model.Notice{
+					Title:  "A link was not followed",
+					Detail: name + " is no regular file, so it was not checked.",
+					Path:   name,
+				})
+			}
 			return nil
 		}
 		present[name] = true
 		if _, ok := manifests[entry.Name()]; ok {
 			asking = append(asking, name)
 		}
-		if parse := parserFor(name, root, options); parse != nil {
+		if parse != nil {
 			result.read(root, name, parse)
 		}
 		return nil
