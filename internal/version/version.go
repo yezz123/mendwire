@@ -9,12 +9,14 @@ package version
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 )
 
 // Ranks of the parts that can follow the numeric release.
 const (
-	rankDev = iota - 5
+	rankFirst = iota - 6
+	rankDev
 	rankAlpha
 	rankBeta
 	rankPreview
@@ -46,17 +48,29 @@ var endToken = token{rank: rankEnd}
 func Compare(a, b string) int {
 	epochA, restA := splitEpoch(a)
 	epochB, restB := splitEpoch(b)
-	if order := compareNumbers(epochA, epochB); order != 0 {
-		return order
+	releaseA, suffixA := splitRelease(tokenize(restA))
+	releaseB, suffixB := splitRelease(tokenize(restB))
+	return cmp.Or(compareNumbers(epochA, epochB), compareAll(releaseA, releaseB), compareAll(suffixA, suffixB))
+}
+
+// splitRelease separates the leading numbers from what follows. Comparing them
+// first makes 1.24rc1 and 1.24.0-rc.1 the same version.
+func splitRelease(tokens []token) (release, suffix []token) {
+	end := slices.IndexFunc(tokens, func(part token) bool { return !part.numeric })
+	if end < 0 {
+		return tokens, nil
 	}
-	tokensA, tokensB := tokenize(restA), tokenize(restB)
-	for i := range max(len(tokensA), len(tokensB)) {
+	return tokens[:end], tokens[end:]
+}
+
+func compareAll(a, b []token) int {
+	for i := range max(len(a), len(b)) {
 		left, right := endToken, endToken
-		if i < len(tokensA) {
-			left = tokensA[i]
+		if i < len(a) {
+			left = a[i]
 		}
-		if i < len(tokensB) {
-			right = tokensB[i]
+		if i < len(b) {
+			right = b[i]
 		}
 		if order := compareTokens(left, right); order != 0 {
 			return order
@@ -69,11 +83,9 @@ func Compare(a, b string) int {
 // ["8" "4" "0"].
 func Release(value string) []string {
 	_, rest := splitEpoch(value)
+	parts, _ := splitRelease(tokenize(rest))
 	var release []string
-	for _, part := range tokenize(rest) {
-		if !part.numeric {
-			break
-		}
+	for _, part := range parts {
 		release = append(release, part.number)
 	}
 	return release
@@ -123,7 +135,13 @@ func tokenize(value string) []token {
 			for end < len(value) && isDigit(value[end]) {
 				end++
 			}
-			tokens = append(tokens, token{numeric: true, number: trimZeros(value[i:end])})
+			part := token{numeric: true, number: trimZeros(value[i:end])}
+			// "1.24.0-0" stands before all pre-releases of 1.24.0. Go also writes
+			// commits that come before a release that way.
+			if value[i:end] == "0" && i > 0 && value[i-1] == '-' && (end == len(value) || value[end] == '.') {
+				part = token{rank: rankFirst}
+			}
+			tokens = append(tokens, part)
 			i = end
 		case isLetter(value[i]):
 			end := i
