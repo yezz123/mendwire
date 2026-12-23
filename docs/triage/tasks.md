@@ -181,21 +181,30 @@ Mendwire runs the test commands from `mendwire.yml`. The project's CI often chec
 
 ### A4. Test set
 
-- [ ] Pick 20 authx findings: some affected, some not, some unclear.
-- [ ] Decide the answers yourself, before you look at the agent's. Otherwise the test only repeats its mistakes.
-- [ ] Write them into one file, in the format from Y2: `{ "findings": [ ... ] }`. Do not put it into authx, because that repository is public.
-- [ ] Compare them with the agent. The command fails when an answer is wrong, and counts every wrong "not affected":
+- [x] Pick 20 authx findings: some affected, some not, some unclear. 3 are affected, 2 are unclear, and 15 are not affected. authx has only these three that are clearly affected, so only five answers can catch a wrong "not affected".
+- [x] Decide the answers yourself, before you look at the agent's. Otherwise the test only repeats its mistakes. Two answers are not independent: CVE-2026-48710 is on the board, and CVE-2026-48818 is the example in Y2.
+- [x] Write them into one file, in the format from Y2: `{ "findings": [ ... ] }`. Do not put it into authx, because that repository is public. They are in [authx-answers.json](authx-answers.json), for authx at commit `aea8fdc`. Every proof passes Mendwire's own checks.
+- [x] Compare them with the agent. The command fails when an answer is wrong, and counts every wrong "not affected":
 
 ```bash
-mendwire triage path/to/authx --expect answers.json
+mendwire triage path/to/authx --expect docs/triage/authx-answers.json
 ```
 
 - [ ] Yasser reviews them.
-- [ ] Run it with two or three models, for example a large and a small one, and pick the cheapest that makes no dangerous mistake:
+- [x] Run it with two or three models, for example a large and a small one, and pick the cheapest that makes no dangerous mistake:
 
 ```bash
-mendwire triage path/to/authx --expect answers.json --model llmgateway/glm-5.4
+mendwire triage path/to/authx --expect docs/triage/authx-answers.json --model claude-haiku-5-5 --max-cost 1
 ```
+
+On 23 December 2026:
+
+| Model | Same | Not sure | Different | Wrongly "not affected" | Cost |
+| --- | --- | --- | --- | --- | --- |
+| `claude-haiku-5-5` | 15 | 4 | 1 | 0 | $0.06 |
+| `claude-sonnet-5-6` | 19 | 0 | 1 | 0 | $1.05 |
+
+Both differences are answers we marked "not sure" and a model called "affected": Haiku on CVE-2026-34180 in cryptography, and Sonnet on CVE-2026-155940 in starlette. Sonnet got only the summary of that advisory, because OSV did not have it yet. Haiku is the cheapest that made no dangerous mistake, but it answers "not sure" more often, which leaves more for a person. A question needs at least $0.30 of the limit, so `--max-cost` below that answers nothing.
 
 **Done when:** we both agree on all 20.
 
