@@ -143,8 +143,12 @@ func (a *App) announce(plan fix.Plan) {
 }
 
 func (a *App) describe(plan fix.Plan, outcome fix.Outcome) {
+	now := outcome.Version(plan)
+	if outcome.Status == fix.StatusUnsupported {
+		now = strings.Join(plan.From(), ", ")
+	}
 	fmt.Fprintf(a.Stdout, "  %s, now %s: %d resolved, %d left, %d new\n",
-		outcome.Status, report.Plain(outcome.Version(plan)), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
+		outcome.Status, report.Plain(now), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
 	if outcome.Detail != "" {
 		fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(report.Printable(outcome.Detail), "\n", "\n  "))
 	}

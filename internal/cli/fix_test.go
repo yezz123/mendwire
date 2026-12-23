@@ -46,6 +46,12 @@ func TestFixExitCodes(t *testing.T) {
 	contains(t, app.do(ExitError, "fix", vulnerable), "the check is incomplete: osv: ")
 }
 
+func TestFixLeavesFilesItCannotUpdate(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{"yarn.lock": "left-pad@^1.0.0:\n  version \"1.0.0\"\n"})
+	contains(t, newApp(t).do(ExitFindings, "fix", dir), "unsupported, now 1.0.0: 0 resolved, 1 left, 0 new", "yarn.lock: unsupported: Mendwire cannot update this file")
+}
+
 func TestFixOnlyNamedPackages(t *testing.T) {
 	t.Parallel()
 	vulnerable, clean := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})
