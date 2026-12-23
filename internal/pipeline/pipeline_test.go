@@ -262,6 +262,28 @@ func TestFailuresStayWithTheirRepository(t *testing.T) {
 	}
 }
 
+// Some projects keep their packages in git. The publish job refuses a whole
+// bundle with a patch that is too large, so only that update may fail.
+func TestALargeChangeFailsAlone(t *testing.T) {
+	t.Parallel()
+	updates := 0
+	got, _ := runWith(t, &tools{npm: func(dir string) (string, error) {
+		if updates++; updates == 1 {
+			put(t, dir, "packages.txt", strings.Repeat("a", 33<<20))
+		}
+		put(t, dir, "package-lock.json", lockBoth("2.0.0"))
+		return "", nil
+	}}, nil, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		put(t, origin, "package-lock.json", lockBoth("1.0.0"))
+		commit(t, origin)
+	})
+	if len(got.Fixes) != 2 || got.Fixes[0].Patch != "" || got.Fixes[0].Outcome.Status != fix.StatusFailed ||
+		!strings.Contains(got.Fixes[0].Outcome.Detail, "larger than 32 MB") || got.Fixes[1].Patch == "" {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	t.Parallel()
 	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Limits.PullRequests = 0 })

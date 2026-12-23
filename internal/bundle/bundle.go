@@ -219,12 +219,13 @@ func (f Fix) check(dir string) error {
 		problems = append(problems, fmt.Errorf("invalid commit %q", f.Checks.Commit))
 	}
 	if f.Patch != "" {
-		problems = append(problems, checkPatch(dir, f.Patch))
+		problems = append(problems, CheckPatch(dir, f.Patch))
 	}
 	return errors.Join(problems...)
 }
 
-func checkPatch(dir, name string) error {
+// CheckPatch says why Read would refuse a patch, and the whole bundle with it.
+func CheckPatch(dir, name string) error {
 	path, err := PatchPath(dir, name)
 	if err != nil {
 		return err
@@ -238,8 +239,11 @@ func checkFile(path string, limit int64) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return fmt.Errorf("%s is not a regular file below %d MB", filepath.Base(path), limit>>20)
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if info.Size() > limit {
+		return fmt.Errorf("%s is larger than %d MB", filepath.Base(path), limit>>20)
 	}
 	return nil
 }

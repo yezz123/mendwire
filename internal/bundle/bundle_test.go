@@ -98,9 +98,9 @@ func TestReadChecksTheFiles(t *testing.T) {
 		problem    string
 	}{
 		{"patch that is a link", patch, link, patch + " is not a regular file"},
-		{"large patch", patch, above(maxPatchSize), patch + " is not a regular file below 32 MB"},
+		{"large patch", patch, above(maxPatchSize), patch + " is larger than 32 MB"},
 		{"result that is a link", resultFile, link, "result.json is not a regular file"},
-		{"large result", resultFile, above(maxResultSize), "result.json is not a regular file below 256 MB"},
+		{"large result", resultFile, above(maxResultSize), "result.json is larger than 256 MB"},
 		{"missing result", resultFile, os.Remove, "no such file"},
 		{"other format", resultFile, func(path string) error { return os.WriteFile(path, []byte(`{"version":99}`), 0o600) }, "format 99"},
 	}

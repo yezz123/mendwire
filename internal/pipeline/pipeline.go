@@ -389,6 +389,9 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return err
 	}
+	if err := bundle.CheckPatch(w.bundleDir, result.Patch); err != nil {
+		return err
+	}
 	run := w.test(ctx)
 	result.Tests.After = run.status
 	if run.status == bundle.TestsFailed {
