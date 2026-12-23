@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,8 +93,12 @@ func TestRunPublishDigest(t *testing.T) {
 	}
 
 	contains(t, app.do(ExitOK, "digest", "-c", config), "| Waiting for a review | 1 |")
-	if app.do(ExitOK, "digest", "-c", config, "--post"); len(hub.Issues) != 2 {
+	hub.Issues = append(hub.Issues, &githubtest.Issue{Number: 2, Title: "Mendwire week 1999-W01", State: "open", Names: []string{"mendwire-digest"}})
+	hub.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPatch }
+	if text := app.do(ExitError, "digest", "-c", config, "--post"); len(hub.Issues) != 3 {
 		t.Errorf("%d issues after posting the digest", len(hub.Issues))
+	} else {
+		contains(t, text, hub.Issues[2].URL+"\n", "close the earlier summary: ")
 	}
 }
 

@@ -395,16 +395,39 @@ func TestDigest(t *testing.T) {
 		t.Error("the urgent one is not first")
 	}
 
-	for range 2 { // a retried job must not post twice
-		if _, err := tracker.Post(context.Background(), title, text); err != nil {
-			t.Fatal(err)
+	// When GitHub fails, somebody starts the job again. It must not post twice,
+	// and closes what the first try has left open.
+	post := func(title string) string {
+		t.Helper()
+		server.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPatch }
+		first, _ := tracker.Post(context.Background(), title, text)
+		server.Refuse = nil
+		url, err := tracker.Post(context.Background(), title, text)
+		if err != nil || url != first {
+			t.Fatalf("url = %q after %q, %v", url, first, err)
 		}
+		return url
 	}
-	if _, err := tracker.Post(context.Background(), "Mendwire week 2026-W50", text); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(server.Issues); n != 5 || server.Issues[3].State != "closed" || server.Issues[4].State != "open" {
+	last, now := post(title), post("Mendwire week 2026-W50")
+	if n := len(server.Issues); n != 5 || server.Issues[3].URL != last || server.Issues[3].State != "closed" || server.Issues[4].URL != now || server.Issues[4].State != "open" {
 		t.Errorf("%d issues, digests %s and %s", n, server.Issues[3].State, server.Issues[4].State)
+	}
+
+	server.Refuse = func(r *http.Request) bool {
+		return strings.HasSuffix(r.URL.Path, "/issues") && r.Method == http.MethodPost
+	}
+	if url, err := tracker.Post(context.Background(), "Mendwire week 2026-W51", text); err == nil || url != "" || server.Issues[4].State != "open" {
+		t.Errorf("without a new digest, the last one is %s; url = %q, %v", server.Issues[4].State, url, err)
+	}
+	changes := 0
+	server.Refuse = func(r *http.Request) bool {
+		if r.Method == http.MethodPatch {
+			changes++
+		}
+		return false
+	}
+	if _, err := tracker.Post(context.Background(), "Mendwire week 2026-W51", text); err != nil || changes != 1 {
+		t.Errorf("%d issues changed to close the last digest, %v", changes, err)
 	}
 }
 

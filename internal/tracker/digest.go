@@ -43,8 +43,9 @@ func (t *Tracker) Digest(ctx context.Context) (title, text string, err error) {
 	return title, text, nil
 }
 
-// Post publishes the digest as an issue and closes the earlier ones.
-func (t *Tracker) Post(ctx context.Context, title, text string) (string, error) {
+// Post publishes the digest as an issue and closes the earlier ones. It returns
+// the address also when only the closing fails.
+func (t *Tracker) Post(ctx context.Context, title, text string) (url string, err error) {
 	name := t.Config.Tracker.Repository
 	if err := t.GitHub.EnsureLabel(ctx, name, digestLabel, labelColor, "Weekly summary by Mendwire"); err != nil {
 		return "", err
@@ -53,23 +54,25 @@ func (t *Tracker) Post(ctx context.Context, title, text string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	for _, issue := range earlier {
-		if issue.Title == title { // posted already, for example by a retried job
-			return issue.URL, t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{Body: text})
-		}
+	var posted github.Issue
+	if i := slices.IndexFunc(earlier, func(issue github.Issue) bool { return issue.Title == title }); i >= 0 {
+		posted = earlier[i] // by an earlier try of the same job
+		err = t.GitHub.UpdateIssue(ctx, name, posted.Number, github.IssueChange{Body: text})
+	} else {
+		posted, err = t.GitHub.CreateIssue(ctx, name, title, text, []string{digestLabel})
 	}
-	created, err := t.GitHub.CreateIssue(ctx, name, title, text, []string{digestLabel})
 	if err != nil {
 		return "", err
 	}
 	for _, issue := range earlier {
-		if issue.State == "open" {
-			if err := t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{State: "closed", StateReason: "completed"}); err != nil {
-				return created.URL, err
-			}
+		if issue.State != "open" || issue.Number == posted.Number {
+			continue
+		}
+		if err := t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{State: "closed", StateReason: "completed"}); err != nil {
+			return posted.URL, fmt.Errorf("close the earlier summary: %w", err)
 		}
 	}
-	return created.URL, nil
+	return posted.URL, nil
 }
 
 // openItem is an open issue with the places that are not resolved.

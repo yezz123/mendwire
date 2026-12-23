@@ -40,8 +40,8 @@ func (a *App) digestCommand() *cobra.Command {
 				return err
 			}
 			url, err := issues.Post(command.Context(), title, text)
-			if err == nil {
-				_, err = fmt.Fprintln(a.Stdout, url)
+			if url != "" {
+				fmt.Fprintln(a.Stdout, url)
 			}
 			return err
 		},
