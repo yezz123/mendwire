@@ -26,7 +26,8 @@ var answers = map[string]string{
 	"sheetreader":  `"answer":"not sure","reach":"unknown","proof":[]`,
 }
 
-// host runs a made-up model. The change function edits its answers.
+// host runs a made-up model. The change function edits its answers. Without
+// one, the model looks around for ever.
 func host(t *testing.T, change func(name, answer string) string) agent.Host {
 	t.Helper()
 	call := func(tool, arguments string) string {
@@ -38,6 +39,8 @@ func host(t *testing.T, change func(name, answer string) string) agent.Host {
 		body := string(data)
 		message := `{"content":"I replaced the removed function in both files."}`
 		switch {
+		case change == nil:
+			message = call("list_files", "{}")
 		case strings.Contains(body, "# Repair a security update") && !strings.Contains(body, "saved refunds.py"):
 			file := "prices.py"
 			if strings.Contains(body, "saved prices.py") {
@@ -117,6 +120,18 @@ func TestJudge(t *testing.T) {
 				t.Errorf("%+v\n%+v", got, results)
 			}
 		})
+	}
+}
+
+func TestAModelThatNeverEndsKeepsToTheLimit(t *testing.T) {
+	t.Parallel()
+	const request = 0.01 // the last one of each job may go over the limit
+	for _, limit := range []float64{LeastCost, 1, 3} {
+		results, err := Run(t.Context(), host(t, nil), limit, func(Result) {})
+		got := Judge(results)
+		if err != nil || got.Triage || got.Changes || got.CostUSD < limit/2 || got.CostUSD > limit+request*float64(len(results)) {
+			t.Errorf("$%g: %+v, %v", limit, got, err)
+		}
 	}
 }
 
