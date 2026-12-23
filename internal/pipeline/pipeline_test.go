@@ -199,6 +199,18 @@ func TestPlainUpdateNeedsNoAgent(t *testing.T) {
 }
 
 // The publisher refuses a change to such a file, and the whole update with it.
+// It cannot run beside others, because it changes the environment.
+func TestTheEnvironmentOfATest(t *testing.T) {
+	t.Setenv("CI", "")
+	t.Setenv("GOTOOLCHAIN", "local") // as actions/setup-go does
+	got, _ := run(t, &tools{}, func(cfg *config.Config) {
+		cfg.Repositories[0].Test = []string{`test "$CI" = true`, `test "$GOTOOLCHAIN" = auto`}
+	})
+	if len(got.Fixes) != 1 || got.Fixes[0].Tests.After != bundle.TestsPassed {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+}
+
 func TestUpdatesLeaveProtectedFilesAlone(t *testing.T) {
 	t.Parallel()
 	const action = ".github/actions/scan/package-lock.json"

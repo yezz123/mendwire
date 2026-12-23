@@ -269,7 +269,10 @@ func (w *worker) test(ctx context.Context) testRun {
 	}
 	for _, line := range w.repository.Test {
 		output, err := w.pipeline.Tools.Run(ctx, execx.Command{
-			Dir: w.repo.Dir, Name: "sh", Args: []string{"-c", line}, Env: []string{"CI=true"}, Timeout: w.pipeline.Config.Limits.TestTimeout,
+			Dir: w.repo.Dir, Name: "sh", Args: []string{"-c", line}, Timeout: w.pipeline.Config.Limits.TestTimeout,
+			// actions/setup-go leaves "local" here, and an update of Go itself would then
+			// be tested with the old version.
+			Env: []string{"CI=true", "GOTOOLCHAIN=auto"},
 		})
 		if err != nil {
 			const maxOutput = 8000
