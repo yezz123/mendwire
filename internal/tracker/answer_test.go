@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -206,13 +207,37 @@ func TestAReplySaysWhatHasNoAnswer(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
 	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Is ui safe?"}}
-	run := checked(nil)
-	for i, want := range []string{"1 more vulnerability got no answer within the cost limit.", "2 more vulnerabilities got no answer within the cost limit."} {
-		run.Repositories[0].Triage = triage.Result{Waiting: i + 1, Problems: []string{"the *key* is wrong"}}
+	for i, tt := range []struct {
+		result triage.Result
+		want   string
+	}{
+		{triage.Result{Waiting: 1}, "1 more vulnerability got no answer within the cost limit.\n"},
+		{triage.Result{Waiting: 2, Problems: []string{"the *key* is wrong"}}, "**Problem with acme/web:** the \\*key\\* is wrong\n\n2 more vulnerabilities got no answer.\n"},
+	} {
+		if err := tracker.Reply(t.Context(), Request{Number: 1}, []bundle.Repository{{Name: "acme/web", Triage: tt.result}}); err != nil {
+			t.Fatal(err)
+		}
+		if text := marker.Strip(server.Issues[0].Comments[i].Body); strings.TrimSpace(text) != strings.TrimSpace(tt.want) {
+			t.Errorf("got  %q\nwant %q", text, tt.want)
+		}
+	}
+}
+
+// Without that list, a vulnerability that attackers use looks harmless.
+func TestAReplySaysThatTheListOfAttacksIsMissing(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Is ui safe?"}}
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	for i, run := range []bundle.Bundle{checked([]model.Finding{high}, answered(high, triage.NotAffected)), checked([]model.Finding{high})} {
+		run.Repositories[0].Scan.Undecided = []string{"cisa-kev: 503 Service Unavailable"}
 		if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
 			t.Fatal(err)
 		}
-		requireText(t, server.Issues[0].Comments[i].Body, `**Problem with acme/web:** the \*key\* is wrong`, want)
+		const warning = "**The priority for acme/web may be too low,** because the list of vulnerabilities that attackers use could not be read."
+		if text := server.Issues[0].Comments[i].Body; strings.Contains(text, warning) != (i == 0) {
+			t.Errorf("reply %d:\n%s", i, text)
+		}
 	}
 }
 

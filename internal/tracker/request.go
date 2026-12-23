@@ -182,7 +182,11 @@ func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.R
 	waiting := 0
 	for _, repository := range results {
 		names = append(names, report.Escape(repository.Name))
-		for _, item := range triage.Decisions(repository.Scan.Findings, repository.Triage.Answers) {
+		decided := triage.Decisions(repository.Scan.Findings, repository.Triage.Answers)
+		if len(decided) > 0 && len(repository.Scan.Undecided) > 0 {
+			problems = append(problems, fmt.Sprintf("**The priority for %s may be too low,** because the list of vulnerabilities that attackers use could not be read.\n\n", report.Escape(repository.Name)))
+		}
+		for _, item := range decided {
 			advisory := item.Finding.Advisory
 			answers = append(answers, fmt.Sprintf("## %s in %s: priority %s\n\nBecause %s.\n\n%s\n", report.Link(advisory.ID, advisory.URL), report.Code(item.Package), item.Priority,
 				report.Escape(item.Why), describe(answer{repository.Name, repository.Commit, item.Answer})))
@@ -203,6 +207,8 @@ func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.R
 		text += fmt.Sprintf("This comment has no room for %s.\n\n", report.Count(left, "more problem"))
 	}
 	switch {
+	case waiting > 0 && len(problems) > 0:
+		text += report.Count(waiting, "more vulnerability") + " got no answer.\n"
 	case waiting > 0:
 		text += report.Count(waiting, "more vulnerability") + " got no answer within the cost limit.\n"
 	case text == "":
