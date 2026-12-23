@@ -207,11 +207,13 @@ func TestAReplySaysWhatHasNoAnswer(t *testing.T) {
 	tracker, server, _ := newTracker(t)
 	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Is ui safe?"}}
 	run := checked(nil)
-	run.Repositories[0].Triage = triage.Result{Waiting: 2, Problems: []string{"the *key* is wrong"}}
-	if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
-		t.Fatal(err)
+	for i, want := range []string{"1 more vulnerability got no answer within the cost limit.", "2 more vulnerabilities got no answer within the cost limit."} {
+		run.Repositories[0].Triage = triage.Result{Waiting: i + 1, Problems: []string{"the *key* is wrong"}}
+		if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
+			t.Fatal(err)
+		}
+		requireText(t, server.Issues[0].Comments[i].Body, `**Problem with acme/web:** the \*key\* is wrong`, want)
 	}
-	requireText(t, server.Issues[0].Comments[0].Body, `**Problem with acme/web:** the \*key\* is wrong`, "2 more vulnerabilities got no answer within the cost limit.")
 }
 
 func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {

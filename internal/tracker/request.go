@@ -204,7 +204,7 @@ func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.R
 	}
 	switch {
 	case waiting > 0:
-		text += fmt.Sprintf("%d more vulnerabilities got no answer within the cost limit.\n", waiting)
+		text += report.Count(waiting, "more vulnerability") + " got no answer within the cost limit.\n"
 	case text == "":
 		text = fmt.Sprintf("I looked in %s and found no known vulnerability that this issue names. "+
 			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", some(names))
