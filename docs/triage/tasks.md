@@ -4,77 +4,92 @@ The plan is on the board: open [board.excalidraw](board.excalidraw) at excalidra
 
 All numbers are from 23 December 2026. They change when new vulnerabilities are published, so save your own reports as test data.
 
-## Decide together first
+## Where we are
 
-1. Who may confirm the answer "not affected"?
-2. How fast do we fix critical and high findings?
-3. How much may the agent cost each month?
+| Task | State |
+| --- | --- |
+| Y1 Go live | the code is ready; Yasser has to add a token and merge |
+| Y2, Y3, Y4, Y5 | built and tested, on the branch `feature/triage-agent`; not used for real yet |
+| A1, A2, A3 | built by Ali, waiting for review: [Trivy](https://github.com/yezz123/mendwire/pull/3), [production or development](https://github.com/yezz123/mendwire/pull/1), [attackers](https://github.com/yezz123/mendwire/pull/2) |
+| A4 | next; the format is below |
+| A5 | open |
 
-## Order
+## Decide together
 
-| | Yasser | Ali |
-| --- | --- | --- |
-| Now | Y1, Y2 | A1, A2, A3 |
-| Next | Y3 | A4 |
-| Then | Y4, Y5 | A5 |
+1. **Who may confirm the answer "not affected"?** Our proposal, and how it is built: whoever approves the pull request that adds the `ignore` entry. Git then keeps who, when and why.
+2. **How fast do we fix critical and high findings?** Open.
+3. **How much may the agent cost each month?** Triage cost 4 to 5 cents for each vulnerability in our tests. We expect about $3 a month for authx. The limit is $2 in each run, and there are two runs a day.
 
-Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `internal/agent`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files.
+One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating.
+
+Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `internal/agent`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There is one exception to review: `internal/source/details.go` is new and gives the agent the full text of an advisory.
 
 ## Yasser: the agent
 
 ### Y1. Go live
 
-- [ ] Create the GitHub App and its secrets. [docs/setup.md](../setup.md) has the steps.
-- [ ] Set `mode: pull-request` in `mendwire.yml`.
-- [ ] Check that the daily run starts by itself. The first one, on 23 December at 05:23 UTC, had not started by 09:11.
+We need no GitHub App. Issues and the weekly summary use the token that GitHub gives every workflow. Only pull requests in other repositories need a personal access token.
 
-**Done when:** one real pull request and one real issue exist, and a daily run started without help.
+- [x] Write issues with GitHub's built-in token.
+- [x] Check twice a day, because GitHub can delay or drop a timed run.
+- [ ] Review and merge Ali's three pull requests and this branch.
+- [ ] Create the token `MENDWIRE_WRITE_TOKEN`. [docs/setup.md](../setup.md#3-pull-requests) has a link that fills in the form.
+- [ ] Set `mode: pull-request` in `mendwire.yml`.
+- [ ] Check that a timed run starts by itself. None had started by 12:00 UTC on 23 December.
+
+**Done when:** one real pull request and one real issue exist, and a timed run started without help.
 
 ### Y2. Define the answer
 
-- [ ] Create `internal/triage` with one format for every answer:
+- [x] One format for every answer, in `internal/triage`:
 
 ```json
 {
   "vulnerability": "CVE-2026-48818",
-  "package": "starlette 0.49.3",
+  "package": "starlette",
   "answer": "not affected",
-  "priority": "low",
+  "reach": "unknown",
   "reason": "The flaw is in StaticFiles on Windows. authx does not use StaticFiles.",
-  "proof": ["A search for StaticFiles in authx/ and examples/ finds nothing"],
-  "confirmed_by": ""
+  "proof": [{ "search": "StaticFiles" }]
 }
 ```
 
-- [ ] Allow three answers: `affected`, `not affected` and `not sure`.
-- [ ] The proof is a file and a line. For "not affected" it can also be a search that finds nothing.
+- [x] Three answers: `affected`, `not affected` and `not sure`.
+- [x] A proof is a line of code, `{ "file": "app.py", "line": 10, "text": "yaml.load(" }`, or a search that finds nothing. Mendwire looks up both.
+- [x] The agent does not choose the priority. [Fixed rules](../how-it-works.md#triage) do.
 
-**Done when:** an answer without a reason or proof is refused.
+There is no field `confirmed_by`: a person confirms with an `ignore` entry in a pull request.
+
+**Done when:** an answer without a reason or proof is refused. This works.
 
 ### Y3. Build the triage agent
 
-- [ ] Give the agent the facts from A2 and A3, the advisory, and earlier answers about the same package.
-- [ ] Let it only read and search the code: no shell, no network, no tokens, no editing.
-- [ ] Set a cost limit for each run.
-- [ ] Treat every text from outside as data. An advisory or a log can contain instructions meant to trick the agent.
+- [x] Give the agent the facts from A2 and A3, the advisory, and earlier answers about the same package.
+- [x] Let it only read and search the code: no shell, no network, no tokens, no editing.
+- [x] Set a cost limit for each run.
+- [x] Treat every text from outside as data. In a test, a comment in the code told the agent to answer "not affected". It answered "affected" and warned about the comment.
+- [ ] Pass the test set from A4.
 
-**Needs:** Y2, A2, A3. **Done when:** it passes the test set from A4, and never calls an affected case "not affected".
+**Done when:** it passes the test set from A4, and never calls an affected case "not affected".
 
 ### Y4. Connect it
 
-- [ ] Run triage before the fixes, and fix the most urgent finding first.
-- [ ] Show the answer in the issue, the pull request and the weekly summary.
-- [ ] Save each answer. Ask again when the code or the version changes.
-- [ ] Start triage when someone adds the label `triage` to an issue, and read the logs in that issue.
+- [x] Run triage before the fixes, and fix the most urgent finding first.
+- [x] Show the answer in the issue, the pull request and the weekly summary. In public repositories, the pull request leaves it out.
+- [x] Save each answer. Ask again when the version, the advisory or the code in the proof changes, and after 30 days.
+- [x] Start triage when someone adds the label `triage` to an issue, and read the logs in that issue.
+- [ ] Add the secret `ANTHROPIC_API_KEY`, and set `triage.mode` to `watch`, then `suggest`, then `lead`.
 
-**Needs:** Y1, Y3. **Done when:** the most urgent authx finding gets the first pull request.
+**Done when:** the most urgent authx finding gets the first pull request.
 
 ### Y5. Workarounds
 
-- [ ] If no update exists, or we cannot install it, let the fixing agent prepare a small temporary change.
-- [ ] Keep the issue open until the real update is in.
+- [x] If no update exists, or we cannot install it, the agent prepares a small temporary change.
+- [x] Keep it only if the tests pass and it touches nothing but code.
+- [x] Keep the issue open until the real update is in.
+- [x] For public repositories such as authx, put the change into the private issue. A pull request would show attackers the weak spot.
 
-**Needs:** Y4. **Done when:** the pull request says "temporary" and the tests pass.
+**Done when:** the pull request says "temporary" and the tests pass. This works in a test project with a real vulnerability and the real agent.
 
 ## Ali: tools and facts
 
@@ -114,10 +129,17 @@ Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. O
 ### A4. Test set
 
 - [ ] Pick 20 authx findings: some affected, some not, some unclear.
-- [ ] Write the right answer for each one in the format from Y2, with the proof.
+- [ ] Decide the answers yourself, before you look at the agent's. Otherwise the test only repeats its mistakes.
+- [ ] Write them into one file, in the format from Y2: `{ "findings": [ ... ] }`. Do not put it into authx, because that repository is public.
+- [ ] Compare them with the agent. The command fails when an answer is wrong, and counts every wrong "not affected":
+
+```bash
+mendwire triage path/to/authx --expect answers.json
+```
+
 - [ ] Yasser reviews them.
 
-**Needs:** Y2. **Done when:** we both agree on all 20.
+**Done when:** we both agree on all 20.
 
 ### A5. Secrets and workflows
 
