@@ -196,7 +196,8 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 			}
 			span, affected := ranges.Affected(component.Version)
 			if affected {
-				matches = append(matches, Match{Component: component, Advisory: record.advisory(item), Fixed: span.Fixed})
+				fixed := version.NearestFix(component.Kind, component.Version, span.Fixes())
+				matches = append(matches, Match{Component: component, Advisory: record.advisory(item), Fixed: fixed})
 			}
 			unsettled[place] = unsettled[place] || !affected && !conclusive
 		}

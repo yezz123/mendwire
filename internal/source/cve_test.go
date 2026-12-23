@@ -91,6 +91,43 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"26": "Rebuild to pick up Node.js 26.15.1 and by hand", "26.8": "by hand", "26.16": "by hand"},
 		},
 		{
+			"one fix for each release line, as in nginx's CVE-2026-1642", "nginx",
+			[]string{`{"vendor":"F5","product":"NGINX Open Source","defaultStatus":"unknown","versions":[
+				{"version":"1.3.0","status":"affected","lessThan":"1.29.5","changes":[{"at":"1.28.2","status":"unaffected"}]}]}`},
+			map[string]string{
+				"1.2.9": "safe", "1.27.4": "affected, 1.28.2", "1.28.1": "affected, 1.28.2", "1.28.2": "safe", "1.28.3": "safe",
+				"1.29.0": "affected, 1.29.5", "1.29.5": "safe", "1.30.0": "safe",
+			},
+			map[string]string{
+				"1.27": "by hand", "1.28": "Rebuild to pick up nginx 1.28.2", "1.29": "Rebuild to pick up nginx 1.29.5", "1.30": "safe",
+				"1": "Rebuild to pick up nginx 1.29.5",
+			},
+		},
+		{
+			"fixes for release lines and no end, as in nginx's CVE-2025-23419", "nginx",
+			[]string{`{"vendor":"F5","product":"NGINX Open Source","versions":[{"version":"1.11.4","status":"affected","lessThan":"*",
+				"changes":[{"at":"1.27.4","status":"unaffected"},{"at":"1.26.3","status":"unaffected"}]}]}`},
+			map[string]string{
+				"1.25.0": "affected, 1.26.3", "1.26.2": "affected, 1.26.3", "1.26.3": "safe", "1.27.3": "affected, 1.27.4", "1.27.4": "safe", "1.28.0": "safe",
+			},
+			map[string]string{"1.25": "by hand", "1.26": "Rebuild to pick up nginx 1.26.3", "1.28": "safe", "": "Rebuild to pick up nginx 1.27.4"},
+		},
+		{
+			"a fix behind the last affected version, as in WordPress's CVE-2025-58674", "wordpress",
+			[]string{`{"product":"WordPress","versions":[
+				{"version":"6.7","status":"affected","lessThanOrEqual":"6.7.3","changes":[{"at":"6.7.4","status":"unaffected"}]},
+				{"version":"6.8","status":"affected","lessThanOrEqual":"6.8.2","changes":[{"at":"6.8.3","status":"unaffected"}]}]}`},
+			map[string]string{"6.7.3": "affected, 6.7.4", "6.7.4": "safe", "6.8.2": "affected, 6.8.3", "6.8.3": "safe"},
+			map[string]string{"6.7": "Rebuild to pick up WordPress 6.7.4", "6.8": "Rebuild to pick up WordPress 6.8.3", "6.9": "safe"},
+		},
+		{
+			"a flaw that came back", "nginx",
+			[]string{`{"product":"nginx","versions":[
+				{"version":"1.0.0","status":"affected","lessThan":"*","changes":[{"at":"1.5.0","status":"unaffected"},{"at":"1.8.0","status":"affected"}]}]}`},
+			map[string]string{"1.4.0": "affected, 1.5.0", "1.8.1": "by hand"},
+			map[string]string{"1.8": "by hand"},
+		},
+		{
 			"Go names its standard library as the vendor, as in CVE-2024-45336", "go",
 			[]string{`{"vendor":"Go standard library","product":"net/http","packageName":"net/http","defaultStatus":"unaffected","versions":[
 				{"version":"0","status":"affected","lessThan":"1.22.11"},

@@ -44,6 +44,10 @@ type cveVersion struct {
 	LessThan        string `json:"lessThan"`
 	LessThanOrEqual string `json:"lessThanOrEqual"`
 	Status          string `json:"status"`
+	Changes         []struct {
+		At     string `json:"at"`
+		Status string `json:"status"`
+	} `json:"changes"`
 }
 
 // name returns the name of the product in lower case. Go writes itself into the
@@ -78,6 +82,9 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 			conclusive = false // the list names the versions that are safe
 		}
 		for _, entry := range affected.Versions {
+			for _, change := range entry.Changes {
+				conclusive = conclusive && change.Status == "unaffected" // else the flaw came back
+			}
 			if entry.Status != "affected" {
 				continue
 			}
@@ -99,7 +106,7 @@ func (v cveVersion) ranges() (version.Ranges, error) {
 	if rangeOperator.MatchString(v.Version) {
 		return version.ParseRanges(v.Version)
 	}
-	span := version.Range{Introduced: v.Version}
+	span := version.Range{Introduced: v.Version, LineFixes: v.fixes()}
 	switch upper := cmp.Or(v.LessThan, v.LessThanOrEqual); {
 	case upper == "":
 		span = version.Exact(v.Version)
@@ -112,6 +119,19 @@ func (v cveVersion) ranges() (version.Ranges, error) {
 		span.LastAffected = v.LessThanOrEqual
 	}
 	return version.Ranges{span}, nil
+}
+
+// fixes returns the fixes inside the range. F5 names one for each release line
+// of nginx. Read to the letter, the one in 1.28.2 would cover 1.29.0 too, but
+// that line got its own.
+func (v cveVersion) fixes() []string {
+	var fixes []string
+	for _, change := range v.Changes {
+		if change.Status == "unaffected" {
+			fixes = append(fixes, change.At)
+		}
+	}
+	return fixes
 }
 
 func (r cveRecord) severity() model.Severity {

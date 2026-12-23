@@ -21,12 +21,14 @@ type Range struct {
 	Fixed string
 	// LastAffected is the last affected version, for ranges without a fix.
 	LastAffected string
+	// LineFixes are fixes inside the range, one for each older release line.
+	LineFixes []string
 }
 
 // Exact returns the range holding a single version.
 func Exact(value string) Range { return Range{Introduced: value, LastAffected: value} }
 
-// Contains reports whether the version falls inside the range.
+// Contains reports whether the version falls inside the range and lacks the fix.
 func (r Range) Contains(value string) bool {
 	if r.Introduced != "" && r.Introduced != "0" {
 		order := Compare(value, r.Introduced)
@@ -37,7 +39,18 @@ func (r Range) Contains(value string) bool {
 	if r.Fixed != "" && Compare(value, r.Fixed) >= 0 {
 		return false
 	}
-	return r.LastAffected == "" || Compare(value, r.LastAffected) <= 0
+	if r.LastAffected != "" && Compare(value, r.LastAffected) > 0 {
+		return false
+	}
+	return !r.Patched(value, r.Fixes())
+}
+
+// Fixes returns the fixes of all release lines.
+func (r Range) Fixes() []string {
+	if r.Fixed == "" {
+		return r.LineFixes
+	}
+	return append(slices.Clone(r.LineFixes), r.Fixed)
 }
 
 // IsExact reports whether the range holds a single version.
@@ -83,7 +96,9 @@ func (rs Ranges) Affected(value string) (Range, bool) {
 // line that is newer than the version that introduced the flaw.
 func (rs Ranges) fixedSince(introduced, value string) bool {
 	return slices.ContainsFunc(rs, func(r Range) bool {
-		return r.Fixed != "" && SameLine(value, r.Fixed, 2) && Compare(value, r.Fixed) >= 0 && Compare(r.Fixed, introduced) > 0
+		return slices.ContainsFunc(r.Fixes(), func(fix string) bool {
+			return SameLine(value, fix, 2) && Compare(value, fix) >= 0 && Compare(fix, introduced) > 0
+		})
 	})
 }
 
@@ -92,8 +107,10 @@ func (rs Ranges) fixedSince(introduced, value string) bool {
 func (rs Ranges) Line(line string) (fixes []string, affected bool) {
 	depth := len(Release(line))
 	for _, r := range rs {
-		if r.Fixed != "" && SameLine(line, r.Fixed, depth) {
-			fixes = append(fixes, r.Fixed)
+		for _, fix := range r.Fixes() {
+			if SameLine(line, fix, depth) {
+				fixes = append(fixes, fix)
+			}
 		}
 		// Two spans overlap when one of them starts inside the other.
 		affected = affected || r.Contains(line) || SameLine(line, r.Introduced, depth)
