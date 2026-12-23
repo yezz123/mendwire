@@ -1,7 +1,6 @@
 package source
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -210,36 +209,23 @@ func (o *OSV) query(ctx context.Context, queries []osvQuery) ([][]string, error)
 	return found, nil
 }
 
-// records fetches advisories by ID. One that OSV names but does not have is an
-// error that leaves the others alone. Any other failure stops the rest, so that
-// an outage ends soon.
+// records fetches advisories by ID. It returns those it could read next to an
+// error about another one.
 func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, error) {
 	records := make(map[string]osvRecord, len(ids))
-	missing := make([]error, len(ids))
 	var mu sync.Mutex
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(osvConcurrency)
-	for i, id := range ids {
-		group.Go(func() error {
-			record, err := o.record(groupContext, id)
-			if httpx.HasStatus(err, http.StatusNotFound) {
-				missing[i] = err
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			rated, err := o.rated(groupContext, record)
-			mu.Lock()
-			defer mu.Unlock()
-			records[id] = rated
+	err := each(ctx, len(ids), osvConcurrency, func(ctx context.Context, i int) error {
+		record, err := o.record(ctx, ids[i])
+		if err != nil {
 			return err
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return records, err
-	}
-	return records, cmp.Or(missing...)
+		}
+		rated, err := o.rated(ctx, record)
+		mu.Lock()
+		defer mu.Unlock()
+		records[ids[i]] = rated
+		return err
+	})
+	return records, err
 }
 
 // rated fills in a missing severity from an alias, because the Go and
