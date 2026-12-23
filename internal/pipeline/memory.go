@@ -62,6 +62,7 @@ func (m *Memory) Save(path string) error {
 	if err != nil {
 		return err
 	}
+	// Always a new file: the old one could be a link, or readable for others.
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

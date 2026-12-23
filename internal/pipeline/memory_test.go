@@ -39,6 +39,27 @@ func TestMemory(t *testing.T) {
 	}
 }
 
+// The tests of the projects run before the memory is saved.
+func TestMemoryDoesNotFollowALink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	put(t, dir, "other", "mine")
+	path := filepath.Join(dir, "memory.json")
+	if err := os.Symlink("other", path); err != nil {
+		t.Skip(err)
+	}
+	if err := LoadMemory(path).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile(filepath.Join(dir, "other"))
+	if err != nil || string(other) != "mine" {
+		t.Errorf("the other file holds %q, %v", other, err)
+	}
+	if saved, err := os.Lstat(path); err != nil || saved.Mode() != 0o600 {
+		t.Errorf("saved as %v, %v", saved, err)
+	}
+}
+
 func TestTheAgentDoesNotRepeatAFailure(t *testing.T) {
 	t.Parallel()
 	memory := LoadMemory("")
