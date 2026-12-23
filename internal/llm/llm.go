@@ -10,20 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/redact"
 )
 
-const (
-	perMillion   = 1e6
-	leastContext = 128_000 // tokens; the agent lets a conversation grow to 100,000
-)
+const perMillion = 1e6
 
 // Client sends requests to one provider.
 type Client struct {
@@ -265,71 +259,4 @@ func (t *Turn) read() (refusal string, err error) {
 		t.Calls = append(t.Calls, Call{call.ID, call.Function.Name, cmp.Or(strings.TrimSpace(arguments), "{}")})
 	}
 	return message.Refusal, nil
-}
-
-// Offer is a model that a provider offers.
-type Offer struct {
-	ID string
-	// Input and Output are dollars per million tokens. They are negative when
-	// the provider does not say.
-	Input, Output float64
-	// Context is how many tokens fit into one request, or 0.
-	Context int
-}
-
-// Offers lists the models that can do the work: they write text and can use
-// tools. A provider that says nothing about a model gets the benefit of the
-// doubt.
-func (c *Client) Offers(ctx context.Context, now time.Time) ([]Offer, error) {
-	var list struct {
-		Data []struct {
-			ID         string   `json:"id"`
-			Context    int      `json:"context_length"`
-			Parameters []string `json:"supported_parameters"`
-			Retired    string   `json:"deactivated_at"`
-			Pricing    struct {
-				Input  string `json:"prompt"`
-				Output string `json:"completion"`
-			} `json:"pricing"`
-			Architecture struct {
-				Output []string `json:"output_modalities"`
-			} `json:"architecture"`
-			Providers []struct {
-				Tools bool `json:"tools"`
-			} `json:"providers"`
-		} `json:"data"`
-	}
-	if _, err := c.http.JSON(ctx, httpx.Request{URL: c.provider.URL + "/models", Header: c.header()}, &list); err != nil {
-		return nil, err
-	}
-	var offers []Offer
-	for _, model := range list.Data {
-		// LLM Gateway lists the same parameters for every model, so what it says
-		// about the providers behind it counts more.
-		tools := len(model.Parameters) == 0 || slices.Contains(model.Parameters, "tools")
-		if len(model.Providers) > 0 {
-			tools = false
-			for _, provider := range model.Providers {
-				tools = tools || provider.Tools
-			}
-		}
-		output := model.Architecture.Output
-		text := len(output) == 0 || slices.Contains(output, "text") && !slices.Contains(output, "image")
-		small := model.Context > 0 && model.Context < leastContext
-		retired, err := time.Parse(time.RFC3339, model.Retired)
-		if model.ID == "" || !tools || !text || small || err == nil && !retired.After(now) {
-			continue
-		}
-		offers = append(offers, Offer{model.ID, price(model.Pricing.Input), price(model.Pricing.Output), model.Context})
-	}
-	slices.SortFunc(offers, func(a, b Offer) int { return strings.Compare(a.ID, b.ID) })
-	return offers, nil
-}
-
-func price(perToken string) float64 {
-	value, err := strconv.ParseFloat(perToken, 64)
-	if err != nil || value < 0 {
-		return -1
-	}
-	return value * perMillion
 }
