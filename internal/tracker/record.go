@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -108,6 +109,35 @@ func (r record) urgent() place {
 // onlyInTools reports whether no open place runs the component.
 func (r record) onlyInTools() bool {
 	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
+}
+
+// update takes over what the sources say about the vulnerability now.
+func (r *record) update(advisory model.Advisory) {
+	r.Severity, r.Summary, r.URL = advisory.Severity, advisory.Summary, advisory.URL
+	r.Briefing, r.Published = advisory.Briefing, advisory.Published
+	r.Exploited = ""
+	if advisory.Exploited != nil {
+		r.Exploited = cmp.Or(advisory.Exploited.Added, "an unknown day")
+	}
+}
+
+// seen returns the place of a component, and starts it afresh when it is new or
+// came back.
+func (r *record) seen(repository string, component model.Component, now time.Time) *place {
+	fresh := place{Repository: repository, Path: component.Path, FirstSeen: now}
+	index := slices.IndexFunc(r.Places, func(p place) bool {
+		return p.Repository == repository && p.Path == component.Path && nameOf(p.Component) == component.Name
+	})
+	switch {
+	case index < 0:
+		index = len(r.Places)
+		r.Places = append(r.Places, fresh)
+	case !r.Places[index].open():
+		r.Places[index] = fresh
+	}
+	p := &r.Places[index]
+	p.Component = component.String() // its version can change
+	return p
 }
 
 // keep stores the answer about a component, or removes an outdated one.

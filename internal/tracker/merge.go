@@ -1,7 +1,6 @@
 package tracker
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -12,96 +11,46 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
+// current is one finding of this run, and what follows from it.
+type current struct {
+	repository string
+	finding    model.Finding
+	answer     *answer // nil without one
+	decision   triage.Decision
+}
+
 // merge updates the records with new results and returns the IDs in the order
 // to handle them. Projects that could not be checked keep their state.
 func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
-	var order []string
-	pullRequests := map[string]publish.Result{}
-	workarounds := map[string]publish.Result{}
-	for _, result := range published {
-		key := result.Repository + "\x00" + result.Ecosystem + "\x00" + result.Package
-		switch {
-		case result.Workaround != "":
-			workarounds[key+"\x00"+result.Workaround] = result
-		case result.URL != "":
-			pullRequests[key] = result
-		}
-	}
-
-	type entry struct {
-		finding    model.Finding
-		repository *bundle.Repository
-		answer     *answer
-		decision   triage.Decision
-	}
-	var current []entry
-	for i := range results.Repositories {
-		repository := &results.Repositories[i]
+	var found []current
+	for _, repository := range results.Repositories {
 		if repository.Error != "" || !repository.Scan.Complete() {
 			continue
 		}
-		t.resolve(records, repository, now)
-		var answers []triage.Answer
-		if t.Config.Triage.Mode.Shows() {
-			answers = repository.Triage.Answers
-		}
-		for _, finding := range triage.Urgent(repository.Scan, answers, t.Config.Threshold(), t.Config.IgnoreUnfixed) {
-			item := entry{finding: finding, repository: repository}
-			if t.Config.Triage.Mode.Shows() {
-				item.answer = latest(records[finding.Advisory.ID], repository, finding)
-			}
-			if item.answer == nil {
-				item.decision = triage.Decide(finding, nil)
-			} else {
-				item.decision = triage.Decide(finding, &item.answer.Answer)
-			}
-			current = append(current, item)
-		}
+		resolve(records, repository, now)
+		found = append(found, t.findings(records, repository)...)
 	}
-	slices.SortStableFunc(current, func(a, b entry) int {
+	slices.SortStableFunc(found, func(a, b current) int {
 		return triage.Compare(a.finding, b.finding, a.decision.Priority, b.decision.Priority)
 	})
 
-	for _, item := range current {
+	var order []string
+	for _, item := range found {
 		advisory, component := item.finding.Advisory, item.finding.Component
-		state := records[advisory.ID]
-		if state == nil {
-			state = &record{ID: advisory.ID}
-			records[advisory.ID] = state
-		}
 		if !slices.Contains(order, advisory.ID) {
 			order = append(order, advisory.ID)
 		}
-		state.Severity, state.Summary, state.URL = advisory.Severity, advisory.Summary, advisory.URL
-		state.Briefing, state.Published = advisory.Briefing, advisory.Published
-		state.Exploited = ""
-		if advisory.Exploited != nil {
-			state.Exploited = cmp.Or(advisory.Exploited.Added, "an unknown day")
+		if records[advisory.ID] == nil {
+			records[advisory.ID] = &record{ID: advisory.ID}
 		}
-		index := slices.IndexFunc(state.Places, func(p place) bool {
-			return p.Repository == item.repository.Name && p.Path == component.Path && nameOf(p.Component) == component.Name
-		})
-		if index < 0 {
-			state.Places = append(state.Places, place{Repository: item.repository.Name, Path: component.Path, FirstSeen: now})
-			index = len(state.Places) - 1
-		}
-		p := &state.Places[index]
-		if !p.open() { // it came back
-			*p = place{Repository: p.Repository, Path: p.Path, FirstSeen: now}
-		}
-		p.Component, p.Fixed = component.String(), item.finding.FixedVersion
-		p.Priority, p.Why, p.OnlyInTools = item.decision.Priority, item.decision.Why, triage.OnlyInTools(item.finding)
-		key := item.repository.Name + "\x00" + component.Ecosystem + "\x00" + component.Name
-		if made := pullRequests[key]; made.URL != "" {
-			p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail
-		}
+		state := records[advisory.ID]
+		state.update(advisory)
+		state.keep(item.repository, component, item.answer)
+		p := state.seen(item.repository, component, now)
+		p.Fixed, p.OnlyInTools = item.finding.FixedVersion, triage.OnlyInTools(item.finding)
+		p.Priority, p.Why = item.decision.Priority, item.decision.Why
 		p.schedule(t.Config.Tracker.Deadlines.Days(p.Priority, triage.Attacked(item.finding)), now)
-		if made := workarounds[key+"\x00"+advisory.ID]; made.URL != "" {
-			p.Workaround, p.Change = made.URL, ""
-		} else if made.Change != "" {
-			p.Workaround, p.Change = "", made.Change
-		}
-		state.keep(item.repository.Name, component, item.answer)
+		p.link(published, item.finding)
 	}
 	for _, id := range slices.Sorted(maps.Keys(records)) {
 		if !slices.Contains(order, id) {
@@ -111,8 +60,47 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 	return order
 }
 
+// findings lists what needs an issue in a repository.
+func (t *Tracker) findings(records map[string]*record, repository bundle.Repository) []current {
+	shows := t.Config.Triage.Mode.Shows()
+	var answers []triage.Answer
+	if shows {
+		answers = repository.Triage.Answers
+	}
+	var all []current
+	for _, finding := range triage.Urgent(repository.Scan, answers, t.Config.Threshold(), t.Config.IgnoreUnfixed) {
+		item := current{repository: repository.Name, finding: finding, decision: triage.Decide(finding, nil)}
+		if shows {
+			item.answer = latest(records[finding.Advisory.ID], repository, finding)
+		}
+		if item.answer != nil {
+			item.decision = triage.Decide(finding, &item.answer.Answer)
+		}
+		all = append(all, item)
+	}
+	return all
+}
+
+// link takes over what this run has published. An update is for a package, and
+// a workaround is for one vulnerability in it.
+func (p *place) link(published []publish.Result, finding model.Finding) {
+	for _, made := range published {
+		if made.Repository != p.Repository || made.Ecosystem != finding.Component.Ecosystem || made.Package != finding.Component.Name {
+			continue
+		}
+		switch {
+		case made.Workaround == "" && made.URL != "":
+			p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail
+		case made.Workaround == finding.Advisory.ID && made.URL != "":
+			p.Workaround, p.Change = made.URL, ""
+		case made.Workaround == finding.Advisory.ID && made.Change != "":
+			p.Workaround, p.Change = "", made.Change
+		}
+	}
+}
+
 // resolve closes what a repository no longer has, or what a person accepted.
-func (t *Tracker) resolve(records map[string]*record, repository *bundle.Repository, now time.Time) {
+func resolve(records map[string]*record, repository bundle.Repository, now time.Time) {
 	present, accepted := map[string]bool{}, map[string]string{}
 	for _, finding := range repository.Scan.Findings {
 		present[finding.Advisory.ID] = true
@@ -134,7 +122,7 @@ func (t *Tracker) resolve(records map[string]*record, repository *bundle.Reposit
 
 // latest returns the newest answer about a finding: from this run, or else the
 // one in the issue, as long as it is about the same version.
-func latest(state *record, repository *bundle.Repository, finding model.Finding) *answer {
+func latest(state *record, repository bundle.Repository, finding model.Finding) *answer {
 	if found := triage.Find(repository.Triage.Answers, finding); found != nil {
 		kept := *found
 		kept.Basis, kept.Proof = "", slices.Clone(found.Proof)
