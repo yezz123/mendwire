@@ -64,15 +64,15 @@ func Decide(finding model.Finding, answer *Answer) Decision {
 	}
 }
 
-// attacked reports whether attackers are known to use the vulnerability.
-func attacked(finding model.Finding) bool {
+// Attacked reports whether attackers are known to use the vulnerability.
+func Attacked(finding model.Finding) bool {
 	return finding.Advisory.Exploited != nil || finding.Advisory.Briefing != ""
 }
 
 // OnlyInTools reports whether a finding can wait, because only development
 // tools have it and attackers are not known to use it.
 func OnlyInTools(finding model.Finding) bool {
-	return finding.Component.Scope == model.ScopeDevelopment && !attacked(finding)
+	return finding.Component.Scope == model.ScopeDevelopment && !Attacked(finding)
 }
 
 // Compare orders findings with their priorities, the most urgent first: by
@@ -80,7 +80,7 @@ func OnlyInTools(finding model.Finding) bool {
 // as in a report.
 func Compare(a, b model.Finding, first, second model.Severity) int {
 	rank := func(finding model.Finding) int {
-		if attacked(finding) {
+		if Attacked(finding) {
 			return 1
 		}
 		return 0

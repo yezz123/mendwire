@@ -13,6 +13,7 @@ import (
 // that they pass again. It does so once for each commit.
 func (p *Publisher) tell(ctx context.Context, repository string, item bundle.Fix, existing proposal.Proposal, result *Result) error {
 	record, pull := existing.Record, existing.PullRequest
+	result.ChecksFail = record.Told == record.Head
 	if item.Checks == nil || item.Checks.Commit != record.Head {
 		return nil // no news, or the pull request has changed since
 	}

@@ -155,10 +155,13 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 	if got := app.Run(context.Background(), []string{"run", "-c", cfg, "-o", out, "--memory", memory}); got != ExitOK || len(claude.prompts) != 1 {
 		t.Fatalf("exit %d after %d questions:\n%s", got, len(claude.prompts), stderr.String())
 	}
-	if got := app.Run(context.Background(), []string{"publish", "-c", cfg, "-i", out}); got != ExitOK || len(hub.Issues) != 2 {
+	if got := app.Run(context.Background(), []string{"publish", "-c", cfg, "-i", out}); got != ExitOK || len(hub.Issues) != 3 {
 		t.Fatalf("exit %d, %d issues:\n%s", got, len(hub.Issues), stderr.String())
 	}
-	if text := hub.Issues[1].Body; !strings.Contains(text, "### acme/web: affected") {
+	if text := hub.Issues[1].Body; !strings.Contains(text, "Last 30 days: **$") {
+		t.Errorf("the cost of the answer:\n%s", text)
+	}
+	if text := hub.Issues[2].Body; !strings.Contains(text, "### acme/web: affected") {
 		t.Errorf("issue:\n%s", text)
 	}
 	if _, err := os.Stat(memory); err != nil {

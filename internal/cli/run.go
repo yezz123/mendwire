@@ -214,7 +214,7 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	if err != nil {
 		return errors.Join(err, issues.Answer(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
 	}
-	if err := issues.Reply(ctx, request, results.Repositories); err != nil {
+	if err := errors.Join(issues.Reply(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD())); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d.\n", issue)
@@ -274,7 +274,7 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	if summary.OnlyInTools > 0 {
 		fmt.Fprintf(a.Stdout, "%d more vulnerabilities get no issue, because only development tools have them.\n", summary.OnlyInTools)
 	}
-	return err
+	return errors.Join(err, issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
 }
 
 // tracker connects to the issues. GitHub gives every workflow a token for its

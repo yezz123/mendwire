@@ -15,7 +15,6 @@ import (
 // Summary writes an overview of a run in Markdown.
 func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
-	cost := 0.0
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
 		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
 	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
@@ -33,16 +32,12 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 			if item.Patch != "" {
 				ready++
 			}
-			if item.Agent != nil {
-				cost += item.Agent.CostUSD
-			}
 		}
-		cost += repository.Triage.CostUSD
 		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow],
 			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
 	}
-	if cost > 0 {
+	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
 	}
 	for _, repository := range results.Repositories {

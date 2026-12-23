@@ -34,6 +34,20 @@ type Bundle struct {
 	Repositories []Repository `json:"repositories"`
 }
 
+// CostUSD is what the agent cost in the whole run.
+func (b Bundle) CostUSD() float64 {
+	sum := 0.0
+	for _, repository := range b.Repositories {
+		sum += max(0, repository.Triage.CostUSD)
+		for _, item := range repository.Fixes {
+			if item.Agent != nil {
+				sum += max(0, item.Agent.CostUSD)
+			}
+		}
+	}
+	return sum
+}
+
 // Repository is the outcome for one project.
 type Repository struct {
 	Name   string `json:"name"`

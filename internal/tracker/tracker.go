@@ -61,6 +61,12 @@ type project struct {
 	FirstSeen   time.Time `json:"first_seen"`
 	ResolvedAt  time.Time `json:"resolved_at,omitzero"`
 	PullRequest string    `json:"pull_request,omitempty"`
+	// ChecksFail says that the project's own CI fails on the pull request.
+	ChecksFail bool `json:"checks_fail,omitempty"`
+	// Due is the last day to resolve it, and Days is how long that priority
+	// allows.
+	Due  time.Time `json:"due,omitzero"`
+	Days int       `json:"days,omitempty"`
 	// Accepted is why the configuration ignores the vulnerability here.
 	Accepted string `json:"accepted,omitempty"`
 
@@ -83,6 +89,36 @@ type answer struct {
 }
 
 func (p project) open() bool { return p.ResolvedAt.IsZero() }
+
+// schedule sets the deadline. When something becomes more urgent, its new time
+// starts now. When it becomes less urgent, its time counts from the first day.
+func (p *project) schedule(days int, now time.Time) {
+	today := now.Truncate(24 * time.Hour)
+	switch {
+	case days == 0:
+		p.Due = time.Time{}
+	case days == p.Days:
+	case p.Due.IsZero():
+		p.Due = today.AddDate(0, 0, days)
+	case days < p.Days:
+		if due := today.AddDate(0, 0, days); due.Before(p.Due) {
+			p.Due = due
+		}
+	default:
+		if due := p.FirstSeen.Truncate(24*time.Hour).AddDate(0, 0, days); due.After(p.Due) {
+			p.Due = due
+		}
+	}
+	p.Days = days
+}
+
+// late returns how many days ago the deadline was, or 0.
+func (p project) late(now time.Time) int {
+	if !p.open() || p.Due.IsZero() {
+		return 0
+	}
+	return max(0, int(now.Truncate(24*time.Hour).Sub(p.Due).Hours()/24))
+}
 
 func (r record) open() bool { return slices.ContainsFunc(r.Projects, project.open) }
 
@@ -151,7 +187,8 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		}
 	}
 
-	order := t.merge(records, results, published)
+	now := t.Now().UTC().Truncate(time.Second)
+	order := t.merge(records, results, published, now)
 	var problems []error
 	for _, id := range order {
 		state := records[id]
@@ -171,7 +208,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 			summary.Waiting++
 			continue
 		case !exists:
-			_, err = t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{issueLabel})
+			issue, err = t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{issueLabel})
 			summary.Created++
 		case issue.State == "open" && !state.open():
 			change.State, change.StateReason = "closed", "completed"
@@ -187,9 +224,36 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		}
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", id, err))
+			continue
 		}
+		t.assign(ctx, issue.Number, t.newOwners(*state, exists, now))
 	}
 	return summary, errors.Join(problems...)
+}
+
+// newOwners returns who has to know about an issue: everyone for a new issue,
+// and later only the owners of projects that joined in this run.
+func (t *Tracker) newOwners(state record, exists bool, now time.Time) []string {
+	var owners []string
+	for _, p := range state.Projects {
+		if owner := t.Config.Owner(p.Repository); p.open() && owner != "" && (!exists || p.FirstSeen.Equal(now)) && !slices.Contains(owners, owner) {
+			owners = append(owners, owner)
+		}
+	}
+	return owners
+}
+
+// assign never stops a run: an issue without an owner is better than none.
+func (t *Tracker) assign(ctx context.Context, number int, owners []string) {
+	if len(owners) == 0 {
+		return
+	}
+	assigned, err := t.GitHub.Assign(ctx, t.Config.Tracker.Repository, number, owners)
+	for _, owner := range owners {
+		if !slices.ContainsFunc(assigned, func(name string) bool { return strings.EqualFold(name, owner) }) {
+			t.Log.Warn("could not assign an issue; the owner needs access to tracker.repository", "issue", number, "owner", owner, "error", err)
+		}
+	}
 }
 
 // reappeared reports whether a project became affected after the issue was
@@ -202,10 +266,9 @@ func (t *Tracker) reappeared(state record, issue github.Issue) bool {
 
 // merge updates the records with new results and returns the IDs in the order
 // to handle them. Projects that could not be checked keep their state.
-func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result) []string {
-	now := t.Now().UTC().Truncate(time.Second)
+func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
 	var order []string
-	pullRequests := map[string]string{}
+	pullRequests := map[string]publish.Result{}
 	workarounds := map[string]publish.Result{}
 	for _, result := range published {
 		key := result.Repository + "\x00" + result.Ecosystem + "\x00" + result.Package
@@ -213,7 +276,7 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		case result.Workaround != "":
 			workarounds[key+"\x00"+result.Workaround] = result
 		case result.URL != "":
-			pullRequests[key] = result.URL
+			pullRequests[key] = result
 		}
 	}
 
@@ -281,9 +344,10 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		p.Component, p.Fixed = component.String(), item.finding.FixedVersion
 		p.Priority, p.Why, p.OnlyInTools = item.decision.Priority, item.decision.Why, triage.OnlyInTools(item.finding)
 		key := item.repository.Name + "\x00" + component.Ecosystem + "\x00" + component.Name
-		if url := pullRequests[key]; url != "" {
-			p.PullRequest = url
+		if made := pullRequests[key]; made.URL != "" {
+			p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail
 		}
+		p.schedule(t.Config.Tracker.Deadlines.Days(p.Priority, triage.Attacked(item.finding)), now)
 		if made := workarounds[key+"\x00"+advisory.ID]; made.URL != "" {
 			p.Workaround, p.Change = made.URL, ""
 		} else if made.Change != "" {
@@ -405,7 +469,7 @@ func write(state record) (string, error) {
 	if state.Briefing != "" {
 		fmt.Fprintf(&out, "\n**Urgent:** %s covers this threat.\n", report.Link("Zero Wire", state.Briefing))
 	}
-	out.WriteString("\n| Project | Component | Where | Fixed in | Status |\n| --- | --- | --- | --- | --- |\n")
+	out.WriteString("\n| Project | Component | Where | Fixed in | Due | Status |\n| --- | --- | --- | --- | --- | --- |\n")
 	for _, p := range state.Projects {
 		status := "open since " + p.FirstSeen.Format(time.DateOnly)
 		switch {
@@ -415,6 +479,9 @@ func write(state record) (string, error) {
 			status = "resolved on " + p.ResolvedAt.Format(time.DateOnly)
 		case p.PullRequest != "":
 			status = report.Link("review the pull request", p.PullRequest)
+			if p.ChecksFail {
+				status += ", which fails the project's own checks"
+			}
 		case p.Fixed == "":
 			status = "waiting for a fix"
 		}
@@ -427,7 +494,11 @@ func write(state record) (string, error) {
 		if p.Fixed != "" {
 			fixed = report.Code(p.Fixed)
 		}
-		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, status)
+		due := ""
+		if p.open() && !p.Due.IsZero() {
+			due = p.Due.Format(time.DateOnly)
+		}
+		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, due, status)
 	}
 	for _, found := range state.Answers {
 		if slices.ContainsFunc(state.Projects, func(p project) bool { return p.open() && p.Repository == found.Repository }) {
