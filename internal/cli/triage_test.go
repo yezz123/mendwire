@@ -45,7 +45,7 @@ const (
 func TestTriageComparesWithExpectedAnswers(t *testing.T) {
 	t.Parallel()
 	expected := func(answer string) string {
-		return `{"findings":[{"vulnerability":"CVE-2026-1","package":"left-pad",` + answer + `}]}`
+		return `{"findings":[{"vulnerability":"cve-2026-1","package":"Left_Pad",` + answer + `}]}`
 	}
 	unsure := `"answer":"not sure","reason":"The code does not tell which side."`
 	for name, tt := range map[string]struct {

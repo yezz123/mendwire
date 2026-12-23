@@ -121,8 +121,8 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
 	}
 	findings := slices.DeleteFunc(result.Findings, func(finding model.Finding) bool {
-		wrongID := len(options.ids) > 0 && !slices.ContainsFunc(finding.Advisory.IDs(), func(id string) bool { return slices.Contains(options.ids, id) })
-		return wrongID || len(options.packages) > 0 && !slices.Contains(options.packages, finding.Component.Name)
+		wrongID := len(options.ids) > 0 && !slices.ContainsFunc(options.ids, func(id string) bool { return hasID(finding, id) })
+		return wrongID || len(options.packages) > 0 && !slices.ContainsFunc(options.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
 	})
 	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{Dir: options.dir, Findings: findings})
 	if err != nil {
@@ -259,6 +259,19 @@ func readExpected(path string) ([]triage.Answer, error) {
 	return file.Findings, nil
 }
 
+// hasID reports whether a finding goes by an ID, which may be another name for
+// the same vulnerability.
+func hasID(finding model.Finding, id string) bool {
+	return slices.ContainsFunc(finding.Advisory.IDs(), func(known string) bool { return strings.EqualFold(known, id) })
+}
+
+// sameName compares package names the way people write them: "PyYAML" and
+// "pyyaml", or "typing_extensions" and "typing-extensions".
+func sameName(a, b string) bool {
+	plain := strings.NewReplacer("_", "-", ".", "-")
+	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
+}
+
 // compare holds the agent's answers against a person's. "Not sure" is safe,
 // because Mendwire then treats the project as affected. Calling an affected
 // project "not affected" is the mistake that must never happen.
@@ -266,7 +279,7 @@ func (a *App) compare(expected []triage.Answer, report triageReport) error {
 	same, unsure, wrong, dangerous := 0, 0, 0, 0
 	for _, want := range expected {
 		index := slices.IndexFunc(report.Findings, func(d triage.Decided) bool {
-			return d.Vulnerability == want.Vulnerability && d.Package == want.Package
+			return hasID(d.Finding, want.Vulnerability) && sameName(d.Package, want.Package)
 		})
 		got := triage.Verdict("no answer")
 		if index >= 0 {
