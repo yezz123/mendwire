@@ -76,10 +76,14 @@ func resolved(plan Plan, before, after scan.Result) []model.Finding {
 	for _, finding := range stillThere(plan, after) {
 		left[at(finding, finding.Component.Version)] = true
 	}
+	installed := map[string][]string{} // in each file
+	for _, target := range plan.Targets {
+		installed[target.Path] = newVersions(plan, before, after, target.Path)
+	}
 	var gone []model.Finding
 	for _, finding := range plan.Findings {
 		old := finding.Component
-		next := successor(old.Version, newVersions(plan, before, after, old.Path))
+		next := successor(old.Version, installed[old.Path])
 		if !left[at(finding, old.Version)] && !left[at(finding, next)] {
 			gone = append(gone, finding)
 		}

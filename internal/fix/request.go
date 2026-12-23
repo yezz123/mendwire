@@ -35,12 +35,14 @@ type change struct {
 // newRequest asks for the changes that a scan still calls for.
 func newRequest(dir string, plan Plan, file string, now scan.Result) request {
 	wanted := request{root: dir, file: file, name: plan.Name}
+	places := map[model.Component]int{}
 	for _, finding := range stillThere(plan, now) {
 		if finding.Component.Path != file || finding.FixedVersion == "" {
 			continue
 		}
-		i := slices.IndexFunc(wanted.changes, func(known change) bool { return known.Component == finding.Component })
-		if i < 0 {
+		i, known := places[finding.Component]
+		if !known {
+			places[finding.Component] = len(wanted.changes)
 			wanted.changes = append(wanted.changes, change{finding.Component, finding.FixedVersion})
 		} else if version.Compare(finding.FixedVersion, wanted.changes[i].to) > 0 {
 			wanted.changes[i].to = finding.FixedVersion
