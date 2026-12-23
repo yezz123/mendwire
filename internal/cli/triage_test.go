@@ -297,12 +297,14 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\ntriage: {mode: suggest}\n")
 	dir := filepath.Dir(config)
 	memory, found := filepath.Join(dir, "memory.json"), filepath.Join(dir, "found")
-	ask := func(want int) { // only publish may write to GitHub
+	ask := func(want int) string { // only publish may write to GitHub
 		t.Helper()
 		writes := hub.Writes
-		if app.do(want, "triage", "--issue", "1", "-c", config, "--memory", memory, "-o", found); hub.Writes != writes {
+		text := app.do(want, "triage", "--issue", "1", "-c", config, "--memory", memory, "-o", found)
+		if hub.Writes != writes {
 			t.Fatalf("%d writes", hub.Writes-writes)
 		}
+		return text
 	}
 	answer := func(want int, parts ...string) {
 		t.Helper()
@@ -317,7 +319,7 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 		t.Fatalf("labels: %v", issue.Names)
 	}
 	variables[agent.KeyVariable] = "test"
-	ask(ExitOK)
+	contains(t, ask(ExitOK), fmt.Sprintf("`mendwire publish --issue 1 --input %q --config %q` writes the answer.", found, config))
 	writes := hub.Writes
 	contains(t, app.do(ExitError, "publish", "-c", config, "-i", found), "are only about issue 1: add --issue 1")
 	contains(t, app.do(ExitError, "publish", "--issue", "2", "-c", config, "-i", found), "are not about issue 2")

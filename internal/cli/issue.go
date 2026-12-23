@@ -52,7 +52,14 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err := errors.Join(err, bundle.Write(options.output, results), saveMemory(memory, options.memory)); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, results.CostUSD(), options.issue)
+	next := fmt.Sprintf("mendwire publish --issue %d", options.issue)
+	if options.output != defaultResults {
+		next += fmt.Sprintf(" --input %q", options.output)
+	}
+	if options.configPath != "" {
+		next += fmt.Sprintf(" --config %q", options.configPath)
+	}
+	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `%s` writes the answer.\n", options.issue, results.CostUSD(), next)
 	return err
 }
 
