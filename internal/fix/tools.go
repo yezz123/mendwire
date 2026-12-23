@@ -2,6 +2,7 @@ package fix
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/version"
 )
+
+// maxFileSize is the same as for the scan.
+const maxFileSize = 64 << 20
 
 // request is the update of one file.
 type request struct {
@@ -46,6 +50,16 @@ func newRequest(dir string, plan Plan, file string, now scan.Result) request {
 	return wanted
 }
 
+// fix returns what a version has to become, or "" when it can stay.
+func (r request) fix(from string) string {
+	for _, change := range r.changes {
+		if change.Version == from {
+			return change.to
+		}
+	}
+	return ""
+}
+
 // highest returns the version that fixes all of them.
 func highest(changes []change) string {
 	return slices.MaxFunc(changes, func(a, b change) int { return version.Compare(a.to, b.to) }).to
@@ -60,6 +74,17 @@ func (r request) folder() string {
 func (r request) has(file string) bool {
 	_, err := os.Stat(filepath.Join(r.folder(), file))
 	return err == nil
+}
+
+// readJSON decodes a file from the folder of the request. A file that is
+// missing, too large or broken gives false.
+func (r request) readJSON(name string, into any) bool {
+	file, err := os.OpenInRoot(r.root, path.Join(path.Dir(r.file), name))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	return json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(into) == nil
 }
 
 // tool updates one kind of lockfile with its package manager.
@@ -152,37 +177,57 @@ func pnpmUpdate(r request, what string) []string {
 var npm = tool{
 	program: "npm",
 	update: func(r request) [][]string {
-		quiet := []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
-		steps := [][]string{append([]string{"update", r.name}, quiet...)}
-		if requirement, direct := npmRequirement(filepath.Join(r.folder(), "package.json"), r.name); direct {
-			install := append([]string{"install", r.name + "@" + highest(r.changes)}, quiet...)
-			if exactVersion.MatchString(requirement) {
-				install = append(install, "--save-exact")
-			}
-			steps = append(steps, install)
-		}
-		return steps
+		return append([][]string{append([]string{"update", r.name}, npmFlags...)}, npmInstall(r)...)
 	},
-	sync: [][]string{{"install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}},
+	sync: [][]string{append([]string{"install"}, npmFlags...)},
+}
+
+var npmFlags = []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
+
+// npmInstall changes what package.json asks for. The new version follows from
+// the one that the project itself uses, not from one that another package brings.
+func npmInstall(r request) [][]string {
+	requirement, direct := npmRequirement(r)
+	to := r.fix(npmVersion(r))
+	if !direct || to == "" {
+		return nil
+	}
+	install := append([]string{"install", r.name + "@" + to}, npmFlags...)
+	if exactVersion.MatchString(requirement) {
+		install = append(install, "--save-exact")
+	}
+	return [][]string{install}
 }
 
 var exactVersion = regexp.MustCompile(`^=?v?\d+\.\d+\.\d+[^\s|]*$`)
 
-// npmRequirement returns how package.json asks for a package, and whether it
-// does so at all.
-func npmRequirement(file, name string) (string, bool) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return "", false
+// npmVersion returns the version that the project itself uses.
+func npmVersion(r request) string {
+	type versions map[string]struct{ Version string }
+	var lock struct {
+		Packages     versions
+		Dependencies versions // the only list before npm 7
 	}
+	if !r.readJSON(path.Base(r.file), &lock) {
+		return ""
+	}
+	if own, found := lock.Packages["node_modules/"+r.name]; found {
+		return own.Version
+	}
+	return lock.Dependencies[r.name].Version
+}
+
+// npmRequirement returns how package.json asks for the package, and whether it
+// does so at all.
+func npmRequirement(r request) (string, bool) {
 	var manifest struct {
 		Dependencies, DevDependencies, OptionalDependencies map[string]string
 	}
-	if json.Unmarshal(data, &manifest) != nil {
+	if !r.readJSON("package.json", &manifest) {
 		return "", false
 	}
 	for _, group := range []map[string]string{manifest.Dependencies, manifest.DevDependencies, manifest.OptionalDependencies} {
-		if requirement, ok := group[name]; ok {
+		if requirement, ok := group[r.name]; ok {
 			return requirement, true
 		}
 	}

@@ -54,6 +54,23 @@ func TestCommands(t *testing.T) {
 			"npm update ui" + quietNPM,
 			"npm install ui@1.1.0" + quietNPM,
 		}, nil},
+		{"npm, a pinned version next to a newer major version", "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0"},"node_modules/other/node_modules/ui":{"version":"2.0.0"}}}`, map[string]string{
+			"package.json": `{"dependencies":{"other":"^1.0.0","ui":"1.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM + " --save-exact",
+		}, nil},
+		{"npm, only another package has the vulnerable version", "package-lock.json", `{"packages":{"node_modules/ui":{"version":"2.0.4"},"node_modules/other/node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
+			"package.json": `{"dependencies":{"other":"^1.0.0","ui":"^2.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+		}, nil},
+		{"npm, a lockfile of npm 6", "package-lock.json", `{"dependencies":{"other":{"version":"1.0.0","dependencies":{"ui":{"version":"2.0.0"}}},"ui":{"version":"1.0.0"}}}`, map[string]string{
+			"package.json": `{"dependencies":{"other":"^1.0.0","ui":"^1.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM,
+		}, nil},
 		{"npm, a workspace", "package-lock.json", `{"packages":{"":{},"packages/web":{},"node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
 			"package.json": `{"workspaces":["packages/*"]}`, "packages/web/package.json": `{"dependencies":{"ui":"1.0.0"}}`,
 		}, []string{
