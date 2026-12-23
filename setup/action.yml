@@ -1,21 +1,36 @@
 name: Set up Mendwire
-description: Build Mendwire at the version of this action, and put it on the PATH.
+description: Build Mendwire at the version of this action and put it on the PATH, for workflows that run its commands.
 author: yezz123
 branding: { icon: shield, color: green }
+
+# There are no inputs: the version is the one after the @ in `uses`.
+
+outputs:
+  version:
+    description: Version of Mendwire.
+    value: ${{ steps.build.outputs.version }}
+  path:
+    description: Path of the program.
+    value: ${{ steps.build.outputs.path }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ github.action_path }}/../go.mod
         cache: false # other jobs could fill a cache with something harmful
     - name: Build Mendwire
+      id: build
       shell: bash
       working-directory: ${{ github.action_path }}/..
       env:
         CGO_ENABLED: "0"
         VERSION: ${{ github.action_ref || 'dev' }}
       run: |
-        go build -trimpath -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=${VERSION#v}" -o "$RUNNER_TEMP/mendwire-bin/" ./cmd/mendwire
-        echo "$RUNNER_TEMP/mendwire-bin" >> "$GITHUB_PATH"
+        folder="$RUNNER_TEMP/mendwire-bin"
+        go build -trimpath -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=${VERSION#v}" -o "$folder/" ./cmd/mendwire
+        echo "$folder" >> "$GITHUB_PATH"
+        echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+        echo "path=$folder/mendwire" >> "$GITHUB_OUTPUT"
