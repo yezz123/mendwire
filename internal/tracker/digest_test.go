@@ -132,7 +132,7 @@ func TestDigestNumbers(t *testing.T) {
 	open := place{Repository: "acme/web", FirstSeen: at.day(-6)}
 	keep(t, server, "closed", record{ID: "closed by a person", Places: []place{open}})
 	for _, verdict := range []triage.Verdict{triage.NotAffected, triage.NotSure} {
-		found := answer{Repository: "acme/web", Answer: triage.Answer{Verdict: verdict}}
+		found := answer{Repository: "acme/web", Verdict: verdict}
 		keep(t, server, "open", record{ID: string(verdict), Places: []place{open}, Answers: []answer{found}})
 	}
 	_, text, err := tracker.Digest(t.Context())
