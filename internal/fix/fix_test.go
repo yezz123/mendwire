@@ -211,6 +211,39 @@ func TestOutcomes(t *testing.T) {
 	}
 }
 
+// An update can work although a later command fails. People hear about it then.
+func TestFailedCommandsAreTold(t *testing.T) {
+	t.Parallel()
+	const get, tidy = "go get example.com/ui@v1.1.0", "go mod tidy"
+	for _, tt := range []struct {
+		name, fails string
+		ran         []string
+		want        Status
+		detail      string
+	}{
+		{"everything works", "", []string{get, tidy}, StatusFixed, ""},
+		{"the update fails", get, []string{get}, StatusFailed, get + ": exit status 1\ngo: this is why"},
+		{"the clean-up fails", tidy, []string{get, tidy}, StatusFixed, tidy + ": exit status 1\ngo: this is why"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "go.mod", goMod)
+			tools := &fakeTools{installed: []string{"go"}, run: func(command execx.Command) (string, error) {
+				if command.String() == tt.fails {
+					return "go: this is why", errors.New("exit status 1")
+				}
+				write(t, dir, "go.mod", strings.Replace(goMod, "v1.0.0", "v1.1.0", 1))
+				return "", nil
+			}}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"example.com/ui": "1.1.0"})}, dir)
+			if outcome.Status != tt.want || outcome.Detail != tt.detail || !slices.Equal(tools.ran, tt.ran) {
+				t.Errorf("status %s, detail %q, ran %q", outcome.Status, outcome.Detail, tools.ran)
+			}
+		})
+	}
+}
+
 func TestALostLockfileIsNotAFix(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

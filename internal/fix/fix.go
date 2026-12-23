@@ -38,7 +38,8 @@ type Outcome struct {
 	// pick a newer one than the plan asks for.
 	Installed []string `json:"installed,omitempty"`
 	Commands  []string `json:"commands,omitempty"`
-	// Detail explains anything short of a complete fix.
+	// Detail says what went wrong. An update can work and still have one, when
+	// a command after it failed.
 	Detail string `json:"detail,omitempty"`
 }
 
@@ -76,7 +77,7 @@ func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Re
 	}
 	outcome, err := f.Verify(ctx, dir, plan, before)
 	outcome.Commands = commands
-	if outcome.Status != StatusFixed && len(details) > 0 {
+	if len(details) > 0 {
 		outcome.Detail = strings.Join(details, "\n")
 	}
 	return outcome, err
