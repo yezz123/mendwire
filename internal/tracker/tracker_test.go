@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 type clock struct{ now time.Time }
@@ -70,6 +71,7 @@ func TestIssueLifecycle(t *testing.T) {
 	if issue.Title != "CVE-2026-1 in @acme/ui (high)" || strings.Count(issue.Body, "open since 2026-12-01") != 2 {
 		t.Errorf("issue %q:\n%s", issue.Title, issue.Body)
 	}
+	issue.Body = strings.ReplaceAll(issue.Body, "\n", "\r\n") // as after an edit in a browser
 	if got := sync(t, tracker, results(both)); got != (Summary{}) {
 		t.Errorf("an unchanged run wrote: %+v", got)
 	}
@@ -93,6 +95,81 @@ func TestIssueLifecycle(t *testing.T) {
 	at.now = time.Now().UTC().Add(time.Hour) // after the fake server closed the issue
 	if got := sync(t, tracker, results(both)); got.Updated != 1 || issue.State != "open" || len(server.Issues) != 1 {
 		t.Errorf("came back: %+v, state %s", got, issue.State)
+	}
+}
+
+func TestRowsFollowTheirComponents(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	app := finding("CVE-2026-1", model.SeverityHigh)
+	app.Advisory.Exploited = &model.Exploited{Added: "2026-11-30"}
+	docs := app
+	docs.Component.Path = "docs/package-lock.json"
+	sync(t, tracker, checked([]model.Finding{app, docs}))
+	issue := server.Issues[0]
+	requireText(t, issue.Body, "**Urgent:** attackers use it.",
+		"| `@acme/ui@1.0.0` | package-lock.json | `1.0.1` | 2026-12-04 | open since 2026-12-01 |\n",
+		"| `@acme/ui@1.0.0` | docs/package-lock.json | `1.0.1` | 2026-12-04 | open since 2026-12-01 |\n")
+
+	// A new version is still affected, and CISA has taken the vulnerability off
+	// its list.
+	at.now = at.now.AddDate(0, 0, 1)
+	app.Component.Version, app.Advisory.Exploited = "1.0.0-patch.1", nil
+	docs.Advisory.Exploited = nil
+	sync(t, tracker, checked([]model.Finding{app, docs}))
+	requireText(t, issue.Body, "| `@acme/ui@1.0.0-patch.1` | package-lock.json | `1.0.1` | 2026-12-31 | open since 2026-12-01 |\n")
+	if strings.Count(issue.Body, "open since") != 2 || strings.Contains(issue.Body, "Urgent") {
+		t.Errorf("issue:\n%s", issue.Body)
+	}
+}
+
+func TestAResolvedPlaceNoLongerCounts(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	app := finding("CVE-2026-1", model.SeverityHigh)
+	app.Advisory.Exploited = &model.Exploited{Added: "2026-11-30"}
+	tool := app
+	tool.Component.Scope = model.ScopeDevelopment // less urgent
+	run := results(map[string][]model.Finding{"acme/api": {app}, "acme/web": {tool}})
+	run.Repositories[0].Triage.Answers = []triage.Answer{answered(app, triage.Affected, triage.Proof{File: "a.py", Line: 1})}
+	sync(t, tracker, run)
+	issue := server.Issues[0]
+	requireText(t, issue.Title, "(critical)")
+	requireText(t, issue.Body, "### acme/api: affected")
+
+	at.now = at.now.AddDate(0, 0, 1)
+	sync(t, tracker, results(map[string][]model.Finding{"acme/api": nil, "acme/web": {tool}}))
+	requireText(t, issue.Title, "(high)")
+	requireText(t, issue.Body, "| `1.0.1` |  | resolved on 2026-12-02 |\n", "| `1.0.1` | 2026-12-04 | open since 2026-12-01 |\n")
+	if strings.Contains(issue.Body, "### acme/api") {
+		t.Errorf("the answer about a resolved place is still there:\n%s", issue.Body)
+	}
+}
+
+func TestIssuesLinkWhatWasPublished(t *testing.T) {
+	t.Parallel()
+	const since = "open since 2026-12-01"
+	for name, tt := range map[string]struct {
+		change func(*publish.Result)
+		want   string
+	}{
+		"an update":                              {func(*publish.Result) {}, "[review the pull request](https://github.test/pull/7)"},
+		"nothing":                                {func(r *publish.Result) { r.URL = "" }, since},
+		"another repository":                     {func(r *publish.Result) { r.Repository = "acme/api" }, since},
+		"another ecosystem":                      {func(r *publish.Result) { r.Ecosystem = "PyPI" }, since},
+		"another package":                        {func(r *publish.Result) { r.Package = "@acme/web" }, since},
+		"a workaround":                           {func(r *publish.Result) { r.Workaround = "CVE-2026-1" }, since + ", [temporary workaround](https://github.test/pull/7)"},
+		"a workaround for another vulnerability": {func(r *publish.Result) { r.Workaround = "CVE-2026-2" }, since},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, _ := newTracker(t)
+			made := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+			tt.change(&made)
+			sync(t, tracker, checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)}), made)
+			requireText(t, server.Issues[0].Body, " | "+tt.want+" |\n")
+		})
 	}
 }
 

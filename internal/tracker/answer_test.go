@@ -256,6 +256,9 @@ func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {
 	if strings.Contains(issue.Body, "````diff") || strings.Contains(issue.Body, "review the pull request") {
 		t.Errorf("issue:\n%s", issue.Body)
 	}
+	result.Change, result.URL = diff, "" // the repository has become public
+	sync(t, tracker, run, result)
+	requireText(t, issue.Body, "waiting for a fix, temporary workaround below")
 
 	result.Change, result.URL = strings.Repeat("+x\n", 25_000), ""
 	sync(t, tracker, run, result)
