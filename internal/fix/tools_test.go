@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 const (
@@ -268,8 +269,55 @@ func TestPnpmWorkspaceAboveTheProject(t *testing.T) {
 	write(t, dir, "pnpm-workspace.yaml", "packages: [web]\n")
 	write(t, dir, "demo/pnpm-lock.yaml", pnpmLock)
 	t.Chdir(filepath.Join(dir, "demo"))
-	if scope := pnpmScope(request{root: ".", file: "pnpm-lock.yaml"}); !slices.Equal(scope, []string{"--ignore-workspace"}) {
-		t.Errorf("scope = %q", scope)
+	if scope, err := pnpmScope(request{root: ".", file: "pnpm-lock.yaml"}); err != nil || !slices.Equal(scope, []string{"--ignore-workspace"}) {
+		t.Errorf("scope = %q, error %v", scope, err)
+	}
+}
+
+// Private packages must not be looked up in the public registry.
+func TestPnpmRegistriesOfAWorkspaceAbove(t *testing.T) {
+	t.Parallel()
+	const private = "@acme:registry=https://name:secret@npm.example.com/\n"
+	for _, tt := range []struct {
+		name  string
+		files map[string]string // next to those that every case has
+		lost  bool
+	}{
+		{"none", nil, false},
+		{"the public one", map[string]string{".npmrc": "registry = https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=${TOKEN}\n"}, false},
+		{"in .npmrc", map[string]string{".npmrc": private}, true},
+		{"in pnpm-workspace.yaml", map[string]string{"pnpm-workspace.yaml": "registries:\n  default: https://registry.npmjs.org/\n  '@acme': 'http://localhost:4873/'\n"}, true},
+		{"in one line", map[string]string{"pnpm-workspace.yaml": "registries: {default: https://registry.npmjs.org/, '@acme': https://npm.example.com}\n"}, true},
+		{"as a key", map[string]string{"pnpm-workspace.yaml": "registries:\n  https://npm.example.com/:\n    scopes: ['@acme']\n"}, true},
+		{"as a key, and the project names it", map[string]string{"pnpm-workspace.yaml": "registries:\n  https://npm.example.com/:\n    scopes: ['@acme']\n", "demo/.npmrc": "registry=https://npm.example.com/\n"}, false},
+		{"in one line, and the project names both", map[string]string{
+			"pnpm-workspace.yaml": "registries: {default: https://npm.example.org/, '@acme': 'https://npm.example.com/'}\n", "demo/.npmrc": "registry=https://npm.example.org/\n@acme:registry=https://npm.example.com/\n",
+		}, false},
+		{"in comments", map[string]string{"pnpm-workspace.yaml": "# https://pnpm.io/settings\npackages: [web] # like https://example.com\n", ".npmrc": "; registry=https://npm.example.com\n"}, false},
+		{"the project names it", map[string]string{".npmrc": private, "demo/.npmrc": strings.Replace(private, "/\n", "\n", 1)}, false},
+		{"the project names another one", map[string]string{".npmrc": private, "demo/.npmrc": "registry=https://npm.example.org\n"}, true},
+		{"the project names a longer one", map[string]string{".npmrc": private, "demo/.npmrc": strings.Replace(private, "/\n", "/web\n", 1)}, true},
+		{"the project names it in a comment", map[string]string{".npmrc": private, "demo/.npmrc": "# " + private}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "pnpm-workspace.yaml", "packages: [web]\n")
+			write(t, dir, "demo/pnpm-lock.yaml", pnpmLock)
+			for name, text := range tt.files {
+				write(t, dir, name, text)
+			}
+			for command, next := range map[string]step{"in range": pnpmInRange, "by version": pnpmByVersion, "sync": pnpmSync} {
+				vulnerable := change{model.Component{Name: "ui", Version: "1.0.0"}, "1.1.0"}
+				commands, err := next(request{root: dir, file: "demo/pnpm-lock.yaml", name: "ui", changes: []change{vulnerable}})
+				if tt.lost != (err != nil) || tt.lost != (len(commands) == 0) {
+					t.Errorf("%s: commands %q, error %v", command, commands, err)
+				}
+				if err != nil && strings.Contains(err.Error(), "secret") {
+					t.Errorf("%s: the reason shows a password: %v", command, err)
+				}
+			}
+		})
 	}
 }
 
