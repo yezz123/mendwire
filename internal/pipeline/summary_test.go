@@ -40,7 +40,7 @@ func TestSummary(t *testing.T) {
 
 	plain := updated("plain", fix.StatusFixed, passed)
 	adapted := updated("adapted", fix.StatusFixed, passed)
-	adapted.Agent = &bundle.Agent{Attempts: 1, CostUSD: 0.5, Summary: "Moved to the new API."}
+	adapted.Agent = &bundle.Agent{Attempts: 1, CostUSD: 0.5, Changed: true, Summary: "Moved to the new API."}
 	unsolved := updated("unsolved", fix.StatusPartial, broken)
 	unsolved.Agent = &bundle.Agent{Attempts: 1, CostUSD: 0.25, Error: "the model is overloaded"}
 	untested := updated("untested", fix.StatusFixed, bundle.Tests{Before: bundle.TestsFailed, After: bundle.TestsFailed})

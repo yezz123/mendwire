@@ -90,6 +90,9 @@ func TestTheAgentRepairsWhatTheProjectsCIFinds(t *testing.T) {
 	if fixed.Skipped != "" || fixed.Patch == "" || fixed.Checks == nil || len(fixed.Checks.Failed) != 1 || fixed.Tests.After != bundle.TestsPassed || len(fixed.Outcome.Resolved) != 1 {
 		t.Fatalf("fix = %+v, checks = %+v", fixed, fixed.Checks)
 	}
+	if !fixed.Agent.Changed || fixed.Agent.Summary != "Uses the new type." {
+		t.Errorf("agent = %+v", fixed.Agent)
+	}
 	if text := patch(t, dir, fixed); !strings.Contains(text, "+uses ui 2") || !strings.Contains(text, "2.0.0") {
 		t.Errorf("patch:\n%s", text)
 	}

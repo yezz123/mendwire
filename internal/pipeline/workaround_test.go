@@ -73,6 +73,9 @@ func TestWorkaroundWithoutAnUpdate(t *testing.T) {
 	if !made.Plan.Workaround || made.Outcome.Status != fix.StatusWorkaround || made.Tests.After != bundle.TestsPassed || len(made.Outcome.Resolved) != 0 || made.Agent.CostUSD != 0.25 {
 		t.Errorf("workaround = %+v", made)
 	}
+	if !made.Agent.Changed || made.Agent.Summary != "Added a check." {
+		t.Errorf("agent = %+v", made.Agent)
+	}
 	if text := patch(t, dir, made); !strings.Contains(text, "+check()") || strings.Contains(text, "leftover") {
 		t.Errorf("patch:\n%s", text)
 	}

@@ -1,10 +1,9 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"os"
-	"slices"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
@@ -74,8 +73,7 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 	if err != nil {
 		return bundle.Fix{}, err
 	}
-	path := w.patchFile(plan)
-	if err := w.repo.SavePatch(ctx, proposal.Branch(plan), record.Head, w.pipeline.ReadToken, path); err != nil {
+	if err := w.repo.SavePatch(ctx, proposal.Branch(plan), record.Head, w.pipeline.ReadToken, w.patchFile(plan)); err != nil {
 		return bundle.Fix{}, err
 	}
 	earlier := bundle.Fix{
@@ -89,18 +87,12 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 	if earlier.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, plan, w.before); err != nil {
 		return earlier, err
 	}
-	repaired, err := w.askAgent(ctx, earlier)
-	if err != nil {
-		return repaired, err
-	}
-	after, err := os.ReadFile(path)
+	repaired, err := w.askAgent(ctx, earlier, before)
 	switch {
 	case err != nil:
 		return repaired, err
-	case repaired.Agent.Error != "":
-		return repaired, errors.New(repaired.Agent.Error)
-	case slices.Equal(before, after):
-		return repaired, errors.New("the agent changed nothing that helps")
+	case !repaired.Agent.Changed:
+		return repaired, errors.New(cmp.Or(repaired.Agent.Error, "the agent changed nothing that helps"))
 	case repaired.Tests.After == bundle.TestsFailed && baseline.status != bundle.TestsFailed:
 		return repaired, errors.New("the tests fail after the repair")
 	}

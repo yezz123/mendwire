@@ -214,6 +214,67 @@ func TestAgentAdaptsTheCode(t *testing.T) {
 	}
 }
 
+// People have to review what the agent wrote, so the result says whether any of
+// it is in the patch.
+func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
+	t.Parallel()
+	type attempt struct {
+		edit   func(t *testing.T, dir string)
+		answer string // empty means that the model fails
+	}
+	idle := func(*testing.T, string) {}
+	helps := attempt{func(t *testing.T, dir string) { put(t, dir, "code.txt", "uses ui 2\n") }, "Uses version 2."}
+	helper := attempt{func(t *testing.T, dir string) { put(t, dir, "helper.txt", "foo\n") }, "Added a helper."}
+	undone := attempt{func(t *testing.T, dir string) {
+		if err := os.Remove(filepath.Join(dir, "helper.txt")); err != nil {
+			t.Error(err)
+		}
+	}, "The helper did not help."}
+	tests := []struct {
+		name     string
+		attempts []attempt
+		changed  bool
+		summary  string
+	}{
+		{"one attempt", []attempt{helps}, true, "Uses version 2."},
+		{"two that are kept", []attempt{helper, helps}, true, "Added a helper.\nUses version 2."},
+		{"a second one without a change", []attempt{helper, {idle, "Found nothing else."}}, true, "Added a helper."},
+		{"a second one that fails", []attempt{helper, {idle, ""}}, true, "Added a helper."},
+		{"a second one that undoes the first", []attempt{helper, undone}, false, ""},
+		{"no change at all", []attempt{{idle, "Found nothing."}, {idle, "Still nothing."}}, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			asked := 0
+			fake := &tools{claude: func(dir string) (string, error) {
+				current := tt.attempts[asked]
+				asked++
+				current.edit(t, dir)
+				if current.answer == "" {
+					return "", errors.New("the model is overloaded")
+				}
+				return `{"subtype":"success","result":"` + current.answer + `","total_cost_usd":0.1}`, nil
+			}}
+			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
+			fixed := got.Fixes[0]
+			if fixed.Agent.Attempts != len(tt.attempts) || fixed.Agent.Changed != tt.changed || fixed.Agent.Summary != tt.summary {
+				t.Errorf("agent = %+v", fixed.Agent)
+			}
+			if text := patch(t, dir, fixed); strings.Contains(text, "+foo") != strings.HasPrefix(tt.summary, "Added a helper.") {
+				t.Errorf("patch:\n%s", text)
+			}
+			var page strings.Builder
+			if err := Summary(&page, config.Default(), bundle.Bundle{Repositories: []bundle.Repository{got}}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(page.String(), "fixed, with changes by the agent") != tt.changed {
+				t.Errorf("the summary is wrong about the agent:\n%s", page.String())
+			}
+		})
+	}
+}
+
 func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -248,7 +309,7 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || fixed.Agent == nil {
 				t.Fatalf("fix = %+v", fixed)
 			}
-			if !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs || fixed.Agent.CostUSD != 0.1*float64(tt.runs) {
+			if !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs || fixed.Agent.CostUSD != 0.1*float64(tt.runs) || fixed.Agent.Changed {
 				t.Errorf("agent = %+v", fixed.Agent)
 			}
 			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".git") {

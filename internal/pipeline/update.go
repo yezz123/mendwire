@@ -143,8 +143,12 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 	if w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
 		return result, nil
 	}
+	alone, err := w.savedPatch(plan)
+	if err != nil {
+		return result, err
+	}
 	for w.needsAgent(result) {
-		if result, err = w.askAgent(ctx, result); err != nil {
+		if result, err = w.askAgent(ctx, result, alone); err != nil {
 			return result, err
 		}
 	}
@@ -190,6 +194,15 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 // patchFile is where the change that a plan makes is saved.
 func (w *worker) patchFile(plan fix.Plan) string {
 	return filepath.Join(w.bundleDir, bundle.PatchName(w.repository.Name, plan))
+}
+
+// savedPatch reads the patch of a plan. It is empty when there is none.
+func (w *worker) savedPatch(plan fix.Plan) ([]byte, error) {
+	patch, err := os.ReadFile(w.patchFile(plan))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return patch, err
 }
 
 // discard deletes the patch of a plan, if there is one, so nobody applies it by

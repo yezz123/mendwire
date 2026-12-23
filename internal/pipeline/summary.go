@@ -79,7 +79,7 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")
 		for _, item := range repository.Fixes {
 			result := string(item.Outcome.Status)
-			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" && !item.Plan.Workaround {
+			if item.Agent != nil && item.Agent.Changed && item.Patch != "" && !item.Plan.Workaround {
 				result += ", with changes by the agent"
 			}
 			to := item.Outcome.Version(item.Plan)

@@ -119,7 +119,6 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		record.Attempts++
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure})
 		record.CostUSD += reply.CostUSD
-		record.Summary = reply.Summary
 		if err != nil {
 			return result, err
 		}
@@ -142,6 +141,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 			return result, err
 		}
 		if result.Tests.After == bundle.TestsPassed {
+			record.Changed, record.Summary = true, reply.Summary
 			return result, nil
 		}
 		failure = result.Tests.Output

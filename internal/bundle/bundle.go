@@ -119,8 +119,13 @@ type Agent struct {
 	Model    string  `json:"model,omitempty"`
 	Attempts int     `json:"attempts"`
 	CostUSD  float64 `json:"cost_usd"`
-	Summary  string  `json:"summary,omitempty"`
-	Error    string  `json:"error,omitempty"`
+	// Changed says that the patch holds work of the agent, which Summary then
+	// describes. Work that was no better than the update alone is thrown away.
+	Changed bool   `json:"changed,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	// Error says why the last attempt ended early. The patch can still hold work
+	// of the attempts before it.
+	Error string `json:"error,omitempty"`
 }
 
 var (

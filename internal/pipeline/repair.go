@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -40,8 +41,9 @@ func (*worker) unsolved(result bundle.Fix) bool {
 }
 
 // askAgent lets the agent edit the update once, then locks, scans and tests
-// again. The earlier result stands when the agent makes things worse.
-func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
+// again. The earlier result stands when the agent makes things worse. Alone is
+// the patch without any work of the agent, to see whether some of it is left.
+func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte) (bundle.Fix, error) {
 	patch, err := w.restore(ctx, earlier)
 	if err != nil {
 		return earlier, err
@@ -60,7 +62,6 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	record.CostUSD += answer.CostUSD
 	var improved bundle.Fix
 	if err == nil {
-		record.Summary = answer.Summary
 		improved, err = w.checkAgent(ctx, earlier)
 	}
 	if err != nil { // a problem of the agent's work, so the update without it stays
@@ -69,7 +70,15 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	if err != nil || improved.Patch == "" || score(improved) < score(earlier) {
 		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, patch))
 	}
-	return improved, nil
+
+	after, err := w.savedPatch(improved.Plan)
+	switch {
+	case bytes.Equal(after, alone):
+		record.Changed, record.Summary = false, ""
+	case !bytes.Equal(after, patch):
+		record.Changed, record.Summary = true, strings.TrimSpace(record.Summary+"\n"+answer.Summary)
+	}
+	return improved, err
 }
 
 // restore puts a recorded change back into a clean checkout, because tests may
