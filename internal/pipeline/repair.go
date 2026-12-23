@@ -86,7 +86,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	w.count(&record, answer, err)
 	var improved bundle.Fix
 	if err == nil {
-		improved, err = w.checkAgent(ctx, earlier)
+		improved, err = w.checkAgent(ctx, earlier, patch)
 	}
 	if err != nil { // a problem of the agent's work, so the update without it stays
 		record.Error = redact.Text(err.Error())
@@ -130,7 +130,8 @@ func (w *worker) restore(ctx context.Context, item bundle.Fix) ([]byte, error) {
 
 // checkAgent makes a result of what the agent left in the checkout. It has to
 // keep to the rules, and is then locked, scanned and tested like every update.
-func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
+// Patch is the change before the agent worked on it.
+func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, patch []byte) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: earlier.Plan, Tests: earlier.Tests, Agent: earlier.Agent}
 	files, err := w.repo.Changed(ctx)
 	if err != nil {
@@ -138,6 +139,13 @@ func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix
 	}
 	if touched := bundle.Protected(files); len(touched) > 0 {
 		return result, fmt.Errorf("the agent changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
+	}
+	// After this, a package manager can change the lockfile without the agent.
+	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
+		return result, err
+	}
+	if now, err := w.savedPatch(result.Plan); err != nil || bytes.Equal(now, patch) {
+		return earlier, err
 	}
 	if err := w.fixer.Sync(ctx, w.repo.Dir, result.Plan); err != nil {
 		return result, err

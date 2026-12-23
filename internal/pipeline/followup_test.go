@@ -169,7 +169,11 @@ func TestAnIdleAgentRepairsNothingOnANewerBranch(t *testing.T) {
 	fake := &tools{claude: func(string) (string, error) {
 		return `{"subtype":"success","result":"I found nothing.","total_cost_usd":0.1}`, nil
 	}}
-	fake.npm = func(string) (string, error) { return "", nil }
+	// npm brings the lockfile in line, whoever changed the project.
+	fake.npm = func(dir string) (string, error) {
+		put(t, dir, "package-lock.json", locked("2.0.0", "2.1.0")+"\n")
+		return "", nil
+	}
 	got, _ := runWith(t, fake, nil, func(p *Pipeline) {
 		origin := p.CloneURL("acme/web")
 		put(t, origin, "package-lock.json", locked("1.0.0", "2.0.0"))
