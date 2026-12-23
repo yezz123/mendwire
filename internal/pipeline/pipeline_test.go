@@ -267,7 +267,7 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 	t.Parallel()
 	type attempt struct {
 		edit   func(t *testing.T, dir string)
-		answer string // empty means that the model fails
+		answer string // empty means that the money runs out
 	}
 	idle := func(*testing.T, string) {}
 	helps := attempt{func(t *testing.T, dir string) { put(t, dir, "code.txt", "uses ui 2\n") }, "Uses version 2."}
@@ -299,7 +299,7 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 				asked++
 				current.edit(t, dir)
 				if current.answer == "" {
-					return "", errors.New("the model is overloaded")
+					return `{"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, nil
 				}
 				return `{"subtype":"success","result":"` + current.answer + `","total_cost_usd":0.1}`, nil
 			}}

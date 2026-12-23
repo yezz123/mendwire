@@ -81,7 +81,7 @@ You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what ea
 
 - The last request can go a little over a limit, because its cost is only known afterwards.
 - When the agent runs out of time or breaks down, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
-- An update that the agent could not repair rests for 7 days, and so does a question that it could not finish.
+- An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 
 ## The instructions
 

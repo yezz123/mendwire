@@ -79,13 +79,11 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 		record = *earlier.Agent
 	}
 	earlier.Agent = &record
-	w.agentRuns++
-	record.Attempts++
 
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
 		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
 	})
-	record.CostUSD += answer.CostUSD
+	w.count(&record, answer, err)
 	var improved bundle.Fix
 	if err == nil {
 		improved, err = w.checkAgent(ctx, earlier)
@@ -105,6 +103,16 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 		record.Changed, record.Summary = true, strings.TrimSpace(record.Summary+"\n"+answer.Summary)
 	}
 	return improved, err
+}
+
+// count adds one run of the agent to the record of its work. A model that did no
+// work, for example because its provider is down, had no attempt.
+func (w *worker) count(record *bundle.Agent, reply agent.Result, err error) {
+	w.agentRuns++
+	record.CostUSD += reply.CostUSD
+	if !errors.Is(err, agent.ErrUnavailable) {
+		record.Attempts++
+	}
 }
 
 // restore puts a recorded change back into a clean checkout, because tests may

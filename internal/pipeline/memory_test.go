@@ -60,16 +60,36 @@ func TestMemoryDoesNotFollowALink(t *testing.T) {
 	}
 }
 
+// The agent rests after a failure. A model that is down did not fail, so the
+// next run asks it again.
 func TestTheAgentDoesNotRepeatAFailure(t *testing.T) {
 	t.Parallel()
-	memory := LoadMemory("")
-	fake := &tools{claude: func(string) (string, error) { return "", errors.New("out of budget") }}
-	change := func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} }
-	for range 2 {
-		runWith(t, fake, change, func(p *Pipeline) { p.Memory = memory })
-	}
-	if len(fake.prompts) != 1 {
-		t.Errorf("the agent ran %d times", len(fake.prompts))
+	for _, tt := range []struct {
+		name, reply string
+		asked       int
+	}{
+		{"out of budget", `{"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, 1},
+		{"the model is down", `{"subtype":"success","is_error":true,"result":"API Error: 529","total_cost_usd":0}`, 2},
+	} {
+		for kind, feed := range map[string]source.Source{"update": fakeSource{}, "workaround": unfixed{"CVE-1"}} {
+			t.Run(tt.name+" for "+kind, func(t *testing.T) {
+				t.Parallel()
+				memory := LoadMemory("")
+				fake := &tools{claude: func(string) (string, error) { return tt.reply, nil }}
+				for range 2 {
+					runWith(t, fake, func(cfg *config.Config) {
+						cfg.Triage.Mode, cfg.Repositories[0].Test = config.TriageLead, []string{needsNewCode}
+					}, func(p *Pipeline) {
+						p.Engine = &scan.Engine{Sources: []source.Source{feed}}
+						p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+						p.Memory = memory
+					})
+				}
+				if len(fake.prompts) != tt.asked {
+					t.Errorf("the agent ran %d times, want %d", len(fake.prompts), tt.asked)
+				}
+			})
+		}
 	}
 }
 

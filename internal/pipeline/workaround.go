@@ -115,10 +115,8 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
 			return result, err
 		}
-		w.agentRuns++
-		record.Attempts++
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure})
-		record.CostUSD += reply.CostUSD
+		w.count(&record, reply, err)
 		if err != nil {
 			return result, err
 		}
