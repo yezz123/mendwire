@@ -248,6 +248,37 @@ func TestSARIF(t *testing.T) {
 	}
 }
 
+func TestSARIFSaysWhatIsMissing(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Problems = []string{"web/yarn.lock: \x1b[2Jline 3"}
+	report.Gaps = []string{"cisa-kev: 503", "epss: 503"}
+	report.Undecided = report.Gaps[:1]
+	var log struct {
+		Runs []struct {
+			Invocations []struct {
+				ToolExecutionNotifications []struct {
+					Level   string
+					Message struct{ Text string }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, notification := range log.Runs[0].Invocations[0].ToolExecutionNotifications {
+		got = append(got, notification.Level+" "+notification.Message.Text)
+	}
+	if want := []string{"error web/yarn.lock: [2Jline 3", "error Not added: cisa-kev: 503", "note Not added: epss: 503"}; !slices.Equal(got, want) {
+		t.Errorf("notifications = %q, want %q", got, want)
+	}
+	if text := render(t, "sarif", sample()); strings.Contains(text, "otifications") {
+		t.Errorf("nothing is missing:\n%s", text)
+	}
+}
+
 func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	t.Parallel()
 	incomplete := Report{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// The types below cover the part of SARIF 2.1.0 that GitHub code scanning
-// reads.
+// The types below are the part of SARIF 2.1.0 that a report needs.
 type (
 	sarifLog struct {
 		Schema  string     `json:"$schema"`
@@ -42,7 +42,12 @@ type (
 		Tags             []string `json:"tags"`
 	}
 	sarifInvocation struct {
-		ExecutionSuccessful bool `json:"executionSuccessful"`
+		ExecutionSuccessful bool                `json:"executionSuccessful"`
+		Notifications       []sarifNotification `json:"toolExecutionNotifications,omitempty"`
+	}
+	sarifNotification struct {
+		Level   string    `json:"level"`
+		Message sarifText `json:"message"`
 	}
 	sarifResult struct {
 		RuleID       string            `json:"ruleId"`
@@ -85,7 +90,7 @@ func SARIF(w io.Writer, report Report) error {
 		Tool: sarifTool{sarifDriver{
 			Name: "Mendwire", InformationURI: "https://github.com/yezz123/mendwire", Version: report.Tool, Rules: []sarifRule{},
 		}},
-		Invocations: []sarifInvocation{{ExecutionSuccessful: report.Decided()}},
+		Invocations: []sarifInvocation{{report.Decided(), notifications(report)}},
 		Results:     []sarifResult{},
 	}
 	known := map[string]bool{}
@@ -124,4 +129,21 @@ func SARIF(w io.Writer, report Report) error {
 	return encoder.Encode(sarifLog{
 		Schema: "https://json.schemastore.org/sarif-2.1.0.json", Version: "2.1.0", Runs: []sarifRun{run},
 	})
+}
+
+// notifications says what is missing in a report. A note is about a gap that
+// cannot change the verdict.
+func notifications(report Report) []sarifNotification {
+	var all []sarifNotification
+	for _, problem := range report.Problems {
+		all = append(all, sarifNotification{"error", sarifText{Plain(problem)}})
+	}
+	for _, gap := range report.Gaps {
+		level := "note"
+		if slices.Contains(report.Undecided, gap) {
+			level = "error"
+		}
+		all = append(all, sarifNotification{level, sarifText{"Not added: " + Plain(gap)}})
+	}
+	return all
 }
