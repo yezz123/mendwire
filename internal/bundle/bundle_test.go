@@ -156,7 +156,7 @@ func TestProtected(t *testing.T) {
 		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", "lefthook-local.yml", ".lefthook/pre-push/check.sh",
 		".config/lefthook.yml", ".pre-commit-config.yaml", ".zed/tasks.json",
 		".vscode/tasks.json", "web/.idea/runConfigurations/all.xml", "app.code-workspace", ".devcontainer/devcontainer.json", ".devcontainer.json",
-		".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".roo/mcp.json", ".kiro/hooks/x.json",
+		"pkg/AGENTS.override.md", ".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".roo/mcp.json", ".kiro/hooks/x.json",
 		".junie/guidelines.md", ".amazonq/mcp.json", ".continue/config.yaml", ".cursorrules", ".aider.conf.yml", "pkg/.mcp.json",
 		"CLAUDE.local.md", ".windsurf/hooks.json", ".windsurfrules", "docs/.clinerules", ".clinerules/hooks/TaskStart", "opencode.json",
 		".npmrc", "web/.npmrc", ".yarnrc", ".yarnrc.yml", "web/.yarn/releases/yarn-4.9.1.cjs", ".yarn/plugins/x.cjs", ".pnpmfile.cjs", "bunfig.toml",
