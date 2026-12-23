@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists what to do before this repository becomes public, and changes nothing.
 # Making it public also shows the whole history, every issue and pull request,
-# and the logs of all workflow runs. docs/triage/go-public.md explains each step.
+# and the logs of all workflow runs.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,8 +43,7 @@ for workflow in mendwire.yml triage.yml; do
   runs=$(gh api "repos/$repository/actions/workflows/$workflow/runs?per_page=1" --jq .total_count 2>/dev/null) || runs=0 # there is no such workflow
   if [ "$runs" = 0 ]; then ok "there are no logs of $workflow"; else todo "delete $runs runs of $workflow with their logs and results"; fi
 done
-if [ -d docs/triage ]; then todo "move docs/triage, the team's own plan, to the private repository"; else ok "no internal plans in docs"; fi
-if [ -n "$(git log -1 --format=%h -- docs/triage)" ]; then echo "NOTE  the history still shows docs/triage"; fi
+if [ -n "$(git log -1 --format=%h -- docs/triage)" ]; then echo "NOTE  the history still shows docs/triage, the plan of the team"; fi
 
 echo
 if [ "$left" -gt 0 ]; then
