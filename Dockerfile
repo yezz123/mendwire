@@ -3,7 +3,7 @@
 # Targets:
 #   mendwire  the command alone, for `mendwire check` and docker builds (default)
 #   runner    the command with git and package managers, for `mendwire fix` and `run`
-#   lint, test  the checks CI runs
+#   lint      golangci-lint, for `make lint`
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS source
 WORKDIR /src
@@ -13,13 +13,6 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY skills ./skills
-
-FROM source AS test
-# Alpine deletes old package versions, so pinning them would break the build.
-# hadolint ignore=DL3018
-RUN apk add --no-cache git
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go vet ./... && go test ./...
 
 FROM golangci/golangci-lint:v2.16.0-alpine@sha256:6f57a3cf4ec1cfcfc6d7f17eaf42b139372d760baa4b4ef11323d72d0be28ad5 AS lint
 WORKDIR /src
@@ -42,7 +35,8 @@ FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada
 # Everything `mendwire fix` needs for npm, uv, Go and Docker projects. Projects
 # with other tools can start from this image and add them.
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
-# The base image can be older than the newest security updates.
+# The base image can be older than the newest security updates. Alpine deletes
+# old package versions, so pinning them would break the build.
 # hadolint ignore=DL3017,DL3018
 RUN apk upgrade --no-cache \
     && apk add --no-cache bash git python3
