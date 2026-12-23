@@ -3,12 +3,14 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 const hostile = "\x1b[2Jrun `rm` | <img src=x onerror=alert(1)> @octocat #1 [click](javascript:alert(1))\u202e\nnext"
@@ -58,8 +60,12 @@ func requireContains(t *testing.T, text string, wanted ...string) {
 
 func TestTable(t *testing.T) {
 	t.Parallel()
-	text := render(t, "table", sample())
+	report := sample()
+	report.Findings[0].Advisory.Briefing += "\x1b[2J"
+	report.Findings[3].Advisory.Summary = strings.Repeat("a", maxSummary+1)
+	text := render(t, "table", report)
 	requireContains(t, text,
+		"  "+strings.Repeat("a", maxSummary-1)+"…\n",
 		"next@16.0.1  web/package-lock.json, docs/package-lock.json\n",
 		"node@26.14.0  Dockerfile:3\n! critical  CVE-2026-3  fixed in 26.15.1  Third",
 		"Found 4 vulnerabilities in 9 components in 2 files: 1 critical, 2 high, 1 low.",
@@ -159,10 +165,13 @@ func TestEveryBriefingIsListedOnce(t *testing.T) {
 		report.Findings[i].Advisory = report.Findings[0].Advisory
 	}
 	// Other aliases can lead to another briefing for the same advisory.
-	report.Findings[3].Advisory.Briefing = "https://zw.test/4"
+	report.Findings[2].Advisory.Briefing = "https://zw.test/4"
+	report.Findings[3].Advisory.ID = "CVE-2026-5"
 	for format, want := range map[string][]string{
-		"table":    {"  CVE-2026-3 https://zw.test/3\n", "  CVE-2026-3 https://zw.test/4\n"},
-		"markdown": {"- [CVE-2026-3](https://zw.test/3): Third\n", "- [CVE-2026-3](https://zw.test/4): Third\n"},
+		"table": {"  CVE-2026-3 https://zw.test/3\n", "  CVE-2026-3 https://zw.test/4\n", "  CVE-2026-5 https://zw.test/3\n"},
+		"markdown": {
+			"- [CVE-2026-3](https://zw.test/3): Third\n", "- [CVE-2026-3](https://zw.test/4): Third\n", "- [CVE-2026-5](https://zw.test/3): Third\n",
+		},
 	} {
 		text := render(t, format, report)
 		for _, line := range want {
@@ -245,7 +254,7 @@ func TestLinkNeedsAPlainAddress(t *testing.T) {
 		}
 	}
 	for _, address := range []string{
-		"", "http://a.test", "javascript:alert(1)", "https://a.test/|@octocat", `https://a.test/\`, "https://a.test/)",
+		"", "http://a.test", "javascript:alert(1)", "javascript:a//https://a.test", "https://a.test/|@octocat", `https://a.test/\`, "https://a.test/)",
 		"https://a.test/ b", "https://a.test/\nb", "https://a.test/\x1b[2J", "https://a.test/\u202eb", "https://a.test/<b>",
 	} {
 		if got := Link("text", address); got != "text" {
@@ -262,6 +271,26 @@ func TestMarkdownRowShowsTheHighestSeverity(t *testing.T) {
 	worse.Advisory = model.Advisory{ID: "CVE-2026-4", Severity: model.SeverityCritical}
 	report.Findings = append(report.Findings, worse)
 	requireContains(t, render(t, "markdown", report), "| critical | `node@26.14.0` | `26.15.1` | CVE-2026-3, CVE-2026-4 |")
+}
+
+func TestMarkdownStaysShort(t *testing.T) {
+	t.Parallel()
+	finding := sample().Findings[0]
+	var report Report
+	for i := range maxMarkdownRows + 2 {
+		finding.Component.Name = fmt.Sprintf("package-%d", i)
+		report.Findings = append(report.Findings, finding)
+	}
+	for i := range 6 {
+		finding.Advisory.ID, finding.Component.Path = fmt.Sprintf("CVE-2026-%d", 10+i), fmt.Sprintf("a/long/path/to/project-%d/Dockerfile", i)
+		finding.Component.Name = "package-0"
+		report.Findings = append(report.Findings, finding)
+	}
+	text := render(t, "markdown", report)
+	requireContains(t, text, "CVE-2026-13, and 2 more | Dockerfile:3, a/long/path/to/project-0/Dockerfile:3, ", "… |\n", "\n2 more components are left out here.\n")
+	if rows := strings.Count(text, "\n| critical |"); rows != maxMarkdownRows {
+		t.Errorf("got %d rows, want %d", rows, maxMarkdownRows)
+	}
 }
 
 func TestJSONRoundTrips(t *testing.T) {
@@ -285,8 +314,10 @@ func TestJSONRoundTrips(t *testing.T) {
 
 func TestSARIF(t *testing.T) {
 	t.Parallel()
+	report := sample()
+	report.Findings[3].Advisory.Summary = ""
 	var log sarifLog
-	if err := json.Unmarshal([]byte(render(t, "sarif", sample())), &log); err != nil {
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
 		t.Fatal(err)
 	}
 	run := log.Runs[0]
@@ -295,6 +326,9 @@ func TestSARIF(t *testing.T) {
 	}
 	if rules := run.Tool.Driver.Rules; rules[1].HelpURI != "https://osv.dev/1" || rules[2].HelpURI != "" {
 		t.Errorf("only an HTTPS address may be a link: %q, %q", rules[1].HelpURI, rules[2].HelpURI)
+	}
+	if got := run.Tool.Driver.Rules[2].ShortDescription.Text; got != "CVE-2026-2" {
+		t.Errorf("without a summary, the description is %q, want the ID", got)
 	}
 	first := run.Results[0]
 	if first.Level != "error" || first.Locations[0].Physical.Region.StartLine != 3 || first.Message.Text != "node@26.14.0 is affected by CVE-2026-3. Update to 26.15.1 or later." {
@@ -412,9 +446,13 @@ func TestFootnotesFitEveryFormat(t *testing.T) {
 	t.Parallel()
 	report := sample()
 	report.Problems, report.Gaps = []string{"osv: down"}, []string{"epss: down"}
+	report.Known, report.Private, report.Ignored = 2, 3, make([]scan.Ignored, 1)
 	for _, format := range []string{"table", "markdown"} {
 		text := render(t, format, report)
 		requireContains(t, text,
+			"2 vulnerabilities in the baseline too, and not listed here.",
+			"1 finding accepted in the configuration.",
+			"3 packages skipped as private.",
 			"The check is incomplete because of the problems in this report.",
 			`Some findings may lack what is known about attacks on them. See "not added" in this report.`,
 		)
@@ -433,7 +471,10 @@ func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 			t.Errorf("%s calls it clean:\n%s", format, text)
 		}
 	}
-	requireContains(t, render(t, "table", Report{Components: 1, Files: []string{"a"}}), "No known vulnerabilities in 1 component in 1 file.")
+	clean := render(t, "table", Report{Components: 1, Files: []string{"a"}, Gaps: []string{"epss: down"}})
+	if want := "not added: epss: down\n\nNo known vulnerabilities in 1 component in 1 file.\n"; clean != want {
+		t.Errorf("without findings, there is nothing to explain:\n%s", clean)
+	}
 	requireContains(t, render(t, "table", Report{}), "Nothing to check")
 }
 
