@@ -19,6 +19,13 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# `make snapshot` builds everything like a release, but publishes nothing.
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev"
+
+release:
+  prerelease: auto # a tag such as v1.2.0-rc.1 is not offered as the newest
+
 signs:
   - cmd: cosign
     artifacts: checksum
