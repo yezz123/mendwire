@@ -114,15 +114,6 @@ var skippedDirectories = map[string]bool{
 	"__pycache__": true, ".tox": true, ".nox": true, ".next": true, "target": true,
 }
 
-// lockfiles maps a manifest to the lockfiles that pin its dependencies.
-var lockfiles = map[string][]string{
-	"package.json":  {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"},
-	"composer.json": {"composer.lock"},
-	"Gemfile":       {"Gemfile.lock"},
-	"Cargo.toml":    {"Cargo.lock"},
-	"Pipfile":       {"Pipfile.lock"},
-}
-
 // Project reads the dependency files of the repository in dir.
 func Project(dir string, options Options) (Result, error) {
 	root, err := os.OpenRoot(dir) // keeps symlinks from leading outside dir
@@ -167,15 +158,7 @@ func Project(dir string, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
-	for _, manifest := range manifests {
-		if !hasLockfile(manifest, present) {
-			result.Notices = append(result.Notices, model.Notice{
-				Title:  "Dependencies are not locked",
-				Detail: fmt.Sprintf("%s has no lockfile, so its dependencies were not checked.", manifest),
-				Path:   manifest,
-			})
-		}
-	}
+	result.reportUnlocked(manifests, present)
 	result.finish()
 	return result, nil
 }
@@ -227,20 +210,6 @@ func (r *Result) finish() {
 // In every other file, each line is changed on its own.
 func samePlace(a, b model.Component) bool {
 	return a.Key() == b.Key() && a.Path == b.Path && (a.Line == b.Line || strings.HasSuffix(a.Path, ".lock"))
-}
-
-func hasLockfile(manifest string, present map[string]bool) bool {
-	names := lockfiles[path.Base(manifest)]
-	for dir := path.Dir(manifest); ; dir = path.Dir(dir) {
-		for _, name := range names {
-			if present[path.Join(dir, name)] {
-				return true
-			}
-		}
-		if dir == "." { // workspaces keep one lockfile at the top
-			return false
-		}
-	}
 }
 
 func readFile(root *os.Root, name string) ([]byte, error) {
