@@ -115,6 +115,7 @@ func TestParseAccepts(t *testing.T) {
 		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
 		"patterns for paths":  "version: 1\nexclude_paths: [examples/, 'docs/**', '**/testdata', '*.lock', .github/old.yml]\n",
 		"document markers":    "%YAML 1.2\n# settings\n---\nversion: 1\n...\n---\n# the end\n",
+		"a byte order mark":   "\ufeffversion: 1\n", // as some editors on Windows save it
 		"marker in a text":    "version: 1\nignore:\n  - id: CVE-2026-1\n    reason: |\n      ---\n      Not reachable\n",
 	} {
 		t.Run(name, func(t *testing.T) {

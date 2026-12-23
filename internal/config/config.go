@@ -351,6 +351,7 @@ func (r *Repository) readNotes(dir string) error {
 
 // Parse decodes and validates the contents of a file.
 func Parse(path string, data []byte) (Config, error) {
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // a byte order mark would be part of the first key
 	config := Default()
 	config.Version = 0 // the file has to name it
 	err := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict()).Decode(&config)
