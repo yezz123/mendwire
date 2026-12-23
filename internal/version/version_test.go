@@ -77,6 +77,8 @@ func TestParseRanges(t *testing.T) {
 		{"hyphen span", "16.0.0 - 16.4.0", []string{"16.0.0", "16.4.0"}, []string{"16.4.1"}},
 		{"version list", "19.0.0, 19.0.1, 19.1.0", []string{"19.0.1", "19.1.0"}, []string{"19.0.2"}},
 		{"release line", "16.x, 1.9.x", []string{"16.0.0", "16.9.2", "1.9.4"}, []string{"15.9.9", "17.0.0", "1.10.0"}},
+		{"a flaw that came back", "< 2.3.1 || >= 2.3.5", []string{"2.3.0", "2.3.5", "2.3.6", "2.4.0"}, []string{"2.3.1", "2.3.4"}},
+		{"a fix on the line of an open range", ">= 2.0, < 2.3.6; >= 1.0", []string{"1.0", "2.3.5", "2.4.0"}, []string{"2.3.6", "2.3.7"}},
 		{"everything", "*", []string{"0.0.1", "99"}, nil},
 	}
 	for _, tt := range tests {
@@ -218,10 +220,11 @@ func TestPatchedClosesOpenRanges(t *testing.T) {
 		{"17.0.0", next, true},
 		{"1.21.2", []string{"1.16.0"}, true},
 		{"1.15.9", []string{"1.16.0"}, false},
+		{"1.21.2", []string{"0.9.5"}, false},
 		{"1.0.0", nil, false},
 	}
 	for _, tt := range tests {
-		if got := Patched(tt.value, tt.fixes); got != tt.want {
+		if got := (Range{Introduced: "1.0"}).Patched(tt.value, tt.fixes); got != tt.want {
 			t.Errorf("Patched(%s, %v) = %v, want %v", tt.value, tt.fixes, got, tt.want)
 		}
 	}

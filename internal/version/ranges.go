@@ -68,16 +68,19 @@ func (rs Ranges) Affected(value string) (Range, bool) {
 		}
 	}
 	for _, r := range rs {
-		if r.Fixed != "" && SameLine(value, r.Fixed, 2) && Compare(value, r.Fixed) >= 0 {
-			return Range{}, false
-		}
-	}
-	for _, r := range rs {
-		if r.Open() && r.Contains(value) {
+		if r.Open() && r.Contains(value) && !rs.fixedSince(r.Introduced, value) {
 			return r, true
 		}
 	}
 	return Range{}, false
+}
+
+// fixedSince reports whether the version includes a fix of its own release
+// line that is newer than the version that introduced the flaw.
+func (rs Ranges) fixedSince(introduced, value string) bool {
+	return slices.ContainsFunc(rs, func(r Range) bool {
+		return r.Fixed != "" && SameLine(value, r.Fixed, 2) && Compare(value, r.Fixed) >= 0 && Compare(r.Fixed, introduced) > 0
+	})
 }
 
 // Line returns the fixes on a release line such as "26", or "" for every line,
@@ -94,15 +97,15 @@ func (rs Ranges) Line(line string) (fixes []string, affected bool) {
 	return fixes, affected
 }
 
-// Patched reports whether a version already includes the fix, given the
-// versions that introduced it. Maintainers often publish only ">= 1.0" as
-// affected and list the fixed releases separately, so an open range means
-// nothing until it is read together with them.
-func Patched(value string, fixes []string) bool {
+// Patched reports whether a version in the range already includes one of the
+// fixes. Maintainers often publish only ">= 1.0" as affected and list the fixed
+// releases separately, so an open range means nothing until it is read together
+// with them. A fix from before the range does not count: the flaw came back.
+func (r Range) Patched(value string, fixes []string) bool {
 	for depth := 2; depth >= 0; depth-- {
 		var line []string
 		for _, fix := range fixes {
-			if SameLine(value, fix, depth) {
+			if SameLine(value, fix, depth) && Compare(fix, r.Introduced) > 0 {
 				line = append(line, fix)
 			}
 		}

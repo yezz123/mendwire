@@ -131,7 +131,7 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 			}
 			for _, component := range affected {
 				span, ok := ranges.Affected(component.Version)
-				if !ok || span.Open() && version.Patched(component.Version, patched) {
+				if !ok || span.Open() && span.Patched(component.Version, patched) {
 					continue
 				}
 				fixes := append(slices.Clone(patched), span.Fixed)

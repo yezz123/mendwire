@@ -379,7 +379,9 @@ func TestVendorAdvisories(t *testing.T) {
 		{"ghsa_id":"GHSA-3","summary":"Unreadable","vulnerabilities":[
 			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"all of them","patched_versions":""}]},
 		{"ghsa_id":"GHSA-4","summary":"Another ecosystem","vulnerabilities":[
-			{"package":{"ecosystem":"pip","name":"ui"},"vulnerable_version_range":"<9"}]}]`})
+			{"package":{"ecosystem":"pip","name":"ui"},"vulnerable_version_range":"<9"}]},
+		{"ghsa_id":"GHSA-5","severity":"high","summary":"Fixed for the old line only","vulnerabilities":[
+			{"package":{"ecosystem":"npm","name":"ui"},"vulnerable_version_range":"<0.9.5 || >=1.0.0","patched_versions":"0.9.5"}]}]`})
 	watch := []config.Watch{
 		{Repository: "acme/ui", Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}},
 		{Repository: "acme/moved", Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}},
@@ -389,7 +391,7 @@ func TestVendorAdvisories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, describe(result.Matches), []string{"ui@1.0.1 GHSA-1 high 1.0.2"})
+	expect(t, describe(result.Matches), []string{"ui@1.0.1 GHSA-1 high 1.0.2", "ui@1.0.1 GHSA-5 high "})
 	var titles []string
 	for _, notice := range result.Notices {
 		titles = append(titles, notice.Title)
