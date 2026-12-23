@@ -2,12 +2,14 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -146,6 +148,24 @@ func TestAStoppedPublishFails(t *testing.T) {
 	}
 }
 
+// GitHub can repeat a job of last week. What was found since then would look as
+// if it were resolved.
+func TestOldResultsAreRefused(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
+	for age, code := range map[time.Duration]int{23 * time.Hour: ExitOK, 25 * time.Hour: ExitError} {
+		results, finished := t.TempDir(), time.Now().UTC().Add(-age)
+		if err := bundle.Write(results, bundle.Bundle{FinishedAt: finished, Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if text := app.do(code, "publish", "-c", config, "-i", results); code != ExitOK {
+			contains(t, text, "are from "+finished.Format(time.DateOnly)+", which is too long ago: start a new run")
+		}
+	}
+}
+
 func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "summary.md")
@@ -191,7 +211,7 @@ func TestAPublicTrackerIsRefusedOnce(t *testing.T) {
 	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	dir := project(t, map[string]string{
 		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
-		"result.json":  `{"version":1,"repositories":[{"name":"acme/web","triage":{"cost_usd":1}}]}`,
+		"result.json":  fmt.Sprintf(`{"version":1,"finished_at":%q,"repositories":[{"name":"acme/web","triage":{"cost_usd":1}}]}`, time.Now().Format(time.RFC3339)),
 	})
 	text := app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir)
 	if strings.Count(text, "is public") != 1 || strings.Contains(text, "0 created") {
@@ -206,7 +226,7 @@ func TestResultsCannotAddRepositories(t *testing.T) {
 	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	dir := project(t, map[string]string{
 		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
-		"result.json":  `{"version":1,"repositories":[{"name":"evil/repo"}]}`,
+		"result.json":  fmt.Sprintf(`{"version":1,"finished_at":%q,"repositories":[{"name":"evil/repo"}]}`, time.Now().Format(time.RFC3339)),
 	})
 	contains(t, app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir), "evil/repo, which is not in the configuration")
 	if hub.Writes != 0 {

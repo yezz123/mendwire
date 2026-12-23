@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -44,12 +45,20 @@ func (a *App) publishCommand() *cobra.Command {
 	return command
 }
 
+// maxAge is how old results can be. GitHub can run the job that publishes them
+// again for 30 days. By then, a newer run knows more, and the old results would
+// close its issues.
+const maxAge = 24 * time.Hour
+
 // readResults loads the results of a run. They come from a job that handled
 // other people's code, so they cannot add repositories.
 func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
 	if err != nil {
 		return results, err
+	}
+	if age := time.Since(results.FinishedAt); age > maxAge {
+		return results, fmt.Errorf("the results in %s are from %s, which is too long ago: start a new run", input, results.FinishedAt.Format(time.DateOnly))
 	}
 	for _, repository := range results.Repositories {
 		if _, known := cfg.Repository(repository.Name); !known {
