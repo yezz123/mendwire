@@ -134,12 +134,12 @@ func (e *Engine) private(component model.Component) bool {
 // Scan checks the inventory. A source that fails is recorded as a problem and
 // does not stop the others. An enricher that fails is recorded as a gap.
 func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
-	now := time.Now
+	now := time.Now()
 	if e.Now != nil {
-		now = e.Now
+		now = e.Now()
 	}
 	result := Result{
-		ScannedAt: now().UTC(),
+		ScannedAt: now.UTC(),
 		Files:     found.Files,
 		Notices:   slices.Clone(found.Notices),
 		Problems:  slices.Clone(found.Problems),
@@ -196,7 +196,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 	result.Notices = openNotices(result.Notices, matches)
 	for _, finding := range findings {
-		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now()) })
+		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now) })
 		if index >= 0 {
 			result.Ignored = append(result.Ignored, Ignored{finding, e.Ignore[index].Reason})
 			continue

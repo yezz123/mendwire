@@ -307,7 +307,8 @@ func TestScanKeepsPrivatePythonPackagesPrivate(t *testing.T) {
 
 func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	today := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	clock := today
 	feed := &fakeSource{name: "feed", result: source.Result{
 		Matches: []source.Match{
 			match(pkg("a", "1.0"), "GHSA-1", model.SeverityHigh, "1.1", "CVE-1"),
@@ -316,10 +317,14 @@ func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 		Notices: []model.Notice{{Title: "confirmed", Advisories: []string{"CVE-2"}}, {Title: "open"}, {Title: "open"}},
 	}}
 	engine := Engine{
-		Sources: []source.Source{feed}, Now: func() time.Time { return now },
+		Sources: []source.Source{feed},
+		Now: func() time.Time { // midnight passes while the scan runs
+			defer func() { clock = clock.AddDate(0, 0, 1) }()
+			return clock
+		},
 		Ignore: []config.Ignore{
-			{ID: "GHSA-1", Reason: "not reachable", Until: config.Date{Time: now}},
-			{ID: "CVE-2", Reason: "expired", Until: config.Date{Time: now.AddDate(0, 0, -1)}},
+			{ID: "GHSA-1", Reason: "not reachable", Until: config.Date{Time: today}},
+			{ID: "CVE-2", Reason: "expired", Until: config.Date{Time: today.AddDate(0, 0, -1)}},
 		},
 	}
 	result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
