@@ -182,13 +182,13 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 	if !known || saved.Model != t.Model || !saved.Matches(item.finding) {
 		return nil
 	}
-	advisory := item.text()
+	advisory := []string{item.text()}
 	if saved.Basis != item.basis {
 		if !item.short || strings.HasSuffix(saved.Basis, onlySummary) || !slices.Equal(saved.Versions, item.versions) {
 			return nil
 		}
 		for _, proof := range saved.Proof { // the missing text named what it searched for
-			advisory += "\n" + proof.Search
+			advisory = append(advisory, proof.Search)
 		}
 	}
 	limit := MaxAge
@@ -198,7 +198,7 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
 		return nil
 	}
-	checked, err := project.verify(saved, advisory, item.files())
+	checked, err := project.verify(saved, strings.Join(advisory, "\n"), item.files())
 	if err != nil {
 		return nil
 	}
