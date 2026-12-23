@@ -352,12 +352,16 @@ func (r *Repository) readNotes(dir string) error {
 // Parse decodes and validates the contents of a file.
 func Parse(path string, data []byte) (Config, error) {
 	config := Default()
+	config.Version = 0 // the file has to name it
 	err := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict()).Decode(&config)
 	empty := errors.Is(err, io.EOF)
 	if err != nil && !empty {
 		return Config{}, fmt.Errorf("%s: %s", path, yaml.FormatError(err, false, true))
 	}
-	if count := countDocuments(data); count > 1 || count == 1 && empty {
+	switch count := countDocuments(data); {
+	case count == 0:
+		return Config{}, fmt.Errorf(`%s is empty: add at least "version: 1"`, path)
+	case count > 1 || empty:
 		return Config{}, fmt.Errorf("%s has more than one YAML document, and only the first is read; remove the --- in the middle", path)
 	}
 	if err := config.Validate(); err != nil {

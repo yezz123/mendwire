@@ -38,7 +38,8 @@ func blank(text string) bool { return strings.TrimSpace(text) == "" }
 // Validate reports every problem at once, so one edit can fix them all.
 func (c Config) Validate() error {
 	var found problems
-	found.check(c.Version == 1, "version must be 1, not %d", c.Version)
+	found.check(c.Version != 0, `version is required: add "version: 1"`)
+	found.check(c.Version == 0 || c.Version == 1, "version must be 1, not %d", c.Version)
 	found.check(c.Mode == ModeReport || c.Mode == ModePullRequest, "mode must be %q or %q, not %q", ModeReport, ModePullRequest, c.Mode)
 	severity, err := model.ParseSeverity(c.FailOn)
 	found.check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
