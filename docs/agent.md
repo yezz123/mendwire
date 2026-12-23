@@ -70,7 +70,7 @@ Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. On your computer, nothing looks for secrets
+- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows and for `mendwire run` you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed
@@ -80,7 +80,7 @@ Whoever runs the model receives the code that the agent reads.
 You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what each request cost:
 
 - The last request can go a little over a limit, because its cost is only known afterwards.
-- When the agent runs out of time or breaks down, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
+- When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 
 ## The instructions

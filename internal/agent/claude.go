@@ -154,7 +154,7 @@ func (j job) withoutReply(err error, message string) (Result, error) {
 	switch {
 	case err == nil:
 		err = fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished)
-	case !errors.Is(err, triage.ErrUnfinished): // Claude Code did not even start
+	case !errors.Is(err, triage.ErrUnfinished): // it most likely did not even start
 		result.CostUSD, err = 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	if message != "" {
