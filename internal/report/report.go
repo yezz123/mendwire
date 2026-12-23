@@ -23,6 +23,8 @@ type Report struct {
 	Target string `json:"target"`
 	// Threshold is the lowest severity that fails the check.
 	Threshold model.Severity `json:"fail_on"`
+	// IgnoreUnfixed is true when findings without a fix do not count.
+	IgnoreUnfixed bool `json:"ignore_unfixed"`
 	// Failing counts the findings that fail the check.
 	Failing int `json:"failing"`
 	// Tool is the Mendwire version.

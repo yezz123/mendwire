@@ -151,6 +151,18 @@ func TestAttackData(t *testing.T) {
 	}
 }
 
+func TestCountWithoutUnfixed(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings[1].FixedVersion = ""
+	report.Failing, report.IgnoreUnfixed = 2, true
+	const counted = "2 of them count against this check (high or worse, unrated, or urgent; only with a fix)."
+	for _, text := range []string{render(t, "table", report), render(t, "markdown", report), Verdict(report)} {
+		requireContains(t, text, counted)
+	}
+	requireContains(t, render(t, "json", report), `"ignore_unfixed": true`)
+}
+
 func TestUnreadListOfExploitedVulnerabilities(t *testing.T) {
 	t.Parallel()
 	report := sample()

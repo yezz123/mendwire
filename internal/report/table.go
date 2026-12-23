@@ -79,7 +79,11 @@ func counting(report Report) string {
 	if report.Failing == 1 {
 		count = "counts"
 	}
-	return fmt.Sprintf("%d of them %s against this check (%s or worse, unrated, or urgent).", report.Failing, count, report.Threshold)
+	rule := fmt.Sprintf("%s or worse, unrated, or urgent", report.Threshold)
+	if report.IgnoreUnfixed {
+		rule += "; only with a fix"
+	}
+	return fmt.Sprintf("%d of them %s against this check (%s).", report.Failing, count, rule)
 }
 
 func footnotes(report Report) []string {
