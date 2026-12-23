@@ -205,20 +205,16 @@ func sameComponent(components []model.Component, wanted model.Component) (model.
 // distribution does, so when none looks higher here, as with Debian's
 // "+deb12u1", the highest one Trivy named is kept rather than none.
 func nearestFix(kind model.Kind, fixed, installed string) string {
-	nearest, highest := "", ""
+	var fixes []string
 	for candidate := range strings.SplitSeq(fixed, ",") {
-		candidate = trivyVersion(kind, candidate)
-		if candidate == "" {
-			continue
-		}
-		if highest == "" || version.Compare(candidate, highest) > 0 {
-			highest = candidate
-		}
-		if version.Compare(candidate, installed) > 0 && (nearest == "" || version.Compare(candidate, nearest) < 0) {
-			nearest = candidate
+		if candidate = trivyVersion(kind, candidate); candidate != "" {
+			fixes = append(fixes, candidate)
 		}
 	}
-	return cmp.Or(nearest, highest)
+	if len(fixes) == 0 {
+		return ""
+	}
+	return cmp.Or(version.NearestFix(installed, fixes), slices.MaxFunc(fixes, version.Compare))
 }
 
 // httpsURL returns the address when it is an absolute HTTPS URL, or "".
