@@ -126,8 +126,14 @@ func (m manifest) asks(value any, table []string) bool {
 	switch value := value.(type) {
 	case map[string]any:
 		for name, inner := range value {
-			if len(table) == 0 && (m.platform == nil || !m.platform.MatchString(name)) ||
-				len(table) > 0 && (table[0] == name || table[0] == "*") && m.asks(inner, table[1:]) {
+			found := false
+			switch {
+			case len(table) == 0:
+				found = m.platform == nil || !m.platform.MatchString(name)
+			case table[0] == name, table[0] == "*":
+				found = m.asks(inner, table[1:])
+			}
+			if found {
 				return true
 			}
 		}
