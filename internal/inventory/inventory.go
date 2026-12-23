@@ -146,7 +146,11 @@ func Project(dir string, options Options) (Result, error) {
 		if _, ok := lockfiles[entry.Name()]; ok {
 			manifests = append(manifests, name)
 		}
-		if parse := parserFor(entry.Name(), options.Production); parse != nil {
+		parse := parserFor(entry.Name(), options.Production)
+		if entry.Name() == "yarn.lock" { // its scopes are in the package.json files around it
+			parse = yarnLock(packageFilesIn(root, options.Exclude), options.Production)
+		}
+		if parse != nil {
 			result.read(root, name, parse)
 		}
 		return nil

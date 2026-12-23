@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/tracker"
 )
 
@@ -166,5 +168,33 @@ func TestTriageAnswersAnIssue(t *testing.T) {
 	}
 	if _, err := os.Stat(memory); err != nil {
 		t.Error(err)
+	}
+}
+
+// The agent gets the full text from OSV, and from the repository that published
+// the advisory when OSV does not have it yet.
+func TestTriageReadsTheAdvisoryText(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/vulns/GHSA-1":
+			_, _ = w.Write([]byte(`{"id":"GHSA-1","details":"The text in OSV."}`))
+		case "/repos/Kludex/starlette/security-advisories":
+			_, _ = w.Write([]byte(`[{"ghsa_id":"GHSA-1","description":"Not this one."},{"ghsa_id":"GHSA-2","description":"The repository's text."}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	app := &App{Getenv: func(string) string { return "" }, Endpoints: Endpoints{OSV: server.URL, GitHub: server.URL}}
+	cfg := config.Default()
+	details := app.triager(cfg, app.engine(cfg), nil, nil).Details
+	for ghsa, want := range map[string]string{"GHSA-1": "The text in OSV.", "GHSA-2": "The repository's text."} {
+		got, err := details(context.Background(), model.Advisory{
+			ID: "CVE-2026-1", Aliases: []string{ghsa}, URL: "https://github.com/Kludex/starlette/security/advisories/" + ghsa,
+		})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", ghsa, got, err, want)
+		}
 	}
 }
