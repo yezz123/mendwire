@@ -18,6 +18,8 @@ func TestMatch(t *testing.T) {
 		{"@acme/*", "@acme/ui", true},
 		{"@acme/*", "@acme-labs/ui", false},
 		{"a.b", "axb", false},
+		{".github/**", ".github/workflows/a\nb.yml", true}, // Git allows a line break in a name
+		{"**/.env", "a\nb/.env", true},
 	}
 	for _, tt := range tests {
 		if got := Match(tt.pattern, tt.name); got != tt.want {

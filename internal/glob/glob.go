@@ -11,7 +11,8 @@ import (
 // path segment, "**" matches across segments, and "?" matches one character. A
 // pattern that names a directory also matches everything inside it.
 func Match(pattern, name string) bool {
-	expression, err := regexp.Compile("^" + translate(strings.TrimSuffix(pattern, "/")) + "(/.*)?$")
+	// Without (?s), a name with a line break in it would match no "**".
+	expression, err := regexp.Compile("(?s)^" + translate(strings.TrimSuffix(pattern, "/")) + "(/.*)?$")
 	return err == nil && expression.MatchString(name)
 }
 
