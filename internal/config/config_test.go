@@ -182,6 +182,25 @@ tracker.deadlines cannot be negative`
 	}
 }
 
+// The page shows every setting with its default, and an example in each list.
+func TestDocumentedDefaults(t *testing.T) {
+	t.Parallel()
+	page, err := os.ReadFile("../../docs/configuration.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, _ := strings.Cut(string(page), "```yaml\n")
+	block, _, _ = strings.Cut(block, "```")
+	got, err := Parse("docs/configuration.md", []byte(block))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Watch, got.PrivatePackages, got.ExcludePaths, got.ProductionGroups, got.Ignore, got.Repositories, got.Providers = nil, nil, nil, nil, nil, nil, nil
+	if want := Default(); !reflect.DeepEqual(got, want) {
+		t.Errorf("documented:\n%+v\ndefaults:\n%+v", got, want)
+	}
+}
+
 func TestDiscover(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
