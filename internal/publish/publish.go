@@ -268,7 +268,7 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 	if err != nil {
 		return github.Commit{}, "", err
 	}
-	commit := github.Commit{Files: map[string][]byte{}}
+	var commit github.Commit
 	if commit.Parent, err = repo.Head(ctx); err != nil {
 		return github.Commit{}, "", err
 	}
@@ -292,28 +292,37 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 		return github.Commit{}, "", fmt.Errorf("the change alters file types or permissions: %s", strings.Join(modes, ", "))
 	}
 
-	root, err := os.OpenRoot(repo.Dir)
-	if err != nil {
+	if commit.Files, commit.Deleted, err = readFiles(repo.Dir, files); err != nil {
 		return github.Commit{}, "", err
 	}
+	return commit, base, nil
+}
+
+// readFiles returns what the changed files hold now, and which ones are gone.
+func readFiles(dir string, files []string) (contents map[string][]byte, deleted []string, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer root.Close()
+	contents = map[string][]byte{}
 	size := 0
 	for _, file := range files {
 		data, err := root.ReadFile(file)
 		if errors.Is(err, fs.ErrNotExist) {
-			commit.Deleted = append(commit.Deleted, file)
+			deleted = append(deleted, file)
 			continue
 		}
 		if err != nil {
-			return github.Commit{}, "", err
+			return nil, nil, err
 		}
-		commit.Files[file] = data
+		contents[file] = data
 		size += len(data)
 	}
 	if size > maxCommitSize {
-		return github.Commit{}, "", fmt.Errorf("the change is larger than %d MB", maxCommitSize>>20)
+		return nil, nil, fmt.Errorf("the change is larger than %d MB", maxCommitSize>>20)
 	}
-	return commit, base, nil
+	return contents, deleted, nil
 }
 
 // open makes a new pull request.
