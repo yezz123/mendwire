@@ -94,7 +94,7 @@ func (s *Scanner) Vulnerabilities(ctx context.Context, dir string, exclude []str
 	if err != nil {
 		return nil, err
 	}
-	return found.Without(func(path string) bool { return excluded(exclude, path) }), nil
+	return found.Without(func(path string) bool { return glob.MatchAny(exclude, path) }), nil
 }
 
 // Weaknesses looks for leaked secrets and unsafe workflows in dir.
@@ -196,14 +196,4 @@ func (l *limited) Write(data []byte) (int, error) {
 		return len(data), nil
 	}
 	return l.buffer.Write(data)
-}
-
-// excluded reports whether a path or a folder above it matches a pattern.
-func excluded(patterns []string, path string) bool {
-	for ; path != "." && path != "/" && path != ""; path = filepath.ToSlash(filepath.Dir(path)) {
-		if glob.MatchAny(patterns, path) {
-			return true
-		}
-	}
-	return false
 }

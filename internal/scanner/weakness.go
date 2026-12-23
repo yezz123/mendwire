@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -41,7 +42,7 @@ func (w *Weaknesses) Accept(entries []config.Ignore, now time.Time) {
 
 // Exclude drops what is in files that the configuration leaves out.
 func (w *Weaknesses) Exclude(patterns []string) {
-	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool { return excluded(patterns, found.File) })
+	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool { return glob.MatchAny(patterns, found.File) })
 }
 
 // Secrets lists the files in which Gitleaks found a secret.
