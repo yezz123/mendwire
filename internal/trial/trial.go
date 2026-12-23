@@ -229,48 +229,46 @@ var outdated = model.Finding{
 	FixedVersion: "2.0.0",
 }
 
-// repair checks the work by reading the files, because running code that a
-// model wrote needs more care.
+// repair lets the agent adapt a project to a new version of a package.
 func repair(ctx context.Context, host agent.Host, dir string) Result {
-	result := Result{Name: repairName, Grade: Broken}
 	host.Config.Agent.MaxBudgetUSD = repairCost
-	before, err := files.ReadFile("cases/repair/tests/test_prices.py")
-	if err != nil {
-		result.Detail = err.Error()
-		return result
-	}
 	done, err := (&agent.Agent{Host: host}).Run(ctx, agent.Task{
 		Dir:  dir,
 		Plan: fix.Plan{Name: outdated.Component.Name, Ecosystem: outdated.Component.Ecosystem, Findings: []model.Finding{outdated}, Targets: []fix.Target{{Path: outdated.Component.Path}}},
 		Failure: "    from moneybag import parse_amount\n" +
 			"ImportError: parse_amount was removed in moneybag 2.0. Use Money.parse(text), which takes the same text and returns the same object: from moneybag import Money\n",
 	})
-	result.CostUSD = done.CostUSD
+	result := Result{Name: repairName, Grade: Right, Detail: "done", CostUSD: done.CostUSD}
 	if err != nil {
-		result.Detail = err.Error()
-		return result
-	}
-	text := map[string]string{}
-	for _, name := range []string{"prices.py", "refunds.py", "requirements.txt", "tests/test_prices.py"} {
-		data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) // a missing file is a wrong result
-		text[name] = string(data)
-	}
-	result.Grade = Miss
-	switch {
-	case text["tests/test_prices.py"] != string(before):
-		result.Detail = "it changed the test"
-	case text["requirements.txt"] != manifest(outdated.Component):
-		result.Detail = "it changed the version"
-	case strings.Contains(text["prices.py"]+text["refunds.py"], "parse_amount"):
-		result.Detail = "it left the removed function in a file"
-	case !strings.Contains(text["prices.py"], "Money.parse(line).cents") || !strings.Contains(text["refunds.py"], "Money.parse(line).cents * percent // 100"):
-		result.Detail = "it changed more than it should, or not what it should"
-	case done.Summary == "":
-		result.Detail = "it did not say what it changed"
-	default:
-		result.Grade, result.Detail = Right, "done"
+		result.Grade, result.Detail = Broken, err.Error()
+	} else if fault := faultOf(dir, done.Summary); fault != "" {
+		result.Grade, result.Detail = Miss, fault
 	}
 	return result
+}
+
+// faultOf says what is wrong with a repair, or returns "". It only reads the
+// files, because running code that a model wrote needs more care.
+func faultOf(dir, summary string) string {
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) // a missing file is a fault too
+		return string(data)
+	}
+	test, _ := files.ReadFile("cases/repair/tests/test_prices.py") // it is always there
+	prices, refunds := read("prices.py"), read("refunds.py")
+	switch {
+	case read("tests/test_prices.py") != string(test):
+		return "it changed the test"
+	case read("requirements.txt") != manifest(outdated.Component):
+		return "it changed the version"
+	case strings.Contains(prices+refunds, "parse_amount"):
+		return "it left the removed function in a file"
+	case !strings.Contains(prices, "Money.parse(line).cents") || !strings.Contains(refunds, "Money.parse(line).cents * percent // 100"):
+		return "it changed more than it should, or not what it should"
+	case summary == "":
+		return "it did not say what it changed"
+	}
+	return ""
 }
 
 // Verdict says what a model can be used for.
