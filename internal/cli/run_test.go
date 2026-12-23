@@ -149,21 +149,23 @@ func TestAStoppedPublishFails(t *testing.T) {
 }
 
 // GitHub can repeat a job of last week. What was found since then would look as
-// if it were resolved.
+// if it were resolved. An answer to a question is still an answer.
 func TestOldResultsAreRefused(t *testing.T) {
 	t.Parallel()
 	app, hub := newApp(t), githubtest.New(t)
 	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
-	for age, code := range map[time.Duration]int{23 * time.Hour: ExitOK, 25 * time.Hour: ExitError} {
-		results, finished := t.TempDir(), time.Now().UTC().Add(-age)
-		if err := bundle.Write(results, bundle.Bundle{FinishedAt: finished, Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
+	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "Is left-pad a problem?"}}
+	save := func(age time.Duration, issue int) string {
+		dir := t.TempDir()
+		if err := bundle.Write(dir, bundle.Bundle{Issue: issue, FinishedAt: time.Now().UTC().Add(-age), Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
 			t.Fatal(err)
 		}
-		if text := app.do(code, "publish", "-c", config, "-i", results); code != ExitOK {
-			contains(t, text, "are from "+finished.Format(time.DateOnly)+", which is too long ago: start a new run")
-		}
+		return dir
 	}
+	app.do(ExitOK, "publish", "-c", config, "-i", save(7*time.Hour, 0))
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", save(50*time.Hour, 0)), "are 50 hours old, and a newer run may know more: start a new one")
+	app.do(ExitOK, "publish", "--issue", "1", "-c", config, "-i", save(50*time.Hour, 1))
 }
 
 func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {

@@ -45,10 +45,10 @@ func (a *App) publishCommand() *cobra.Command {
 	return command
 }
 
-// maxAge is how old results can be. GitHub can run the job that publishes them
-// again for 30 days. By then, a newer run knows more, and the old results would
-// close its issues.
-const maxAge = 24 * time.Hour
+// maxAge is how old the results of a run can be. GitHub can repeat the job that
+// publishes them for 30 days. By then a newer run knows more, and the old results
+// would close its issues. The runs of the example are at least nine hours apart.
+const maxAge = 8 * time.Hour
 
 // readResults loads the results of a run. They come from a job that handled
 // other people's code, so they cannot add repositories.
@@ -56,9 +56,6 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
 	if err != nil {
 		return results, err
-	}
-	if age := time.Since(results.FinishedAt); age > maxAge {
-		return results, fmt.Errorf("the results in %s are from %s, which is too long ago: start a new run", input, results.FinishedAt.Format(time.DateOnly))
 	}
 	for _, repository := range results.Repositories {
 		if _, known := cfg.Repository(repository.Name); !known {
@@ -75,6 +72,9 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 	}
 	if results.Issue != 0 {
 		return fmt.Errorf("the results in %s are only about issue %d: add --issue %d", input, results.Issue, results.Issue)
+	}
+	if age := time.Since(results.FinishedAt); age > maxAge {
+		return fmt.Errorf("the results in %s are %d hours old, and a newer run may know more: start a new one", input, int(age.Hours()))
 	}
 	if cfg.Mode == config.ModeReport && cfg.Tracker.Repository == "" {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to publish: report mode is on and no tracker is configured.")
