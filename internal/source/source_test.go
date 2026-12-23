@@ -211,6 +211,20 @@ func TestOSVFollowsPagesAndRatesAdvisories(t *testing.T) {
 	}
 }
 
+func TestOSVKeepsWhatItCouldRead(t *testing.T) {
+	t.Parallel()
+	url := serve(t, map[string]string{
+		"/v1/querybatch":   `{"results":[{"vulns":[{"id":"GHSA-1"},{"id":"GHSA-gone"}]},{"vulns":[{"id":"GHSA-lost"}]}]}`,
+		"/v1/vulns/GHSA-1": `{"id":"GHSA-1","database_specific":{"severity":"HIGH"}}`,
+	})
+	result, err := NewOSV(httpx.New("test"), url).Find(t.Context(), []model.Component{npm("left-pad", "1.0.0"), npm("right-pad", "1.0.0")})
+	expect(t, describe(result.Matches), []string{"left-pad@1.0.0 GHSA-1 high "})
+	// The same record is named on every run.
+	if err == nil || !strings.Contains(err.Error(), "GHSA-gone") {
+		t.Errorf("error = %v", err)
+	}
+}
+
 func TestOSVRejectsShortAnswers(t *testing.T) {
 	t.Parallel()
 	url := serve(t, map[string]string{"/v1/querybatch": `{"results":[]}`})

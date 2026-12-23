@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -97,7 +98,8 @@ func osvTarget(component model.Component) osvPackage {
 	}
 }
 
-// Find implements Source.
+// Find implements Source. It returns what it could read next to an error about
+// a record.
 func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, error) {
 	var queries []osvQuery
 	index := map[osvQuery]int{}
@@ -126,15 +128,12 @@ func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, e
 	}
 	slices.Sort(ids)
 	records, err := o.records(ctx, slices.Compact(ids))
-	if err != nil {
-		return Result{}, err
-	}
 
 	var result Result
 	for position, matched := range found {
 		for _, id := range matched {
-			record := records[id]
-			if record.Withdrawn != nil {
+			record, read := records[id]
+			if !read || record.Withdrawn != nil {
 				continue
 			}
 			fixed := record.fix(queries[position])
@@ -145,7 +144,7 @@ func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, e
 			}
 		}
 	}
-	return result, nil
+	return result, err
 }
 
 // query returns the advisory IDs for each query, following pagination.
@@ -213,14 +212,21 @@ func (o *OSV) query(ctx context.Context, queries []osvQuery) ([][]string, error)
 
 // records fetches advisories by ID, filling in missing severities from an
 // alias, because the Go and distribution databases do not rate their entries.
+// One that OSV names but does not have is an error that leaves the others
+// alone. Any other failure stops the rest, so that an outage ends soon.
 func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, error) {
 	records := make(map[string]osvRecord, len(ids))
+	missing := make([]error, len(ids))
 	var mu sync.Mutex
 	group, groupContext := errgroup.WithContext(ctx)
 	group.SetLimit(osvConcurrency)
-	for _, id := range ids {
+	for i, id := range ids {
 		group.Go(func() error {
 			record, err := o.record(groupContext, id)
+			if httpx.HasStatus(err, http.StatusNotFound) {
+				missing[i] = err
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -245,7 +251,10 @@ func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, 
 			return nil
 		})
 	}
-	return records, group.Wait()
+	if err := group.Wait(); err != nil {
+		return records, err
+	}
+	return records, cmp.Or(missing...)
 }
 
 // ratedAliases lists aliases likely to carry a severity, best first.
