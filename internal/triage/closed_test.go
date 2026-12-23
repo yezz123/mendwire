@@ -58,3 +58,20 @@ func TestRunSaysWhenAFileStaysClosed(t *testing.T) {
 		t.Errorf("%+v, %v", result, err)
 	}
 }
+
+// Behind its notice, a closed file is as large as before.
+func TestALargeClosedFileIsNotSearched(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	if err := os.WriteFile(filepath.Join(dir, "dump.sql"), []byte("StaticFiles"+strings.Repeat(" ", maxFile)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := Open(dir, []string{"dump.sql"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer project.Close()
+	if err := project.absent("StaticFiles"); err != nil {
+		t.Error(err)
+	}
+}

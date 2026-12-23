@@ -467,6 +467,22 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	}
 }
 
+// The clock of a runner can be wrong. Without a check, an answer from next year
+// would count until then.
+func TestAnAnswerFromTheFutureDoesNotCount(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	for want := range 2 {
+		if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != want+1 {
+			t.Errorf("%d questions, want %d, %v", len(asker.asked), want+1, err)
+		}
+		now = now.Add(-time.Hour)
+	}
+}
+
 func TestAStoppedRunPausesNothing(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

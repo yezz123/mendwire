@@ -28,6 +28,7 @@ func checkout(t *testing.T) string {
 		"pyproject.toml":              "dependencies = [\"starlette\"]\n",
 		"../secret.txt":               "hidden value\n",
 		"requirements/production.txt": "starlette==0.49.3\n",
+		"deps.txt":                    "starlette==0.49.3\n",
 	}
 	for name, text := range files {
 		full := filepath.Join(dir, name)
@@ -75,7 +76,8 @@ func TestProofsAreLookedUp(t *testing.T) {
 		{"a folder", Affected, []Proof{line("app", 1, "policy")}, "cannot be read"},
 		{"only the lock file", Affected, []Proof{line("uv.lock", 1, `name = "starlette"`)}, "do not show how"},
 		{"only the manifest", Affected, []Proof{line("pyproject.toml", 1, "starlette")}, "do not show how"},
-		{"only the declaring file", Affected, []Proof{line("requirements/production.txt", 1, "starlette==0.49.3")}, "do not show how"},
+		{"only a list for pip", Affected, []Proof{line("requirements/production.txt", 1, "starlette==0.49.3")}, "do not show how"},
+		{"only the declaring file", Affected, []Proof{line("deps.txt", 1, "starlette==0.49.3")}, "do not show how"},
 		{"only the documentation", Affected, []Proof{line("docs/guide.md", 1, "Never use StaticFiles.")}, "do not show how"},
 		{"only the documentation, against it", NotAffected, []Proof{line("docs/guide.md", 1, "Never use StaticFiles.")}, "do not show how"},
 		{"only the documentation without a type", NotAffected, []Proof{line("README", 1, "It has no StaticFiles.")}, "do not show how"},
@@ -115,7 +117,7 @@ func TestProofsAreLookedUp(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			answer := Answer{Verdict: tt.verdict, Reason: reason, Proof: tt.proof}
-			got, err := project.verify(answer, advisory, []string{"requirements/production.txt"})
+			got, err := project.verify(answer, advisory, []string{"deps.txt"})
 			if (err == nil) != (tt.problem == "") || err != nil && !strings.Contains(err.Error(), tt.problem) {
 				t.Fatalf("error = %v, want %q", err, tt.problem)
 			}
