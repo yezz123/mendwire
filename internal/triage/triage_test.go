@@ -237,7 +237,7 @@ func TestAQuestionHoldsWhatIsKnown(t *testing.T) {
 		t.Fatalf("%d questions, %v", len(asker.asked), err)
 	}
 	want := Question{
-		Repository: "acme/web", Package: "starlette", Ecosystem: "PyPI",
+		Package: "starlette", Ecosystem: "PyPI",
 		Uses: []Use{{Version: "1.0", File: "uv.lock"}, {Version: "0.9", File: "examples/uv.lock", Scope: model.ScopeDevelopment}},
 		Vulnerabilities: []Vulnerability{
 			{ID: "CVE-3", Summary: next.Advisory.Summary, Details: "More about CVE-3", OfficialRating: "high", FixedIn: "1.2", UsedByAttackers: true},

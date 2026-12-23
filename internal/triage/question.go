@@ -19,7 +19,6 @@ const (
 
 // Question asks about vulnerabilities of one package in one project.
 type Question struct {
-	Repository      string
 	Package         string
 	Ecosystem       string
 	Uses            []Use
@@ -98,7 +97,7 @@ func grouped(topics []*topic) [][]*topic {
 func questionAbout(request Request, open, all []*topic) Question {
 	component := open[0].finding.Component
 	question := Question{
-		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
+		Package: component.Name, Ecosystem: component.Ecosystem,
 		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
 	}
 	for _, item := range open {

@@ -2,11 +2,14 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +18,8 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/skills"
 )
 
 type fakeRunner struct {
@@ -101,6 +106,62 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, runner.got.Stdin)
 		}
 	}
+}
+
+// A model gets a task and the skill for it. What it reads in the one must be
+// what the other describes.
+func TestSkillsDescribeTheTasks(t *testing.T) {
+	t.Parallel()
+	update := task(t)
+	question := triage.Question{
+		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
+		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
+	}
+	for field, value := range reflect.ValueOf(question).Fields() {
+		if value.IsZero() {
+			t.Errorf("this test leaves out %s", field.Name)
+		}
+	}
+	for skill, start := range map[string]func(Host) error{
+		skills.Triage: func(h Host) error {
+			_, err := (&Reader{h}).Ask(t.Context(), update.Dir, question, 1)
+			return err
+		},
+		skills.Repair: func(h Host) error {
+			_, err := (&Agent{h}).Run(t.Context(), update)
+			return err
+		},
+		skills.Workaround: func(h Host) error {
+			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom"})
+			return err
+		},
+	} {
+		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[]}}`}
+		if err := start(host(runner, "k")); err != nil {
+			t.Fatal(err)
+		}
+		_, encoded, _ := strings.Cut(runner.got.Stdin, "# The task\n")
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(encoded), &fields); err != nil {
+			t.Fatalf("%s: %v", skill, err)
+		}
+		if got, want := described(skill), slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
+			t.Errorf("%s describes %q, but the model gets %q", skill, got, want)
+		}
+	}
+}
+
+// described lists the names in the first column of a skill's table.
+func described(skill string) []string {
+	var names []string
+	for line := range strings.Lines(skills.Text(skill)) {
+		if row, found := strings.CutPrefix(line, "| `"); found {
+			column, _, _ := strings.Cut(row, "` |")
+			names = append(names, strings.Split(column, "`, `")...)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Claude Code reads the paths in its rules like the patterns of a .gitignore
