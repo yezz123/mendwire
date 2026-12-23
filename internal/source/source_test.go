@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -30,6 +31,15 @@ func serve(t *testing.T, bodies map[string]string) string {
 	}))
 	t.Cleanup(server.Close)
 	return server.URL
+}
+
+// The configuration refuses any other ecosystem in a watch entry.
+func TestVendorKnowsEveryRegistry(t *testing.T) {
+	t.Parallel()
+	got, want := slices.Sorted(maps.Values(vendorEcosystems)), slices.Sorted(slices.Values(model.PackageEcosystems))
+	if !slices.Equal(got, want) {
+		t.Errorf("advisories can be about %q, and packages come from %q", got, want)
+	}
 }
 
 func runtime(name, version string, floating bool) model.Component {
