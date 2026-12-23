@@ -70,8 +70,13 @@ func (t *Tracker) AddCost(ctx context.Context, at time.Time, usd float64) error 
 	if slices.ContainsFunc(state.Runs, func(run costOfRun) bool { return run.At.Equal(at) }) {
 		return nil
 	}
-	now := t.Now().UTC()
+	now := t.Now().UTC().Truncate(time.Second)
 	state.Runs = append(state.Runs, costOfRun{at, usd})
+	for i, run := range state.Runs {
+		if run.At.After(now) { // another job had a wrong clock; this would count for years
+			state.Runs[i].At = now
+		}
+	}
 	state.Runs = slices.DeleteFunc(state.Runs, func(run costOfRun) bool { return now.Sub(run.At) > costDays*24*time.Hour })
 	slices.SortFunc(state.Runs, func(a, b costOfRun) int { return b.At.Compare(a.At) })
 

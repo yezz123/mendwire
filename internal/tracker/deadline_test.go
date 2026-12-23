@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
@@ -144,4 +145,28 @@ func TestCosts(t *testing.T) {
 		t.Errorf("issues = %d, runs = %+v", len(server.Issues), state.Runs)
 	}
 	requireText(t, server.Issues[0].Body, "Last 30 days: **$0.10**")
+}
+
+// The start of a run comes from another job, whose clock can be wrong.
+func TestCostsFromTheFutureDoNotCountForYears(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	server.Issues = []*githubtest.Issue{{Number: 1, State: "closed", Names: []string{costLabel}, Body: `<!-- mendwire {"runs":[{"at":"2028-01-01T00:00:00Z","usd":40}]} -->`}}
+	issue := server.Issues[0]
+	add := func(start time.Time, want string) {
+		t.Helper()
+		if err := tracker.AddCost(t.Context(), start, 2); err != nil {
+			t.Fatal(err)
+		}
+		requireText(t, issue.Body, "Last 30 days: **$"+want+"**")
+	}
+	add(at.day(1_000), "42.00")
+	requireText(t, issue.Body, "| 2026-12-01 06:00 | $40.00 |\n", "| 2026-12-01 06:00 | $2.00 |\n")
+	at.now = at.now.AddDate(0, 0, 31)
+	add(at.now, "2.00")
+	at.now = at.now.AddDate(0, 0, 40)
+	add(at.now, "2.00")
+	if strings.Contains(issue.Body, "$40.00") {
+		t.Errorf("old runs are still there:\n%s", issue.Body)
+	}
 }
