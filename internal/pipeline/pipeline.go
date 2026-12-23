@@ -74,7 +74,7 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	for i, repository := range p.Config.Repositories {
 		group.Go(func() error {
 			checkout := filepath.Join(work, strconv.Itoa(i))
-			result.Repositories[i] = p.handle(ctx, repository.Name, func() (bundle.Repository, error) {
+			result.Repositories[i] = p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
 				return p.repository(ctx, repository, checkout, dir)
 			})
 			return nil
@@ -85,12 +85,14 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
 }
 
-// handle does the work on one repository.
-func (p *Pipeline) handle(ctx context.Context, name string, work func() (bundle.Repository, error)) bundle.Repository {
+// handle does the work on one repository and deletes its checkout.
+func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func() (bundle.Repository, error)) bundle.Repository {
 	started := time.Now()
 	outcome, err := work()
 	if ctx.Err() != nil {
 		err = errors.New("the run was stopped before this repository was finished")
+	} else {
+		p.remove(checkout) // all of them together can fill the disk
 	}
 	if err != nil {
 		outcome.Error = err.Error()
@@ -195,7 +197,7 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
 		checkout := filepath.Join(work, strconv.Itoa(i))
-		results = append(results, p.handle(ctx, repository.Name, func() (bundle.Repository, error) {
+		results = append(results, p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
 			return p.look(ctx, repository, checkout, text, covers)
 		}))
 	}

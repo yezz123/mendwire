@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -268,7 +269,10 @@ func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 	t.Parallel()
 	ctx, stop := context.WithCancel(t.Context())
 	memory := filepath.Join(t.TempDir(), "memory.json")
-	fake := &tools{claude: func(string) (string, error) {
+	fake := &tools{claude: func(checkout string) (string, error) {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(checkout), "0")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the checkout of the first repository is still there: %v", err)
+		}
 		stop()
 		return "", errors.New("killed")
 	}}
