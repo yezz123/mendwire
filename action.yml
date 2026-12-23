@@ -110,7 +110,7 @@ runs:
         GOTOOLCHAIN: "" # an earlier setup-go left "local" here, which would pick an older version from go.mod
       with:
         go-version-file: ${{ steps.job.outputs.source }}/go.mod
-        cache-dependency-path: ${{ steps.job.outputs.source }}/go.sum
+        cache: false # other jobs could fill a cache with something harmful
     - name: Build Mendwire
       shell: bash
       env:
