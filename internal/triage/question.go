@@ -73,11 +73,15 @@ type Asker interface {
 	Ask(ctx context.Context, dir string, question Question, budgetUSD float64) (Reply, error)
 }
 
-// grouped splits topics into questions about one package each.
+// grouped splits the topics without an answer into questions about one package
+// each.
 func grouped(topics []*topic) [][]*topic {
 	var order []string
 	byPackage := map[string][]*topic{}
 	for _, item := range topics {
+		if item.answer != nil {
+			continue
+		}
 		name := item.finding.Component.Ecosystem + "\x00" + item.finding.Component.Name
 		if byPackage[name] == nil {
 			order = append(order, name)
@@ -113,6 +117,16 @@ func questionAbout(request Request, open, all []*topic) Question {
 	return question
 }
 
+// again asks only about what is still open, and says what was wrong.
+func (q Question) again(open []*topic) Question {
+	q.Refused, q.Vulnerabilities = nil, nil
+	for _, item := range open {
+		q.Refused = append(q.Refused, item.finding.Advisory.ID+": "+item.refused)
+		q.Vulnerabilities = append(q.Vulnerabilities, describe(item))
+	}
+	return q
+}
+
 // acceptedIn returns the decisions about a package.
 func (r Request) acceptedIn(component model.Component) []Accepted {
 	var accepted []Accepted
@@ -130,6 +144,6 @@ func describe(item *topic) Vulnerability {
 	advisory := item.finding.Advisory
 	return Vulnerability{
 		ID: advisory.ID, Summary: advisory.Summary, Details: shorten(item.details, maxDetails), OfficialRating: advisory.Severity.String(),
-		FixedIn: item.finding.FixedVersion, UsedByAttackers: advisory.Exploited != nil || advisory.Briefing != "",
+		FixedIn: item.finding.FixedVersion, UsedByAttackers: Attacked(item.finding),
 	}
 }

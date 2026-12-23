@@ -1,6 +1,9 @@
 package triage
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -20,6 +23,7 @@ type topic struct {
 	short    bool // whether the full text of the advisory could not be loaded
 	basis    string
 	answer   *Answer
+	refused  string // why the agent's last answer did not count
 }
 
 func (t *topic) key(repository string) string {
@@ -62,4 +66,22 @@ func topicsOf(request Request) []*topic {
 		item.uses = append(item.uses, Use{component.Version, component.Path, component.Scope})
 	}
 	return topics
+}
+
+// basis stands for all that an answer rests on, apart from the code. When it
+// changes, the agent looks again.
+func (r Request) basis(item *topic) string {
+	facts := []string{strings.Join(item.versions, " "), item.text()}
+	if r.Notes != "" {
+		facts = append(facts, r.Notes)
+	}
+	for _, accepted := range r.acceptedIn(item.finding.Component) {
+		facts = append(facts, accepted.Vulnerability, accepted.Reason)
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
+	basis := hex.EncodeToString(sum[:8])
+	if item.short {
+		basis += onlySummary
+	}
+	return basis
 }

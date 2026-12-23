@@ -3,8 +3,6 @@ package triage
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -90,67 +88,16 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		return Result{}, err
 	}
 	defer func() { err = errors.Join(err, project.Close()) }()
+
 	topics := topicsOf(request)
-	if t.Details != nil {
-		var group errgroup.Group
-		group.SetLimit(8)
-		for _, item := range topics {
-			group.Go(func() error {
-				details, err := t.Details(ctx, item.finding.Advisory)
-				item.details, item.short = details, err != nil
-				return nil
-			})
-		}
-		_ = group.Wait()
-	}
-	var open []*topic
+	t.loadDetails(ctx, topics)
 	for _, item := range topics {
-		facts := []string{strings.Join(item.versions, " "), item.text()}
-		if request.Notes != "" {
-			facts = append(facts, request.Notes)
-		}
-		for _, accepted := range request.acceptedIn(item.finding.Component) {
-			facts = append(facts, accepted.Vulnerability, accepted.Reason)
-		}
-		sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
-		item.basis = hex.EncodeToString(sum[:8])
-		if item.short {
-			item.basis += onlySummary
-		}
+		item.basis = request.basis(item)
 		if request.Report == "" {
 			item.answer = t.recall(project, request.Repository, item)
 		}
-		if item.answer == nil {
-			open = append(open, item)
-		}
 	}
-
-	var mu sync.Mutex
-	var group errgroup.Group
-	group.SetLimit(atOnce)
-	groups := grouped(open)
-	questions := make([]Question, len(groups)) // all of them before any answer changes
-	for i, asked := range groups {
-		questions[i] = questionAbout(request, asked, topics)
-	}
-	failed := map[string][]string{} // the packages behind each problem
-	for i, asked := range groups {
-		group.Go(func() error {
-			cost, err := t.ask(ctx, project, request, questions[i], asked)
-			mu.Lock()
-			defer mu.Unlock()
-			result.CostUSD += cost
-			if err != nil {
-				failed[err.Error()] = append(failed[err.Error()], questions[i].Package)
-			}
-			return nil
-		})
-	}
-	_ = group.Wait() // problems are part of the result
-	for problem, packages := range failed {
-		result.Problems = append(result.Problems, few(packages)+": "+problem)
-	}
-	slices.Sort(result.Problems)
+	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -162,6 +109,55 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		result.Answers = append(result.Answers, *item.answer)
 	}
 	return result, nil
+}
+
+// loadDetails adds the full texts of the advisories.
+func (t *Triager) loadDetails(ctx context.Context, topics []*topic) {
+	if t.Details == nil {
+		return
+	}
+	var group errgroup.Group
+	group.SetLimit(8)
+	for _, item := range topics {
+		group.Go(func() error {
+			details, err := t.Details(ctx, item.finding.Advisory)
+			item.details, item.short = details, err != nil
+			return nil
+		})
+	}
+	_ = group.Wait() // without its full text, a topic keeps the summary
+}
+
+// askAll asks about the topics without an answer, a few questions at the same
+// time. It returns what that cost, and the problems.
+func (t *Triager) askAll(ctx context.Context, project *Project, request Request, topics []*topic) (costUSD float64, problems []string) {
+	groups := grouped(topics)
+	questions := make([]Question, len(groups)) // all of them before any answer changes
+	for i, open := range groups {
+		questions[i] = questionAbout(request, open, topics)
+	}
+	failed := map[string][]string{} // the packages behind each problem
+	var mu sync.Mutex
+	var group errgroup.Group
+	group.SetLimit(atOnce)
+	for i, open := range groups {
+		group.Go(func() error {
+			cost, err := t.ask(ctx, project, request, questions[i], open)
+			mu.Lock()
+			defer mu.Unlock()
+			costUSD += cost
+			if err != nil {
+				failed[err.Error()] = append(failed[err.Error()], questions[i].Package)
+			}
+			return nil
+		})
+	}
+	_ = group.Wait() // what went wrong is in the problems
+	for problem, packages := range failed {
+		problems = append(problems, few(packages)+": "+problem)
+	}
+	slices.Sort(problems)
+	return costUSD, problems
 }
 
 // few names up to three packages and counts the rest.
@@ -228,44 +224,44 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			}
 			return cost, err
 		}
-		refused := map[*topic]string{}
-		question.Refused, question.Vulnerabilities = nil, nil
-		for _, item := range open {
-			if item.answer != nil {
-				continue
-			}
-			answer, err := t.check(project, item, reply.Answers)
-			if err == nil {
-				item.answer = &answer
-				t.save(request.Repository, item)
-				continue
-			}
-			refused[item] = err.Error()
-			question.Refused = append(question.Refused, item.finding.Advisory.ID+": "+err.Error())
-			question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
-		}
+		open = t.checkAll(project, request, open, reply.Answers)
 		broke := budget-cost < LeastBudget
 		switch {
-		case len(refused) == 0:
+		case len(open) == 0:
 			return cost, nil
 		case attempt == attempts, broke && most:
 			t.giveUp(request, open, func(item *topic) string {
-				return "The agent's answer did not pass Mendwire's checks: " + refused[item] + "."
+				return "The agent's answer did not pass Mendwire's checks: " + item.refused + "."
 			})
 			return cost, nil
 		case broke:
 			return cost, nil // the rest waits for a run with more money for it
 		}
+		question = question.again(open)
 	}
+}
+
+// checkAll takes over the answers that hold, and returns the topics that still
+// have none.
+func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer) []*topic {
+	var left []*topic
+	for _, item := range open {
+		answer, err := t.check(project, item, replies)
+		if err != nil {
+			item.refused = err.Error()
+			left = append(left, item)
+			continue
+		}
+		item.answer = &answer
+		t.save(request.Repository, item)
+	}
+	return left
 }
 
 // giveUp saves "not sure" for what has no answer, so that nobody pays for the
 // same again before that answer is too old.
 func (t *Triager) giveUp(request Request, open []*topic, why func(*topic) string) {
 	for _, item := range open {
-		if item.answer != nil {
-			continue
-		}
 		reason := redact.Text(tidy(why(item))) // it may quote the agent or its provider
 		item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(reason, maxReason)}
 		t.complete(item.answer, item)
