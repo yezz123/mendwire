@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -193,9 +192,6 @@ func detail(raw json.RawMessage) string {
 	return ": " + text
 }
 
-// ErrCost says that a cost limit cannot work.
-var ErrCost = errors.New("the provider does not say what the model costs; add its price under providers in the configuration")
-
 // Free reports whether the configuration says that a model costs nothing.
 func Free(model config.Model) bool {
 	price := model.Price()
@@ -203,13 +199,15 @@ func Free(model config.Model) bool {
 }
 
 // cost returns what the provider charges, or works it out from the configured
-// price. The estimate ignores discounts, so it is rather too high.
+// price. The estimate ignores discounts, so it is rather too high. An unknown cost
+// is an error, because no cost limit could work.
 func (c *Conversation) cost(answer reply) (float64, error) {
 	usage, price := answer.Usage, c.model.Price()
 	reported := usage.Cost != nil && *usage.Cost >= 0
 	if reported {
-		// With your own key, a gateway charges only a fee, which can be 0. The
-		// provider behind it charges the rest.
+		// With your own key, a gateway charges only a small fee, or nothing, and
+		// names what the provider behind it charges. Some always name that, as a
+		// part of their own price, so the two must not be added.
 		details, _ := usage.Details.(map[string]any)
 		upstream, _ := details["upstream_inference_cost"].(float64)
 		if charged := max(*usage.Cost, upstream); charged > 0 {
@@ -221,8 +219,10 @@ func (c *Conversation) cost(answer reply) (float64, error) {
 		return (usage.Input*price.Input + usage.Output*price.Output) / perMillion, nil
 	case reported, Free(c.model):
 		return 0, nil
+	case price != nil:
+		return 0, fmt.Errorf("%s: the provider does not say how many tokens the model used, so no cost limit can work", c.model)
 	}
-	return 0, fmt.Errorf("%s: %w", c.model, ErrCost)
+	return 0, fmt.Errorf("%s: the provider does not say what the model costs; add its price under providers in the configuration", c.model)
 }
 
 // read takes the text and the calls out of the message. Providers differ in

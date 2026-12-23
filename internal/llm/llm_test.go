@@ -2,7 +2,6 @@ package llm
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -65,28 +64,29 @@ func TestCostIsAlwaysKnown(t *testing.T) {
 	for name, tt := range map[string]struct {
 		model, usage string
 		want         float64
-		unknown      bool
+		problem      string
 	}{
-		"reported":                {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, false},
-		"from the price":          {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, false},
-		"free":                    {"free", `null`, 0, false},
-		"free, and counted":       {"free", `{"prompt_tokens":1000}`, 0, false},
-		"reported as free":        {"other", `{"prompt_tokens":1000,"cost":0}`, 0, false},
-		"nobody says":             {"other", `{"prompt_tokens":1000}`, 0, true},
-		"less than nothing":       {"other", `{"prompt_tokens":1000,"cost":-1}`, 0, true},
-		"priced, but no usage":    {"priced", `null`, 0, true},
-		"priced, but no tokens":   {"priced", `{}`, 0, true},
-		"your own key":            {"other", `{"cost":0,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, false},
-		"your own key, and a fee": {"other", `{"cost":0.02,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, false},
-		"your own key, silently":  {"priced", `{"prompt_tokens":100000,"completion_tokens":1000,"cost":0}`, 0.21, false},
-		"the gateway's key":       {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":null}}`, 0.5, false},
-		"other details":           {"other", `{"cost":0.5,"cost_details":"none"}`, 0.5, false},
+		"reported":                {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, ""},
+		"from the price":          {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, ""},
+		"free":                    {"free", `null`, 0, ""},
+		"free, and counted":       {"free", `{"prompt_tokens":1000}`, 0, ""},
+		"reported as free":        {"other", `{"prompt_tokens":1000,"cost":0}`, 0, ""},
+		"nobody says":             {"other", `{"prompt_tokens":1000}`, 0, "other: the provider does not say what the model costs; add its price"},
+		"less than nothing":       {"other", `{"prompt_tokens":1000,"cost":-1}`, 0, "add its price"},
+		"priced, but no usage":    {"priced", `null`, 0, "priced: the provider does not say how many tokens"},
+		"priced, but no tokens":   {"priced", `{}`, 0, "how many tokens"},
+		"your own key":            {"other", `{"cost":0,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, ""},
+		"your own key, and a fee": {"other", `{"cost":0.02,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, ""},
+		"your own key, silently":  {"priced", `{"prompt_tokens":100000,"completion_tokens":1000,"cost":0}`, 0.21, ""},
+		"the gateway's key":       {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":null}}`, 0.5, ""},
+		"named as a part":         {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":0.4}}`, 0.5, ""},
+		"other details":           {"other", `{"cost":0.5,"cost_details":"none"}`, 0.5, ""},
 	} {
 		client, model, _, _ := server(t, `{`+message+`,"usage":`+tt.usage+`}`)
 		model.ID = tt.model
 		turn, err := client.Start(model, nil, User("go")).Next(t.Context())
-		if turn.CostUSD != tt.want || errors.Is(err, ErrCost) != tt.unknown || !tt.unknown && err != nil {
-			t.Errorf("%s: %+v, %v", name, turn, err)
+		if turn.CostUSD != tt.want || (err == nil) != (tt.problem == "") || err != nil && !strings.Contains(err.Error(), tt.problem) {
+			t.Errorf("%s: %+v, %v, want %q", name, turn, err, tt.problem)
 		}
 	}
 }
