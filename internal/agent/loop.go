@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -69,17 +68,21 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 	defer root.Close()
 	if work.timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, work.timeout)
+		late := fmt.Errorf("%w: it ran out of time after %s", triage.ErrUnfinished, work.timeout)
+		ctx, cancel = context.WithTimeoutCause(ctx, work.timeout, late)
 		defer cancel()
 	}
 	s := h.start(model, work, root)
-	for turn := 1; ; turn++ {
+	for turn := 1; ctx.Err() == nil; turn++ {
 		answer, err := s.talk.Next(ctx)
 		s.done.costUSD += answer.CostUSD
 		if err != nil {
 			switch {
-			case errors.Is(ctx.Err(), context.DeadlineExceeded):
-				err = fmt.Errorf("%w: it ran out of time", triage.ErrUnfinished)
+			case ctx.Err() != nil:
+				if !llm.Free(model) {
+					s.done.costUSD = work.budgetUSD // nobody knows what the last request cost
+				}
+				err = context.Cause(ctx)
 			case answer.Message != nil: // the model would say the same again
 				err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 			}
@@ -96,6 +99,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 			return s.done, err
 		}
 	}
+	return s.done, context.Cause(ctx)
 }
 
 // start prepares the tools and the first messages.

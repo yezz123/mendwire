@@ -193,6 +193,12 @@ func detail(raw json.RawMessage) string {
 // ErrCost says that a cost limit cannot work.
 var ErrCost = errors.New("the provider does not say what the model costs; add its price under providers in the configuration")
 
+// Free reports whether the configuration says that a model costs nothing.
+func Free(model config.Model) bool {
+	price := model.Price()
+	return price != nil && price.Input == 0 && price.Output == 0
+}
+
 // cost returns what the provider charges, or works it out from the configured
 // price. The estimate ignores discounts, so it is rather too high.
 func (c *Conversation) cost(answer reply) (float64, error) {
@@ -200,7 +206,7 @@ func (c *Conversation) cost(answer reply) (float64, error) {
 	switch {
 	case answer.Usage != nil && answer.Usage.Cost != nil && *answer.Usage.Cost >= 0:
 		return *answer.Usage.Cost, nil
-	case price != nil && price.Input == 0 && price.Output == 0:
+	case Free(c.model):
 		return 0, nil
 	case price == nil || answer.Usage == nil:
 		return 0, fmt.Errorf("%s: %w", c.model, ErrCost)

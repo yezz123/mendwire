@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,7 +143,7 @@ func TestLoopStops(t *testing.T) {
 		"when it only talks":     {says("Hm."), 1000, 0, `no usable answer after 3 tries; it was told last: "Hand in your answer`, 3},
 		"when it only guesses":   {calls(submitTool, in{"answers": []in{}}), 1000, 0, `no usable answer after 3 tries; it was told last: "You have not looked at the project`, 3},
 		"when it refuses":        {`{"refusal":"I cannot help."}`, 1000, 0, "test/m refused to answer: I cannot help.", 1},
-		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "it ran out of time", 0},
+		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "it ran out of time after 1ns", 0},
 	} {
 		host, bodies := provider(t, tt.message)
 		host.Config.Triage.Timeout = tt.timeout
@@ -150,9 +151,65 @@ func TestLoopStops(t *testing.T) {
 		if !errors.Is(err, triage.ErrUnfinished) || !strings.Contains(err.Error(), tt.want) || len(*bodies) > tt.most || len(reply.Answers) != 0 {
 			t.Errorf("%s: %v after %d requests", name, err, len(*bodies))
 		}
+		if known := 0.1 * float64(len(*bodies)); reply.CostUSD > known+0.001 {
+			t.Errorf("%s: it cost $%v, not $%v", name, known, reply.CostUSD)
+		}
 		if len(*bodies) > 3 && !strings.Contains((*bodies)[len(*bodies)-1], "almost reached the limit") {
 			t.Errorf("%s: no warning", name)
 		}
+	}
+}
+
+// timeLimit is a context that runs out when a test closes the channel.
+type timeLimit struct {
+	context.Context
+	over chan struct{}
+}
+
+func (l timeLimit) Done() <-chan struct{} { return l.over }
+
+func (l timeLimit) Err() error {
+	select {
+	case <-l.over:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// Nobody knows what a request cost that ran into the time limit.
+func TestAnAnswerThatComesTooLateCostsTheWholeLimit(t *testing.T) {
+	t.Parallel()
+	const maxUSD = 0.75
+	for name, tt := range map[string]struct {
+		usage  string
+		prices []config.Price
+		turns  int // how many answers come in time
+		want   float64
+	}{
+		"at the first request": {`{"cost":0.1}`, nil, 0, maxUSD},
+		"after two answers":    {`{"cost":0.1}`, nil, 2, maxUSD},
+		"with a price":         {`{"prompt_tokens":5}`, []config.Price{{Model: "m", Input: 1, Output: 1}}, 1, maxUSD},
+		"with no costs at all": {`null`, []config.Price{{Model: "m"}}, 1, 0},
+	} {
+		limit := timeLimit{t.Context(), make(chan struct{})}
+		requests := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if requests++; requests > tt.turns {
+				close(limit.over)
+				<-r.Context().Done()
+				return
+			}
+			fmt.Fprintf(w, `{"choices":[{"message":%s}],"usage":%s}`, calls(listTool, in{}), tt.usage)
+		}))
+		host, _ := provider(t, "")
+		host.Config.Providers[0].URL, host.Config.Providers[0].Prices = server.URL, tt.prices
+		reply, err := (&Reader{host}).Ask(limit, project(t), question(), maxUSD)
+		if !errors.Is(err, context.DeadlineExceeded) || reply.CostUSD != tt.want || requests != tt.turns+1 {
+			t.Errorf("%s: $%v after %d requests, %v, want $%v", name, reply.CostUSD, requests, err, tt.want)
+		}
+		server.Close()
 	}
 }
 
