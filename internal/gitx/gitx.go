@@ -70,7 +70,10 @@ func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir
 func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]string, error) {
 	var output strings.Builder
 	messages, err := runner.Run(ctx, execx.Command{
-		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Env: environment(token), Timeout: networkTimeout, Stdout: &output,
+		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Timeout: networkTimeout, Stdout: &output,
+		// Otherwise git reads the settings of the repository around the current folder.
+		// Project code can change them, and make git start a program with the token.
+		Env: append(environment(token), "GIT_DIR="+os.DevNull),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))

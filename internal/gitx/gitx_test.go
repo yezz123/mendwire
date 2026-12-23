@@ -217,6 +217,35 @@ func TestBranches(t *testing.T) {
 	}
 }
 
+// Project code can change the settings of the folder that Mendwire was started in.
+// They must not decide who gets the token.
+func TestNothingAroundUsGetsTheToken(t *testing.T) {
+	stolen := filepath.Join(t.TempDir(), "stolen")
+	folder := origin(t, map[string]string{"mendwire.yml": "\n"})
+	repo := Open(execx.System{}, folder)
+	for _, setting := range [][2]string{{"url.ssh://git@localhost/.insteadOf", "https://127.0.0.1:9/"}, {"core.sshCommand", "env > '" + stolen + "'; false"}} {
+		if _, err := repo.git(context.Background(), "config", setting[0], setting[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(folder)
+	const url, token = "https://127.0.0.1:9/acme/web", "secret" // nobody answers there
+	for name, ask := range map[string]func() error{
+		"Branches": func() error { _, err := Branches(t.Context(), execx.System{}, url, token); return err },
+		"Clone":    func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
+		"SavePatch": func() error {
+			return SavePatch(t.Context(), execx.System{}, url, "main", "1", token, filepath.Join(t.TempDir(), "x"))
+		},
+	} {
+		if err := ask(); err == nil {
+			t.Errorf("%s: somebody answered", name)
+		}
+		if text, err := os.ReadFile(stolen); err == nil {
+			t.Fatalf("%s started a program from the settings with this environment:\n%s", name, text)
+		}
+	}
+}
+
 func TestTokenStaysOutOfArgumentsAndErrors(t *testing.T) {
 	t.Parallel()
 	const token = "ghs_secret"
