@@ -14,7 +14,15 @@ Installing and testing a project runs code from many strangers. The design assum
 | Can write to GitHub | no | yes |
 | Input | your repositories | the saved results, checked as untrusted |
 
-`publish` takes the list of repositories and the mode from the configuration, not from the results. It refuses changes to workflows, Git settings, agent instructions, `CODEOWNERS` and Mendwire's own configuration, and it refuses links and new executable files. It commits through GitHub's API, so nothing from the project runs there either.
+`publish` takes the list of repositories and the mode from the configuration, not from the results. It commits through GitHub's API, so nothing from the project runs there either.
+
+It refuses all results when they list a repository twice, name a tool that Mendwire does not run, or are too large: 256 MB for the list, and 32 MB for each change. It refuses a change that adds a link, a submodule or an executable file, or that touches a **protected file**. Updates hardly ever need one of those, and each could take effect before anybody has read the change:
+
+- files of CI services, Git hooks, editors and agents
+- settings of Git and of package managers, such as `.npmrc`
+- `CODEOWNERS` and Mendwire's own configuration
+
+[protect.go](../internal/bundle/protect.go) has all names. `run` leaves an update of such a file to a person, and its summary says so.
 
 The agent can read and edit files in the checkout, and for triage only read. It has no shell, no network tools and no GitHub token. A text that tries to trick it can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
 

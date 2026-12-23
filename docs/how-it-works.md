@@ -51,7 +51,7 @@ Mendwire reads only the rule, the file and the line from Gitleaks, never the sec
 
 ## Workarounds
 
-When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest, workflow, Git setting or agent instruction, and a comment names the vulnerability.
+When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest or [protected file](architecture.md#two-jobs), and a comment names the vulnerability.
 
 It becomes a draft pull request, and the issue stays open until the real update. For a public repository, the change goes into the private issue instead, because a pull request would show attackers the weak spot. Tests cannot prove that a workaround stops an attack, so review it with care.
 
@@ -64,4 +64,5 @@ It becomes a draft pull request, and the issue stays open until the real update.
 - Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
 - Gitleaks looks at the current files, not at Git's history.
 - Only GitHub Actions is read, no other CI service.
+- An update needs a person when it changes a [protected file](architecture.md#two-jobs), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.
 - A finding means that a vulnerable version is present. The agent can be wrong about whether it affects you, and does not see the code of the packages themselves.
