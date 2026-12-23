@@ -78,6 +78,20 @@ func (rs Ranges) Affected(value string) (Range, bool) {
 	return Range{}, false
 }
 
+// Line returns the fixes on a release line such as "26", or "" for every line,
+// and whether any version on it is affected.
+func (rs Ranges) Line(line string) (fixes []string, affected bool) {
+	depth := len(Release(line))
+	for _, r := range rs {
+		if r.Fixed != "" && SameLine(line, r.Fixed, depth) {
+			fixes = append(fixes, r.Fixed)
+		}
+		// Two spans overlap when one of them starts inside the other.
+		affected = affected || r.Contains(line) || SameLine(line, r.Introduced, depth)
+	}
+	return fixes, affected
+}
+
 // Patched reports whether a version already includes the fix, given the
 // versions that introduced it. Maintainers often publish only ">= 1.0" as
 // affected and list the fixed releases separately, so an open range means

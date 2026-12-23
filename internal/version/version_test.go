@@ -123,6 +123,39 @@ func TestAffectedIgnoresOpenRangeOnFixedLines(t *testing.T) {
 	}
 }
 
+func TestLineSaysWhatRangesMeanForATag(t *testing.T) {
+	t.Parallel()
+	ranges := Ranges{
+		{Introduced: "19", LastAffected: EndOf("19")},
+		{Introduced: "20.4.0", Fixed: "20.18.2"},
+		{Introduced: "22.0.0", Fixed: "22.13.1"},
+		{Introduced: "26.0", AfterIntroduced: true},
+	}
+	tests := []struct {
+		line     string
+		fixes    []string
+		affected bool
+	}{
+		{"18", nil, false},
+		{"19", nil, true},
+		{"19.5", nil, true},
+		{"20", []string{"20.18.2"}, true},
+		{"20.3", nil, false},
+		{"20.4", nil, true},
+		{"20.18", []string{"20.18.2"}, true},
+		{"20.19", nil, false},
+		{"25", nil, false},
+		{"26", nil, true},
+		{"27", nil, true},
+		{"", []string{"20.18.2", "22.13.1"}, true},
+	}
+	for _, tt := range tests {
+		if fixes, affected := ranges.Line(tt.line); !slices.Equal(fixes, tt.fixes) || affected != tt.affected {
+			t.Errorf("Line(%q) = %v, %v, want %v, %v", tt.line, fixes, affected, tt.fixes, tt.affected)
+		}
+	}
+}
+
 func TestNearestFixStaysOnTheReleaseLine(t *testing.T) {
 	t.Parallel()
 	fixes := []string{"19.3.1", "19.0.9", "19.1.10", "19.2.9"}

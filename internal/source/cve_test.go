@@ -2,6 +2,7 @@ package source
 
 import (
 	"cmp"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,8 +10,23 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// verdict says in a few words what the source answers about one component. A
-// notice to compare versions has the title "by hand" here.
+// threat returns a source that knows of one threat to a runtime. It has a CVE
+// record for each list of affected products, and the title "by hand".
+func threat(t *testing.T, runtime string, affected ...string) *ZeroWire {
+	t.Helper()
+	bodies := map[string]string{}
+	var ids []string
+	for i, list := range affected {
+		id := fmt.Sprintf("CVE-%d", i+1)
+		ids = append(ids, `"`+id+`"`)
+		bodies["/"+id] = `{"cveMetadata":{"cveId":"` + id + `","state":"PUBLISHED"},"containers":{"cna":{"affected":[` + list + `]}}}`
+	}
+	bodies["/feed"] = `{"items":[{"title":"by hand","tags":["` + zeroWireRuntimes[runtime].tags[0] + `"],"_zero_wire":{"cves":[` + strings.Join(ids, ",") + `]}}]}`
+	url := serve(t, bodies)
+	return NewZeroWire(httpx.New("test"), url+"/feed", url+"/")
+}
+
+// verdict says in a few words what the source answers about one component.
 func verdict(t *testing.T, source *ZeroWire, component model.Component) string {
 	t.Helper()
 	result, err := source.Find(t.Context(), []model.Component{component})
@@ -31,34 +47,68 @@ func verdict(t *testing.T, source *ZeroWire, component model.Component) string {
 func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name, runtime, affected string
-		versions                map[string]string // what is said about an installed version
+		name, runtime string
+		affected      []string          // one for each CVE of the threat
+		versions      map[string]string // what is said about an installed version
+		tags          map[string]string // and about an image tag that moves
 	}{
 		{
 			"Node.js ends old lines with a star, as in CVE-2025-23083", "node",
-			`{"vendor":"NodeJS","product":"Node","defaultStatus":"unaffected","versions":[
+			[]string{`{"vendor":"NodeJS","product":"Node","defaultStatus":"unaffected","versions":[
 				{"version":"17.0","status":"affected","lessThan":"17.*"},
 				{"version":"19.0","status":"affected","lessThanOrEqual":"19.*"},
 				{"version":"20.0","status":"affected","lessThan":"20.18.2"},
 				{"version":"21.0","status":"affected","lessThan":"21.*"},
-				{"version":"22.0","status":"affected","lessThan":"22.13.1"}]}`,
+				{"version":"22.0","status":"affected","lessThan":"22.13.1"}]}`},
 			map[string]string{
 				"16.20.2": "safe", "17.0.0": "affected, no fix", "17.9.1": "affected, no fix", "18.20.0": "safe", "19.5.0": "affected, no fix",
 				"20.18.1": "affected, 20.18.2", "20.18.2": "safe", "21.7.3": "affected, no fix", "22.13.0": "affected, 22.13.1", "24.0.0": "safe",
 			},
+			map[string]string{
+				"18": "safe", "19": "by hand", "19.5": "by hand", "20": "Rebuild to pick up Node.js 20.18.2", "20.17": "by hand", "22.14": "safe",
+				"": "Rebuild to pick up Node.js 22.13.1",
+			},
+		},
+		{
+			"a flaw without a fix", "node",
+			[]string{`{"product":"node","versions":[{"version":"26.0.0","status":"affected","lessThan":"*"}]}`},
+			map[string]string{"24.9.0": "safe", "26.1.0": "affected, no fix", "27.0.0": "affected, no fix"},
+			map[string]string{"24": "safe", "26": "by hand", "26.1": "by hand", "27": "by hand", "": "by hand"},
+		},
+		{
+			"a record that names the last affected version", "node",
+			[]string{`{"product":"node","versions":[{"version":"26.2.0","status":"affected","lessThanOrEqual":"26.15.0"}]}`},
+			map[string]string{"26.1.9": "safe", "26.15.0": "affected, no fix", "26.15.1": "safe"},
+			map[string]string{"25": "safe", "26": "by hand", "26.1": "safe", "26.2": "by hand", "26.15": "by hand", "26.16": "safe"},
+		},
+		{
+			"two flaws, and only one has a fix", "node",
+			[]string{
+				`{"product":"node","versions":[{"version":"26.0.0","status":"affected","lessThan":"26.15.1"}]}`,
+				`{"product":"node","versions":[{"version":"26.9.0","status":"affected","lessThan":"*"}]}`,
+			},
+			map[string]string{"26.1.0": "affected, 26.15.1", "26.9.0": "affected, 26.15.1 and affected, no fix"},
+			map[string]string{"26": "Rebuild to pick up Node.js 26.15.1 and by hand", "26.8": "by hand", "26.16": "by hand"},
+		},
+		{
+			"only exact versions, as Oracle writes them", "java",
+			[]string{`{"product":"Oracle Java SE","versions":[{"version":"21.0.13","status":"affected"}]}`},
+			map[string]string{"21.0.13": "affected, no fix", "21.0.5": "by hand"},
+			map[string]string{"21": "by hand", "25": "by hand", "": "by hand"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			url := serve(t, map[string]string{
-				"/feed":  `{"items":[{"title":"by hand","tags":["Node.js"],"_zero_wire":{"cves":["CVE-1"]}}]}`,
-				"/CVE-1": `{"cveMetadata":{"cveId":"CVE-1","state":"PUBLISHED"},"containers":{"cna":{"affected":[` + tt.affected + `]}}}`,
-			})
-			source := NewZeroWire(httpx.New("test"), url+"/feed", url+"/")
+			source := threat(t, tt.runtime, tt.affected...)
 			for value, want := range tt.versions {
 				if got := verdict(t, source, runtime(tt.runtime, value, false)); got != want {
 					t.Errorf("%s@%s: %s, want %s", tt.runtime, value, got, want)
+				}
+			}
+			for tag, want := range tt.tags {
+				if got := verdict(t, source, runtime(tt.runtime, tag, true)); got != want {
+					t.Errorf("%s:%s: %s, want %s", tt.runtime, tag, got, want)
 				}
 			}
 		})

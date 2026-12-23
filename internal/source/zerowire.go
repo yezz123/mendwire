@@ -170,12 +170,9 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 		for _, component := range components {
 			place := place(component)
 			if component.Floating {
-				for _, span := range ranges {
-					if version.SameLine(component.Version, span.Fixed, len(version.Release(component.Version))) {
-						fixes[place] = append(fixes[place], span.Fixed)
-					}
-				}
-				unsettled[place] = unsettled[place] || !conclusive
+				line, affected := ranges.Line(component.Version)
+				fixes[place] = append(fixes[place], line...)
+				unsettled[place] = unsettled[place] || len(line) == 0 && (affected || !conclusive)
 				continue
 			}
 			span, affected := ranges.Affected(component.Version)
@@ -188,18 +185,18 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 
 	for _, component := range components {
 		place := place(component)
-		switch {
-		case len(fixes[place]) > 0:
+		if len(fixes[place]) > 0 {
 			notices = append(notices, model.Notice{
 				Title: "Rebuild to pick up " + runtime.label + " " + slices.MaxFunc(fixes[place], version.Compare),
 				Detail: fmt.Sprintf("%s is declared as %q, which moves with each release. Images built earlier may still contain the flaw described in %q.",
 					runtime.label, strings.TrimPrefix(component.String(), component.Name+"@"), item.Title),
 				URL: item.URL, Path: component.Path,
 			})
-		case unsettled[place], !mentioned && (len(item.Details.CVEs) > 0 || item.names(runtime)) && !item.aboutAnother(runtime):
+		}
+		if unsettled[place] || !mentioned && (len(item.Details.CVEs) > 0 || item.names(runtime)) && !item.aboutAnother(runtime) {
 			notices = append(notices, model.Notice{
 				Title:  item.Title,
-				Detail: fmt.Sprintf("Compare %s with the briefing by hand. The CVE record does not list the affected %s versions in a form that can be checked.", component, runtime.label),
+				Detail: fmt.Sprintf("Compare %s with the briefing by hand. The CVE record does not settle which %s release is safe for it.", component, runtime.label),
 				URL:    item.URL, Path: component.Path, Advisories: item.Details.CVEs,
 			})
 		}
