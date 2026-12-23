@@ -121,68 +121,94 @@ type argument struct {
 	line  int
 }
 
+// dockerfile collects the components of a Dockerfile while it is read.
+type dockerfile struct {
+	path string
+	// arguments are the ARGs before the first FROM, which a FROM can use.
+	arguments map[string]argument
+	// stages are the names of the stages so far, in lower case.
+	stages map[string]bool
+	// started says that the first FROM came.
+	started    bool
+	components []model.Component
+}
+
 func parseDockerfile(file string, data []byte) ([]model.Component, error) {
-	var components []model.Component
-	global := map[string]argument{} // ARGs before the first FROM
-	stages := map[string]bool{}
-	started := false
-
-	add := func(reference string, line int) {
-		expanded, used := expand(reference, global)
-		if stages[strings.ToLower(expanded)] || expanded == "scratch" {
-			return
-		}
-		component, ok := imageComponent(expanded, file, line)
-		if !ok {
-			return
-		}
-		if component.Version != "" && !strings.Contains(reference, component.Version) {
-			for _, source := range used {
-				if strings.Contains(source.value, component.Version) {
-					component.Line = source.line
-				}
-			}
-		}
-		components = append(components, component)
-	}
-
+	d := dockerfile{path: file, arguments: map[string]argument{}, stages: map[string]bool{}}
 	for _, step := range dockerInstructions(string(data)) {
 		switch step.name {
 		case "ARG", "ENV":
-			for name, value := range assignments(step.args) {
-				if step.name == "ARG" && !started {
-					global[name] = argument{value, step.line}
-					continue
-				}
-				known, ok := versionVariables[name]
-				if ok && tagVersion.MatchString(value) {
-					components = append(components, runtime(known, value, file, step.line, 3))
-				}
-			}
+			d.addVariables(step)
 		case "FROM":
-			started = true
-			fields := strings.Fields(step.args)
-			for len(fields) > 0 && strings.HasPrefix(fields[0], "--") {
-				fields = fields[1:]
-			}
-			if len(fields) == 0 {
-				return nil, fmt.Errorf("line %d: FROM names no image", step.line)
-			}
-			add(fields[0], step.line)
-			if len(fields) >= 3 && strings.EqualFold(fields[1], "AS") {
-				stages[strings.ToLower(fields[2])] = true
+			if err := d.addStage(step); err != nil {
+				return nil, err
 			}
 		case "COPY", "ADD":
-			for _, match := range fromFlag.FindAllStringSubmatch(step.args, -1) {
-				add(match[1], step.line)
-			}
+			d.addImages(step, fromFlag)
 		case "RUN":
-			for _, match := range mountFromFlag.FindAllStringSubmatch(step.args, -1) {
-				add(match[1], step.line)
+			d.addImages(step, mountFromFlag)
+		}
+	}
+	return d.components, nil
+}
+
+// addVariables remembers an ARG that a FROM can use, and adds the runtimes that
+// the variables of a stage pin.
+func (d *dockerfile) addVariables(step instruction) {
+	for name, value := range assignments(step.args) {
+		if step.name == "ARG" && !d.started {
+			d.arguments[name] = argument{value, step.line}
+			continue
+		}
+		if known, ok := versionVariables[name]; ok && tagVersion.MatchString(value) {
+			d.components = append(d.components, runtime(known, value, d.path, step.line, 3))
+		}
+	}
+}
+
+// addStage adds the image that a stage starts from, and remembers the name of
+// the stage.
+func (d *dockerfile) addStage(step instruction) error {
+	d.started = true
+	fields := strings.Fields(step.args)
+	for len(fields) > 0 && strings.HasPrefix(fields[0], "--") {
+		fields = fields[1:]
+	}
+	if len(fields) == 0 {
+		return fmt.Errorf("line %d: FROM names no image", step.line)
+	}
+	d.addImage(fields[0], step.line)
+	if len(fields) >= 3 && strings.EqualFold(fields[1], "AS") {
+		d.stages[strings.ToLower(fields[2])] = true
+	}
+	return nil
+}
+
+// addImages adds the images that a flag of an instruction names.
+func (d *dockerfile) addImages(step instruction, flag *regexp.Regexp) {
+	for _, match := range flag.FindAllStringSubmatch(step.args, -1) {
+		d.addImage(match[1], step.line)
+	}
+}
+
+// addImage adds the runtime in an image. The reference can also name a stage.
+func (d *dockerfile) addImage(reference string, line int) {
+	expanded, used := expand(reference, d.arguments)
+	if d.stages[strings.ToLower(expanded)] {
+		return
+	}
+	component, ok := imageComponent(expanded, d.path, line)
+	if !ok {
+		return
+	}
+	if component.Version != "" && !strings.Contains(reference, component.Version) {
+		for _, source := range used {
+			if strings.Contains(source.value, component.Version) {
+				component.Line = source.line
 			}
 		}
 	}
-	return components, nil
+	d.components = append(d.components, component)
 }
 
 // dockerInstructions splits a Dockerfile, joining continued lines and leaving
