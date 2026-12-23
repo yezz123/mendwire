@@ -83,7 +83,7 @@ func centralConfig(path string, only []string) (config.Config, error) {
 }
 
 func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) error {
-	if err := os.MkdirAll(options.output, 0o750); err != nil {
+	if err := bundle.Prepare(options.output); err != nil {
 		return err
 	}
 	memory := pipeline.LoadMemory(options.memory)

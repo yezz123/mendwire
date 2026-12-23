@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -48,7 +47,7 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(options.output, 0o750); err != nil {
+	if err := bundle.Prepare(options.output); err != nil {
 		return err
 	}
 	request, err := issues.Request(ctx, options.issue)

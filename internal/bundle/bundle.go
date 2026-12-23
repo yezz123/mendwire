@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -153,6 +154,18 @@ func PatchPath(dir, name string) (string, error) {
 		return "", fmt.Errorf("invalid patch name %q", name)
 	}
 	return filepath.Join(dir, name), nil
+}
+
+// Prepare makes the folder for a bundle. It removes the description of an earlier
+// one, because publish must not take that for the result of a run that stopped.
+func Prepare(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, resultFile)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Write saves the bundle's description. Patches are written separately.

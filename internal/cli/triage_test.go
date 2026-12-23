@@ -381,12 +381,15 @@ func TestPaidAnswersAreNotLost(t *testing.T) {
 		app, claude, config := start(t)
 		ctx, stop := context.WithCancel(t.Context())
 		claude.answered = stop
-		dir := t.TempDir()
-		memory := filepath.Join(dir, "memory.json")
-		if code := app.Run(ctx, []string{"run", "-c", config, "-o", filepath.Join(dir, "results"), "--memory", memory}); code != ExitError {
+		dir := project(t, map[string]string{"results/result.json": "from an earlier run"})
+		memory, results := filepath.Join(dir, "memory.json"), filepath.Join(dir, "results")
+		if code := app.Run(ctx, []string{"run", "-c", config, "-o", results, "--memory", memory}); code != ExitError {
 			t.Errorf("exit %d", code)
 		}
 		contains(t, read(t, memory), "The page pads every name with it.")
+		if left := read(t, filepath.Join(results, "result.json")); left != "" {
+			t.Errorf("publish would take what is %s", left)
+		}
 	})
 }
 
