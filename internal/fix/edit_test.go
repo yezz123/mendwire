@@ -37,6 +37,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"compose", "compose.yml", "services:\n  web:\n    image: \"node:26.14.0-alpine\"\n", "services:\n  web:\n    image: \"node:26.15.1-alpine\"\n", ""},
 		{"compose with a default", "compose.yml", "services:\n  web:\n    image: \"node:${NODE:-26.14.0}-alpine\"\n", "services:\n  web:\n    image: \"node:${NODE:-26.15.1}-alpine\"\n", ""},
 		{"compose with a default and a suffix", "compose.yml", "services:\n  web: {image: \"node:${NODE:-26.14.0}-bookworm\", restart: always}\n", "", "node:26.15.1-bookworm does not exist"},
+		{"compose with windows line endings", "compose.yml", "# ours\r\nservices:\r\n  web:\r\n    image: node:26.14.0-alpine\r\n", "# ours\r\nservices:\r\n  web:\r\n    image: node:26.15.1-alpine\r\n", ""},
 		{"build number", "Dockerfile", "FROM eclipse-temurin:21.0.5_11-jre\n", "", "eclipse-temurin:21.0.9_11-jre has the build number of the old version"},
 		{"build number that fits by chance", "Dockerfile", "FROM eclipse-temurin:17.0.9_9\n", "FROM eclipse-temurin:17.0.11_9\n", ""},
 		{"nvmrc without a final newline", ".nvmrc", "v26.14.0", "v26.15.1", ""},
@@ -49,6 +50,9 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"requirement for two systems", "requirements.txt", "requests==2.31.0 ; os_name == 'nt'\nrequests==2.31.0 ; os_name != 'nt'\n", "requests==2.33.0 ; os_name == 'nt'\nrequests==2.33.0 ; os_name != 'nt'\n", ""},
 		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
 		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
+		{"requirement after a byte order mark", "requirements.txt", "\ufeffrequests==2.31.0\r\n", "\ufeffrequests==2.33.0\r\n", ""},
+		{"requirement in UTF-16", "requirements.txt", "\xff\xfer\x00e\x00q\x00u\x00e\x00s\x00t\x00s\x00=\x00=\x002\x00.\x003\x001\x00.\x000\x00\n\x00", "", "save it as UTF-8 first"},
+		{"requirement in UTF-16, the other way around", "requirements.txt", "\xfe\xff\x00r\x00e\x00q\x00u\x00e\x00s\x00t\x00s\x00=\x00=\x002\x00.\x003\x001\x00.\x000\x00\n", "", "save it as UTF-8 first"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -65,6 +66,9 @@ func (f *Fixer) edit(ctx context.Context, wanted request) error {
 	data, err := root.ReadFile(wanted.file)
 	if err != nil {
 		return err
+	}
+	if bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
+		return fmt.Errorf("%s is in UTF-16, so save it as UTF-8 first", wanted.file)
 	}
 	lines := strings.SplitAfter(string(data), "\n")
 	for _, place := range wanted.changes {
