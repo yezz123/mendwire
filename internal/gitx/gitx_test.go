@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,6 +114,41 @@ func TestModeChanges(t *testing.T) {
 	got, err := repo.ModeChanges(context.Background())
 	slices.Sort(got)
 	if err != nil || !slices.Equal(got, []string{"plain.txt", "script.sh"}) {
+		t.Errorf("mode changes = %q, %v", got, err)
+	}
+}
+
+func TestListsHoldEveryFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := clone(t, origin(t, map[string]string{"a.txt": "one\n"}))
+	const folder = "vendor/example.com/some/module/pkg"
+	if err := os.MkdirAll(filepath.Join(repo.Dir, folder), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i := range 2000 { // more names than an error message has room for
+		name := fmt.Sprintf("%s/file_%04d.go", folder, i)
+		put(t, repo, name, "package pkg\n")
+		want = append(want, name)
+	}
+	if got, err := repo.Changed(ctx); err != nil || !slices.Equal(got, want) {
+		t.Errorf("%d of %d files, %v", len(got), len(want), err)
+	}
+	if got, err := repo.ModeChanges(ctx); err != nil || len(got) != 0 {
+		t.Errorf("mode changes = %q, %v", got, err)
+	}
+}
+
+func TestAWarningIsNotAFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := clone(t, origin(t, map[string]string{".gitattributes": "* text=auto\n", "a.txt": "one\n"}))
+	put(t, repo, "a.txt", "two\r\n") // git warns that it will change the line ends
+	if got, err := repo.Changed(ctx); err != nil || !slices.Equal(got, []string{"a.txt"}) {
+		t.Errorf("changed = %q, %v", got, err)
+	}
+	if got, err := repo.ModeChanges(ctx); err != nil || len(got) != 0 {
 		t.Errorf("mode changes = %q, %v", got, err)
 	}
 }

@@ -96,6 +96,7 @@ func TestWorkaroundsFollowTheRules(t *testing.T) {
 		"breaks the tests":     {"code.txt", "# CVE-1\n", "the tests fail with the workaround", 2},
 		"no comment":           {"code.txt", "uses ui 1\ncheck()\n", "no comment that names CVE-1", 1},
 		"a lock file":          {"package-lock.json", lock("9.9.9") + "CVE-1", "must not touch: package-lock.json", 1},
+		"Windows line ends":    {"package-lock.json", "CVE-1\r\n", "must not touch: package-lock.json", 1},
 		"a manifest":           {"sub/package.json", `{"x":"CVE-1"}`, "must not touch: sub/package.json", 1},
 		"a workflow":           {".github/workflows/x.yml", "# CVE-1", "must not touch: .github/workflows/x.yml", 1},
 		"nothing to change":    {"code.txt", "uses ui 1\n", "found no safe workaround", 1},

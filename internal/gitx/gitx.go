@@ -68,16 +68,19 @@ func detail(output string) string {
 	return ""
 }
 
+// git returns what a command prints, whole and without git's warnings: callers
+// read lists of files from it, and decide by them what a change may touch.
 func (r *Repo) git(ctx context.Context, args ...string) (string, error) {
 	return r.gitWith(ctx, environment(""), args...)
 }
 
 func (r *Repo) gitWith(ctx context.Context, env []string, args ...string) (string, error) {
-	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: env})
+	var output strings.Builder
+	messages, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: env, Stdout: &output})
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(output))
+		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(messages))
 	}
-	return output, nil
+	return output.String(), nil
 }
 
 // Head returns the commit that is checked out.
@@ -117,8 +120,8 @@ func (r *Repo) Changed(ctx context.Context) ([]string, error) {
 // diffArguments make a patch complete and the same on every machine.
 var diffArguments = []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
 
-// WritePatch saves every change as a patch. It goes through a file because
-// command output is limited in size, and a cut patch would be a wrong patch.
+// WritePatch saves every change as a patch. Git writes the file itself, because
+// a patch can be large.
 func (r *Repo) WritePatch(ctx context.Context, path string) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

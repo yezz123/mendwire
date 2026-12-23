@@ -99,6 +99,7 @@ func project(t *testing.T) string {
 	dir := t.TempDir()
 	put(t, dir, "package-lock.json", lock("1.0.0"))
 	put(t, dir, "code.txt", "uses ui 1\n")
+	put(t, dir, ".gitattributes", "* text=auto\n")
 	command(t, dir, "init", "--quiet", "--initial-branch", "main")
 	commit(t, dir)
 	return dir
@@ -210,6 +211,7 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 		runs  int
 	}{
 		{"touches CI", func(t *testing.T, dir string) { put(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files", 1},
+		{"writes Git settings with Windows line ends", func(t *testing.T, dir string) { put(t, dir, ".gitattributes", "* text=auto\r\n*.js -diff\r\n") }, "protected files", 1},
 		{"undoes the update", func(t *testing.T, dir string) { put(t, dir, "package-lock.json", lock("1.0.0")) }, "", 2},
 	}
 	for _, tt := range tests {
@@ -232,7 +234,7 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs {
 				t.Errorf("fix = %+v, agent = %+v", fixed, fixed.Agent)
 			}
-			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".github") {
+			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".git") {
 				t.Errorf("patch:\n%s", text)
 			}
 		})
