@@ -40,7 +40,7 @@ func Decide(finding model.Finding, answer *Answer) Decision {
 	if answer == nil {
 		answer = &Answer{Verdict: NotSure}
 	}
-	if danger := danger(finding.Advisory); danger != "" {
+	if danger := attacks(finding.Advisory); danger != "" {
 		return decideAttacked(finding, answer, danger)
 	}
 	rating := finding.Advisory.Severity
@@ -75,8 +75,8 @@ func decideAttacked(finding model.Finding, answer *Answer, danger string) Decisi
 	}
 }
 
-// danger says what is known about attacks, or returns "".
-func danger(advisory model.Advisory) string {
+// attacks says what is known about attacks, or returns "".
+func attacks(advisory model.Advisory) string {
 	switch {
 	case advisory.Exploited != nil:
 		return "attackers already use it"
@@ -88,7 +88,7 @@ func danger(advisory model.Advisory) string {
 }
 
 // Attacked reports whether attackers are known to use the vulnerability.
-func Attacked(finding model.Finding) bool { return danger(finding.Advisory) != "" }
+func Attacked(finding model.Finding) bool { return attacks(finding.Advisory) != "" }
 
 // OnlyInTools reports whether a finding can wait, because only development
 // tools have it and attackers are not known to use it.
