@@ -78,9 +78,10 @@ func (c Config) checkIgnore(p *problems) {
 func (c Config) checkRepositories(p *problems) {
 	seen := map[string]bool{}
 	for i, repository := range c.Repositories {
+		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web
 		p.check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
-		p.check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
-		seen[repository.Name] = true
+		p.check(!seen[name], "repositories[%d]: %s is listed twice", i, repository.Name)
+		seen[name] = true
 		p.check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
 		for j, command := range repository.Test {
 			p.check(!runsNothing(command), "repositories[%d].test[%d] runs nothing, so it would always pass", i, j)

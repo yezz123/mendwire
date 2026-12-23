@@ -140,7 +140,7 @@ func (c Config) Reading(repository Repository) inventory.Options {
 func (c Config) IgnoredIn(repository string) []Ignore {
 	var entries []Ignore
 	for _, entry := range c.Ignore {
-		if entry.Repository == "" || entry.Repository == repository {
+		if entry.Repository == "" || strings.EqualFold(entry.Repository, repository) {
 			entries = append(entries, entry)
 		}
 	}

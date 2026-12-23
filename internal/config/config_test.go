@@ -66,6 +66,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"path in repository": {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
 		"no short code":      {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
 		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
+		"same for GitHub":    {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
@@ -215,6 +216,24 @@ func TestIgnoreMatches(t *testing.T) {
 	for _, tt := range tests {
 		if got := tt.ignore.Matches(finding, tt.now); got != tt.want {
 			t.Errorf("%s: Matches = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestIgnoredIn(t *testing.T) {
+	t.Parallel()
+	cfg := Config{Ignore: []Ignore{{ID: "everywhere"}, {ID: "web", Repository: "acme/web"}, {ID: "web too", Repository: "Acme/Web"}, {ID: "api", Repository: "acme/api"}}}
+	for repository, want := range map[string]string{
+		"":         "everywhere",
+		"acme/web": "everywhere, web, web too",
+		"acme/api": "everywhere, api",
+	} {
+		var ids []string
+		for _, entry := range cfg.IgnoredIn(repository) {
+			ids = append(ids, entry.ID)
+		}
+		if got := strings.Join(ids, ", "); got != want {
+			t.Errorf("IgnoredIn(%q) = %s, want %s", repository, got, want)
 		}
 	}
 }
