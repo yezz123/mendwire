@@ -115,51 +115,60 @@ func Project(dir string, options Options) (Result, error) {
 	}
 	defer root.Close()
 
-	var result Result
-	var asking []string
-	present := map[string]bool{}
-	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			result.problem(name, err)
-			return skipUnreadable(entry)
-		}
-		if name != "." && glob.MatchAny(options.Exclude, name) {
-			return skipUnreadable(entry)
-		}
-		if entry.IsDir() {
-			if Installed(root.FS(), name) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		parse := parserFor(name, root, options)
-		if !entry.Type().IsRegular() {
-			if parse != nil {
-				present[name] = true // somebody locked the packages, although nobody checks them here
-				result.Notices = append(result.Notices, model.Notice{
-					Title:  "A link was not followed",
-					Detail: name + " is no regular file, so it was not checked.",
-					Path:   name,
-				})
-			}
-			return nil
-		}
-		present[name] = true
-		if _, ok := manifests[entry.Name()]; ok {
-			asking = append(asking, name)
-		}
-		if parse != nil {
-			result.read(root, name, parse)
-		}
-		return nil
-	})
-	if err != nil {
+	found := project{root: root, options: options, present: map[string]bool{}}
+	if err := fs.WalkDir(root.FS(), ".", found.visit); err != nil {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
-	result.reportUnlocked(root, asking, present)
-	result.deploy(options.Production)
-	result.finish()
-	return result, nil
+	found.reportUnlocked(root, found.asking, found.present)
+	found.deploy(options.Production)
+	found.finish()
+	return found.Result, nil
+}
+
+// project collects what a walk through a repository finds.
+type project struct {
+	Result
+	root    *os.Root
+	options Options
+	asking  []string        // files in which people ask for packages
+	present map[string]bool // every file, to find the lockfiles for them
+}
+
+// visit is called for each file and folder.
+func (p *project) visit(name string, entry fs.DirEntry, err error) error {
+	switch {
+	case err != nil:
+		p.problem(name, err)
+		return skipUnreadable(entry)
+	case name != "." && glob.MatchAny(p.options.Exclude, name):
+		return skipUnreadable(entry)
+	case !entry.IsDir():
+		p.file(name, entry)
+	case Installed(p.root.FS(), name):
+		return fs.SkipDir
+	}
+	return nil
+}
+
+// file reads a file that declares packages. It does not follow links.
+func (p *project) file(name string, entry fs.DirEntry) {
+	parse := parserFor(name, p.root, p.options)
+	if entry.Type().IsRegular() {
+		p.present[name] = true
+		if _, ok := manifests[entry.Name()]; ok {
+			p.asking = append(p.asking, name)
+		}
+		if parse != nil {
+			p.read(p.root, name, parse)
+		}
+		return
+	}
+	if parse != nil {
+		p.present[name] = true // somebody locked the packages, although nobody checks them here
+		p.Notices = append(p.Notices, model.Notice{
+			Title: "A link was not followed", Detail: name + " is no regular file, so it was not checked.", Path: name,
+		})
+	}
 }
 
 // read parses one file, turning a failure into a problem.
