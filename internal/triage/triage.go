@@ -220,7 +220,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		cost += reply.CostUSD
 		if err != nil {
 			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
-				t.giveUp(request, open, func(*topic) string { return "This has no answer yet, because " + err.Error() + "." })
+				t.giveUp(request, open, func(*topic) string { return "This has no answer yet, because " + err.Error() })
 			}
 			return cost, err
 		}
@@ -231,7 +231,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			return cost, nil
 		case attempt == attempts, broke && most:
 			t.giveUp(request, open, func(item *topic) string {
-				return "The agent's answer did not pass Mendwire's checks: " + item.refused + "."
+				return "The agent's answer did not pass Mendwire's checks: " + item.refused
 			})
 			return cost, nil
 		case broke:
@@ -263,6 +263,7 @@ func (t *Triager) checkAll(project *Project, request Request, open []*topic, rep
 func (t *Triager) giveUp(request Request, open []*topic, why func(*topic) string) {
 	for _, item := range open {
 		reason := redact.Text(tidy(why(item))) // it may quote the agent or its provider
+		reason = strings.TrimRight(reason, ".") + "."
 		item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(reason, maxReason)}
 		t.complete(item.answer, item)
 		t.save(request.Repository, item)

@@ -325,6 +325,7 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	t.Parallel()
 	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
 	limit := fmt.Errorf("%w: it ran out\nof time with %s%s", ErrUnfinished, key, strings.Repeat(" and more", maxReason))
+	refusal := fmt.Errorf("%w: %s", ErrUnfinished, "I cannot help.")
 	outage := errors.New("overloaded")
 	for name, tt := range map[string]struct {
 		budget, cost  float64 // of a run, and of an attempt
@@ -334,6 +335,7 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	}{
 		"it used all the money it can get":        {10, 1, 1, limit, nil, [4]int{1, 0, 0, 1}},
 		"it used all the money of the run":        {0.5, 0.5, 1, limit, nil, [4]int{1, 0, 0, 1}},
+		"the model refuses":                       {10, 0.1, 1, refusal, nil, [4]int{1, 0, 0, 1}},
 		"another one left less":                   {1.5, 1, 2, limit, nil, [4]int{2, 1, 0, 2}},
 		"the second attempt used the rest":        {1, 0.4, 1, nil, limit, [4]int{2, 0, 0, 2}},
 		"no money is left for a second attempt":   {0.5, 0.3, 1, nil, nil, [4]int{1, 0, 0, 1}},
@@ -372,8 +374,10 @@ func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 					t.Errorf("run %d: %d questions, want %d: %+v, %v", i+1, asked, tt.want[i], result, err)
 				}
 				for _, answer := range result.Answers {
-					why := strings.Contains(answer.Reason, "did not finish: it ran out of time with [removed]") || strings.Contains(answer.Reason, "../[removed] is not inside the project")
-					if answer.Verdict != NotSure || answer.Validate() != nil || !why {
+					why := slices.ContainsFunc([]string{
+						"did not finish: it ran out of time with [removed]", "did not finish: I cannot help.", "../[removed] is not inside the project.",
+					}, func(want string) bool { return strings.Contains(answer.Reason, want) })
+					if answer.Verdict != NotSure || answer.Validate() != nil || !why || strings.HasSuffix(answer.Reason, "..") {
 						t.Errorf("run %d: %+v, %v", i+1, answer, answer.Validate())
 					}
 				}
