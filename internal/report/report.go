@@ -155,18 +155,38 @@ func percent(share float64) string {
 	}
 }
 
+// urgent returns one finding for each briefing about an advisory.
+func urgent(findings []model.Finding) []model.Finding {
+	return distinct(findings, func(advisory model.Advisory) string {
+		if advisory.Briefing == "" {
+			return ""
+		}
+		return advisory.ID + " " + advisory.Briefing
+	})
+}
+
 // exploited returns one finding for each advisory that attackers are known to
 // use.
 func exploited(findings []model.Finding) []model.Finding {
-	var listed []model.Finding
-	seen := map[string]bool{}
+	return distinct(findings, func(advisory model.Advisory) string {
+		if advisory.Exploited == nil {
+			return ""
+		}
+		return advisory.ID
+	})
+}
+
+// distinct returns the first finding for each key, and none for an empty key.
+func distinct(findings []model.Finding, key func(model.Advisory) string) []model.Finding {
+	var first []model.Finding
+	seen := map[string]bool{"": true}
 	for _, finding := range findings {
-		if finding.Advisory.Exploited != nil && !seen[finding.Advisory.ID] {
-			seen[finding.Advisory.ID] = true
-			listed = append(listed, finding)
+		if key := key(finding.Advisory); !seen[key] {
+			seen[key] = true
+			first = append(first, finding)
 		}
 	}
-	return listed
+	return first
 }
 
 // row gathers the findings one upgrade would resolve.

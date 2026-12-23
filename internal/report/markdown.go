@@ -40,44 +40,33 @@ func Markdown(w io.Writer, report Report) error {
 			row.severity(), Code(row.component.String()), target,
 			advisoryLinks(row.findings, 5), where)
 	}
-	if urgent := briefings(report.Findings); len(urgent) > 0 {
-		out.WriteString("\n### Urgent according to Zero Wire\n\n")
-		seen := map[string]bool{}
-		for _, finding := range report.Findings {
-			id, url := finding.Advisory.ID, finding.Advisory.Briefing
-			if url != "" && !seen[id+" "+url] {
-				seen[id+" "+url] = true
-				fmt.Fprintf(&out, "- %s: %s\n", Link(id, url), Escape(finding.Advisory.Summary))
-			}
-		}
-	}
-	if used := exploited(report.Findings); len(used) > 0 {
-		out.WriteString("\n### Used by attackers, according to CISA\n\n")
-		for _, finding := range used {
-			fmt.Fprintf(&out, "- %s in %s: %s (%s)\n", Link(finding.Advisory.ID, finding.Advisory.URL), Code(finding.Component.String()),
-				Escape(finding.Advisory.Summary), Escape(joinNonEmpty(", ", joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added), threatScore(finding.Advisory))))
-		}
-	}
-	if len(report.Notices) > 0 {
-		out.WriteString("\n### Check by hand\n\n")
-		for _, notice := range report.Notices {
-			fmt.Fprintf(&out, "- %s: %s %s\n", Link(notice.Title, notice.URL), Escape(notice.Detail), Escape(notice.Path))
-		}
-	}
-	if len(report.Problems) > 0 {
-		out.WriteString("\n### Problems\n\n")
-		for _, problem := range report.Problems {
-			fmt.Fprintf(&out, "- %s\n", Escape(problem))
-		}
-	}
-	if len(report.Gaps) > 0 {
-		out.WriteString("\n### Not added\n\n")
-		for _, gap := range report.Gaps {
-			fmt.Fprintf(&out, "- %s\n", Escape(gap))
-		}
-	}
+	writeList(&out, "Urgent according to Zero Wire", urgent(report.Findings), func(finding model.Finding) string {
+		return fmt.Sprintf("%s: %s", Link(finding.Advisory.ID, finding.Advisory.Briefing), Escape(finding.Advisory.Summary))
+	})
+	writeList(&out, "Used by attackers, according to CISA", exploited(report.Findings), func(finding model.Finding) string {
+		advisory := finding.Advisory
+		known := joinNonEmpty(", ", joinNonEmpty(" ", "listed", advisory.Exploited.Added), threatScore(advisory))
+		return fmt.Sprintf("%s in %s: %s (%s)", Link(advisory.ID, advisory.URL), Code(finding.Component.String()), Escape(advisory.Summary), Escape(known))
+	})
+	writeList(&out, "Check by hand", report.Notices, func(notice model.Notice) string {
+		return fmt.Sprintf("%s: %s %s", Link(notice.Title, notice.URL), Escape(notice.Detail), Escape(notice.Path))
+	})
+	writeList(&out, "Problems", report.Problems, Escape)
+	writeList(&out, "Not added", report.Gaps, Escape)
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// writeList writes a section with a line for each item, or nothing without
+// items.
+func writeList[T any](out *strings.Builder, title string, items []T, line func(T) string) {
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "\n### %s\n\n", title)
+	for _, item := range items {
+		fmt.Fprintf(out, "- %s\n", line(item))
+	}
 }
 
 // threatScore formats the EPSS score of an advisory, or returns "".

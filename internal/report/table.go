@@ -5,8 +5,6 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
-
-	"github.com/yezz123/mendwire/internal/model"
 )
 
 const maxSummary = 90
@@ -40,10 +38,10 @@ func Table(w io.Writer, report Report) error {
 		_ = table.Flush() // writes to memory
 		out.WriteString("\n")
 	}
-	if briefed := briefings(report.Findings); len(briefed) > 0 {
+	if listed := urgent(report.Findings); len(listed) > 0 {
 		out.WriteString("! Zero Wire lists these as urgent:\n")
-		for _, line := range briefed {
-			fmt.Fprintf(&out, "  %s\n", Plain(line))
+		for _, finding := range listed {
+			fmt.Fprintf(&out, "  %s %s\n", Plain(finding.Advisory.ID), Plain(finding.Advisory.Briefing))
 		}
 		out.WriteString("\n")
 	}
@@ -111,19 +109,6 @@ func footnotes(report Report) []string {
 	}
 	if len(report.Gaps) > 0 && len(report.Findings) > 0 {
 		lines = append(lines, `Some findings may lack what is known about attacks on them. See "not added" in this report.`)
-	}
-	return lines
-}
-
-func briefings(findings []model.Finding) []string {
-	var lines []string
-	seen := map[string]bool{}
-	for _, finding := range findings {
-		line := finding.Advisory.ID + "  " + finding.Advisory.Briefing
-		if finding.Advisory.Briefing != "" && !seen[line] {
-			seen[line] = true
-			lines = append(lines, line)
-		}
 	}
 	return lines
 }
