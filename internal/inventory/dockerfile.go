@@ -1,62 +1,16 @@
 package inventory
 
 import (
-	"bytes"
 	"fmt"
-	"maps"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/ast"
-
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// image describes an official image whose tag names a release.
-type image struct {
-	runtime string
-	// parts is how many numbers a full release has. PostgreSQL uses two.
-	parts int
-}
-
-var images = map[string]image{
-	"node":                        {"node", 3},
-	"python":                      {"python", 3},
-	"php":                         {"php", 3},
-	"ruby":                        {"ruby", 3},
-	"golang":                      {"go", 3},
-	"eclipse-temurin":             {"java", 3},
-	"nginx":                       {"nginx", 3},
-	"nginxinc/nginx-unprivileged": {"nginx", 3},
-	"httpd":                       {"apache", 3},
-	"haproxy":                     {"haproxy", 3},
-	"wordpress":                   {"wordpress", 3},
-	"postgres":                    {"postgresql", 2},
-	"mariadb":                     {"mariadb", 3},
-	"mongo":                       {"mongodb", 3},
-	"redis":                       {"redis", 3},
-	"valkey/valkey":               {"valkey", 3},
-	"memcached":                   {"memcached", 3},
-	"rabbitmq":                    {"rabbitmq", 3},
-	"grafana/grafana":             {"grafana", 3},
-}
-
-// versionVariables maps the variables that images and Dockerfiles use to pin a
-// runtime. The official images also set them in the environment.
-var versionVariables = map[string]string{
-	"NODE_VERSION": "node", "PYTHON_VERSION": "python", "PHP_VERSION": "php", "RUBY_VERSION": "ruby",
-	"GOLANG_VERSION": "go", "GO_VERSION": "go", "NGINX_VERSION": "nginx", "HTTPD_VERSION": "apache",
-	"HAPROXY_VERSION": "haproxy", "REDIS_VERSION": "redis", "MONGO_VERSION": "mongodb",
-}
-
 var (
-	// tagVersion matches a tag that starts with a version, which can be one
-	// before a release, such as 8.4.0RC4, 3.15.0a3 or 8.2.0-rc0.
-	tagVersion    = regexp.MustCompile(`(?i)^v?(\d+(?:\.\d+)*(?:-?(?:rc|preview|beta|alpha)\.?\d+|[ab]\d+)?)(?:[-_].*)?$`)
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
 	// variable matches a variable, or the text up to the next one.
@@ -69,62 +23,7 @@ var (
 	// heredocWord matches the start of a heredoc, such as <<EOF or 3<<-"EOF".
 	heredocWord = regexp.MustCompile(`^\d*<<(-?)([^<]*)$`)
 	quotes      = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
-
-	registryPaths = []string{
-		"docker.io/library/", "index.docker.io/library/", "registry.docker.com/library/", "docker.io/", "library/",
-		"public.ecr.aws/docker/library/", "mirror.gcr.io/library/", "mirror.gcr.io/",
-	}
 )
-
-// ImageName strips the registry from references to Docker Hub and its mirrors,
-// so docker.io/library/node and node are the same image.
-func ImageName(repository string) string {
-	for _, prefix := range registryPaths {
-		if name, ok := strings.CutPrefix(repository, prefix); ok {
-			return name
-		}
-	}
-	return repository
-}
-
-// OfficialImage returns the Docker Hub image a runtime is published in, or ""
-// when Mendwire does not know one.
-func OfficialImage(runtime string) string {
-	for _, name := range slices.Sorted(maps.Keys(images)) {
-		if images[name].runtime == runtime {
-			return name
-		}
-	}
-	return ""
-}
-
-// Runtime returns the runtime that an image has a release of, or "" when
-// Mendwire does not know the image.
-func Runtime(repository string) string { return images[ImageName(repository)].runtime }
-
-// SplitImage separates a reference such as node:26-alpine@sha256:… into its
-// repository, tag and digest.
-func SplitImage(reference string) (repository, tag, digest string) {
-	reference, digest, _ = strings.Cut(reference, "@")
-	if i := strings.LastIndex(reference, ":"); i > strings.LastIndex(reference, "/") {
-		return reference[:i], reference[i+1:], digest
-	}
-	return reference, "", digest
-}
-
-// imageComponent reads the runtime release out of an image reference.
-func imageComponent(reference, file string, line int) (model.Component, bool) {
-	repository, tag, _ := SplitImage(reference)
-	known, ok := images[ImageName(repository)]
-	if !ok {
-		return model.Component{}, false
-	}
-	value := ""
-	if match := tagVersion.FindStringSubmatch(tag); match != nil {
-		value = match[1]
-	}
-	return runtime(known.runtime, value, file, line, known.parts), true
-}
 
 // instruction is one Dockerfile instruction with its continuation lines joined.
 type instruction struct {
@@ -424,74 +323,4 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 		result.open = result.open || value.open
 	}
 	return result
-}
-
-// ImagesIn lists the images that a Dockerfile or a Compose file names, with the
-// values of variables. An image that only the build knows is left out.
-func ImagesIn(file string, data []byte) []string {
-	data = plainText(data)
-	var images []expanded
-	switch name := path.Base(file); {
-	case dockerfileName.MatchString(name):
-		d, _ := readDockerfile(file, data) // the scan reports what is wrong
-		images = d.images
-	case composeName.MatchString(name):
-		services, _ := composeImages(data)
-		for _, image := range services {
-			images = append(images, image.expand())
-		}
-	}
-	var names []string
-	for _, image := range images {
-		if !image.open && image.text != "" {
-			names = append(names, image.text)
-		}
-	}
-	return names
-}
-
-// composeImage is the image of a service, and the line that names it.
-type composeImage struct {
-	reference string
-	line      int
-}
-
-// UnmarshalYAML implements yaml.NodeUnmarshaler.
-func (i *composeImage) UnmarshalYAML(node ast.Node) error {
-	i.line = node.GetToken().Position.Line
-	return yaml.NodeToValue(node, &i.reference)
-}
-
-func (i *composeImage) expand() expanded { return expand(i.reference, i.line, nil) }
-
-func parseCompose(file string, data []byte) ([]model.Component, error) {
-	services, err := composeImages(data)
-	if err != nil {
-		return nil, err
-	}
-	var components []model.Component
-	for _, image := range services {
-		if component, ok := imageComponent(image.expand().text, file, image.line); ok {
-			components = append(components, component)
-		}
-	}
-	return components, nil
-}
-
-// composeImages returns the images of the services in a Compose file.
-func composeImages(data []byte) ([]composeImage, error) {
-	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
-	var compose struct {
-		Services map[string]struct {
-			Image composeImage `yaml:"image"`
-		} `yaml:"services"`
-	}
-	if err := yaml.Unmarshal(data, &compose); err != nil {
-		return nil, fmt.Errorf("invalid YAML: %w", err)
-	}
-	var images []composeImage
-	for _, service := range compose.Services {
-		images = append(images, service.Image)
-	}
-	return images, nil
 }
