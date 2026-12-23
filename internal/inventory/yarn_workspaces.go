@@ -50,54 +50,57 @@ type packageJSON struct {
 func packageFilesIn(root *os.Root, exclude []string) packageFiles {
 	return packageFiles{
 		read: func(dir string) ([]byte, error) { return readFile(root, path.Join(dir, "package.json")) },
-		list: func(dir string) packageList {
-			var list packageList
-			err := fs.WalkDir(root.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
-				if err != nil {
-					if entry == nil || name == dir {
-						list.failed = true
-					} else {
-						list.unread = append(list.unread, name)
-					}
-					return skipUnreadable(entry)
-				}
-				if name == dir {
-					return nil
-				}
-				manifest := entry.Name() == "package.json" && path.Dir(name) != dir
-				folder, regular := entry.IsDir(), entry.Type().IsRegular()
-				if entry.Type()&fs.ModeSymlink != 0 {
-					info, err := root.Stat(name)
-					switch {
-					case err != nil && manifest: // leads outside the project, or nowhere
-						list.unread = append(list.unread, path.Dir(name))
-					case err != nil || info.IsDir():
-						list.unread = append(list.unread, name)
-					default:
-						regular = info.Mode().IsRegular()
-					}
-				}
-				switch {
-				case glob.MatchAny(exclude, name):
-					if folder {
-						list.unread = append(list.unread, name)
-						return fs.SkipDir
-					}
-					if manifest {
-						list.unread = append(list.unread, path.Dir(name))
-					}
-				case folder && skippedDirectories[entry.Name()]:
-					list.unread = append(list.unread, name)
-					return fs.SkipDir
-				case manifest && regular:
-					list.directories = append(list.directories, path.Dir(name))
-				}
-				return nil
-			})
-			list.failed = list.failed || err != nil
-			return list
-		},
+		list: func(dir string) packageList { return listPackages(root, dir, exclude) },
 	}
+}
+
+// listPackages walks the directories below dir, without the excluded paths.
+func listPackages(root *os.Root, dir string, exclude []string) packageList {
+	var list packageList
+	err := fs.WalkDir(root.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if entry == nil || name == dir {
+				list.failed = true
+			} else {
+				list.unread = append(list.unread, name)
+			}
+			return skipUnreadable(entry)
+		}
+		if name == dir {
+			return nil
+		}
+		manifest := entry.Name() == "package.json" && path.Dir(name) != dir
+		folder, regular := entry.IsDir(), entry.Type().IsRegular()
+		if entry.Type()&fs.ModeSymlink != 0 {
+			info, err := root.Stat(name)
+			switch {
+			case err != nil && manifest: // leads outside the project, or nowhere
+				list.unread = append(list.unread, path.Dir(name))
+			case err != nil || info.IsDir():
+				list.unread = append(list.unread, name)
+			default:
+				regular = info.Mode().IsRegular()
+			}
+		}
+		switch {
+		case glob.MatchAny(exclude, name):
+			if folder {
+				list.unread = append(list.unread, name)
+				return fs.SkipDir
+			}
+			if manifest {
+				list.unread = append(list.unread, path.Dir(name))
+			}
+		case folder && skippedDirectories[entry.Name()]:
+			list.unread = append(list.unread, name)
+			return fs.SkipDir
+		case manifest && regular:
+			list.directories = append(list.directories, path.Dir(name))
+		}
+		return nil
+	})
+	list.failed = list.failed || err != nil
+	return list
 }
 
 // yarnMembers reads the package.json of the project beside the lockfile and
@@ -188,12 +191,12 @@ func yarnPatterns(workspaces json.RawMessage) ([]yarnPattern, bool) {
 	return patterns, true
 }
 
-// yarnMatch walks a pattern along a path. Whole says that the pattern matches
+// match walks the pattern along a path. Whole says that the pattern matches
 // the path. Deeper says that it could match something inside the path: the
 // path ends before the pattern does, or the pattern ends with "**". "**"
 // stands for any number of segments. Yarn does not let "*", "?" and "**"
 // match a name that starts with a dot, and hidden says whether they may here.
-func yarnMatch(pattern, name []string, hidden bool) (whole, deeper bool) {
+func (p yarnPattern) match(name []string, hidden bool) (whole, deeper bool) {
 	matches := func(segment, name string) bool {
 		if !hidden && strings.HasPrefix(name, ".") && !strings.HasPrefix(segment, ".") {
 			return false
@@ -204,7 +207,7 @@ func yarnMatch(pattern, name []string, hidden bool) (whole, deeper bool) {
 	// reached[i] says that the pattern so far matches the first i segments.
 	reached := make([]bool, len(name)+1)
 	reached[0] = true
-	for _, segment := range pattern {
+	for _, segment := range p.segments {
 		deeper = deeper || reached[len(name)]
 		next := make([]bool, len(name)+1)
 		for i := range reached {
@@ -222,7 +225,25 @@ func yarnMatch(pattern, name []string, hidden bool) (whole, deeper bool) {
 		reached = next
 	}
 	whole = reached[len(name)]
-	return whole, deeper || whole && len(pattern) > 0 && pattern[len(pattern)-1] == "**"
+	return whole, deeper || whole && len(p.segments) > 0 && p.segments[len(p.segments)-1] == "**"
+}
+
+// couldMatchIn reports whether the pattern could take a member at or below a
+// directory that the walk did not look into. isPackage says whether the
+// directory itself could be one.
+func (p yarnPattern) couldMatchIn(directory []string, isPackage func() bool) bool {
+	whole, deeper := p.match(directory, false)
+	if !whole && !deeper {
+		return false
+	}
+	if last := len(directory) - 1; directory[last] == "node_modules" {
+		// Yarn leaves out the node_modules of what a pattern matches, and
+		// nothing else: "*/*" does take node_modules/left.
+		if ignored, _ := p.match(directory[:last], false); ignored {
+			return false
+		}
+	}
+	return deeper || isPackage()
 }
 
 // yarnWorkspaces returns the directories that the workspace patterns of a
@@ -252,7 +273,7 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 		for i, pattern := range patterns {
 			// Taking a hidden directory that Yarn leaves out only adds to
 			// what runs with the project.
-			if whole, _ := yarnMatch(pattern.segments, segments(candidate), true); whole {
+			if whole, _ := pattern.match(segments(candidate), true); whole {
 				found[i], included = true, true
 			}
 		}
@@ -266,26 +287,12 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 		}
 	}
 	for _, unread := range listed.unread {
-		name := segments(unread)
-		for _, pattern := range patterns {
-			whole, deeper := yarnMatch(pattern.segments, name, false)
-			if !whole && !deeper {
-				continue
-			}
-			if name[len(name)-1] == "node_modules" {
-				// Yarn leaves out the node_modules of what a pattern matches,
-				// and nothing else: "*/*" does take node_modules/left.
-				if ignored, _ := yarnMatch(pattern.segments, name[:len(name)-1], false); ignored {
-					continue
-				}
-			}
-			if deeper {
-				return nil, false
-			}
-			// A pattern that ends at the directory needs a package.json in it.
-			if _, err := files.read(unread); !errors.Is(err, fs.ErrNotExist) {
-				return nil, false
-			}
+		isPackage := func() bool {
+			_, err := files.read(unread)
+			return !errors.Is(err, fs.ErrNotExist)
+		}
+		if slices.ContainsFunc(patterns, func(p yarnPattern) bool { return p.couldMatchIn(segments(unread), isPackage) }) {
+			return nil, false
 		}
 	}
 	return directories, true
