@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists what to do before this repository becomes public, and changes nothing.
 # Making it public also shows the whole history, every issue and pull request,
-# and the logs of all workflow runs. docs/releasing.md explains each step.
+# and the logs of all workflow runs. docs/triage/go-public.md explains each step.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -19,6 +19,8 @@ done
 
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
   todo "run this in a full clone, so that the whole history can be searched"
+elif [ ! -d .git ]; then
+  todo "run this in a normal clone: Gitleaks cannot read the history from a worktree"
 else
   gitleaks=$(sed -n 's/^FROM \(ghcr.io\/gitleaks\/gitleaks:[^ ]*\).*/\1/p' internal/scanner/Dockerfile)
   if docker run --rm --network none --cap-drop ALL --read-only --volume "$PWD:/repo:ro" --env GIT_CONFIG_COUNT=1 \
