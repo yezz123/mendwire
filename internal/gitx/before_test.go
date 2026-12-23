@@ -6,11 +6,46 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
 )
+
+// foreign runs git as if the checkout belonged to somebody else, and without the
+// settings from the environment. Git before 2.38 does not look there for the one
+// that allows such a checkout.
+type foreign struct{ execx.System }
+
+func (f foreign) Run(ctx context.Context, command execx.Command) (string, error) {
+	command.Env = append(slices.Clone(command.Env), "GIT_TEST_ASSUME_DIFFERENT_OWNER=1", "GIT_CONFIG_COUNT=0")
+	return f.System.Run(ctx, command)
+}
+
+func TestBeforeInAForeignCheckout(t *testing.T) {
+	t.Parallel()
+	ctx, tree := t.Context(), filepath.Join(t.TempDir(), "before")
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	head, err := Open(execx.System{}, source).Head(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := Open(foreign{}, source)
+	if _, err := repo.Head(ctx); err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+		t.Fatalf("this test needs a git that refuses the checkout: %v", err)
+	}
+	dir, err := repo.Before(ctx, head, "HEAD", tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(text) != "one\n" {
+		t.Errorf("a.txt = %q, %v", text, err)
+	}
+	if err := repo.RemoveTree(ctx, tree); err != nil {
+		t.Error(err)
+	}
+}
 
 func TestBefore(t *testing.T) {
 	t.Parallel()

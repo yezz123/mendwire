@@ -85,8 +85,8 @@ func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]st
 }
 
 // environment keeps git away from prompts, hooks and personal settings.
-func environment(token string, more ...[2]string) []string {
-	settings := append([][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}, more...)
+func environment(token string) []string {
+	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}
 	if token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})
