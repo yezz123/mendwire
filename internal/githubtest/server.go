@@ -18,31 +18,34 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 )
 
-// Token is the only token the server accepts for changes.
+// Token is the only token the server accepts.
 const Token = "test-token"
 
 // Server holds the state of one repository, whatever name it is asked for.
 type Server struct {
-	mu sync.Mutex
+	mu  sync.Mutex
+	url string
+
 	// Private is the visibility of the repository.
 	Private bool
-	// NoDrafts refuses draft pull requests, as free private repositories do.
+	// Branches holds the commit of each branch.
+	Branches map[string]string
+	Commits  map[string]Commit
+	Issues   []*Issue
 	// Strangers are users that GitHub does not let anyone assign.
 	Strangers []string
-	NoDrafts  bool
-	Branches  map[string]string
-	Commits   map[string]Commit
 	Pulls     []*github.PullRequest
-	Issues    []*Issue
+	// PullComments holds comments on pull requests, by number.
+	PullComments map[int][]string
+	// NoDrafts refuses draft pull requests, as free private repositories do.
+	NoDrafts bool
 	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
 	// logs by job. A job without a log answers as when the token may not read it.
 	Runs map[string][]github.WorkflowRun
 	Jobs map[int64][]github.Job
 	Logs map[int64]string
-	// PullComments holds comments on pull requests, by number.
-	PullComments map[int][]string
-	Writes       int
-	url          string
+	// Writes counts the requests that ask for a change.
+	Writes int
 }
 
 // Commit is a commit made through the API.
