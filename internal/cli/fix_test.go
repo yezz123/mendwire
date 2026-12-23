@@ -1,0 +1,67 @@
+package cli
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
+)
+
+func TestFix(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Runner = fakeNPM{}
+	dir := filepath.Join(origin(t), "acme", "web.git")
+	lock := filepath.Join(dir, "package-lock.json")
+	contains(t, app.do(ExitOK, "fix", dir, "--dry-run"), "left-pad: 1.0.0, needs 1.0.1 or later")
+	if read(t, lock) != lockfile("1.0.0") {
+		t.Error("the dry run changed the lockfile")
+	}
+	contains(t, app.do(ExitOK, "fix", dir), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new")
+	if got := read(t, lock); got != lockfile("1.0.1") {
+		t.Errorf("lockfile = %s", got)
+	}
+}
+
+func goMod(cookies, crypto string) string {
+	return "module example.test/app\n\ngo 1.24\n\nrequire (\n\texample.test/cookies v" + cookies + "\n\texample.test/crypto v" + crypto + "\n)\n"
+}
+
+// fakeGo updates modules the way Go does: cookies 1.1.0 needs crypto 1.2.0, so
+// asking for an older crypto takes cookies back as well.
+type fakeGo struct {
+	t   *testing.T
+	ran []string
+}
+
+func (*fakeGo) Available(string) bool { return true }
+
+func (f *fakeGo) Run(_ context.Context, command execx.Command) (string, error) {
+	line := command.String()
+	f.ran = append(f.ran, line)
+	switch {
+	case strings.Contains(line, "example.test/cookies@v1.1.0"):
+		writeFiles(f.t, command.Dir, map[string]string{"go.mod": goMod("1.1.0", "1.2.0")})
+	case strings.Contains(line, "example.test/crypto@v1.1.0"):
+		writeFiles(f.t, command.Dir, map[string]string{"go.mod": goMod("1.0.0", "1.1.0")})
+	}
+	return "", nil
+}
+
+func TestFixDoesNotUndoItsOwnUpdates(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	tool := &fakeGo{t: t}
+	app.Runner = tool
+	app.Endpoints.OSV = osv(t,
+		flaw{id: "GO-1", alias: "CVE-2026-1", ecosystem: "Go", name: "example.test/cookies", version: "1.0.0", fixed: "1.1.0"},
+		flaw{id: "GO-2", alias: "CVE-2026-2", ecosystem: "Go", name: "example.test/crypto", version: "1.0.0", fixed: "1.1.0"})
+	dir := project(t, map[string]string{"go.mod": goMod("1.0.0", "1.0.0")})
+	contains(t, app.do(ExitOK, "fix", dir), "example.test/cookies: 1.0.0, needs 1.1.0 or later\n  fixed, now 1.1.0: 1 resolved, 0 left, 0 new\n")
+	if got := read(t, filepath.Join(dir, "go.mod")); got != goMod("1.1.0", "1.2.0") {
+		t.Errorf("go.mod after %q:\n%s", tool.ran, got)
+	}
+	app.do(ExitOK, "check", dir)
+}

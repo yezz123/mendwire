@@ -143,19 +143,3 @@ func TestReportModeWritesNothing(t *testing.T) {
 	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "fixed in `1.0.1`")
 	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "Nothing to publish")
 }
-
-func TestFix(t *testing.T) {
-	t.Parallel()
-	app := newApp(t)
-	app.Runner = fakeNPM{}
-	dir := filepath.Join(origin(t), "acme", "web.git")
-	lock := filepath.Join(dir, "package-lock.json")
-	contains(t, app.do(ExitOK, "fix", dir, "--dry-run"), "left-pad: 1.0.0, needs 1.0.1 or later")
-	if read(t, lock) != lockfile("1.0.0") {
-		t.Error("the dry run changed the lockfile")
-	}
-	contains(t, app.do(ExitOK, "fix", dir), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new")
-	if got := read(t, lock); got != lockfile("1.0.1") {
-		t.Errorf("lockfile = %s", got)
-	}
-}

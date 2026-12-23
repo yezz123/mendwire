@@ -16,10 +16,16 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
+type fixOptions struct {
+	dir        string
+	configPath string
+	packages   []string // empty means all
+	all        bool
+	dryRun     bool
+}
+
 func (a *App) fixCommand() *cobra.Command {
-	var configPath string
-	var packages []string
-	var all, dryRun bool
+	var options fixOptions
 	command := &cobra.Command{
 		Use:   "fix [DIR]",
 		Short: "Update vulnerable dependencies and runtimes in a project",
@@ -28,23 +34,23 @@ func (a *App) fixCommand() *cobra.Command {
 			"else: review the difference and run your tests before you commit it.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
-			dir := "."
+			options.dir = "."
 			if len(args) == 1 {
-				dir = args[0]
+				options.dir = args[0]
 			}
-			return a.fix(command.Context(), dir, configPath, packages, all, dryRun)
+			return a.fix(command.Context(), options)
 		},
 	}
 	flags := command.Flags()
-	flags.StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
-	flags.StringArrayVarP(&packages, "package", "p", nil, "only update this package or runtime (repeatable)")
-	flags.BoolVar(&all, "all", false, "also fix vulnerabilities below the fail_on severity")
-	flags.BoolVar(&dryRun, "dry-run", false, "list the updates without making them")
+	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
+	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only update this package or runtime (repeatable)")
+	flags.BoolVar(&options.all, "all", false, "also fix vulnerabilities below the fail_on severity")
+	flags.BoolVar(&options.dryRun, "dry-run", false, "list the updates without making them")
 	return command
 }
 
-func (a *App) fix(ctx context.Context, dir, configPath string, packages []string, all, dryRun bool) error {
-	cfg, _, err := loadConfig(configPath, dir)
+func (a *App) fix(ctx context.Context, options fixOptions) error {
+	cfg, _, err := loadConfig(options.configPath, options.dir)
 	if err != nil {
 		return err
 	}
@@ -54,47 +60,81 @@ func (a *App) fix(ctx context.Context, dir, configPath string, packages []string
 		if err != nil {
 			return scan.Result{}, err
 		}
-		return engine.Scan(ctx, found), nil
+		result := engine.Scan(ctx, found)
+		if !result.Complete() {
+			return result, fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
+		}
+		return result, nil
 	}
-	before, err := check(ctx, dir)
+	now, err := check(ctx, options.dir)
 	if err != nil {
 		return err
 	}
-	if !before.Complete() {
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(before.Problems, "; "))
-	}
-	findings := before.Findings
-	if !all {
-		findings = before.Failing(cfg.Threshold(), true)
-	}
-	plans := fix.Plans(findings)
-	if len(packages) > 0 {
-		plans = slices.DeleteFunc(plans, func(plan fix.Plan) bool { return !slices.Contains(packages, plan.Name) })
-	}
+	plans := options.plans(cfg, now)
 	if len(plans) == 0 {
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to update.")
 		return err
 	}
+	if options.dryRun {
+		for _, plan := range plans {
+			a.announce(plan)
+		}
+		return nil
+	}
 
 	fixer := &fix.Fixer{Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub), Scan: check}
-	incomplete := false
-	for _, plan := range plans {
-		fmt.Fprintf(a.Stdout, "%s: %s, needs %s or later\n", plan.Name, strings.Join(plan.From(), ", "), plan.To())
-		if dryRun {
-			continue
-		}
-		outcome, err := fixer.Apply(ctx, dir, plan, before)
+	// Every update is planned from a new scan. The version that the first scan asks
+	// for can be older than the one an earlier update brought along, and asking for
+	// it would take that update back.
+	tried := map[string]bool{}
+	for plan, found := untried(plans, tried); found; plan, found = untried(plans, tried) {
+		a.announce(plan)
+		outcome, err := fixer.Apply(ctx, options.dir, plan, now)
 		if err != nil {
 			return fmt.Errorf("%s: %w", plan.Name, err)
 		}
-		fmt.Fprintf(a.Stdout, "  %s, now %s: %d resolved, %d left, %d new\n", outcome.Status, outcome.Version(plan), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
-		if outcome.Detail != "" {
-			fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(outcome.Detail, "\n", "\n  "))
+		a.describe(plan, outcome)
+		if now, err = check(ctx, options.dir); err != nil {
+			return err
 		}
-		incomplete = incomplete || outcome.Status != fix.StatusFixed
+		plans = options.plans(cfg, now)
 	}
-	if incomplete {
+	if len(plans) > 0 {
 		return errors.New("some vulnerabilities are left")
 	}
 	return nil
+}
+
+// plans returns the updates that a scan asks for.
+func (o fixOptions) plans(cfg config.Config, result scan.Result) []fix.Plan {
+	findings := result.Findings
+	if !o.all {
+		findings = result.Failing(cfg.Threshold(), true)
+	}
+	return slices.DeleteFunc(fix.Plans(findings), func(plan fix.Plan) bool {
+		return len(o.packages) > 0 && !slices.Contains(o.packages, plan.Name)
+	})
+}
+
+// untried returns the first update of a package that had no turn yet.
+func untried(plans []fix.Plan, tried map[string]bool) (fix.Plan, bool) {
+	for _, plan := range plans {
+		if key := plan.Ecosystem + " " + plan.Name; !tried[key] {
+			tried[key] = true
+			return plan, true
+		}
+	}
+	return fix.Plan{}, false
+}
+
+func (a *App) announce(plan fix.Plan) {
+	fmt.Fprintf(a.Stdout, "%s: %s, needs %s or later\n", plan.Name, strings.Join(plan.From(), ", "), plan.To())
+}
+
+func (a *App) describe(plan fix.Plan, outcome fix.Outcome) {
+	fmt.Fprintf(a.Stdout, "  %s, now %s: %d resolved, %d left, %d new\n",
+		outcome.Status, outcome.Version(plan), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
+	if outcome.Detail != "" {
+		fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(outcome.Detail, "\n", "\n  "))
+	}
 }
