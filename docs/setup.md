@@ -1,5 +1,7 @@
 # Setup
 
+This page sets up Mendwire to look after many repositories. To check a single project, the [README](../README.md#quick-start) is enough.
+
 Mendwire runs from one private repository. Create it and copy [the example](../examples/central) into it, with the folder `.github`. Keep it private, because its summaries and issues show which projects are vulnerable. This page calls it `acme/security`.
 
 | You want | You need |
@@ -19,13 +21,19 @@ Set `tracker.repository` to this same repository. Mendwire keeps one issue there
 
 ## 3. Pull requests
 
-The built-in token cannot reach your other repositories, so pull requests need a token of yours. If you use the `gh` command, save the one it already has:
+The built-in token cannot reach your other repositories, so pull requests need a token of yours. [Create one](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write), choose the repositories it may change, and save it. The command asks for the token:
+
+```bash
+gh secret set MENDWIRE_WRITE_TOKEN --repo acme/security
+```
+
+Or save the token that the `gh` command already has. This is quicker, but that token can write to all your repositories:
 
 ```bash
 gh auth token | gh secret set MENDWIRE_WRITE_TOKEN --repo acme/security
 ```
 
-This token can write to all your repositories. Only the `publish` job gets it, and that job never runs code from your projects. If you want a token with less access, [create one](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write) for the repositories you choose, and save it under the same name.
+Only the `publish` job gets this token, and that job never runs code from your projects.
 
 Then turn pull requests on, and say how to test each project:
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. For a larger change, open an issue first, so that nobody works for nothing. Report vulnerabilities [in private](SECURITY.md).
+Thank you for helping. Small fixes can go straight into a pull request. For a larger change, open an issue first, so that nobody works for nothing. Report vulnerabilities [in private](SECURITY.md).
 
 You need Go. Linting and the Docker tests also need Docker. This lists every command:
 
