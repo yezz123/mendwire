@@ -75,9 +75,16 @@ func TestProtected(t *testing.T) {
 		".claude/settings.json", "pkg/.claude/settings.json", "docs/CLAUDE.md", ".gitattributes", "sub/.gitattributes",
 		".cursor/rules/x.mdc", "GEMINI.md", "skills/triage/SKILL.md", ".agents/skills/x/run.py",
 		".github/workflows/a\nb.yml", "a\nb/CLAUDE.md",
+		".GitHub/workflows/ci.yml", ".Claude/commands/x.md", "docs/claude.md", ".Husky/pre-commit", "Mendwire.yml",
+		"AGENT\u017f.md", "S\u212aILL.md", // macOS opens AGENTS.md and SKILL.md for these
 	}
-	good := []string{"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", "Dockerfile", "examples/mendwire.yml"}
+	good := []string{"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", ".gitignore", "Dockerfile", "examples/mendwire.yml"}
 	if got := Protected(slices.Concat(bad, good)); !slices.Equal(got, bad) {
 		t.Errorf("got  %q\nwant %q", got, bad)
+	}
+	for _, pattern := range protected {
+		if pattern != foldCase(pattern) {
+			t.Errorf("%s never matches; write it as %s", pattern, foldCase(pattern))
+		}
 	}
 }
