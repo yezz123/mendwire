@@ -115,11 +115,13 @@ The build fails when the image has a serious vulnerability. Mendwire is only mou
 
 ```dockerfile
 FROM app AS checked
+USER root
 RUN --mount=type=bind,from=ghcr.io/yezz123/mendwire,source=/mendwire,target=/usr/local/bin/mendwire \
     ["mendwire", "check", "--rootfs", "/", "--fail-on", "high", "--ignore-unfixed"]
+USER node
 ```
 
-This also works in images without a shell. [Docker](docs/docker.md) has a complete example, and explains the build cache.
+The check needs root to read every file. The last line switches back to your own user. This also works in images without a shell. [Docker](docs/docker.md) has a complete example, and explains the build cache.
 
 ## What it understands
 
