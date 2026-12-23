@@ -23,6 +23,10 @@ type Images interface {
 // instructions that continue over several lines.
 const maxContinuation = 20
 
+// maxExpansion is how much text the variables of a file may add up to. A few
+// lines can ask for more than fits into memory, when each repeats the last one.
+const maxExpansion = 1 << 20
+
 var (
 	// imageReference matches name:tag with an optional digest.
 	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
@@ -135,11 +139,15 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 // references lists the images that a file names, with the values of variables.
 func references(lines []string) []string {
 	var images []string
-	values := map[string]string{}
+	values, left := map[string]string{}, maxExpansion
 	expand := func(text string) string {
 		return variable.ReplaceAllStringFunc(text, func(use string) string {
 			parts := variable.FindStringSubmatch(use)
-			return cmp.Or(values[parts[1]+parts[3]], parts[2])
+			value := cmp.Or(values[parts[1]+parts[3]], parts[2])
+			if left -= len(value); left < 0 {
+				return ""
+			}
+			return value
 		})
 	}
 	for line := range strings.Lines(continuation.ReplaceAllString(strings.Join(lines, ""), " ")) {

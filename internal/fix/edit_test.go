@@ -70,6 +70,17 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 	}
 }
 
+func TestArgumentsDoNotGrowWithoutEnd(t *testing.T) {
+	t.Parallel()
+	lines := []string{"ARG A=" + strings.Repeat("a", 64) + "\n"}
+	for range 16 {
+		lines = append(lines, "ARG A=$A$A\n")
+	}
+	if got := references(append(lines, "FROM $A\n")); len(got) != 1 || len(got[0]) > maxExpansion {
+		t.Errorf("%d references, the first has %d characters", len(got), len(got[0]))
+	}
+}
+
 func FuzzReferences(f *testing.F) {
 	f.Add("ARG NODE=26.14.0 A='x'\nFROM --platform=$A node:${NODE}-alpine AS a\nFROM \\\n \"node:${X:-1}\"\n")
 	f.Add("services:\n  web: {image: \"${A:-${B:-1}}\"}\n  api:\n    image: node:$\n")
