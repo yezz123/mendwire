@@ -262,10 +262,15 @@ func (w *worker) testBaseline(ctx context.Context) (testRun, error) {
 	return *w.baseline, ctx.Err()
 }
 
-// test runs the project's test commands, stopping at the first failure.
+// test runs the project's test commands, stopping at the first failure. They see
+// what a new checkout of the change would hold: no patch has ignored files, so with
+// those of an earlier run or of the agent, the tests could pass only here.
 func (w *worker) test(ctx context.Context) testRun {
 	if len(w.repository.Test) == 0 {
 		return testRun{status: bundle.TestsSkipped}
+	}
+	if err := w.repo.DeleteIgnored(ctx); err != nil { // some can be read-only, such as Go's module cache
+		w.pipeline.Log.Warn("could not delete every ignored file before the tests", "repository", w.repository.Name, "error", err)
 	}
 	for _, line := range w.repository.Test {
 		output, err := w.pipeline.Tools.Run(ctx, execx.Command{

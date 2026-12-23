@@ -375,6 +375,52 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 	}
 }
 
+// No patch holds an ignored file, such as an installed package or a new file of
+// the agent in an ignored folder. With them, the tests would pass only here.
+func TestIgnoredFilesDoNotCount(t *testing.T) {
+	t.Parallel()
+	const (
+		installs    = "test -d lib || { mkdir lib && cp package-lock.json lib/installed.json; }"
+		needsHelper = "! grep -q helper code.txt || test -f lib/helper.txt"
+	)
+	writes := func(code string) func(string) (string, error) {
+		return func(dir string) (string, error) {
+			put(t, dir, "code.txt", code)
+			put(t, dir, "lib/helper.txt", "foo\n")
+			return `{"subtype":"success","result":"Added a helper.","total_cost_usd":0.1}`, nil
+		}
+	}
+	for name, tt := range map[string]struct {
+		claude func(string) (string, error)
+		change func(*config.Config)
+		feed   source.Source
+	}{
+		"a package of the run before": {nil, func(cfg *config.Config) {
+			cfg.Agent.Enabled, cfg.Repositories[0].Test = false, []string{installs, "! grep -q '\"2' lib/installed.json"}
+		}, fakeSource{}},
+		"a file of the agent": {writes("uses ui 2\nand the helper\n"), func(cfg *config.Config) {
+			cfg.Repositories[0].Test = []string{needsNewCode, needsHelper}
+		}, fakeSource{}},
+		"a file for a workaround": {writes(goodWorkaround + "and the helper\n"), func(cfg *config.Config) {
+			cfg.Triage.Mode, cfg.Repositories[0].Test = config.TriageLead, []string{needsHelper}
+		}, unfixed{"CVE-1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, _ := runWith(t, &tools{claude: tt.claude}, tt.change, func(p *Pipeline) {
+				p.Engine = &scan.Engine{Sources: []source.Source{tt.feed}}
+				p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+				origin := p.CloneURL("acme/web")
+				put(t, origin, ".gitignore", "lib/\n")
+				commit(t, origin)
+			})
+			if len(got.Fixes) != 1 || got.Fixes[0].Tests.After != bundle.TestsFailed {
+				t.Errorf("the tests fail with the patch alone, but the result is %+v", got.Fixes)
+			}
+		})
+	}
+}
+
 // Everybody can read the page of a public repository, and a provider may repeat
 // the key that it refuses.
 func TestPeopleLearnWhyTheAgentStopped(t *testing.T) {

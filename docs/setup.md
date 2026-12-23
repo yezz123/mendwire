@@ -46,6 +46,8 @@ repositories:
       - npm test
 ```
 
+Begin with the command that installs the packages: before each test run, Mendwire deletes all files that Git ignores.
+
 The pull requests are opened in your name. You can merge them, but not approve them. If the tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](../examples/central/.github/workflows/mendwire.yml).
 
 A run has almost two hours. After that it stops, and only the projects that are done by then get their updates. If yours need longer, raise both numbers behind `timeout-minutes` in that job. GitHub allows six hours.

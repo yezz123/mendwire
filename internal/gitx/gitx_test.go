@@ -97,6 +97,37 @@ func TestPatchRoundTrip(t *testing.T) {
 	}
 }
 
+// Reset is for the change, and DeleteIgnored for what tests leave behind.
+func TestWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	source := origin(t, map[string]string{"a.txt": "one\n", ".gitignore": "*.log\n"})
+	for name, tt := range map[string]struct {
+		clean func(*Repo) error
+		want  []string
+	}{
+		"after a reset":    {func(r *Repo) error { return r.Reset(ctx) }, []string{"a.txt: one\n", "test.log: ignored"}},
+		"for another test": {func(r *Repo) error { return r.DeleteIgnored(ctx) }, []string{"a.txt: two\n", "new.txt: new"}},
+	} {
+		repo := clone(t, source)
+		put(t, repo, "a.txt", "two\n")
+		put(t, repo, "new.txt", "new")
+		put(t, repo, "test.log", "ignored")
+		if err := tt.clean(repo); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, file := range []string{"a.txt", "new.txt", "test.log"} {
+			if text, err := os.ReadFile(filepath.Join(repo.Dir, file)); err == nil {
+				got = append(got, file+": "+string(text))
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
 func TestModeChanges(t *testing.T) {
 	t.Parallel()
 	repo := clone(t, origin(t, map[string]string{"plain.txt": "a", "script.sh": "b", "gone.txt": "c"}))

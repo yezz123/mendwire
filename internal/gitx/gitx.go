@@ -145,6 +145,12 @@ func (r *Repo) Reset(ctx context.Context) error {
 	return err
 }
 
+// DeleteIgnored deletes the files that Git ignores, such as installed packages.
+func (r *Repo) DeleteIgnored(ctx context.Context) error {
+	_, err := r.git(ctx, "clean", "--quiet", "-ffdX")
+	return err
+}
+
 // diff compares the checkout with the commit, including new files.
 func (r *Repo) diff(ctx context.Context, options ...string) (string, error) {
 	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
