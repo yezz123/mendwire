@@ -32,8 +32,15 @@ type Server struct {
 	Commits  map[string]Commit
 	Pulls    []*github.PullRequest
 	Issues   []*Issue
-	Writes   int
-	url      string
+	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
+	// logs by job. A job without a log answers as when the token may not read it.
+	Runs map[string][]github.WorkflowRun
+	Jobs map[int64][]github.Job
+	Logs map[int64]string
+	// PullComments holds comments on pull requests, by number.
+	PullComments map[int][]string
+	Writes       int
+	url          string
 }
 
 // Commit is a commit made through the API.
@@ -53,7 +60,10 @@ type Issue struct {
 // New starts a server that stops with the test.
 func New(t *testing.T) *Server {
 	t.Helper()
-	server := &Server{Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}}
+	server := &Server{
+		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, PullComments: map[int][]string{},
+		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
+	}
 	listener := httptest.NewServer(http.HandlerFunc(server.serve))
 	t.Cleanup(listener.Close)
 	server.url = listener.URL
@@ -77,7 +87,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.Writes++
 	}
 	if r.URL.Path == "/graphql" {
-		s.commit(w, r)
+		s.graphql(w, r)
 		return
 	}
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/repos/"), "/", 4)
@@ -96,6 +106,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.pulls(w, r, rest)
 	case "issues":
 		s.issues(w, r, rest)
+	case "actions":
+		s.actions(w, r, rest)
 	case "labels":
 		reply(w, http.StatusCreated, struct{}{})
 	default:
@@ -143,10 +155,32 @@ func (s *Server) refs(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 }
 
-func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) actions(w http.ResponseWriter, r *http.Request, rest string) {
+	parts := strings.Split(rest, "/")
+	if rest == "runs" {
+		reply(w, http.StatusOK, map[string]any{"workflow_runs": s.Runs[r.URL.Query().Get("head_sha")]})
+		return
+	}
+	id, _ := strconv.ParseInt(parts[1], 10, 64)
+	if parts[0] == "runs" {
+		reply(w, http.StatusOK, map[string]any{"jobs": s.Jobs[id]})
+		return
+	}
+	log, known := s.Logs[id]
+	if !known {
+		http.Error(w, `{"message":"Must have admin rights to Repository."}`, http.StatusForbidden)
+		return
+	}
+	_, _ = w.Write([]byte(log))
+}
+
+// graphql makes a commit, or changes whether a pull request is a draft.
+func (s *Server) graphql(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Query     string
 		Variables struct {
 			Input struct {
+				PullRequestID   string `json:"pullRequestId"`
 				Branch          struct{ BranchName string }
 				ExpectedHeadOid string
 				Message         struct{ Headline, Body string }
@@ -159,6 +193,19 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	input := body.Variables.Input
+	if draft := strings.Contains(body.Query, "convertPullRequestToDraft"); draft || strings.Contains(body.Query, "markPullRequestReadyForReview") {
+		if draft && s.NoDrafts {
+			reply(w, http.StatusOK, map[string]any{"errors": []map[string]string{{"message": "Draft pull requests are not supported in this repository."}}})
+			return
+		}
+		for _, pull := range s.Pulls {
+			if pull.NodeID == input.PullRequestID {
+				pull.Draft = draft
+			}
+		}
+		reply(w, http.StatusOK, map[string]any{"data": struct{}{}})
+		return
+	}
 	if s.Branches[input.Branch.BranchName] != input.ExpectedHeadOid {
 		reply(w, http.StatusOK, map[string]any{"errors": []map[string]string{{"message": "Expected branch to point to another commit"}}})
 		return
@@ -203,7 +250,7 @@ func (s *Server) pulls(w http.ResponseWriter, r *http.Request, rest string) {
 			return
 		}
 		number := len(s.Pulls) + 1
-		pull := &github.PullRequest{Number: number, Title: body.Title, Body: body.Body, State: "open", Draft: body.Draft, URL: fmt.Sprintf("https://github.test/pull/%d", number)}
+		pull := &github.PullRequest{Number: number, NodeID: fmt.Sprintf("PR_%d", number), Title: body.Title, Body: body.Body, State: "open", Draft: body.Draft, URL: fmt.Sprintf("https://github.test/pull/%d", number)}
 		pull.Head.Ref, pull.Head.SHA = body.Head, s.Branches[body.Head]
 		s.Pulls = append(s.Pulls, pull)
 		reply(w, http.StatusCreated, pull)
@@ -234,6 +281,11 @@ func (s *Server) issues(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 	if id, below, found := strings.Cut(rest, "/"); found {
 		number, _ := strconv.Atoi(id)
+		if number > len(s.Issues) { // GitHub numbers pull requests like issues
+			s.PullComments[number] = append(s.PullComments[number], body.Body)
+			reply(w, http.StatusCreated, github.Comment{Body: body.Body})
+			return
+		}
 		s.underIssue(w, r, s.Issues[number-1], below, body.Body)
 		return
 	}

@@ -4,6 +4,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -38,11 +39,7 @@ func New(client *httpx.Client, baseURL, token string) *Client {
 // HasToken reports whether requests are authenticated.
 func (c *Client) HasToken() bool { return c.token != "" }
 
-func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	address := c.baseURL + path
-	if len(query) > 0 {
-		address += "?" + query.Encode()
-	}
+func (c *Client) header() http.Header {
 	header := http.Header{
 		"Accept":               {"application/vnd.github+json"},
 		"X-Github-Api-Version": {apiVersion},
@@ -50,7 +47,33 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if c.token != "" {
 		header.Set("Authorization", "Bearer "+c.token)
 	}
-	responseHeader, err := c.http.JSON(ctx, httpx.Request{Method: method, URL: address, Header: header, Body: body}, out)
+	return header
+}
+
+// graphql sends a request to GitHub's other API. Some changes only work there.
+func (c *Client) graphql(ctx context.Context, query string, input, out any) error {
+	response := struct {
+		Data   any `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}{Data: out}
+	request := map[string]any{"query": query, "variables": map[string]any{"input": input}}
+	if err := c.call(ctx, http.MethodPost, "/graphql", nil, request, &response); err != nil {
+		return err
+	}
+	if len(response.Errors) > 0 {
+		return errors.New(response.Errors[0].Message)
+	}
+	return nil
+}
+
+func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	address := c.baseURL + path
+	if len(query) > 0 {
+		address += "?" + query.Encode()
+	}
+	responseHeader, err := c.http.JSON(ctx, httpx.Request{Method: method, URL: address, Header: c.header(), Body: body}, out)
 	if err != nil && responseHeader.Get("X-Ratelimit-Remaining") == "0" {
 		if c.token == "" {
 			return fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)

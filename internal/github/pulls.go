@@ -26,6 +26,7 @@ func (c *Client) Repository(ctx context.Context, name string) (Repository, error
 // PullRequest is a pull request.
 type PullRequest struct {
 	Number    int        `json:"number"`
+	NodeID    string     `json:"node_id"`
 	URL       string     `json:"html_url"`
 	Title     string     `json:"title"`
 	Body      string     `json:"body"`
@@ -75,4 +76,14 @@ func (c *Client) CreatePullRequest(ctx context.Context, repository string, reque
 func (c *Client) UpdatePullRequest(ctx context.Context, repository string, number int, title, body string) error {
 	change := map[string]string{"title": title, "body": body}
 	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/pulls/"+itoa(number), nil, change, nil)
+}
+
+// SetDraft turns a pull request into a draft, or a draft into a pull request
+// that is ready for review.
+func (c *Client) SetDraft(ctx context.Context, pull PullRequest, draft bool) error {
+	query := `mutation($input: MarkPullRequestReadyForReviewInput!) { markPullRequestReadyForReview(input: $input) { clientMutationId } }`
+	if draft {
+		query = `mutation($input: ConvertPullRequestToDraftInput!) { convertPullRequestToDraft(input: $input) { clientMutationId } }`
+	}
+	return c.graphql(ctx, query, map[string]string{"pullRequestId": pull.NodeID}, nil)
 }
