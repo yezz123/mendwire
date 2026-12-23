@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/yezz123/mendwire/internal/inventory"
 )
 
 const (
@@ -46,8 +48,7 @@ func Lockfile(name string) bool {
 // Declares reports whether a file only shows that a package is installed, not
 // how the project uses it.
 func Declares(name string) bool {
-	base := path.Base(name)
-	return Lockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
+	return Lockfile(name) || manifests[path.Base(name)] || inventory.RequirementsFile(name)
 }
 
 // Project is a checkout that a model looks at or changes. Mendwire looks up the

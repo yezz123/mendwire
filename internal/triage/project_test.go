@@ -134,3 +134,16 @@ func TestAnswersNeedTheRightForm(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclares(t *testing.T) {
+	t.Parallel()
+	for file, want := range map[string]bool{
+		"package.json": true, "web/yarn.lock": true, "go.sum": true, "api/pyproject.toml": true,
+		"requirements-dev.txt": true, "requirements/base.txt": true, "dev-requirements.txt": true, "constraints.txt": true,
+		"src/requirements.py": false, "notes.txt": false, "main.go": false,
+	} {
+		if got := Declares(file); got != want {
+			t.Errorf("Declares(%q) = %v, want %v", file, got, want)
+		}
+	}
+}
