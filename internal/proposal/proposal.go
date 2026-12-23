@@ -40,10 +40,20 @@ const (
 type Record struct {
 	// Head is the last commit Mendwire made.
 	Head string `json:"head"`
+	// Base is the commit under it.
+	Base string `json:"base,omitempty"`
 	To   string `json:"to"`
 	// Plan identifies the places and vulnerabilities the update covers.
 	Plan  string `json:"plan"`
 	Patch string `json:"patch"`
+
+	// Repairs counts how often the agent changed the pull request because the
+	// project's CI failed.
+	Repairs int `json:"repairs,omitempty"`
+	// Told is the commit whose failing checks people know about, and Drafted
+	// says that Mendwire made the pull request a draft because of them.
+	Told    string `json:"told,omitempty"`
+	Drafted bool   `json:"drafted,omitempty"`
 }
 
 // Proposal is the newest pull request for an update.

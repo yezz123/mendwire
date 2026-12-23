@@ -30,14 +30,18 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, lim
 		if limit <= 0 || w.agentRuns >= w.pipeline.Config.Limits.AgentRuns {
 			break
 		}
-		skipped, occupied := w.decided(ctx, plan)
+		decided := w.decided(ctx, plan)
 		key := w.repository.Name + " " + proposal.ID(plan)
-		if skipped == "" && w.pipeline.Memory.gaveUp(key) {
-			skipped = "the agent worked on this less than a week ago"
+		if decided.reason == "" && w.pipeline.Memory.gaveUp(key) {
+			decided.reason = "the agent worked on this less than a week ago"
 		}
-		if skipped != "" {
-			made = append(made, bundle.Fix{Plan: plan, Skipped: skipped})
-			if occupied {
+		if decided.reason != "" {
+			result, err := w.followUp(ctx, plan, decided)
+			if err != nil {
+				return made, err
+			}
+			made = append(made, result)
+			if decided.occupied {
 				limit--
 			}
 			continue

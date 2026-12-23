@@ -137,12 +137,16 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 			outcome.Postponed = len(plans) - i
 			break
 		}
-		skipped, occupied := worker.decided(ctx, plan)
-		if skipped != "" {
-			outcome.Fixes = append(outcome.Fixes, bundle.Fix{Plan: plan, Skipped: skipped})
-			if occupied {
+		decided := worker.decided(ctx, plan)
+		if decided.reason != "" {
+			if decided.occupied {
 				ready++
 			}
+			result, err := worker.followUp(ctx, plan, decided)
+			if err != nil {
+				return outcome, err
+			}
+			outcome.Fixes = append(outcome.Fixes, result)
 			continue
 		}
 		prepared, err := worker.prepare(ctx, plan)
@@ -242,12 +246,19 @@ type worker struct {
 	agentRuns int
 }
 
-// decided reports why an update needs no work, and whether it takes one of the
-// places for open pull requests.
-func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occupied bool) {
+// decision says why an update needs no new pull request.
+type decision struct {
+	reason   string // empty when there is work to do
+	occupied bool   // it takes one of the places for open pull requests
+	// open is the pull request, when only Mendwire has worked on it.
+	open *proposal.Proposal
+}
+
+// decided looks at what already happened to an update.
+func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 	client := w.pipeline.GitHub
 	if client == nil {
-		return "", false
+		return decision{}
 	}
 	existing, err := proposal.Find(ctx, client, w.repository.Name, plan)
 	current := false
@@ -257,19 +268,19 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occ
 	if err != nil {
 		// The publisher looks again with its own token, so this only costs time.
 		w.pipeline.Log.Warn("could not read pull requests; preparing the update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
-		return "", false
+		return decision{}
 	}
 	switch {
 	case existing.Status == proposal.Edited:
-		return "someone else has worked on the pull request", true
+		return decision{reason: "someone else has worked on the pull request", occupied: true}
 	case existing.Status == proposal.Declined:
-		return "a pull request for this version was closed", false
+		return decision{reason: "a pull request for this version was closed"}
 	case existing.Status == proposal.Merged:
-		return "the workaround is in the project already", false
+		return decision{reason: "the workaround is in the project already"}
 	case current:
-		return "a pull request is open", true
+		return decision{reason: "a pull request is open", occupied: true, open: &existing}
 	}
-	return "", false
+	return decision{}
 }
 
 type testRun struct {
