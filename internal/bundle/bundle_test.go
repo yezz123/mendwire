@@ -151,7 +151,7 @@ func TestProtected(t *testing.T) {
 		"AGENT\u017f.md", "S\u212aILL.md", // macOS opens AGENTS.md and SKILL.md for these
 		".gitlab-ci.yml", ".gitlab/ci/test.yml", ".gitea/workflows/ci.yaml", ".forgejo/workflows/ci.yaml", ".circleci/config.yml",
 		".semaphore/semaphore.yml", ".teamcity/settings.kts", ".cirrus.yml", ".drone.star", "appveyor.yml", ".appveyor.yml",
-		".azure-pipelines/ci.yml", "bitbucket-pipelines.yml", "buildspec.yml", "cloudbuild.yaml", "cloudbuild.yml", "cloudbuild.json",
+		".azure-pipelines/ci.yml", "azure-pipelines/release.yml", "azure-pipelines.yaml", ".tekton/pull-request.yaml", "bitbucket-pipelines.yml", "buildspec.yml", "cloudbuild.yaml", "cloudbuild.yml", "cloudbuild.json",
 		".buildkite/hooks/pre-command", ".travis.yml", "azure-pipelines-nightly.yml", "services/api/Jenkinsfile", ".woodpecker/test.yaml",
 		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", "lefthook-local.yml", ".lefthook/pre-push/check.sh",
 		".config/lefthook.yml", ".pre-commit-config.yaml", ".zed/tasks.json",
@@ -166,7 +166,7 @@ func TestProtected(t *testing.T) {
 		"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", ".gitignore", "Dockerfile", "examples/mendwire.yml",
 		".devcontainer/Dockerfile", ".devcontainer/compose.yml", // Mendwire updates the images in these
 		"vendor/example.test/x/.travis.yml", "vendor/example.test/x/.pre-commit-config.yaml", // from "go mod vendor", and nothing reads them there
-		"src/husky/index.js", "docs/jenkinsfile.md", "src/lefthook.go", "locales/en/auth.json",
+		"src/husky/index.js", "docs/jenkinsfile.md", "src/lefthook.go", "locales/en/auth.json", "azure-pipelines-agent/package-lock.json",
 		// Package managers write these in an update.
 		"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "pyproject.toml", "uv.lock", "poetry.lock", "pdm.lock",
 		"go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock",

@@ -19,7 +19,8 @@ var protected = append([]string{
 	// Those without "**/" count only at the top: "go mod vendor" copies such
 	// files of a module into the vendor folder, where nothing reads them.
 	".github/**", ".gitlab-ci.yml", ".gitlab/**", ".gitea/**", ".forgejo/**", ".circleci/**", ".buildkite/**", ".semaphore/**", ".teamcity/**",
-	".travis.yml", ".cirrus.*", ".drone.*", ".woodpecker*", "appveyor.yml", ".appveyor.yml", "azure-pipelines*", ".azure-pipelines/**",
+	".tekton/**", ".travis.yml", ".cirrus.*", ".drone.*", ".woodpecker*", "appveyor.yml", ".appveyor.yml",
+	"azure-pipelines*.yml", "azure-pipelines*.yaml", "azure-pipelines/**", ".azure-pipelines/**",
 	"bitbucket-pipelines.yml", "buildspec.yml", "cloudbuild.yaml", "cloudbuild.yml", "cloudbuild.json", "**/jenkinsfile",
 
 	// Git hooks and editors run these for whoever tries out the change.
