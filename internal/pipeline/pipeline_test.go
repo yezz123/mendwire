@@ -263,6 +263,43 @@ func TestAgentAdaptsTheCode(t *testing.T) {
 
 // People have to review what the agent wrote, so the result says whether any of
 // it is in the patch.
+// GitHub stops a run that takes too long. What is done by then is still good.
+func TestAStoppedRunSavesWhatItHas(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	memory := filepath.Join(t.TempDir(), "memory.json")
+	fake := &tools{claude: func(string) (string, error) {
+		stop()
+		return "", errors.New("killed")
+	}}
+	runWith(t, fake, func(cfg *config.Config) {
+		cfg.Limits.Parallel = 1
+		cfg.Repositories = []config.Repository{{Name: "acme/api", Test: []string{alwaysPasses}}, {Name: "acme/web", Test: []string{needsNewCode}}}
+	}, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		p.CloneURL = func(string) string { return origin }
+		p.Memory = LoadMemory(memory)
+		out := t.TempDir()
+		if _, err := p.Run(ctx, out); !errors.Is(err, context.Canceled) {
+			t.Errorf("the stopped run ends with %v", err)
+		}
+		saved, err := bundle.Read(out)
+		if err != nil || len(saved.Repositories) != 2 || saved.FinishedAt.IsZero() {
+			t.Fatalf("results = %+v, %v", saved, err)
+		}
+		done, cut := saved.Repositories[0], saved.Repositories[1]
+		if done.Error != "" || len(done.Fixes) != 1 || !strings.Contains(patch(t, out, done.Fixes[0]), `"2.0.0"`) {
+			t.Errorf("the finished repository = %+v", done)
+		}
+		if cut.Name != "acme/web" || cut.Error != "the run was stopped before this repository was finished" || len(cut.Fixes) != 0 {
+			t.Errorf("the other repository = %+v", cut)
+		}
+		if _, err := os.Stat(memory); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 	t.Parallel()
 	type attempt struct {

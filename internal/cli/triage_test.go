@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
@@ -387,8 +388,23 @@ func TestPaidAnswersAreNotLost(t *testing.T) {
 			t.Errorf("exit %d", code)
 		}
 		contains(t, read(t, memory), "The page pads every name with it.")
-		if left := read(t, filepath.Join(results, "result.json")); left != "" {
-			t.Errorf("publish would take what is %s", left)
+		contains(t, app.stdout.String(), "- **Problem:** the run was stopped before this repository was finished", "The agent cost $0.10.")
+		contains(t, read(t, filepath.Join(results, "result.json")), `"error": "the run was stopped before this repository was finished"`, `"cost_usd": 0.1`)
+	})
+	t.Run("an issue that somebody stops", func(t *testing.T) {
+		t.Parallel()
+		app, claude, config := start(t)
+		ctx, stop := context.WithCancel(t.Context())
+		claude.answered = stop
+		dir := t.TempDir()
+		memory := filepath.Join(dir, "memory.json")
+		if code := app.Run(ctx, []string{"triage", "--issue", "1", "-c", config, "-o", dir, "--memory", memory}); code != ExitError {
+			t.Errorf("exit %d", code)
+		}
+		contains(t, read(t, memory), "The page pads every name with it.")
+		results, err := bundle.Read(dir)
+		if err != nil || len(results.Repositories) != 1 || results.CostUSD() != 0.1 || results.Repositories[0].Error != "the run was stopped before this repository was finished" {
+			t.Errorf("results = %+v, %v", results, err)
 		}
 	})
 }

@@ -55,54 +55,63 @@ type Pipeline struct {
 }
 
 // Run checks every configured repository and writes a bundle to dir. One
-// repository failing does not stop the others; its error is in the bundle.
+// repository failing does not stop the others; its error is in the bundle. A run
+// that is stopped writes what it has done until then.
 func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
-	result := bundle.Bundle{StartedAt: time.Now().UTC(), Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
+	started := time.Now().UTC()
 	work, err := os.MkdirTemp("", "mendwire-")
 	if err != nil {
-		return result, err
+		return bundle.Bundle{}, err
 	}
-	defer func() {
-		if err := removeAll(work); err != nil {
-			p.Log.Warn("could not delete the checkouts", "error", err)
-		}
-	}()
-
+	// This comes last, because it can take longer than GitHub waits for a run that
+	// it stops.
+	defer p.remove(work)
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
+	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
 	var group errgroup.Group
 	group.SetLimit(p.Config.Limits.Parallel)
 	for i, repository := range p.Config.Repositories {
 		group.Go(func() error {
-			started := time.Now()
-			outcome, err := p.repository(ctx, repository, filepath.Join(work, strconv.Itoa(i)), dir)
-			if err != nil {
-				outcome.Error = err.Error()
-			}
-			outcome.Name, outcome.Seconds = repository.Name, time.Since(started).Seconds()
-			result.Repositories[i] = outcome
-			p.Log.Info("checked", "repository", repository.Name, "findings", len(outcome.Scan.Findings),
-				"updates", len(outcome.Fixes), "seconds", int(outcome.Seconds), "error", outcome.Error)
+			checkout := filepath.Join(work, strconv.Itoa(i))
+			result.Repositories[i] = p.handle(ctx, repository.Name, func() (bundle.Repository, error) {
+				return p.repository(ctx, repository, checkout, dir)
+			})
 			return nil
 		})
 	}
 	_ = group.Wait() // failures are recorded per repository
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
 	result.FinishedAt = time.Now().UTC()
-	return result, bundle.Write(dir, result)
+	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
 }
 
-// removeAll also deletes read-only folders, such as Go's module cache.
-func removeAll(dir string) error {
+// handle does the work on one repository.
+func (p *Pipeline) handle(ctx context.Context, name string, work func() (bundle.Repository, error)) bundle.Repository {
+	started := time.Now()
+	outcome, err := work()
+	if ctx.Err() != nil {
+		err = errors.New("the run was stopped before this repository was finished")
+	}
+	if err != nil {
+		outcome.Error = err.Error()
+	}
+	outcome.Name, outcome.Seconds = name, time.Since(started).Seconds()
+	p.Log.Info("checked", "repository", name, "findings", len(outcome.Scan.Findings),
+		"updates", len(outcome.Fixes), "seconds", int(outcome.Seconds), "error", outcome.Error)
+	return outcome
+}
+
+// remove also deletes read-only folders, such as Go's module cache.
+func (p *Pipeline) remove(dir string) {
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
 			_ = os.Chmod(path, 0o700) //nolint:gosec // folders need the execute bit
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		p.Log.Warn("could not delete a checkout", "error", err)
+	}
 }
 
 func (p *Pipeline) repository(ctx context.Context, repository config.Repository, dir, bundleDir string) (bundle.Repository, error) {
@@ -174,26 +183,23 @@ func (p *Pipeline) weaknesses(ctx context.Context, repository config.Repository,
 }
 
 // Look checks some repositories and asks the agent about the findings that a
-// person's report covers. It changes nothing.
+// person's report covers. It changes nothing. When it is stopped, it returns
+// what it has done until then, because the answers are paid for.
 func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, text string, covers func(model.Finding) bool) ([]bundle.Repository, error) {
 	work, err := os.MkdirTemp("", "mendwire-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(work)
+	defer p.remove(work)
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
-		outcome, err := p.look(ctx, repository, filepath.Join(work, strconv.Itoa(i)), text, covers)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if err != nil {
-			outcome.Error = err.Error()
-		}
-		results = append(results, outcome)
+		checkout := filepath.Join(work, strconv.Itoa(i))
+		results = append(results, p.handle(ctx, repository.Name, func() (bundle.Repository, error) {
+			return p.look(ctx, repository, checkout, text, covers)
+		}))
 	}
-	return results, nil
+	return results, errors.Join(ctx.Err(), p.Memory.Save())
 }
 
 func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, text string, covers func(model.Finding) bool) (bundle.Repository, error) {

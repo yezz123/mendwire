@@ -21,7 +21,7 @@ func TestMemory(t *testing.T) {
 	memory := LoadMemory(path)
 	memory.now = func() time.Time { return now }
 	memory.giveUp("a")
-	if err := memory.Save(path); err != nil {
+	if err := memory.Save(); err != nil {
 		t.Fatal(err)
 	}
 	for days, want := range map[int]bool{0: true, 6: true, 7: false} {
@@ -48,7 +48,7 @@ func TestMemoryDoesNotFollowALink(t *testing.T) {
 	if err := os.Symlink("other", path); err != nil {
 		t.Skip(err)
 	}
-	if err := LoadMemory(path).Save(path); err != nil {
+	if err := LoadMemory(path).Save(); err != nil {
 		t.Fatal(err)
 	}
 	other, err := os.ReadFile(filepath.Join(dir, "other"))

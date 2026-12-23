@@ -196,6 +196,17 @@ func TestRunOnlySomeRepositories(t *testing.T) {
 	contains(t, app.do(ExitError, "run", "-c", settings(t, "version: 1\n"), "-o", results), "the configuration lists no repositories")
 }
 
+// Without a folder for the checkouts there is nothing to sum up.
+func TestARunThatCannotStart(t *testing.T) {
+	app, dir := newApp(t), t.TempDir()
+	config := settings(t, "version: 1\nrepositories: [{name: acme/web}]\n")
+	t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+	text := app.do(ExitError, "run", "-c", config, "-o", filepath.Join(dir, "results"), "--summary", filepath.Join(dir, "summary.md"))
+	if strings.Count(text, "\n") != 1 || !strings.Contains(text, "no such file or directory") || read(t, filepath.Join(dir, "summary.md")) != "" {
+		t.Errorf("output:\n%s", text)
+	}
+}
+
 func TestIssuesNeedATracker(t *testing.T) {
 	t.Parallel()
 	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")

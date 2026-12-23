@@ -57,14 +57,13 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	memory := pipeline.LoadMemory(options.memory)
 	results := bundle.Bundle{StartedAt: time.Now().UTC(), Issue: options.issue}
 	results.Repositories, err = a.look(ctx, cfg, request, memory)
-	if err != nil {
-		results.Repositories = nil
+	if err != nil && len(results.Repositories) == 0 { // it could not even start
 		for _, name := range request.Repositories {
 			results.Repositories = append(results.Repositories, bundle.Repository{Name: name, Error: err.Error()})
 		}
 	}
 	results.FinishedAt = time.Now().UTC()
-	if err := errors.Join(err, bundle.Write(options.output, results), saveMemory(memory, options.memory)); err != nil {
+	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
 		return err
 	}
 	next := fmt.Sprintf("mendwire publish --issue %d", options.issue)

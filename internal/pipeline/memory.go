@@ -3,6 +3,7 @@ package pipeline
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"sync"
@@ -19,6 +20,7 @@ const retryAfter = 7 * 24 * time.Hour
 // what it answered about findings. It only saves money: losing it is harmless,
 // and answers are checked again before they count.
 type Memory struct {
+	path  string
 	mu    sync.Mutex
 	state memoryState
 	now   func() time.Time
@@ -30,8 +32,9 @@ type memoryState struct {
 }
 
 // LoadMemory reads a memory file. A missing or damaged file is an empty memory.
+// Without a path, nothing outlives the run.
 func LoadMemory(path string) *Memory {
-	memory := &Memory{now: time.Now}
+	memory := &Memory{path: path, now: time.Now}
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &memory.state) != nil {
 		memory.state = memoryState{}
 	}
@@ -44,8 +47,12 @@ func LoadMemory(path string) *Memory {
 	return memory
 }
 
-// Save writes the memory, without the entries that no longer matter.
-func (m *Memory) Save(path string) error {
+// Save writes the memory for the next run, without the entries that no longer
+// matter.
+func (m *Memory) Save() error {
+	if m == nil || m.path == "" {
+		return nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for key, failed := range m.state.Failed {
@@ -58,15 +65,22 @@ func (m *Memory) Save(path string) error {
 			delete(m.state.Answers, key)
 		}
 	}
+	if err := m.write(); err != nil {
+		return fmt.Errorf("the next run will ask the agent again, because its answers could not be saved: %w", err)
+	}
+	return nil
+}
+
+func (m *Memory) write() error {
 	data, err := json.Marshal(m.state)
 	if err != nil {
 		return err
 	}
 	// Always a new file: the old one could be a link, or readable for others.
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(m.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return os.WriteFile(m.path, data, 0o600)
 }
 
 func (m *Memory) within(moment time.Time, limit time.Duration) bool {

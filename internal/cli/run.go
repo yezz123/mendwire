@@ -101,15 +101,13 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 		}
 	}
 	results, err := runner.Run(ctx, options.output)
-	// Also when the run failed or was stopped, because the answers are paid for.
-	unsaved := saveMemory(memory, options.memory)
-	if err != nil {
-		return errors.Join(err, unsaved)
+	if len(results.Repositories) == 0 { // it could not even start
+		return err
 	}
 	if options.summary != "" {
-		err = writeSummary(options.summary, cfg, results)
+		err = errors.Join(err, writeSummary(options.summary, cfg, results))
 	}
-	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results), unsaved, fullyChecked(results))
+	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results), fullyChecked(results))
 }
 
 // writeSummary writes as much of the summary as GitHub shows on the page of a run.
@@ -119,18 +117,6 @@ func writeSummary(path string, cfg config.Config, results bundle.Bundle) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(shorten(text.String())), 0o600)
-}
-
-// saveMemory keeps what the agent answered for the next run, if there is a file
-// for it. The memory only saves money, so a failure must not cost the results.
-func saveMemory(memory *pipeline.Memory, path string) error {
-	if path == "" {
-		return nil
-	}
-	if err := memory.Save(path); err != nil {
-		return fmt.Errorf("the next run will ask the agent again, because its answers could not be saved: %w", err)
-	}
-	return nil
 }
 
 // fullyChecked fails when a repository, or a part of one, could not be read.

@@ -132,7 +132,7 @@ func TestTriageInReportMode(t *testing.T) {
 	if len(got.Triage.Answers) != 2 || got.Triage.CostUSD != 0.2 || asker.asked != 2 {
 		t.Fatalf("triage = %+v after %d questions", got.Triage, asker.asked)
 	}
-	if err := memory.Save(path); err != nil {
+	if err := memory.Save(); err != nil {
 		t.Fatal(err)
 	}
 	if again := runTriage(t, asker, LoadMemory(path), report); len(again.Triage.Answers) != 2 || asker.asked != 2 || again.Triage.CostUSD != 0 {
