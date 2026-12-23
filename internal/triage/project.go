@@ -224,25 +224,38 @@ func relevant(proof Proof, advisory string, declaredIn []string) bool {
 	return shows(proof.File) && !slices.Contains(declaredIn, proof.File)
 }
 
+// holding returns the proofs that hold, of as many as an answer may have.
+func (p *Project) holding(proofs []Proof) []Proof {
+	var held []Proof
+	for _, proof := range proofs[:min(len(proofs), maxProof)] {
+		if found, err := p.look(proof); err == nil {
+			held = append(held, found)
+		}
+	}
+	return held
+}
+
 // verify looks up every proof of an answer and returns the answer with the
 // lines corrected. At least one proof has to be relevant.
 func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (Answer, error) {
+	if answer.Verdict == NotSure {
+		answer.Proof = p.holding(answer.Proof) // it needs none, so a wrong one changes nothing
+		return answer, answer.Validate()
+	}
 	if err := answer.Validate(); err != nil {
 		return answer, err
 	}
-	var proofs []Proof
-	for _, proof := range answer.Proof {
+	proofs := make([]Proof, len(answer.Proof))
+	for i, proof := range answer.Proof {
 		found, err := p.look(proof)
-		switch {
-		case err == nil:
-			proofs = append(proofs, found)
-		case answer.Verdict != NotSure: // it decides nothing
+		if err != nil {
 			return answer, err
 		}
+		proofs[i] = found
 	}
 	answer.Proof = proofs
 	switch {
-	case answer.Verdict == NotSure, slices.ContainsFunc(proofs, func(proof Proof) bool { return relevant(proof, advisory, declaredIn) }):
+	case slices.ContainsFunc(proofs, func(proof Proof) bool { return relevant(proof, advisory, declaredIn) }):
 		return answer, nil
 	case slices.ContainsFunc(proofs, func(proof Proof) bool { return proof.Search != "" }):
 		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")

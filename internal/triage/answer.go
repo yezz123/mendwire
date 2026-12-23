@@ -109,7 +109,7 @@ func (a Answer) Validate() error {
 		if proof.File != "" && !filepath.IsLocal(proof.File) {
 			return fmt.Errorf("%s is not inside the project", proof.File)
 		}
-		if proof.Search != "" && a.Verdict != NotAffected {
+		if proof.Search != "" && a.Verdict == Affected {
 			return fmt.Errorf("a search that finds nothing cannot prove %q", a.Verdict)
 		}
 	}

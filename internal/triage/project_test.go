@@ -93,7 +93,12 @@ func TestProofsAreLookedUp(t *testing.T) {
 		{"nothing", NotAffected, nil, "needs a proof"},
 		{"both kinds in one", NotAffected, []Proof{{File: "app/other.py", Text: "x = 1", Search: "StaticFiles"}}, "either a line"},
 		{"unsure without proof", NotSure, nil, ""},
-		{"unsure with a wrong proof", NotSure, []Proof{line("app/none.py", 1, "nothing")}, ""},
+		{"unsure with a line", NotSure, []Proof{line("app/other.py", 1, "x = 1")}, ""},
+		{"unsure with a search", NotSure, []Proof{search("StaticFiles")}, ""},
+		{"unsure with a wrong line", NotSure, []Proof{line("app/none.py", 1, "nothing")}, ""},
+		{"unsure with a wrong search", NotSure, []Proof{search("starlette")}, ""},
+		{"unsure with a wrong path", NotSure, []Proof{line("../secret.txt", 1, "hidden value")}, ""},
+		{"unsure with a wrong form", NotSure, make([]Proof, maxProof+1), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,8 +111,12 @@ func TestProofsAreLookedUp(t *testing.T) {
 			if tt.name == "a wrong line number" && got.Proof[0].Line != 4 {
 				t.Errorf("the line was not corrected: %+v", got.Proof)
 			}
-			if tt.name == "unsure with a wrong proof" && len(got.Proof) != 0 {
-				t.Errorf("a wrong proof was kept: %+v", got.Proof)
+			kept := len(tt.proof)
+			if strings.HasPrefix(tt.name, "unsure with a wrong") {
+				kept = 0
+			}
+			if err == nil && len(got.Proof) != kept {
+				t.Errorf("proofs = %+v, want %d of them", got.Proof, kept)
 			}
 		})
 	}
