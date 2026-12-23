@@ -42,23 +42,30 @@ func describes(name string) bool {
 	return textTypes[path.Ext(base)] || textNames[strings.TrimSuffix(base, ".txt")]
 }
 
+// Dependency files, in lower case.
 var (
 	lockfiles = map[string]bool{
-		"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "go.sum": true, "bun.lockb": true,
+		"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "bun.lockb": true, "go.sum": true, "go.work.sum": true,
 	}
 	manifests = map[string]bool{
-		"package.json": true, "pyproject.toml": true, "Pipfile": true, "go.mod": true, "Cargo.toml": true, "Gemfile": true, "composer.json": true,
+		"package.json": true, "pnpm-workspace.yaml": true, "pyproject.toml": true, "setup.cfg": true, "pipfile": true,
+		"go.mod": true, "go.work": true, "cargo.toml": true, "gemfile": true, "composer.json": true,
 	}
 )
 
 // Lockfile reports whether a file lists the exact versions of all packages.
 func Lockfile(name string) bool {
-	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
+	base := strings.ToLower(path.Base(name))
+	return lockfiles[base] || path.Ext(base) == ".lock"
 }
 
 // Declares reports whether a file only shows that a package is installed, not
 // how the project uses it.
 func Declares(name string) bool {
+	name = strings.ToLower(name)
+	if list, found := strings.CutSuffix(name, ".in"); found { // pip-compile makes a .txt file of it
+		name = list + ".txt"
+	}
 	return Lockfile(name) || manifests[path.Base(name)] || inventory.RequirementsFile(name)
 }
 

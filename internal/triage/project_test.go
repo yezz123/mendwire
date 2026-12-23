@@ -122,6 +122,20 @@ func TestProofsAreLookedUp(t *testing.T) {
 	}
 }
 
+func TestFilesThatDeclarePackages(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{
+		"uv.lock": true, "go.sum": true, "go.work.sum": true, "web/package.json": true, "web/pnpm-workspace.yaml": true, "PyProject.toml": true,
+		"Pipfile": true, "setup.cfg": true, "go.work": true, "requirements.txt": true, "dev-requirements.txt": true, "requirements.in": true,
+		"constraints.txt": true, "constraints-dev.txt": true, "api/requirements/dev.txt": true, "requirements/ci/linux.txt": true,
+		"app.py": false, "docs/notes.txt": false, "CMakeLists.txt": false, "requirements/check.py": false, "requirements.py": false,
+	} {
+		if got := Declares(name); got != want {
+			t.Errorf("Declares(%q) = %t", name, got)
+		}
+	}
+}
+
 func TestNearestLineCounts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
