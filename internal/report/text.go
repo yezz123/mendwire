@@ -85,6 +85,9 @@ func footnotes(report Report) []string {
 	if line := scopes(report.Findings); line != "" {
 		lines = append(lines, line)
 	}
+	if report.Known > 0 {
+		lines = append(lines, fmt.Sprintf("%s in the baseline too, and not listed here.", count(report.Known, "vulnerability")))
+	}
 	if len(report.Ignored) > 0 {
 		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", count(len(report.Ignored), "finding")))
 	}

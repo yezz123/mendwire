@@ -78,11 +78,17 @@ func summary(report Report) string {
 	checked := count(report.Components, "component") + " in " + count(len(report.Files), "file")
 	switch {
 	case len(parts) > 0:
-		return fmt.Sprintf("Found %s in %s: %s.", count(len(report.Findings), "vulnerability"), checked, strings.Join(parts, ", "))
+		found := count(len(report.Findings), "vulnerability")
+		if report.Known > 0 {
+			found = count(len(report.Findings), "new vulnerability")
+		}
+		return fmt.Sprintf("Found %s in %s: %s.", found, checked, strings.Join(parts, ", "))
 	case !report.Complete():
 		return fmt.Sprintf("The check is incomplete. Nothing was found in the %s that could be checked.", checked)
 	case report.Components == 0:
 		return "Nothing to check: no supported dependency files or packages were found."
+	case report.Known > 0:
+		return fmt.Sprintf("No new vulnerabilities in %s.", checked)
 	default:
 		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
 	}
