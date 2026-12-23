@@ -197,6 +197,36 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+// People learn why a package manager cannot make an update.
+func TestReasons(t *testing.T) {
+	t.Parallel()
+	const left, replaced = "still vulnerable: 1.0.0 in ", "go.mod: a replace line sets the version of example.com/ui, and Mendwire does not change replace lines"
+	for _, tt := range []struct {
+		name, file, text string
+		ran              int
+		want             string
+	}{
+		{"nothing special", "go.mod", goMod, 2, left + "go.mod"},
+		{"a fork", "go.mod", "module example.com/app\n\nrequire example.com/old v1.0.0\n\nreplace example.com/old => example.com/ui v1.0.0\n", 0, replaced},
+		{"a fork for one version", "go.mod", "module example.com/app\n\nrequire example.com/old v1.0.0\n\nreplace example.com/old v1.0.0 => example.com/ui v1.0.0\n", 0, replaced},
+		{"a pinned module", "go.mod", goMod + "\nreplace example.com/ui => example.com/ui v1.0.0\n", 0, replaced},
+		{"a line that ends with the update", "go.mod", strings.Replace(goMod, "v1.0.0", "v0.9.0", 1) + "\nreplace example.com/ui v0.9.0 => example.com/ui v1.0.0\n", 2, left + "go.mod"},
+		{"a line for another module", "go.mod", goMod + "\nreplace example.com/old => example.com/fork v1.0.0\n", 2, left + "go.mod"},
+		{"a line with a good version", "go.mod", goMod + "\nreplace example.com/old => example.com/ui v1.3.0\n", 2, left + "go.mod"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, tt.file, tt.text)
+			tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return "", nil }}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"example.com/ui": "1.1.0"})}, dir)
+			if outcome.Status != StatusFailed || outcome.Detail != tt.want || len(tools.ran) != tt.ran {
+				t.Errorf("status %s, detail %q, ran %q", outcome.Status, outcome.Detail, tools.ran)
+			}
+		})
+	}
+}
+
 // The command line calls the project ".", and the workspace is outside of it.
 func TestPnpmWorkspaceAboveTheProject(t *testing.T) {
 	dir := t.TempDir()

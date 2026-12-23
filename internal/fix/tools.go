@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -200,10 +203,27 @@ func composerUpdate(r request) ([][]string, error) {
 
 func goGet(r request) ([][]string, error) {
 	to := highest(r.changes) // go.mod has one version of a module
-	if r.name == "go" {
+	switch {
+	case r.name == "go":
 		return [][]string{{"get", "toolchain@go" + to}}, nil
+	case isReplaced(r):
+		return nil, fmt.Errorf("%s: a replace line sets the version of %s, and Mendwire does not change replace lines", r.file, r.name)
 	}
 	return [][]string{{"get", r.name + "@v" + to}}, nil
+}
+
+// isReplaced reports whether a vulnerable version comes from a replace line, so
+// that go get cannot change it. A line for just one version of the same module
+// is no obstacle: it no longer applies after the update.
+func isReplaced(r request) bool {
+	mod, err := modfile.Parse(r.file, readFile(r.root, r.file), nil)
+	if err != nil {
+		return false // go can explain that better
+	}
+	return slices.ContainsFunc(mod.Replace, func(line *modfile.Replace) bool {
+		oneVersion := line.Old.Path == r.name && line.Old.Version != ""
+		return line.New.Path == r.name && r.fix(strings.TrimPrefix(line.New.Version, "v")) != "" && !oneVersion
+	})
 }
 
 // goTidy also brings a vendor folder in line, or go refuses to build. That of a
