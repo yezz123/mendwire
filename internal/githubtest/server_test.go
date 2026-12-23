@@ -65,24 +65,35 @@ func TestPage(t *testing.T) {
 	tests := []struct {
 		query       string
 		first, last int
+		next        string
 	}{
-		{"", 1, 30},
-		{"?page=2", 31, 60},
-		{"?per_page=100", 1, 100},
-		{"?per_page=101", 1, 100},
-		{"?per_page=100&page=3", 201, 250},
-		{"?per_page=0&page=0", 1, 30},
-		{"?per_page=x&page=-1", 1, 30},
+		{"", 1, 30, "after=30&page=2"},
+		{"?page=2", 31, 60, "after=60&page=3"},
+		{"?per_page=100", 1, 100, "after=100&page=2&per_page=100"},
+		{"?per_page=101", 1, 100, "after=100&page=2&per_page=101"},
+		{"?per_page=100&after=70", 71, 170, "after=170&page=2&per_page=100"},
+		{"?per_page=100&page=3", 201, 250, ""},
+		{"?per_page=50&page=5", 201, 250, ""},
+		{"?per_page=0&page=0", 1, 30, "after=30&page=2&per_page=0"},
+		{"?per_page=x&page=-1", 1, 30, "after=30&page=2&per_page=x"},
 	}
 	for _, tt := range tests {
-		got := page(httptest.NewRequest(http.MethodGet, "/"+tt.query, http.NoBody), all)
-		if !slices.Equal(got, all[tt.first-1:tt.last]) {
+		w := httptest.NewRecorder()
+		if got := page(w, httptest.NewRequest(http.MethodGet, "/"+tt.query, http.NoBody), all); !slices.Equal(got, all[tt.first-1:tt.last]) {
 			t.Errorf("%q gives %v", tt.query, got)
 		}
+		want := ""
+		if tt.next != "" {
+			want = "<https://github.test/?" + tt.next + `>; rel="next"`
+		}
+		if got := w.Header().Get("Link"); got != want {
+			t.Errorf("%q names %s, want %s", tt.query, got, want)
+		}
 	}
-	for _, query := range []string{"?per_page=100&page=4", "?per_page=100&page=9223372036854775807"} {
-		if got := page(httptest.NewRequest(http.MethodGet, "/"+query, http.NoBody), all); got == nil || len(got) != 0 {
-			t.Errorf("%q gives %v", query, got)
+	for _, query := range []string{"?per_page=100&page=4", "?per_page=100&page=9223372036854775807", "?after=251"} {
+		w := httptest.NewRecorder()
+		if got := page(w, httptest.NewRequest(http.MethodGet, "/"+query, http.NoBody), all); got == nil || len(got) != 0 || w.Header().Get("Link") != "" {
+			t.Errorf("%q gives %v and names %q", query, got, w.Header().Get("Link"))
 		}
 	}
 }
@@ -94,7 +105,7 @@ func TestEveryListHasPages(t *testing.T) {
 		pull := &github.PullRequest{Number: i + 1}
 		pull.Head.Ref = "topic"
 		server.Pulls = append(server.Pulls, pull)
-		server.Issues = append(server.Issues, &Issue{Number: i + 1, Names: []string{"bug"}})
+		server.Issues = append(server.Issues, &Issue{Number: i + 1, State: "open", Names: []string{"bug"}})
 		server.Issues[0].Comments = append(server.Issues[0].Comments, github.Comment{ID: int64(i + 1)})
 		server.Runs["head"] = append(server.Runs["head"], github.WorkflowRun{ID: int64(i + 1)})
 		server.Jobs[1] = append(server.Jobs[1], github.Job{ID: int64(i + 1)})
@@ -123,15 +134,55 @@ func TestEveryListHasPages(t *testing.T) {
 	}
 }
 
+// send makes a request that the client has no method for.
+func send(t *testing.T, server *Server, method, path string, body, out any) error {
+	t.Helper()
+	_, err := httpx.New("test").JSON(t.Context(), httpx.Request{
+		Method: method, URL: server.URL() + "/repos/" + repository + path,
+		Header: http.Header{"Authorization": {"Bearer " + Token}}, Body: body,
+	}, out)
+	return err
+}
+
+func TestIssuesAreListedInParts(t *testing.T) {
+	t.Parallel()
+	server := New(t)
+	server.Issues = []*Issue{
+		{Number: 1, State: "open", Names: []string{"bug"}},
+		{Number: 2, State: "closed", Names: []string{"bug"}},
+		{Number: 3, State: "closed", Names: []string{"bug"}},
+		{Number: 4, State: "open", Names: []string{"question"}},
+	}
+	if err := server.Client().UpdateIssue(t.Context(), repository, 2, github.IssueChange{Title: "New"}); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string][]int{
+		"labels=bug":                           {1}, // GitHub leaves out what is closed
+		"labels=bug&state=closed":              {3, 2},
+		"labels=bug&state=closed&sort=updated": {2, 3},
+		"labels=bug&state=all":                 {3, 2, 1},
+		"labels=bug&per_page=100&page=10":      {},
+		"labels=bug&per_page=100&page=11":      nil,
+		"labels=bug&page=34":                   nil,
+		"labels=bug&page=34&after=1&state=all": {2, 1},
+	} {
+		var issues []github.Issue
+		err := send(t, server, http.MethodGet, "/issues?"+query, nil, &issues)
+		var got []int
+		for _, issue := range issues {
+			got = append(got, issue.Number)
+		}
+		if !slices.Equal(got, want) || httpx.HasStatus(err, http.StatusUnprocessableEntity) != (want == nil) {
+			t.Errorf("%s gives %v, %v, want %v", query, got, err, want)
+		}
+	}
+}
+
 func TestALabelIsCreatedOnce(t *testing.T) {
 	t.Parallel()
 	server := New(t)
 	create := func(name string) error {
-		_, err := httpx.New("test").JSON(t.Context(), httpx.Request{
-			Method: http.MethodPost, URL: server.URL() + "/repos/" + repository + "/labels",
-			Header: http.Header{"Authorization": {"Bearer " + Token}}, Body: map[string]string{"name": name},
-		}, nil)
-		return err
+		return send(t, server, http.MethodPost, "/labels", map[string]string{"name": name}, nil)
 	}
 	if err := create("bug"); err != nil {
 		t.Fatal(err)

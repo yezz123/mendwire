@@ -20,7 +20,7 @@ func (s *Server) listPulls(w http.ResponseWriter, r *http.Request) {
 			found = append(found, pull)
 		}
 	}
-	reply(w, http.StatusOK, page(r, found))
+	reply(w, http.StatusOK, page(w, r, found))
 }
 
 func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {

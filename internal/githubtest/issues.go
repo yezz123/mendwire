@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -16,17 +17,29 @@ type Issue struct {
 	Names     []string
 	Assignees []string
 	Comments  []github.Comment
+
+	changed int // grows with every change
 }
 
-// listIssues returns the newest issues first, open or closed.
+// listIssues returns the newest issues first, or those that changed last. Only
+// the first 1,000 have page numbers, as on GitHub.
 func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
-	var found []github.Issue
+	query := r.URL.Query()
+	if !query.Has("after") && positive(r, "page", 1) > 1000/pageSize(r) {
+		refuse(w, http.StatusUnprocessableEntity, "Pagination with the page parameter is not supported for large datasets, please use cursor based pagination (after/before)")
+		return
+	}
+	state := cmp.Or(query.Get("state"), "open")
+	found := []*Issue{}
 	for _, issue := range slices.Backward(s.Issues) {
-		if slices.Contains(issue.Names, r.URL.Query().Get("labels")) {
-			found = append(found, issue.Issue)
+		if slices.Contains(issue.Names, query.Get("labels")) && (state == "all" || state == issue.State) {
+			found = append(found, issue)
 		}
 	}
-	reply(w, http.StatusOK, page(r, found))
+	if query.Get("sort") == "updated" {
+		slices.SortStableFunc(found, func(a, b *Issue) int { return cmp.Compare(b.changed, a.changed) })
+	}
+	reply(w, http.StatusOK, page(w, r, found))
 }
 
 func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +53,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	number := len(s.Issues) + 1
 	issue := &Issue{
 		Number: number, URL: fmt.Sprintf("https://github.test/issues/%d", number),
-		Title: sent.Title, Body: sent.Body, Names: sent.Labels, State: "open",
+		Title: sent.Title, Body: sent.Body, Names: sent.Labels, State: "open", changed: s.Writes,
 	}
 	s.Issues = append(s.Issues, issue)
 	reply(w, http.StatusCreated, issue.Issue)
@@ -61,6 +74,7 @@ func (s *Server) changeIssue(w http.ResponseWriter, r *http.Request) {
 	if tooLong(w, sent.Body) {
 		return
 	}
+	issue.changed = s.Writes
 	if sent.Title != "" {
 		issue.Title = sent.Title
 	}
@@ -121,7 +135,7 @@ func (s *Server) removeLabel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 	if issue := find(w, r, s.Issues); issue != nil {
-		reply(w, http.StatusOK, page(r, issue.Comments))
+		reply(w, http.StatusOK, page(w, r, issue.Comments))
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,16 +179,22 @@ func find[T any](w http.ResponseWriter, r *http.Request, entries []*T) *T {
 	return entries[number-1]
 }
 
-// page cuts out the part of a list that a request asks for: 30 entries when it
-// names no number, and never more than 100.
-func page[T any](r *http.Request, all []T) []T {
-	size, wanted := min(positive(r, "per_page", 30), 100), positive(r, "page", 1)
-	for part := range slices.Chunk(all, size) {
-		if wanted--; wanted == 0 {
-			return part
-		}
+// pageSize is 30 when a request names no number, and never more than 100.
+func pageSize(r *http.Request) int { return min(positive(r, "per_page", 30), 100) }
+
+// page cuts out the part of a list that a request asks for. A header names the
+// next part, by its number and by the place where it starts.
+func page[T any](w http.ResponseWriter, r *http.Request, all []T) []T {
+	size, number := pageSize(r), min(positive(r, "page", 1), len(all)+1)
+	start := min(positive(r, "after", (number-1)*size), len(all))
+	end := min(start+size, len(all))
+	if end < len(all) {
+		next := r.URL.Query()
+		next.Set("page", strconv.Itoa(number+1))
+		next.Set("after", strconv.Itoa(end))
+		w.Header().Set("Link", fmt.Sprintf(`<https://github.test%s?%s>; rel="next"`, r.URL.Path, next.Encode()))
 	}
-	return []T{}
+	return append([]T{}, all[start:end]...)
 }
 
 // positive reads a number from the query.
