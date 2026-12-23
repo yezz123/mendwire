@@ -12,7 +12,8 @@ import (
 // give it control over CI, git or later agent runs.
 var protected = append([]string{
 	".github/**", ".gitlab-ci.yml", ".circleci/**", "**/.gitattributes", "**/.gitmodules", ".husky/**",
-	"**/.claude/**", "**/.mcp.json", "**/CLAUDE.md", "**/AGENTS.md", "**/CODEOWNERS",
+	"**/.agents/**", "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.gemini/**", "**/.opencode/**", "**/.mcp.json", "**/.cursorrules",
+	"**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md", "**/SKILL.md", "**/CODEOWNERS",
 }, config.FileNames...)
 
 // Protected returns the files a proposed change must not touch.

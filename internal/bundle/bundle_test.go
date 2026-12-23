@@ -73,6 +73,7 @@ func TestProtected(t *testing.T) {
 	bad := []string{
 		".github/workflows/ci.yml", ".github/CODEOWNERS", "mendwire.yml", ".git/config", ".GIT/config", "../x", "/etc/x", "a/../b",
 		".claude/settings.json", "pkg/.claude/settings.json", "docs/CLAUDE.md", ".gitattributes", "sub/.gitattributes",
+		".cursor/rules/x.mdc", "GEMINI.md", "skills/triage/SKILL.md", ".agents/skills/x/run.py",
 	}
 	good := []string{"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", "Dockerfile", "examples/mendwire.yml"}
 	if got := Protected(slices.Concat(bad, good)); !slices.Equal(got, bad) {
