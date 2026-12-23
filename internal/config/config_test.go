@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,11 +18,18 @@ version: 1
 mode: pull-request
 sources:
   vendor: false
+watch:
+  - repository: acme/sdk
+    ecosystem: npm
+    packages: ["@acme/*"]
 limits:
   test_timeout: 90s
 repositories:
   - name: acme/shop
     test: ["go test ./..."]
+agent:
+  enabled: true
+  attempts: 1
 ignore:
   - id: CVE-2026-1000
     reason: Not reachable
@@ -39,6 +47,12 @@ ignore:
 	if want := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC); !got.Ignore[0].Until.Equal(want) {
 		t.Errorf("until = %v", got.Ignore[0].Until)
 	}
+	if want := []Watch{{"acme/sdk", "npm", []string{"@acme/*"}}}; !reflect.DeepEqual(got.Watch, want) {
+		t.Errorf("watch = %+v", got.Watch)
+	}
+	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute}); got.Agent != want {
+		t.Errorf("agent = %+v", got.Agent)
+	}
 }
 
 func TestParseRejectsMistakes(t *testing.T) {
@@ -53,6 +67,13 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
+		"watch repository":   {"version: 1\nwatch: [{repository: sdk, ecosystem: npm, packages: [ui]}]\n", "watch[0]: repository must look like owner/name"},
+		"watch ecosystem":    {"version: 1\nwatch: [{repository: a/b, packages: [ui]}]\n", "watch[0]: ecosystem"},
+		"watch packages":     {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages"},
+		"agent model":        {"version: 1\nagent: {enabled: true, model: acme/m}\n", `agent.model: "acme/m" has the unknown provider`},
+		"agent attempts":     {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
+		"agent budget":       {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
+		"agent timeout":      {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
