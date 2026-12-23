@@ -94,29 +94,42 @@ func TestWorkaroundWhenTheUpdateFails(t *testing.T) {
 	}
 }
 
-// fleeting answers the first scan, and is down from then on.
+// fleeting knows the vulnerability only in the first scan.
 type fleeting struct {
 	sources
+	later error // what it says from then on
 	asked int
 }
 
 func (f *fleeting) Find(ctx context.Context, components []model.Component) (source.Result, error) {
 	if f.asked++; f.asked > 1 {
-		return source.Result{}, errors.New("503 Service Unavailable")
+		return source.Result{}, f.later
 	}
 	return f.sources.Find(ctx, components)
 }
 
-// Nobody knows whether this update works, so a workaround could be needless.
-func TestNoWorkaroundForAnUpdateThatCouldNotBeChecked(t *testing.T) {
+func TestNoWorkaroundWithoutAFailedUpdate(t *testing.T) {
 	t.Parallel()
-	fake := claudeWrites(t, "code.txt", strings.ReplaceAll(goodWorkaround, "CVE-1", "CVE-ui"))
-	got, _ := runWorkaround(t, fake, &fleeting{}, LoadMemory(""), nil, nil)
-	if len(got.Fixes) != 1 || len(fake.prompts) != 0 {
-		t.Fatalf("the agent ran %d times, fixes = %+v", len(fake.prompts), got.Fixes)
-	}
-	if made := got.Fixes[0].Outcome; made.Status != fix.StatusUnknown || !strings.Contains(made.Detail, "503 Service Unavailable") {
-		t.Errorf("outcome = %+v", made)
+	for name, tt := range map[string]struct {
+		later  error
+		status fix.Status
+		detail string
+	}{
+		"nobody knows whether the update works": {errors.New("503 Service Unavailable"), fix.StatusUnknown, "503 Service Unavailable"},
+		"the vulnerability is gone":             {nil, fix.StatusFixed, "the update changed no file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := claudeWrites(t, "code.txt", strings.ReplaceAll(goodWorkaround, "CVE-1", "CVE-ui"))
+			fake.npm = func(string) (string, error) { return "", nil }
+			got, _ := runWorkaround(t, fake, &fleeting{later: tt.later}, LoadMemory(""), nil, nil)
+			if len(got.Fixes) != 1 || len(fake.prompts) != 0 {
+				t.Fatalf("the agent ran %d times, fixes = %+v", len(fake.prompts), got.Fixes)
+			}
+			if made := got.Fixes[0].Outcome; made.Status != tt.status || !strings.Contains(made.Detail, tt.detail) {
+				t.Errorf("outcome = %+v", made)
+			}
+		})
 	}
 }
 

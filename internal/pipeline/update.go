@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -191,8 +192,12 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 		return nil
 	}
 	files, err := w.repo.Changed(ctx)
-	if err != nil || len(files) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(files) == 0 { // a feed took the vulnerability back since the first scan
+		result.Outcome.Detail = cmp.Or(result.Outcome.Detail, "the update changed no file")
+		return nil
 	}
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return err

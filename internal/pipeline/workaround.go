@@ -68,7 +68,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.Plan {
 	failed := map[string]bool{}
 	for _, item := range outcome.Fixes {
-		if item.Patch == "" && item.Skipped == "" && item.Outcome.Status != fix.StatusUnknown {
+		if status := item.Outcome.Status; status == fix.StatusFailed || status == fix.StatusUnsupported {
 			failed[item.Plan.Ecosystem+"\x00"+item.Plan.Name] = true
 		}
 	}
