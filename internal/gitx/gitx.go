@@ -220,8 +220,8 @@ func (r *Repo) Apply(ctx context.Context, path string) error {
 	return err
 }
 
-// ModeChanges lists files whose type or permissions the changes would alter,
-// such as a file turned into a link.
+// ModeChanges lists what a commit through GitHub's API cannot hold: files that
+// become executable, links and submodules.
 func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
 	output, err := r.diff(ctx, "--raw", "-z", "--no-renames", "--abbrev=40")
 	if err != nil {

@@ -63,7 +63,7 @@ func (b Bundle) CostUSD() float64 {
 type Repository struct {
 	Name   string `json:"name"`
 	Commit string `json:"commit,omitempty"`
-	// Error says why the project could not be checked at all.
+	// Error says why the project could not be checked, or why it got no updates.
 	Error  string        `json:"error,omitempty"`
 	Scan   scan.Result   `json:"scan"`
 	Triage triage.Result `json:"triage,omitzero"`
