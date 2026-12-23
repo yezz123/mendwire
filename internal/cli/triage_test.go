@@ -163,6 +163,41 @@ func TestTheCostLimit(t *testing.T) {
 	}
 }
 
+// A checkout of a configured repository is looked at the way a run does it. The
+// answers can be saved, and later ones compared with them.
+func TestTriageOfAConfiguredRepository(t *testing.T) {
+	t.Parallel()
+	config := settings(t, `version: 1
+repositories:
+  - name: acme/web
+    notes: web.md
+  - name: acme/api
+ignore:
+  - id: GHSA-1
+    repository: acme/api
+    reason: The page is gone.
+`)
+	writeFiles(t, filepath.Dir(config), map[string]string{"web.md": "Only our own staff can open this page."})
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
+	app, claude := newApp(t), &fakeClaude{answer: saysAffected}
+	app.Runner = claude
+
+	answers := app.do(ExitOK, "triage", dir, "-c", config, "--repository", "acme/web", "--format", "json")
+	if len(claude.prompts) != 1 || !strings.Contains(claude.prompts[0], "Only our own staff can open this page.") {
+		t.Fatalf("prompts: %q", claude.prompts)
+	}
+	saved := filepath.Join(project(t, map[string]string{"answers.json": answers}), "answers.json")
+	contains(t, app.do(ExitOK, "triage", dir, "-c", config, "--expect", saved), "1 the same")
+
+	claude.prompts = nil
+	contains(t, app.do(ExitOK, "triage", dir, "-c", config, "--repository", "acme/api"), "0 answered")
+	if len(claude.prompts) != 0 {
+		t.Errorf("asked about an accepted vulnerability: %q", claude.prompts)
+	}
+	contains(t, app.do(ExitError, "triage", dir, "-c", config, "--repository", "acme/app"), "acme/app is not in the configuration")
+	contains(t, app.do(ExitError, "triage", dir, "--format", "xml"), `unknown format "xml"`)
+}
+
 func TestTriageRefusesOptionsWithoutEffect(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {

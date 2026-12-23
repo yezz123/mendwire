@@ -47,6 +47,43 @@ func TestCheckExitCodes(t *testing.T) {
 	}
 }
 
+// An option on the command line wins over the configuration, whatever it says.
+func TestIgnoreUnfixed(t *testing.T) {
+	t.Parallel()
+	const counts, left = "version: 1\n", "version: 1\nignore_unfixed: true\n"
+	for name, tt := range map[string]struct {
+		config string
+		args   []string
+		want   int
+	}{
+		"it counts":                {counts, nil, ExitFindings},
+		"the option leaves it out": {counts, []string{"--ignore-unfixed"}, ExitOK},
+		"the file leaves it out":   {left, nil, ExitOK},
+		"the option counts it":     {left, []string{"--ignore-unfixed=false"}, ExitFindings},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			app.Endpoints.OSV = osv(t, flaw{id: "GHSA-9", alias: "CVE-2026-9", ecosystem: "npm", name: "left-pad", version: "1.0.0"})
+			dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": tt.config})
+			contains(t, app.do(tt.want, append([]string{"check", dir}, tt.args...)...), "CVE-2026-9")
+		})
+	}
+}
+
+// Whoever built an image must not decide what counts in it.
+func TestAnImageCannotAcceptItsVulnerabilities(t *testing.T) {
+	t.Parallel()
+	root := project(t, map[string]string{
+		"app/node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.0.0"}`,
+		"mendwire.yml":                           "version: 1\nignore:\n  - id: GHSA-1\n    reason: trust me\n",
+	})
+	app := newApp(t)
+	contains(t, app.do(ExitFindings, "check", "--rootfs", root), "left-pad", "fixed in 1.0.1")
+	contains(t, app.do(ExitOK, "check", "--rootfs", root, "--config", filepath.Join(root, "mendwire.yml")), "1 finding accepted")
+	contains(t, app.do(ExitError, "check", root, "--rootfs", root), "either DIR or --rootfs")
+}
+
 func TestCheckAgainstABaseline(t *testing.T) {
 	t.Parallel()
 	clean, vulnerable := project(t, map[string]string{"package-lock.json": lockfile("1.0.1")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
@@ -221,6 +258,7 @@ func TestConfigValidateAndVersion(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)
 	contains(t, app.do(ExitOK, "config", "validate", settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")), "Mode: report, repositories: 1")
+	contains(t, app.do(ExitError, "config", "validate"), "no mendwire.yml found in this directory")
 	contains(t, app.do(ExitError, "config", "validat"), `unknown command "validat"`)
 	contains(t, app.do(ExitOK, "config"), "Check a configuration file")
 	// Homebrew and Chocolatey expect --version.

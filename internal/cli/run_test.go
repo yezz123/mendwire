@@ -119,6 +119,28 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}
 }
 
+func TestRunOnlySomeRepositories(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Endpoints.Clone = origin(t) + "/" // it has no acme/api
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n  - name: acme/api\n")
+	results := filepath.Join(t.TempDir(), "results")
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results), "acme/api")
+	if text := app.do(ExitOK, "run", "-c", config, "-o", results, "--repository", "acme/web"); strings.Contains(text, "acme/api") {
+		t.Error(text)
+	}
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results, "--repository", "acme/app"), "acme/app is not in the configuration")
+	contains(t, app.do(ExitError, "run", "-c", settings(t, "version: 1\n"), "-o", results), "the configuration lists no repositories")
+}
+
+func TestIssuesNeedATracker(t *testing.T) {
+	t.Parallel()
+	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")
+	for _, args := range [][]string{{"digest"}, {"publish", "--issue", "1"}, {"triage", "--issue", "1"}} {
+		contains(t, newApp(t).do(ExitError, append(args, "-c", config)...), "this needs tracker.repository in the configuration")
+	}
+}
+
 func TestAPublicTrackerIsRefusedOnce(t *testing.T) {
 	t.Parallel()
 	app, hub := newApp(t), githubtest.New(t)
