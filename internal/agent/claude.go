@@ -26,6 +26,8 @@ type claudeReply struct {
 	// Subtype is "success" also when a request failed, such as the sign-in. The
 	// result then says why.
 	Subtype    string          `json:"subtype"`
+	StopReason string          `json:"stop_reason"`     // of the model's last message
+	EndReason  string          `json:"terminal_reason"` // of the whole run
 	Result     string          `json:"result"`
 	Errors     []string        `json:"errors"`
 	Structured json.RawMessage `json:"structured_output"`
@@ -35,18 +37,26 @@ type claudeReply struct {
 // crashed reports whether Claude Code broke down and lost count of the cost.
 func (r claudeReply) crashed() bool { return r.Subtype == "error_during_execution" && r.Cost == 0 }
 
+// gaveUp reports whether another run would end in the same way. Then a limit was
+// reached, such as the money or the tries to keep to the form, or the model
+// refused.
+func (r claudeReply) gaveUp() bool {
+	return strings.HasPrefix(r.Subtype, "error_max_") || r.StopReason == "refusal" || r.EndReason == "prompt_too_long"
+}
+
 // problem says why Claude Code stopped before it was done, or returns nil.
 func (r claudeReply) problem() error {
 	if !r.IsError && r.Subtype == "success" {
 		return nil
 	}
-	why := redact.LastLine(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype))
+	// The first line says what went wrong, and the others what to do about it.
+	why, _, _ := strings.Cut(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype), "\n")
+	why = redact.LastLine(why)
 	if why == "success" {
 		why = "it did not say why"
 	}
-	limit := strings.HasPrefix(r.Subtype, "error_max_") // for example its money, or its tries to keep to the form
 	switch {
-	case limit || r.crashed():
+	case r.gaveUp() || r.crashed():
 		return fmt.Errorf("%w: %s", triage.ErrUnfinished, why)
 	case r.Cost == 0:
 		return fmt.Errorf("%w: %s", ErrUnavailable, why)

@@ -84,6 +84,12 @@ func TestReaderFailuresKeepTheCost(t *testing.T) {
 		"a broken request": {
 			fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Overloaded","total_cost_usd":0.5}`, err: exit}, 0.5, false,
 		},
+		"a refusal": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","stop_reason":"refusal","terminal_reason":"api_error","total_cost_usd":0.5}`, err: exit}, 0.5, true,
+		},
+		"too much to read": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","terminal_reason":"prompt_too_long","total_cost_usd":0.5}`, err: exit}, 0.5, true,
+		},
 		"no answer":       {fakeRunner{output: `{"subtype":"success","result":"I could not decide","total_cost_usd":0.5}`}, 0.5, true},
 		"nothing in it":   {fakeRunner{output: `{"subtype":"success","structured_output":{},"total_cost_usd":0.5}`}, 0.5, true},
 		"a wrong form":    {fakeRunner{output: `{"subtype":"success","structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5, true},

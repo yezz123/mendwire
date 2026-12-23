@@ -62,8 +62,8 @@ type Reply struct {
 	CostUSD float64
 }
 
-// ErrUnfinished says that the agent used up its money, its time or its tries
-// without an answer.
+// ErrUnfinished says that the agent has no answer, because it used up its money,
+// its time or its tries, or because the model refused.
 var ErrUnfinished = errors.New("the agent did not finish")
 
 // Asker asks the agent a question about the checkout in dir. It returns the cost

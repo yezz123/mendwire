@@ -248,6 +248,7 @@ func TestAgentFailures(t *testing.T) {
 		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "did not finish: Reached maximum budget ($2)", false},
 		"a crash":           {fakeRunner{output: `{"subtype":"error_during_execution"}`}, "did not finish: error_during_execution", false},
 		"a wrong key":       {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Invalid API key ` + token + `"}`, err: exit}, "cannot be used now: Invalid API key [removed]", true},
+		"a refusal":         {fakeRunner{output: `{"is_error":true,"subtype":"success","stop_reason":"refusal","result":"API Error: flagged this message.\n\nMessage ID: msg_1"}`, err: exit}, "did not finish: API Error: flagged this message.", false},
 		"no reason":         {fakeRunner{output: `{"is_error":true,"subtype":"success","result":""}`, err: exit}, "cannot be used now: it did not say why", true},
 		"down after a time": {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Overloaded","total_cost_usd":0.5}`, err: exit}, "stopped early: Overloaded", false},
 		"another object":    {fakeRunner{output: `{"plugin":"x"}`}, "did not finish: its answer could not be read", false},
