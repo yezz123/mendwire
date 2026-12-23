@@ -69,6 +69,16 @@ providers:
 
 Whoever runs the model receives the code that the agent reads. Check what they do with it before you use them for private projects.
 
+## What the agent sees
+
+- the project's code, but not the files in which Gitleaks found a secret, if [that is on](configuration.md#other-tools)
+- the advisory, and whether attackers use the vulnerability
+- your [notes about the project](configuration.md#notes-about-a-project), and why you accepted other risks of the same package
+- its earlier answers about the same package
+- what a person wrote in the issue, or the output of the test or CI job that failed
+
+The weekly summary shows what all of this cost in the last 30 days.
+
 ## The instructions
 
 What the agent should do is written in three files, in the open [Agent Skills](https://agentskills.io) format:
