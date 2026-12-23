@@ -6,23 +6,39 @@ All numbers are from 23 December 2026. They change when new vulnerabilities are 
 
 ## Where we are
 
-| Task | State |
+Y1 to Y6 and A1 to A3 are built, except for the open boxes below. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
+
+| Step | State |
 | --- | --- |
-| Y1 Go live | the code is ready; Yasser has to add a token and merge |
-| Y2, Y3, Y4, Y5 | built and tested, on the branch `feature/triage-agent`; not used for real yet |
-| A1, A2, A3 | built by Ali, waiting for review: [Trivy](https://github.com/yezz123/mendwire/pull/3), [production or development](https://github.com/yezz123/mendwire/pull/1), [attackers](https://github.com/yezz123/mendwire/pull/2) |
-| A4 | next; the format is below |
-| A5 | open |
+| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, Trivy in the timed run, secrets and workflows |
+| Triage | works, with [any model](../agent.md). Missing: a test set with real answers |
+| Update | works: tested pull requests, repairs, workarounds. Missing: a reaction when the project's own CI fails |
+| Manage | works: issues, weekly summary, `ignore`. Missing: an owner and a deadline for each issue |
+
+## What is left
+
+In this order. The first two need no code.
+
+| | What | Who | Needs |
+| --- | --- | --- | --- |
+| 1 | [Y1](#y1-go-live), [Y4](#y4-connect-it): add a key and a token, turn on `watch` | Yasser | |
+| 2 | Answer questions 1 to 3 below | both | |
+| 3 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali | |
+| 4 | [Y7](#y7-react-to-the-projects-own-ci): react when CI fails on our pull request | Yasser | 1 |
+| 5 | [Y8](#y8-owner-and-deadline): owner and deadline | Yasser | 2 |
+| 6 | [A2](#a2-production-or-development): npm; [A1](#a1-trivy): Trivy in the timed run | Ali | |
+| 7 | [Y9](#y9-let-the-agent-learn-from-the-team): notes from the team | Yasser | 3 |
+| 8 | [A5](#a5-secrets-and-workflows): secrets and workflows | Ali | A1 |
 
 ## Decide together
 
 1. **Who may confirm the answer "not affected"?** Our proposal, and how it is built: whoever approves the pull request that adds the `ignore` entry. Git then keeps who, when and why.
 2. **How fast do we fix critical and high findings?** Open.
-3. **How much may the agent cost each month?** Triage cost 4 to 5 cents for each vulnerability in our tests. We expect about $3 a month for authx. The limit is $2 in each run, and there are two runs a day.
+3. **Which model, and how much may it cost each month?** With `claude-sonnet-5-6`, triage cost 4 to 5 cents for each vulnerability in authx, so we expect about $3 a month. In a small test, `claude-haiku-5-5` cost less than a tenth of that. The test set from A4 tells us whether one is good enough. The limit is $2 in each run, and there are two runs a day.
 
 One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating.
 
-Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `internal/agent`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There is one exception to review: `internal/source/details.go` is new and gives the agent the full text of an advisory.
+Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `skills`, `internal/agent`, `internal/llm`, `internal/trial`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There is one exception to review: `internal/source/details.go` is new and gives the agent the full text of an advisory.
 
 ## Yasser: the agent
 
@@ -32,10 +48,10 @@ We need no GitHub App. Issues and the weekly summary use the token that GitHub g
 
 - [x] Write issues with GitHub's built-in token.
 - [x] Check twice a day, because GitHub can delay or drop a timed run.
-- [ ] Review and merge Ali's three pull requests and this branch.
+- [x] Review and merge Ali's three pull requests and the triage agent.
 - [ ] Create the token `MENDWIRE_WRITE_TOKEN`. [docs/setup.md](../setup.md#3-pull-requests) has a link that fills in the form.
 - [ ] Set `mode: pull-request` in `mendwire.yml`.
-- [ ] Check that a timed run starts by itself. None had started by 12:00 UTC on 23 December.
+- [ ] Check that a timed run starts by itself. The first one after the merge is due on 23 December at 14:23 UTC.
 
 **Done when:** one real pull request and one real issue exist, and a timed run started without help.
 
@@ -78,7 +94,7 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 - [x] Show the answer in the issue, the pull request and the weekly summary. In public repositories, the pull request leaves it out.
 - [x] Save each answer. Ask again when the version, the advisory or the code in the proof changes, and after 30 days.
 - [x] Start triage when someone adds the label `triage` to an issue, and read the logs in that issue.
-- [ ] Add the secret `ANTHROPIC_API_KEY`, and set `triage.mode` to `watch`, then `suggest`, then `lead`.
+- [ ] Add the secret `ANTHROPIC_API_KEY` or `LLM_GATEWAY_API_KEY`, and set `triage.mode` to `watch`, then `suggest`, then `lead`.
 
 **Done when:** the most urgent authx finding gets the first pull request.
 
@@ -91,12 +107,47 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 
 **Done when:** the pull request says "temporary" and the tests pass. This works in a test project with a real vulnerability and the real agent.
 
+### Y6. Any model
+
+- [x] Use a model from any provider: [LLM Gateway](https://llmgateway.io), any other service with OpenAI's chat format, or a local server.
+- [x] List the models with prices: `mendwire models`.
+- [x] Test a model before we use it: `mendwire models test MODEL`.
+- [x] Move the instructions into [skill files](../../skills) that name no model and no vendor.
+- [ ] Run the test once through the real LLM Gateway. We had no key, so until now we tested with a local server that uses the same format.
+
+**Done when:** a model through LLM Gateway passes `mendwire models test`.
+
+### Y7. React to the project's own CI
+
+Mendwire runs the test commands from `mendwire.yml`. The project's CI often checks more, and today nobody notices when it fails on our pull request.
+
+- [ ] Read the result of the checks on every open Mendwire pull request.
+- [ ] If they fail only with our change, give the end of the log to the agent, as after a failed test, and update the pull request.
+- [ ] If that does not help, turn it into a draft, and say why in the pull request and the issue.
+
+**Done when:** a pull request with a failing check gets a second commit or a clear comment, without help.
+
+### Y8. Owner and deadline
+
+- [ ] Give each repository an owner in `mendwire.yml`, and assign new issues to that person.
+- [ ] Give each issue a deadline from its priority, with the days from question 2.
+- [ ] List what is late first in the weekly summary.
+
+**Done when:** nobody has to ask who looks after an issue, or until when.
+
+### Y9. Let the agent learn from the team
+
+- [ ] Read a short file with facts about each project, for example "only reachable inside our VPN". It belongs next to `mendwire.yml`, not into the project, where a stranger could change it.
+- [ ] Show the agent the `ignore` entries that people wrote about the same package, with their reasons.
+- [ ] Show the total cost of the month in the weekly summary.
+
+**Done when:** a fact that somebody wrote down once changes the next answer, and the proof is still checked.
+
 ## Ali: tools and facts
 
 ### A1. Trivy
 
-- [ ] Run Trivy in a container, with the exact version below.
-- [ ] Turn its JSON report into our findings:
+- [x] Turn its JSON report into our findings:
 
 | Trivy | Mendwire |
 | --- | --- |
@@ -105,24 +156,26 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 | `FixedVersion` | `fixed_version` |
 | `Target` | `component.path` |
 
-- [ ] Merge findings that share the file, the package, the version and any ID. Trivy may use a CVE ID where we use a GHSA ID.
+- [x] Merge findings that share the file, the package, the version and any ID. Trivy may use a CVE ID where we use a GHSA ID.
+- [ ] Run Trivy in a container, with the exact version below, before each timed run. Today only `mendwire check --trivy-report` reads a report, and `mendwire run` does not.
 - [ ] If Trivy fails, report the scan as incomplete. Never report "nothing found".
 
 **Done when:** all 44 Trivy findings for authx merge with ours (271 with development packages), and none appears twice.
 
 ### A2. Production or development
 
-- [ ] Mark each package as production or development. In `uv.lock`, start from the project's `dependencies` and follow them. Trivy's report has the same answer in the field `Dev`, so you can compare.
+- [x] Mark each package as production or development. In `uv.lock`, start from the project's `dependencies` and follow them. Trivy's report has the same answer in the field `Dev`, so you can compare.
 - [ ] Do the same for npm.
-- [ ] If we cannot tell, count it as production.
+- [x] If we cannot tell, count it as production.
+- [ ] Decide what to do with uv dependency groups. They always count as development. A project that deploys one of its groups would get no issue for new vulnerabilities in it.
 
 **Done when:** authx shows 59 findings to check and 232 with low priority.
 
 ### A3. Do attackers use it?
 
-- [ ] Add the CISA KEV list: vulnerabilities that attackers are known to use.
-- [ ] Add the EPSS score: the chance of attacks in the next 30 days.
-- [ ] Raise the priority when a finding is on the KEV list, also for a development tool.
+- [x] Add the CISA KEV list: vulnerabilities that attackers are known to use.
+- [x] Add the EPSS score: the chance of attacks in the next 30 days.
+- [x] Raise the priority when a finding is on the KEV list, also for a development tool.
 
 **Done when:** CVE-2026-48710 is marked as used by attackers.
 
@@ -138,6 +191,11 @@ mendwire triage path/to/authx --expect answers.json
 ```
 
 - [ ] Yasser reviews them.
+- [ ] Run it with two or three models, for example a large and a small one, and pick the cheapest that makes no dangerous mistake:
+
+```bash
+mendwire triage path/to/authx --expect answers.json --model llmgateway/glm-5.4
+```
 
 **Done when:** we both agree on all 20.
 
