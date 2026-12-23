@@ -23,7 +23,9 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 		s.want(s.publish(item), StatusCreated, "")
 		s.server.NoDrafts = noDrafts
 		pull := s.server.Pulls[0]
-		before := marker.Strip(pull.Body)
+		pull.Body += "A reviewer's note.\n"
+		text := func() string { return strings.TrimSpace(marker.Strip(pull.Body)) }
+		before := text()
 		failing := ci.Check{Name: "test @octocat", URL: "https://github.com/acme/web/job/1"}
 
 		for range 2 {
@@ -35,12 +37,15 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 		if len(comments) != 1 || !strings.Contains(comments[0], "](https://github.com/acme/web/job/1)") || strings.Contains(comments[0], "@octocat") {
 			t.Fatalf("comments = %q", comments)
 		}
-		if pull.Draft == noDrafts || strings.Contains(comments[0], "this is a draft") == noDrafts || marker.Strip(pull.Body) != before {
+		if pull.Draft == noDrafts || strings.Contains(comments[0], "this is a draft") == noDrafts || text() != before {
 			t.Errorf("draft = %v, comment: %s", pull.Draft, comments[0])
 		}
 
 		if got := s.publish(s.news(item)); got.ChecksFail || pull.Draft || len(s.server.PullComments[1]) != 2 {
 			t.Errorf("after the checks pass: %+v, draft = %v, comments = %q", got, pull.Draft, s.server.PullComments[1])
+		}
+		if strings.Count(pull.Body, "A reviewer's note.") != 1 {
+			t.Errorf("the note is gone:\n%s", pull.Body)
 		}
 	}
 }

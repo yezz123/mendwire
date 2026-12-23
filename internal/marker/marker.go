@@ -44,8 +44,9 @@ func find(text string) (data string, found bool) {
 	return data, found
 }
 
-// Strip returns a text without its record.
+// Strip returns a text without its record. It keeps what people wrote below.
 func Strip(text string) string {
-	before, _, _ := strings.CutLast(text, prefix)
-	return before
+	above, rest, _ := strings.CutLast(text, prefix)
+	_, below, _ := strings.Cut(rest, suffix)
+	return above + strings.TrimLeft(below, "\r\n")
 }

@@ -61,6 +61,22 @@ func TestReadIgnoresWhatIsNoRecord(t *testing.T) {
 	}
 }
 
+// GitHub's editor puts the cursor at the end, so that is where people write.
+func TestStripKeepsWhatPeopleWrite(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"Text\n\n<!-- mendwire {} -->\n":                                      "Text\n\n",
+		"Text\n\n<!-- mendwire {} -->\nA note.\n":                             "Text\n\nA note.\n",
+		"Text\r\n\r\n<!-- mendwire {} -->\r\n\r\nA note.":                     "Text\r\n\r\nA note.",
+		"quoted: <!-- mendwire {} -->\n\n<!-- mendwire {} --><!-- a note -->": "quoted: <!-- mendwire {} -->\n\n<!-- a note -->",
+		"Text\n\n<!-- mendwire {\"name\":":                                    "Text\n\n",
+	} {
+		if got := Strip(text); got != want {
+			t.Errorf("Strip(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestAppendRefusesWhatJSONCannotHold(t *testing.T) {
 	t.Parallel()
 	if _, err := Append("", make(chan int)); err == nil {
