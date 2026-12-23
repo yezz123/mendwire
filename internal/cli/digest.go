@@ -12,7 +12,12 @@ func (a *App) digestCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "digest",
 		Short: "Summarise the past week from the tracking issues",
-		Args:  cobra.NoArgs,
+		Long: "Digest reads the issues in tracker.repository and prints what is open, what is late,\n" +
+			"what was solved and what the agent cost. With --post it writes the summary into an\n" +
+			"issue and closes the earlier ones.\n\n" +
+			"In a workflow of tracker.repository, GITHUB_TOKEN is enough. Elsewhere it needs\n" +
+			writeTokenVariable + ".",
+		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, _, err := loadConfig(configPath, ".")
 			if err != nil {
