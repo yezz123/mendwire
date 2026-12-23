@@ -208,13 +208,8 @@ func weaknessDigest(known []weaknessIssue, now time.Time) string {
 	var out strings.Builder
 	out.WriteString("\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n")
 	for _, item := range open {
-		due := ""
-		if late := item.state.Project.late(now); late > 0 {
-			due = "**" + days(time.Duration(late)*24*time.Hour) + " late**"
-		} else if !item.state.Project.Due.IsZero() {
-			due = item.state.Project.Due.Format(time.DateOnly)
-		}
-		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), len(item.state.Found), due)
+		project := item.state.Project
+		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), len(item.state.Found), deadline(project.Due, project.late(now)))
 	}
 	return out.String()
 }

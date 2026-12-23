@@ -111,6 +111,17 @@ func (r record) onlyInTools() bool {
 	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
 }
 
+// affects reports whether something is open in a repository.
+func (r record) affects(repository string) bool {
+	return slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && p.Repository == repository })
+}
+
+// unconfirmed reports whether the agent has called an open place safe, which a
+// person has to confirm.
+func (r record) unconfirmed() bool {
+	return slices.ContainsFunc(r.Answers, func(a answer) bool { return a.Verdict == triage.NotAffected && r.affects(a.Repository) })
+}
+
 // update takes over what the sources say about the vulnerability now.
 func (r *record) update(advisory model.Advisory) {
 	r.Severity, r.Summary, r.URL = advisory.Severity, advisory.Summary, advisory.URL

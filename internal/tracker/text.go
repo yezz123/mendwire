@@ -56,7 +56,7 @@ func write(state record) (string, error) {
 		out.WriteString(p.row())
 	}
 	for _, found := range state.Answers {
-		if slices.ContainsFunc(state.Places, func(p place) bool { return p.open() && p.Repository == found.Repository }) {
+		if state.affects(found.Repository) {
 			out.WriteString("\n" + describe(found))
 		}
 	}
