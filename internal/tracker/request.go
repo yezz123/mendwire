@@ -72,7 +72,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	}
 	for _, comment := range comments {
 		var record replyRecord
-		if marker.Read(comment.Body, &record) && record.Reply {
+		if comment.Trusted() && marker.Read(comment.Body, &record) && record.Reply {
 			request.reply = &comment
 			continue
 		}

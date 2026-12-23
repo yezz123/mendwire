@@ -129,6 +129,25 @@ func TestIssuesLeavesOutPullRequests(t *testing.T) {
 	}
 }
 
+func TestTrustedComments(t *testing.T) {
+	t.Parallel()
+	for author, want := range map[string]bool{
+		`"author_association":"NONE","user":{"login":"github-actions[bot]","type":"Bot"}`: true,
+		`"author_association":"OWNER","user":{"login":"kim","type":"User"}`:               true,
+		`"author_association":"MEMBER","user":{"login":"kim","type":"User"}`:              true,
+		`"author_association":"COLLABORATOR","user":{"login":"kim","type":"User"}`:        true,
+		`"author_association":"CONTRIBUTOR","user":{"login":"Bot","type":"User"}`:         false,
+		`"author_association":"NONE","user":null`:                                         false, // the account is gone
+		`"body":"OWNER"`: false,
+	} {
+		client := serve(t, "", answer(http.StatusOK, `[{"id":1,`+author+`}]`))
+		comments, err := client.Comments(t.Context(), repository, 1)
+		if err != nil || len(comments) != 1 || comments[0].Trusted() != want {
+			t.Errorf("%s: %+v, %v", author, comments, err)
+		}
+	}
+}
+
 func TestRateLimits(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

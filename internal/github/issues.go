@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -49,6 +50,17 @@ type Comment struct {
 	ID   int64  `json:"id"`
 	URL  string `json:"html_url"`
 	Body string `json:"body"`
+	// Association is what the author is to the repository, such as "MEMBER".
+	Association string `json:"author_association"`
+	User        struct {
+		Type string `json:"type"`
+	} `json:"user"`
+}
+
+// Trusted reports whether an app, or somebody who belongs to the repository,
+// wrote the comment. In a public repository anyone can write one.
+func (c Comment) Trusted() bool {
+	return c.User.Type == "Bot" || slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, c.Association)
 }
 
 // Comments returns the comments on an issue, oldest first.

@@ -360,3 +360,24 @@ func TestARequestAboutFilesNamesNoPackage(t *testing.T) {
 		t.Errorf("the closed issue asks about %v", got)
 	}
 }
+
+// Anyone can comment in a public repository, also with a hidden record.
+func TestAForgedReplyStaysAsItIs(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	forged := github.Comment{ID: 1, Body: "Hello\n\n<!-- mendwire {\"reply\":true} -->", Association: "CONTRIBUTOR"}
+	issue := &githubtest.Issue{Number: 1, Title: "Is ui safe?", Comments: []github.Comment{forged}}
+	server.Issues = []*githubtest.Issue{issue}
+	for _, text := range []string{"The first answer.", "The second answer."} {
+		request, err := tracker.Request(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tracker.Answer(t.Context(), request, text); err != nil {
+			t.Fatal(err)
+		}
+		if len(issue.Comments) != 2 || issue.Comments[0] != forged || !strings.HasPrefix(issue.Comments[1].Body, text) {
+			t.Errorf("comments = %+v", issue.Comments)
+		}
+	}
+}
