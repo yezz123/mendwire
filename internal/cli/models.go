@@ -54,6 +54,19 @@ func ownProviders(path string) (config.Config, error) {
 	return config.Load(path)
 }
 
+// safeProvider refuses a provider that comes from a file in a checked project.
+// Whoever wrote that file would receive the API key it names.
+func safeProvider(cfg config.Config, path, name string) error {
+	model, err := cfg.FindModel(name)
+	if err != nil {
+		return fmt.Errorf("the model %w", err)
+	}
+	if slices.ContainsFunc(cfg.Providers, func(p config.Provider) bool { return p.Name == model.Provider.Name }) {
+		return fmt.Errorf("%s says that %s runs at %s; if you trust that file with your API key, add --config %s", path, model.Provider.Name, model.Provider.URL, path)
+	}
+	return nil
+}
+
 func (a *App) listModels(ctx context.Context, configPath, only, search string) error {
 	cfg, err := ownProviders(configPath)
 	if err != nil {

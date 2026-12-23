@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -36,19 +35,6 @@ func (a *App) configCommand() *cobra.Command {
 		},
 	})
 	return command
-}
-
-// safeProvider refuses a provider that comes from a file in a checked project.
-// Whoever wrote that file would receive the API key it names.
-func safeProvider(cfg config.Config, path, name string) error {
-	model, err := cfg.FindModel(name)
-	if err != nil {
-		return fmt.Errorf("the model %w", err)
-	}
-	if slices.ContainsFunc(cfg.Providers, func(p config.Provider) bool { return p.Name == model.Provider.Name }) {
-		return fmt.Errorf("%s says that %s runs at %s; if you trust that file with your API key, add --config %s", path, model.Provider.Name, model.Provider.URL, path)
-	}
-	return nil
 }
 
 // loadConfig reads the named file, or looks for one in dir when path is empty.
