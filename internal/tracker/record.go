@@ -134,6 +134,14 @@ func (r *record) update(advisory model.Advisory) {
 	}
 }
 
+// rename gives the vulnerability another ID, also in the answers about it.
+func (r *record) rename(id string) {
+	r.ID = id
+	for i := range r.Answers {
+		r.Answers[i].Vulnerability = id
+	}
+}
+
 // find returns the place of a component, whatever its version is, or nil. The
 // record can be nil too.
 func (r *record) find(repository string, component model.Component) *place {

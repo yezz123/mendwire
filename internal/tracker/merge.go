@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -36,7 +37,7 @@ func (c current) topic() [4]string {
 func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
 	var found []current
 	for _, repository := range results.Repositories {
-		if repository.Error != "" || !repository.Scan.Complete() {
+		if !decided(repository) {
 			continue
 		}
 		resolve(records, repository, now)
@@ -69,6 +70,44 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 	}
 	return order
+}
+
+// decided reports whether a run knows everything that a project has.
+func decided(repository bundle.Repository) bool {
+	return repository.Error == "" && repository.Scan.Complete()
+}
+
+// followIDs moves a record when its vulnerability has a better known ID now, as
+// when a GHSA gets a CVE number. Its issue and its deadlines stay then.
+func followIDs(known map[string]*github.Issue, records map[string]*record, results bundle.Bundle) {
+	for _, advisory := range advisories(results) {
+		id := advisory.ID
+		for _, alias := range advisory.Aliases {
+			if records[id] == nil && records[alias] != nil {
+				records[alias].rename(id)
+				records[id], known[id] = records[alias], known[alias]
+				delete(records, alias)
+				delete(known, alias)
+			}
+		}
+	}
+}
+
+// advisories lists what the projects have, with what the configuration accepts.
+func advisories(results bundle.Bundle) []model.Advisory {
+	var all []model.Advisory
+	for _, repository := range results.Repositories {
+		if !decided(repository) {
+			continue
+		}
+		for _, finding := range repository.Scan.Findings {
+			all = append(all, finding.Advisory)
+		}
+		for _, ignored := range repository.Scan.Ignored {
+			all = append(all, ignored.Advisory)
+		}
+	}
+	return all
 }
 
 // compareCurrent puts the most urgent findings first. Among equally urgent ones,

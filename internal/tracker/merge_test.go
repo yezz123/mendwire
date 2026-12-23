@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -213,5 +214,67 @@ func TestAnIssueFollowsWhatGetsLessUrgent(t *testing.T) {
 				t.Errorf("it came back, but it needs no issue: %+v, issue %s", got, issue.State)
 			}
 		})
+	}
+}
+
+// Many vulnerabilities get their CVE number days after they are published.
+func TestAnIssueFollowsItsVulnerabilityToANewID(t *testing.T) {
+	t.Parallel()
+	const before, after = "GHSA-aaaa-bbbb-cccc", "CVE-2026-1"
+	first := finding(before, model.SeverityHigh)
+	numbered := finding(after, model.SeverityHigh)
+	numbered.Advisory.Aliases = []string{before}
+	accepted := checked(nil)
+	accepted.Repositories[0].Scan.Ignored = []scan.Ignored{{Finding: numbered, Reason: "not used"}}
+	unread := checked([]model.Finding{numbered})
+	unread.Repositories[0].Scan.Problems = []string{"osv.dev did not answer"}
+
+	for name, tt := range map[string]struct {
+		run     bundle.Bundle
+		summary Summary
+		title   string
+		want    []string
+	}{
+		"it is still there": {checked([]model.Finding{numbered}), Summary{Updated: 1}, after,
+			[]string{"| 2026-12-31 | open since 2026-12-01 |", "### acme/web: affected"}},
+		"a person accepted it": {accepted, Summary{Closed: 1}, after, []string{"accepted on 2026-12-21: not used"}},
+		"it is fixed":          {checked(nil), Summary{Closed: 1}, before, []string{"resolved on 2026-12-21"}},
+		"the scan failed":      {unread, Summary{}, before, []string{"open since 2026-12-01"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			tracker.Config.Triage.Mode = config.TriageSuggest
+			sync(t, tracker, checked([]model.Finding{first}, answered(first, triage.Affected, triage.Proof{File: "a.js", Line: 1})))
+			at.now = at.now.AddDate(0, 0, 20)
+			if got := sync(t, tracker, tt.run); got != tt.summary || len(server.Issues) != 1 {
+				t.Errorf("summary = %+v, want %+v, with %d issues", got, tt.summary, len(server.Issues))
+			}
+			if !strings.HasPrefix(server.Issues[0].Title, tt.title+" in @acme/ui") {
+				t.Errorf("title = %q", server.Issues[0].Title)
+			}
+			requireText(t, server.Issues[0].Body, tt.want...)
+			if got := sync(t, tracker, tt.run); got != (Summary{}) {
+				t.Errorf("the same run again: %+v", got)
+			}
+		})
+	}
+}
+
+// Earlier versions opened a second issue under the new ID. That one goes on.
+func TestAnOldIssueDoesNotReplaceTheNewOne(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	numbered := finding("CVE-2026-1", model.SeverityHigh)
+	sync(t, tracker, checked([]model.Finding{finding("GHSA-aaaa-bbbb-cccc", model.SeverityHigh)}))
+	at.now = at.now.AddDate(0, 0, 20)
+	sync(t, tracker, checked([]model.Finding{numbered})) // nobody says yet that both are the same
+
+	numbered.Advisory.Aliases = []string{"GHSA-aaaa-bbbb-cccc"}
+	if got := sync(t, tracker, checked([]model.Finding{numbered})); got != (Summary{}) {
+		t.Errorf("summary = %+v", got)
+	}
+	if server.Issues[0].State != "closed" || server.Issues[1].State != "open" {
+		t.Errorf("the issues are %s and %s", server.Issues[0].State, server.Issues[1].State)
 	}
 }

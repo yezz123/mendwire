@@ -99,6 +99,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 			known[id], records[id] = &item.issue, &item.state
 		}
 	}
+	followIDs(known, records, results)
 
 	now := t.Now().UTC().Truncate(time.Second)
 	var problems []error
