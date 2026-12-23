@@ -87,11 +87,8 @@ func (e *StatusError) Error() string {
 
 // HasStatus reports whether err is a StatusError with one of the codes.
 func HasStatus(err error, codes ...int) bool {
-	var status *StatusError
-	if !errors.As(err, &status) {
-		return false
-	}
-	return slices.Contains(codes, status.Code)
+	status, ok := errors.AsType[*StatusError](err)
+	return ok && slices.Contains(codes, status.Code)
 }
 
 // JSON sends the request and decodes a successful response into out, which may

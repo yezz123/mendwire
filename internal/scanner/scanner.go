@@ -179,8 +179,8 @@ func (f *failure) Error() string {
 func (f *failure) Unwrap() error { return f.err }
 
 func says(err error, text string) bool {
-	var failed *failure
-	return errors.As(err, &failed) && strings.Contains(failed.message, text)
+	failed, ok := errors.AsType[*failure](err)
+	return ok && strings.Contains(failed.message, text)
 }
 
 // limited keeps a report in memory, up to a limit. The buffer is not embedded,
