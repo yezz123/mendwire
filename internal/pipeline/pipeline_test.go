@@ -437,6 +437,9 @@ func TestPeopleLearnWhyTheAgentStopped(t *testing.T) {
 			p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1"}}}
 			p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
 		}, 0},
+		"a question": {func(cfg *config.Config) { cfg.Mode = config.ModeReport }, func(p *Pipeline) {
+			p.Triager = &triage.Triager{Asker: &reader{err: errors.New("invalid x-api-key " + key)}, Budget: triage.NewBudget(5), Now: time.Now}
+		}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

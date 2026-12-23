@@ -152,7 +152,8 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 			defer mu.Unlock()
 			costUSD += cost
 			if err != nil {
-				failed[err.Error()] = append(failed[err.Error()], questions[i].Package)
+				problem := redact.Text(err.Error()) // a provider may repeat the key that it refuses
+				failed[problem] = append(failed[problem], questions[i].Package)
 			}
 			return nil
 		})
