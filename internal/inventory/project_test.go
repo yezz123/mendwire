@@ -707,17 +707,28 @@ func TestProjectDoesNotFollowLinksOutside(t *testing.T) {
 }
 
 func FuzzParsersDoNotPanic(f *testing.F) {
-	names := []string{"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod", "uv.lock"}
+	names := []string{
+		"yarn.lock", "bun.lock", "requirements.txt", "Dockerfile", "Gemfile.lock", ".tool-versions", "pnpm-lock.yaml", "go.mod", "uv.lock",
+		"package-lock.json", "poetry.lock", "Pipfile.lock", "Cargo.lock", "composer.lock", "compose.yaml", ".ruby-version",
+	}
 	f.Add(uint8(0), "\"a@^1\":\n  version \"1.0\"\n")
 	f.Add(uint8(0), "? \"a@npm:^1, a@npm:^2\"\n:\n  version: 1.0.0\n")
 	f.Add(uint8(0), "a@^1:\n  version \"1.0\"\n:\n  version \"2.0\"\n")
 	f.Add(uint8(0), "a@^1:\n  version \"1.0\"\nunknown\n")
 	f.Add(uint8(0), "a@^1\n  version \"1.0\"\n? b@^2")
 	f.Add(uint8(3), "FROM a:${B:-1}\\\nRUN <<E\n")
+	f.Add(uint8(3), "# escape=`\nARG A=1 B=\"2 $A\"\nFROM --platform=x node:${A:-${B}} AS c\nARG A\nENV NODE_VERSION $A.0.0\nONBUILD COPY --from=redis:8 a `\n b\nRUN --mount=type=bind,from=c <<-E <<'F'\nx\n\tE\nF\n")
 	f.Add(uint8(8), "[[package]]\nname = \"a\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"b\" }]\n\n[[package]]\nname = \"b\"\nversion = \"1\"\ndependencies = [{ name = \"b\", extra = [\"x\"] }]\n")
 	f.Add(uint8(6), "---\npackages:\n  a@1.0.0: {}\n---\nimporters:\n  .:\n    devDependencies:\n      b: {version: 1.0.0}\npackages:\n  b@1.0.0: {}\nsnapshots:\n  b@1.0.0: {}\n")
 	f.Add(uint8(6), "---\n---\npackages:\n  a@1.0.0: {}\n")
 	f.Add(uint8(6), "packages:\n  b@1.0.0: {}\n---\n# comment\n---\n--- {}\n...\n%YAML 1.2\n---\npackages:\n  a@1.0.0: {}\n")
+	f.Add(uint8(9), `{"packages": {"node_modules/a": {"version": "1.0.0", "dev": true}}, "dependencies": {"b": {"version": "npm:c@1.0.0"}}}`)
+	f.Add(uint8(10), "[[package]]\nname = \"a\"\nversion = \"1\"\ngroups = [\"main\"]\n[package.source]\ntype = \"directory\"\n")
+	f.Add(uint8(11), `{"_meta": {}, "default": {"a": {"version": "==1.0"}}}`)
+	f.Add(uint8(12), "[[package]]\nname = \"a\"\nversion = \"1.0.0\"\nsource = \"registry+x\"\n")
+	f.Add(uint8(13), `{"packages": [{"name": "a/b", "version": "v1.0", "dist": {"type": "zip"}}], "packages-dev": null}`)
+	f.Add(uint8(14), "services:\n  a:\n    image: &x node:26\n  b: {image: *x}\n")
+	f.Add(uint8(15), "ruby-3.4.1@a\njruby-9.4\n\n3.5.0-preview1 # b\n")
 	f.Fuzz(func(_ *testing.T, choice uint8, text string) {
 		name := names[int(choice)%len(names)]
 		_, _ = parserFor(name, nil)(name, []byte(text))
