@@ -185,6 +185,14 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"1.4": "by hand", "1.6": "Rebuild to pick up Memcached 1.6.22"},
 		},
 		{
+			"commits beside versions", "memcached",
+			[]string{`{"product":"memcached","versions":[
+				{"version":"0","status":"affected","lessThan":"1.6.22","versionType":"semver"},
+				{"version":"0","status":"affected","lessThan":"76a6c363c18cfe7b6a1524ae64202ac9db330767","versionType":"git"}]}`},
+			map[string]string{"1.6.21": "affected, 1.6.22", "1.6.22": "safe"},
+			map[string]string{"1.6": "Rebuild to pick up Memcached 1.6.22"},
+		},
+		{
 			"two flaws, and only one record is readable", "memcached",
 			[]string{
 				`{"product":"memcached","versions":[{"version":"1.6.0","status":"affected","lessThan":"1.6.22"}]}`,

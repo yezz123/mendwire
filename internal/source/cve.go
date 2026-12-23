@@ -44,6 +44,7 @@ type cveVersion struct {
 	LessThan        string `json:"lessThan"`
 	LessThanOrEqual string `json:"lessThanOrEqual"`
 	Status          string `json:"status"`
+	Type            string `json:"versionType"`
 	Changes         []struct {
 		At     string `json:"at"`
 		Status string `json:"status"`
@@ -85,7 +86,7 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 			for _, change := range entry.Changes {
 				conclusive = conclusive && change.Status == "unaffected" // else the flaw came back
 			}
-			if entry.Status != "affected" {
+			if entry.Status != "affected" || entry.Type == "git" { // a commit has no place among releases
 				continue
 			}
 			read, err := entry.ranges()
