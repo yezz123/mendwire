@@ -159,7 +159,12 @@ func Read(dir string) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
 	var problems []error
+	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {
+		if seen[repository.Name] { // the limits count for each entry
+			problems = append(problems, fmt.Errorf("%q is in the bundle twice", repository.Name))
+		}
+		seen[repository.Name] = true
 		if !config.ValidRepository(repository.Name) {
 			problems = append(problems, fmt.Errorf("invalid repository name %q", repository.Name))
 		}

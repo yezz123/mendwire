@@ -34,6 +34,8 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"bad commit of checks", fixes(Fix{Checks: &Checks{Commit: "main"}}), "invalid commit"},
 		{"bad repository", []Repository{{Name: "acme/web/../../x"}}, "invalid repository name"},
 		{"workaround for nothing", fixes(Fix{Plan: fix.Plan{Workaround: true}}), "names no vulnerability"},
+		{"two repositories", []Repository{{Name: "acme/web"}, {Name: "acme/api"}}, ""},
+		{"repository twice", []Repository{{Name: "acme/web"}, {Name: "acme/api"}, {Name: "acme/web"}}, `"acme/web" is in the bundle twice`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
