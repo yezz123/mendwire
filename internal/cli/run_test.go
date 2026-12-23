@@ -107,6 +107,9 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}{
 		{"own repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "Acme/security"}, ExitOK, "1 created"},
 		{"on a computer", map[string]string{"GITHUB_TOKEN": githubtest.Token}, ExitOK, "1 created"},
+		{"on a computer, personal token", map[string]string{"GH_TOKEN": "wrong", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
+		{"own repository, personal token", map[string]string{hereVariable: "acme/security", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
+		{"own repository, both tokens", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "acme/security", writeTokenVariable: "wrong"}, ExitOK, "1 created"},
 		{"another repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "acme/web"}, ExitError, "no token for the issues in acme/security"},
 		{"another repository, personal token", map[string]string{"GITHUB_TOKEN": "wrong", hereVariable: "acme/web", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
 	}

@@ -99,14 +99,17 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 
 // tracker connects to the issues. GitHub gives every workflow a token for its
 // own repository, so only issues in another repository need the personal one.
+// Outside a workflow the everyday token may be for something else.
 func (a *App) tracker(cfg config.Config) (*tracker.Tracker, error) {
 	name := cfg.Tracker.Repository
 	if name == "" {
 		return nil, errors.New("this needs tracker.repository in the configuration")
 	}
-	token, here := a.githubToken(), a.Getenv(hereVariable)
-	if token == "" || here != "" && !strings.EqualFold(here, name) {
-		token = a.Getenv(writeTokenVariable)
+	token := a.Getenv(writeTokenVariable)
+	if here := a.Getenv(hereVariable); here == "" {
+		token = cmp.Or(token, a.githubToken())
+	} else if strings.EqualFold(here, name) {
+		token = cmp.Or(a.githubToken(), token)
 	}
 	if token == "" {
 		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", name, writeTokenVariable)

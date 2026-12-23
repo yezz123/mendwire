@@ -173,7 +173,7 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `triage`, `run` | a higher rate limit; needs no permissions |
 | the same | `publish`, `digest`, `triage --issue` | the issues in `tracker.repository` |
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests; `run` refuses to start when it is set |
-| the same | `publish`, `digest`, `triage --issue` | the issues, when the workflow runs in another repository than `tracker.repository` |
+| the same | `publish`, `digest`, `triage --issue` | the issues, on a computer or in a workflow of another repository than `tracker.repository` |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and their CI |
 | `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
