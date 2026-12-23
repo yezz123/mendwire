@@ -336,7 +336,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh, "eclipse-temurin:17.0.11_9": fresh,
 	}
 	tests := []struct{ name, file, before, after, detail string }{
-		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS a\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS a\nRUN echo 26.14.0\n", ""},
+		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS v26.14.0\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS v26.14.0\nRUN echo 26.14.0\n", ""},
 		{"tag and digest", "Dockerfile", "FROM docker.io/library/node:26.14.0-slim@" + old + "\n", "FROM docker.io/library/node:26.15.1-slim@" + fresh + "\n", ""},
 		{"build argument", "Dockerfile", "ARG NODE=26.14.0\n\nFROM node:${NODE}\n", "ARG NODE=26.15.1\n\nFROM node:${NODE}\n", ""},
 		{"build argument with a suffix", "Dockerfile", "ARG NODE=26.14.0\nFROM --platform=linux/amd64 node:${NODE}-bookworm AS build\n", "", "node:26.15.1-bookworm does not exist"},
