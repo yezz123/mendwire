@@ -159,7 +159,7 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err != nil {
 		return report.Report{}, err
 	}
-	target, folder, err := subject(options)
+	target, folder, err := subject(options, a.Getenv("GITHUB_WORKSPACE"))
 	if err != nil {
 		return report.Report{}, err
 	}
@@ -231,12 +231,12 @@ func checkConfig(options checkOptions) (config.Config, error) {
 }
 
 // subject names what is checked, and the folder of a project in its repository.
-func subject(options checkOptions) (target, folder string, err error) {
+func subject(options checkOptions, workspace string) (target, folder string, err error) {
 	if options.rootFS != "" {
 		return "container filesystem", "", nil
 	}
 	dir, err := filepath.Abs(options.dir)
-	return filepath.Base(dir), gitx.Inside(dir), err
+	return filepath.Base(dir), gitx.Inside(dir, workspace), err
 }
 
 func inventoryOf(options checkOptions, cfg config.Config) (inventory.Result, error) {

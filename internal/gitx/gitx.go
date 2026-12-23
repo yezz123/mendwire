@@ -30,11 +30,12 @@ type Repo struct {
 func Open(runner execx.Runner, dir string) *Repo { return &Repo{Dir: dir, runner: runner} }
 
 // Inside returns the path of an absolute folder in its repository, with slashes,
-// or "" for the top and for a folder that is in none. It does not need git.
-func Inside(dir string) string {
+// or "" for the top and for a folder that is in none. It does not need git, and
+// neither does actions/checkout: without git, it makes no .git in the workspace.
+func Inside(dir, workspace string) string {
 	inside := ""
 	for {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil || dir == workspace {
 			return inside
 		}
 		parent := filepath.Dir(dir)

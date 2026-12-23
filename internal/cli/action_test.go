@@ -229,6 +229,22 @@ func TestActionWritesReports(t *testing.T) {
 	}
 }
 
+// Code scanning needs paths from the top of the repository. Without git,
+// actions/checkout only downloads the files.
+func TestActionNamesPathsFromTheTop(t *testing.T) {
+	t.Parallel()
+	for _, git := range []bool{true, false} {
+		workspace := project(t, map[string]string{"services/web/package-lock.json": lockfile("1.0.0")})
+		if git {
+			writeFiles(t, workspace, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
+		}
+		got := useActionFor(t, map[string]string{"GITHUB_WORKSPACE": workspace}, map[string]string{"directory": filepath.Join(workspace, "services", "web")})
+		if report := read(t, got.outputs["sarif-file"]); !strings.Contains(report, `"uri": "services/web/package-lock.json"`) {
+			t.Errorf("with .git %v:\n%s", git, report)
+		}
+	}
+}
+
 func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 	t.Parallel()
 	origin := t.TempDir()
