@@ -35,6 +35,7 @@ func render(state record) (string, error) {
 	return write(state)
 }
 
+// write puts everything into one text, with the record at the end.
 func write(state record) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", report.Escape(state.Summary))
@@ -52,34 +53,7 @@ func write(state record) (string, error) {
 	}
 	out.WriteString("\n| Project | Component | Where | Fixed in | Due | Status |\n| --- | --- | --- | --- | --- | --- |\n")
 	for _, p := range state.Places {
-		status := "open since " + p.FirstSeen.Format(time.DateOnly)
-		switch {
-		case p.Accepted != "":
-			status = "accepted on " + p.ResolvedAt.Format(time.DateOnly) + ": " + report.Escape(p.Accepted)
-		case !p.open():
-			status = "resolved on " + p.ResolvedAt.Format(time.DateOnly)
-		case p.PullRequest != "":
-			status = report.Link("review the pull request", p.PullRequest)
-			if p.ChecksFail {
-				status += ", which fails the project's own checks"
-			}
-		case p.Fixed == "":
-			status = "waiting for a fix"
-		}
-		if p.open() && p.Workaround != "" {
-			status += ", " + report.Link("temporary workaround", p.Workaround)
-		} else if p.open() && p.Change != "" {
-			status += ", temporary workaround below"
-		}
-		fixed := "none yet"
-		if p.Fixed != "" {
-			fixed = report.Code(p.Fixed)
-		}
-		due := ""
-		if p.open() && !p.Due.IsZero() {
-			due = p.Due.Format(time.DateOnly)
-		}
-		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, due, status)
+		out.WriteString(p.row())
 	}
 	for _, found := range state.Answers {
 		if slices.ContainsFunc(state.Places, func(p place) bool { return p.open() && p.Repository == found.Repository }) {
@@ -101,4 +75,43 @@ func write(state record) (string, error) {
 	}
 	out.WriteString("\n")
 	return marker.Append(out.String(), state)
+}
+
+// row is one line of the table in an issue.
+func (p place) row() string {
+	fixed, due := "none yet", ""
+	if p.Fixed != "" {
+		fixed = report.Code(p.Fixed)
+	}
+	if p.open() && !p.Due.IsZero() {
+		due = p.Due.Format(time.DateOnly)
+	}
+	return fmt.Sprintf("| %s | %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, due, p.status())
+}
+
+// status says what happened in this place, or what comes next.
+func (p place) status() string {
+	switch {
+	case p.Accepted != "":
+		return "accepted on " + p.ResolvedAt.Format(time.DateOnly) + ": " + report.Escape(p.Accepted)
+	case !p.open():
+		return "resolved on " + p.ResolvedAt.Format(time.DateOnly)
+	}
+
+	status := "open since " + p.FirstSeen.Format(time.DateOnly)
+	switch {
+	case p.PullRequest != "" && p.ChecksFail:
+		status = report.Link("review the pull request", p.PullRequest) + ", which fails the project's own checks"
+	case p.PullRequest != "":
+		status = report.Link("review the pull request", p.PullRequest)
+	case p.Fixed == "":
+		status = "waiting for a fix"
+	}
+	switch {
+	case p.Workaround != "":
+		status += ", " + report.Link("temporary workaround", p.Workaround)
+	case p.Change != "":
+		status += ", temporary workaround below"
+	}
+	return status
 }
