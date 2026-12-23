@@ -45,6 +45,29 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 	}
 }
 
+// Such a draft does not end when the checks pass, so no comment may promise it.
+func TestADraftForAnotherReasonStays(t *testing.T) {
+	t.Parallel()
+	for name, broken := range map[string]bool{"a person made it": false, "the tests fail": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			item := s.update("2.0.0")
+			if broken {
+				item.Tests.After = bundle.TestsFailed
+			}
+			s.publish(item)
+			s.server.Pulls[0].Draft = true
+			s.publish(s.news(item, ci.Check{Name: "test"}))
+			s.publish(s.news(item))
+			comments := s.server.PullComments[1]
+			if len(comments) != 2 || strings.Contains(comments[0], "draft") || !s.server.Pulls[0].Draft {
+				t.Errorf("draft = %t, comments = %q", s.server.Pulls[0].Draft, comments)
+			}
+		})
+	}
+}
+
 // If the record said that people know, no later run would tell them.
 func TestACommentThatFailsIsWrittenLater(t *testing.T) {
 	t.Parallel()

@@ -27,7 +27,7 @@ func (p *Publisher) tell(ctx context.Context, repository string, item bundle.Fix
 		if !pull.Draft {
 			record.Drafted = p.setDraft(ctx, repository, pull, true)
 		}
-		comment = failingText(item, record.Repairs, pull.Draft || record.Drafted)
+		comment = failingText(item, record.Repairs, record.Drafted)
 	} else {
 		if record.Drafted {
 			p.setDraft(ctx, repository, pull, false)
