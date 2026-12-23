@@ -13,11 +13,11 @@ Mendwire runs from one private repository. Create it and copy [the example](../e
 
 ## 1. Reports
 
-List your repositories in `mendwire.yml`, and start the **Mendwire** workflow by hand or wait for the next timed run. The result is in the run's summary.
+In `mendwire.yml`, list your repositories and set `tracker.repository` to this same repository. Then start the **Mendwire** workflow by hand or wait for the next timed run. The result is in the run's summary.
 
 ## 2. Tracking issues
 
-Set `tracker.repository` to this same repository. Mendwire keeps one issue there for each vulnerability, and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](configuration.md#owners-and-deadlines), who gets its new issues.
+Mendwire keeps one issue in `tracker.repository` for each vulnerability, and posts a summary there on Mondays. GitHub's built-in token is enough. If you leave the setting empty, there are no issues. Give each repository an [`owner`](configuration.md#owners-and-deadlines), who gets its new issues.
 
 ## 3. Pull requests
 

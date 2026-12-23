@@ -202,6 +202,7 @@ func TestIssuesNeedATracker(t *testing.T) {
 	for _, args := range [][]string{{"digest"}, {"publish", "--issue", "1"}, {"triage", "--issue", "1"}} {
 		contains(t, newApp(t).do(ExitError, append(args, "-c", config)...), "this needs tracker.repository in the configuration")
 	}
+	contains(t, newApp(t).do(ExitOK, "digest", "--post", "-c", config), "Nothing to post: no tracker is configured.")
 }
 
 func TestAPublicTrackerIsRefusedOnce(t *testing.T) {

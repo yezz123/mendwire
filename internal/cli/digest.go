@@ -23,6 +23,10 @@ func (a *App) digestCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if post && cfg.Tracker.Repository == "" { // the workflow runs this for everybody
+				_, err := fmt.Fprintln(a.Stdout, "Nothing to post: no tracker is configured.")
+				return err
+			}
 			issues, err := a.tracker(cfg)
 			if err != nil {
 				return err
