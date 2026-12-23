@@ -84,8 +84,8 @@ jobs:
           retention-days: 14
 
   # Holds the tokens that can write, and runs only Mendwire, built again in this
-  # job. GitHub's built-in token writes the issues here. It cannot
-  # reach other repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
+  # job. GitHub's built-in token writes the issues here. It cannot reach other
+  # repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
   publish:
     needs: run
     if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}

@@ -54,6 +54,11 @@ jobs:
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 examples/central/.github/workflows/*.yml
+      - name: Compare our own workflows with the examples
+        run: |
+          for name in mendwire.yml triage.yml; do
+            diff <(sed 's#yezz123/mendwire/setup@v[0-9A-Za-z.-]*#./setup#' "examples/central/.github/workflows/$name") ".github/workflows/$name"
+          done
       - name: Lint the scripts
         run: shellcheck install.sh scripts/*.sh
       - name: Lint the Dockerfiles

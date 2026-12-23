@@ -1,5 +1,6 @@
 # Checks every repository in mendwire.yml twice a day, and sums up the week on
-# Mondays. See docs/setup.md for the secrets it can use. It needs none to start.
+# Mondays. It needs no secrets to start. The setup guide names those it can use:
+# https://github.com/yezz123/mendwire/blob/main/docs/setup.md
 name: Mendwire
 
 on:
@@ -32,10 +33,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -55,7 +52,7 @@ jobs:
           path: ${{ runner.temp }}/memory.json
           key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
-      - run: make build
+      - uses: ./setup
       - name: Check the repositories and prepare updates
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -66,7 +63,7 @@ jobs:
         # With exec, Mendwire hears when GitHub stops the job, and can still save
         # the memory.
         run: >-
-          exec bin/mendwire run --output "$RUNNER_TEMP/results"
+          exec mendwire run --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
       # Also after a failure or a timeout: the answers are paid for.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -86,9 +83,9 @@ jobs:
           path: ${{ runner.temp }}/results
           retention-days: 14
 
-  # Holds the tokens that can write, and runs only Mendwire, built again from
-  # this repository. GitHub's built-in token writes the issues here. It cannot
-  # reach other repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
+  # Holds the tokens that can write, and runs only Mendwire, built again in this
+  # job. GitHub's built-in token writes the issues here. It cannot reach other
+  # repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
   publish:
     needs: run
     if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}
@@ -101,11 +98,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - run: make build
+      - uses: ./setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mendwire-results
@@ -114,7 +107,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
-        run: bin/mendwire publish --input "$RUNNER_TEMP/results"
+        run: mendwire publish --input "$RUNNER_TEMP/results"
 
   digest:
     if: github.event.schedule == '41 6 * * 1'
@@ -127,12 +120,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - run: make build
+      - uses: ./setup
       - name: Post the weekly summary
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bin/mendwire digest --post
+        run: mendwire digest --post

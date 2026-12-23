@@ -33,10 +33,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -50,7 +46,7 @@ jobs:
           path: ${{ runner.temp }}/memory.json
           key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
-      - run: make build
+      - uses: ./setup
       - name: Look into the issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -61,7 +57,7 @@ jobs:
         # With exec, Mendwire hears when GitHub stops the job, and can still save
         # the memory.
         run: >-
-          exec bin/mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
+          exec mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json"
       # Also after a failure or a timeout: the answers are paid for.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -79,8 +75,8 @@ jobs:
           path: ${{ runner.temp }}/results
           retention-days: 14
 
-  # Holds the token that can write, and runs only Mendwire, built again from this
-  # repository. It answers also when the job above failed.
+  # Holds the token that can write, and runs only Mendwire, built again in this
+  # job. It answers also when the job above failed.
   answer:
     needs: look
     if: ${{ !cancelled() && needs.look.result != 'skipped' }}
@@ -93,11 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - run: make build
+      - uses: ./setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.look.outputs.saved == 'true'
         with:
@@ -107,4 +99,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number }}
-        run: bin/mendwire publish --issue "$ISSUE" --input "$RUNNER_TEMP/results"
+        run: mendwire publish --issue "$ISSUE" --input "$RUNNER_TEMP/results"
