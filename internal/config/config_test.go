@@ -69,6 +69,10 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"same for GitHub":    {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
+		"path of a rule":     {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
+		"excluded path":      {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
+		"excluded root":      {"version: 1\nexclude_paths: [./]\n", `exclude_paths[0] must look like docs/a.yml`},
+		"excluded elsewhere": {"version: 1\nrepositories: [{name: a/b, exclude_paths: [/examples]}]\n", `repositories[0].exclude_paths[0] must look like docs/a.yml`},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
 		"no version":         {"fail_on: critical\n", `mendwire.yml: version is required: add "version: 1"`},
@@ -106,6 +110,7 @@ func TestParseAccepts(t *testing.T) {
 	for name, text := range map[string]string{
 		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
 		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
+		"patterns for paths":  "version: 1\nexclude_paths: [examples/, 'docs/**', '**/testdata', '*.lock', .github/old.yml]\n",
 		"document markers":    "%YAML 1.2\n# settings\n---\nversion: 1\n...\n---\n# the end\n",
 		"marker in a text":    "version: 1\nignore:\n  - id: CVE-2026-1\n    reason: |\n      ---\n      Not reachable\n",
 	} {

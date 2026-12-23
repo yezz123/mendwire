@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,6 +33,13 @@ func (p *problems) check(ok bool, format string, args ...any) {
 	}
 }
 
+// checkPath adds a problem for a pattern that is not written like the paths it
+// is compared with. One with "./" or "/" at the start would never match.
+func (p *problems) checkPath(name, pattern string) {
+	path := strings.TrimSuffix(pattern, "/")
+	p.check(fs.ValidPath(path) && path != ".", "%s must look like docs/a.yml, without ./ at the start, not %q", name, pattern)
+}
+
 // blank reports whether a text has nothing but spaces.
 func blank(text string) bool { return strings.TrimSpace(text) == "" }
 
@@ -45,6 +53,7 @@ func (c Config) Validate() error {
 	found.check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
 	found.check(c.Sources.OSV || c.Sources.ZeroWire || c.Sources.Vendor, "sources: at least one must be enabled")
 	c.checkWatch(&found)
+	c.checkExcludePaths(&found)
 	c.checkIgnore(&found)
 	c.checkRepositories(&found)
 	c.checkLimits(&found)
@@ -64,12 +73,21 @@ func (c Config) checkWatch(p *problems) {
 	}
 }
 
+func (c Config) checkExcludePaths(p *problems) {
+	for i, pattern := range c.ExcludePaths {
+		p.checkPath(fmt.Sprintf("exclude_paths[%d]", i), pattern)
+	}
+}
+
 func (c Config) checkIgnore(p *problems) {
 	for i, ignore := range c.Ignore {
 		p.check(ignore.ID != "", "ignore[%d]: id is required", i)
 		p.check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
 		rule := strings.Contains(ignore.ID, "/") // such as zizmor/artipacked
 		p.check(ignore.Path == "" || rule, "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
+		if ignore.Path != "" {
+			p.checkPath(fmt.Sprintf("ignore[%d]: path", i), ignore.Path)
+		}
 		p.check(ignore.Package == "" || !rule, "ignore[%d]: package only works for a vulnerability; use path for the rule of a scanner", i)
 		p.check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
@@ -85,6 +103,9 @@ func (c Config) checkRepositories(p *problems) {
 		p.check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
 		for j, command := range repository.Test {
 			p.check(!runsNothing(command), "repositories[%d].test[%d] runs nothing, so it would always pass", i, j)
+		}
+		for j, pattern := range repository.ExcludePaths {
+			p.checkPath(fmt.Sprintf("repositories[%d].exclude_paths[%d]", i, j), pattern)
 		}
 	}
 }
