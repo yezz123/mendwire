@@ -90,6 +90,7 @@ type numbers struct {
 	ages                         []time.Duration // from publication to resolution, over a month
 }
 
+// countIssues goes through all issues, and sorts the open ones.
 func countIssues(issues []tracked, now time.Time) numbers {
 	var sum numbers
 	for _, known := range issues {
@@ -149,7 +150,7 @@ func compareItems(a, b openItem) int {
 		return 0
 	}
 	return cmp.Or(
-		cmp.Compare(min(b.late, 1), min(a.late, 1)),
+		cmp.Compare(min(b.late, 1), min(a.late, 1)), // not by how much
 		cmp.Compare(b.state.urgent().Priority, a.state.urgent().Priority),
 		attacked(b)-attacked(a),
 		a.state.Published.Compare(b.state.Published),
