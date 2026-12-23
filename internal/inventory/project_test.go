@@ -368,6 +368,12 @@ FROM registry.example.test:5000/node:20.0.0
 			"FROM debian:12\nRUN <<A cat > a && <<-'B C' cat > b && cat 3<< \"D\"\nFROM node:1.0.0\nA\nFROM node:2.0.0\n\tB C\nFROM node:3.0.0\nD\nFROM nginx:1.30.0\n",
 			[]string{"nginx@1.30.0:09"},
 		},
+		{"a heredoc behind a here-string", "FROM debian:12\nRUN cat <<< <<EOF\nFROM node:1.0.0\nEOF\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:05"}},
+		{
+			"a heredoc in front of a Windows path",
+			"# escape=`\nFROM debian:12\nCOPY <<EOF C:\\app\\\nFROM node:1.0.0\nEOF\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:06"},
+		},
 		{
 			"heredocs of ADD and COPY",
 			"FROM debian:12\nADD <<EOF /a\nFROM node:1.0.0\nEOF\nCOPY <<EOF /b\nFROM node:2.0.0\nEOF\nFROM nginx:1.30.0\n",

@@ -60,10 +60,9 @@ var (
 	// backtick. Only other directives can stand above it.
 	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=.*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
 	// shellWord matches a word the way a shell reads it: quotes hold it together.
-	shellWord = regexp.MustCompile(`(?s)(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+`)
+	shellWord = regexp.MustCompile(`(?s)(?:[^\s"'\\]|\\(?:.|$)|"(?:[^"\\]|\\.)*"|'[^']*')+`)
 	// heredocWord matches the start of a heredoc, such as <<EOF or 3<<-"EOF".
 	heredocWord = regexp.MustCompile(`^\d*<<(-?)([^<]*)$`)
-	heredocGap  = regexp.MustCompile(`<<[ \t]+`)
 	quotes      = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
 	registryPaths = []string{
@@ -149,18 +148,23 @@ func (i instruction) heredocs() []heredoc {
 	if i.name != "RUN" && i.name != "COPY" && i.name != "ADD" {
 		return nil
 	}
-	args := heredocGap.ReplaceAllString(i.args, "<<") // "<< EOF" is "<<EOF"
-	if strings.TrimSpace(shellWord.ReplaceAllString(args, "")) != "" {
+	if strings.TrimSpace(shellWord.ReplaceAllString(i.args, "")) != "" {
 		return nil // a quote has no end, and Docker gives up
 	}
 	var found []heredoc
-	for _, word := range shellWord.FindAllString(args, -1) {
-		match := heredocWord.FindStringSubmatch(word)
+	words := shellWord.FindAllString(i.args, -1)
+	for n := 0; n < len(words); n++ {
+		match := heredocWord.FindStringSubmatch(words[n])
 		if match == nil {
 			continue
 		}
-		if name := quotes.Replace(match[2]); name != "" {
-			found = append(found, heredoc{name: name, tabs: match[1] != ""})
+		dash, name := match[1], match[2]
+		if dash == "" && name == "" && n+1 < len(words) {
+			n++ // "<< EOF" is the same as "<<EOF"
+			name = words[n]
+		}
+		if name = quotes.Replace(name); name != "" && !strings.Contains(name, "<") {
+			found = append(found, heredoc{name: name, tabs: dash != ""})
 		}
 	}
 	return found
