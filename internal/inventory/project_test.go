@@ -341,6 +341,18 @@ FROM registry.example.test:5000/node:20.0.0
 		{"tabs between the words", "FROM\tnode:20.0.0\tAS\tbuild\nENV\tPHP_VERSION\t8.4.20\nFROM\tbuild\n", []string{"node@20.0.0:01", "php@8.4.20:02"}},
 		{"a last line that promises another one", "FROM node:20.0.0 \\", []string{"node@20.0.0:01"}},
 		{"a last line that promises another one, with a line break", "FROM \\\n  node:20.0.0 \\\n\n", []string{"node@20.0.0:01"}},
+		{"a word over two lines", "FROM node:20.\\\n0.0\n", []string{"node@20.0.0:01"}},
+		{"a doubled backslash ends its line", "FROM node:20.0.0\nCOPY app C:\\\\app\\\\\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03", "node@20.0.0:01"}},
+		{
+			"a backtick that joins lines",
+			"# syntax=docker/dockerfile:1\n# Escape = `\r\nFROM node:20.0.0\nCOPY app C:\\app\\\nFROM `\n  nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:05", "node@20.0.0:03"},
+		},
+		{
+			"a directive below another comment is a comment",
+			"# Build\n# escape=`\nFROM node:20.0.0\nRUN `date` \\\n  && true `\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:06", "node@20.0.0:03"},
+		},
 		{"a here-string", "FROM debian:12\nRUN cat <<< hello\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a shift", "FROM debian:12\nRUN echo $((1 << BITS)) $((1<<2))\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a heredoc without an end", "FROM debian:12\nRUN cat <<EOF\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},

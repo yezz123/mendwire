@@ -56,6 +56,9 @@ var (
 	variable      = regexp.MustCompile(`\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))`)
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
+	// backtickEscapes matches the directive that lets a line go on after a
+	// backtick. Only other directives can stand above it.
+	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=.*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
 	// shellWord matches a word the way a shell reads it: quotes hold it together.
 	shellWord = regexp.MustCompile(`(?s)(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+`)
 	// heredocWord matches the start of a heredoc, such as <<EOF or 3<<-"EOF".
@@ -285,20 +288,24 @@ func (d *dockerfile) addImage(reference string, line int) {
 // dockerInstructions splits a Dockerfile, joining continued lines and leaving
 // out comments and the text of heredocs.
 func dockerInstructions(text string) []instruction {
+	escape := `\`
+	if backtickEscapes.MatchString(text) {
+		escape = "`"
+	}
 	lines := strings.Split(text, "\n")
 	var steps []instruction
 	var current strings.Builder
 	start, heredocs := 0, true
 	for number := 0; number < len(lines); number++ {
-		line := strings.TrimSpace(lines[number])
-		if line == "" || line[0] == '#' {
+		line := strings.TrimRight(lines[number], " \t\r")
+		if words := strings.TrimSpace(line); words == "" || words[0] == '#' {
 			continue
 		}
 		if current.Len() == 0 {
 			start = number + 1
 		}
-		if body, continued := strings.CutSuffix(line, `\`); continued {
-			current.WriteString(body + " ")
+		if body, continued := strings.CutSuffix(line, escape); continued && !strings.HasSuffix(body, escape) {
+			current.WriteString(body)
 			continue
 		}
 		current.WriteString(line)
