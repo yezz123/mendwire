@@ -78,9 +78,13 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	if command.Stdin != "" {
 		process.Stdin = strings.NewReader(command.Stdin)
 	}
-	stopWholeGroup(process)
+	stopLeftovers := ownGroup(process)
 
 	err := process.Run()
+	stopLeftovers()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the tool ended well, and only a leftover kept the output open
+	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return output.String(), fmt.Errorf("%s: %w after %s", command.Name, ErrTimeout, timeout)

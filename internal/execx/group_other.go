@@ -4,4 +4,4 @@ package execx
 
 import "os/exec"
 
-func stopWholeGroup(*exec.Cmd) {}
+func ownGroup(*exec.Cmd) (stop func()) { return func() {} }
