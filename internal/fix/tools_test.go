@@ -191,6 +191,17 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+// The command line calls the project ".", and the workspace is outside of it.
+func TestPnpmWorkspaceAboveTheProject(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "pnpm-workspace.yaml", "packages: [web]\n")
+	write(t, dir, "demo/pnpm-lock.yaml", pnpmLock)
+	t.Chdir(filepath.Join(dir, "demo"))
+	if scope := pnpmScope(request{root: ".", file: "pnpm-lock.yaml"}); !slices.Equal(scope, []string{"--ignore-workspace"}) {
+		t.Errorf("scope = %q", scope)
+	}
+}
+
 func TestSync(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
