@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,45 +79,63 @@ func (a *App) listModels(ctx context.Context, configPath, only, search string) e
 			return fmt.Errorf("there is no provider %q", only)
 		}
 	}
-	table := tabwriter.NewWriter(a.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "MODEL\tINPUT\tOUTPUT\tCONTEXT")
-	count, example := 0, ""
+	var found []llm.Offer
 	var problems []error
 	for _, provider := range providers {
-		key := ""
-		if provider.Key != "" {
-			key = a.Getenv(provider.Key)
-		}
-		offers, err := llm.New(a.http(), provider, key).Offers(ctx, time.Now())
+		offers, err := a.offers(ctx, provider, search)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("list the models of %s: %w", provider.Name, err))
-			continue
 		}
-		for _, offer := range offers {
-			item := config.Model{Provider: provider, ID: offer.ID}
-			if !strings.Contains(strings.ToLower(item.String()), strings.ToLower(search)) {
-				continue
-			}
-			if price := item.Price(); price != nil {
-				offer.Input, offer.Output = price.Input, price.Output
-			}
-			name := report.Plain(item.String())
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", name, dollars(offer.Input), dollars(offer.Output), tokens(offer.Context))
-			example = cmp.Or(example, name)
-			count++
-		}
+		found = append(found, offers...)
 	}
-	if count > 0 {
-		if err := table.Flush(); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.Stdout, "\n%d models. Prices are for a million tokens.\n\n"+
-			"To use one, first let it do a few small jobs with known results:\n  mendwire models test %s\n"+
-			"Then put its name into mendwire.yml, under triage: or agent: or both:\n  model: %s\n", count, example, example)
-	} else if len(problems) == 0 {
-		problems = append(problems, fmt.Errorf("no model has %q in its name", search))
+	switch {
+	case len(found) > 0:
+		problems = append(problems, writeModels(a.Stdout, found))
+	case len(problems) == 0:
+		return fmt.Errorf("no model has %q in its name", search)
 	}
 	return errors.Join(problems...)
+}
+
+// offers returns the models of a provider that have a text in their name. Their
+// ID is the name for mendwire.yml, and the prices in the configuration win.
+func (a *App) offers(ctx context.Context, provider config.Provider, search string) ([]llm.Offer, error) {
+	key := ""
+	if provider.Key != "" {
+		key = a.Getenv(provider.Key)
+	}
+	offers, err := llm.New(a.http(), provider, key).Offers(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	var found []llm.Offer
+	for _, offer := range offers {
+		model := config.Model{Provider: provider, ID: offer.ID}
+		if price := model.Price(); price != nil {
+			offer.Input, offer.Output = price.Input, price.Output
+		}
+		offer.ID = report.Plain(model.String())
+		if strings.Contains(strings.ToLower(offer.ID), strings.ToLower(search)) {
+			found = append(found, offer)
+		}
+	}
+	return found, nil
+}
+
+func writeModels(w io.Writer, models []llm.Offer) error {
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "MODEL\tINPUT\tOUTPUT\tCONTEXT")
+	for _, model := range models {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", model.ID, dollars(model.Input), dollars(model.Output), tokens(model.Context))
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "\n%s. Prices are for a million tokens.\n\n"+
+		"To use one, first let it do a few small jobs with known results:\n  mendwire models test %s\n"+
+		"Then put its name into mendwire.yml, under triage: or agent: or both:\n  model: %s\n",
+		report.Count(len(models), "model"), models[0].ID, models[0].ID)
+	return err
 }
 
 func dollars(price float64) string {

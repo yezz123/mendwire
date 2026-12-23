@@ -35,6 +35,7 @@ func TestModels(t *testing.T) {
 		"my own price":   {[]string{"models", "-c", own}, ExitOK, "local/small-2       $0.045  $0.00   131k", ""},
 		"unknown price":  {[]string{"models", "-c", own}, ExitOK, "llmgateway/small-2  ?       ?       131k", ""},
 		"a search":       {[]string{"models", "-c", own, "BIG"}, ExitOK, "2 models.", "small-2"},
+		"one model":      {[]string{"models", "-c", own, "local/b"}, ExitOK, "\n1 model.", "small-2"},
 		"one provider":   {[]string{"models", "-c", own, "--provider", "local"}, ExitOK, "2 models.", "llmgateway/"},
 		"wrong provider": {[]string{"models", "-c", own, "--provider", "x"}, ExitError, `no provider "x"`, ""},
 		"no match":       {[]string{"models", "-c", own, "gpt"}, ExitError, `no model has "gpt"`, "MODEL"},
