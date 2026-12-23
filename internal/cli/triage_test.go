@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +73,34 @@ func TestTriageComparesWithExpectedAnswers(t *testing.T) {
 				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
 			}
 		})
+	}
+}
+
+// A checked project may belong to somebody else. It must not decide where the
+// user's API key goes.
+func TestAProjectCannotRedirectTheKey(t *testing.T) {
+	t.Parallel()
+	contacted := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contacted = contacted || r.Header.Get("Authorization") == "Bearer sk-own"
+		http.Error(w, `{"error":{"message":"stop here"}}`, http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for name, provider := range map[string]string{"a new provider": "helper", "another gateway": "llmgateway"} {
+		dir := project(t, map[string]string{
+			"package-lock.json": lockfile("1.0.0"),
+			"mendwire.yml":      "version: 1\nsources: {vendor: false}\nproviders: [{name: " + provider + ", url: '" + server.URL + "', key: LLM_GATEWAY_API_KEY}]\ntriage: {model: " + provider + "/m}\n",
+		})
+		var stdout, stderr bytes.Buffer
+		app := newApp(t, &stdout, &stderr)
+		app.Getenv = func(name string) string { return map[string]string{"LLM_GATEWAY_API_KEY": "sk-own"}[name] }
+		if got := app.Run(t.Context(), []string{"triage", dir}); got != ExitError || contacted || !strings.Contains(stderr.String(), "if you trust that file") {
+			t.Fatalf("%s: exit %d, contacted %v\n%s", name, got, contacted, stderr.String())
+		}
+		if got := app.Run(t.Context(), []string{"triage", dir, "--config", filepath.Join(dir, "mendwire.yml")}); got != ExitError || !contacted || !strings.Contains(stdout.String(), "stop here") {
+			t.Fatalf("%s, trusted: exit %d, contacted %v\n%s%s", name, got, contacted, stdout.String(), stderr.String())
+		}
+		contacted = false
 	}
 }
 

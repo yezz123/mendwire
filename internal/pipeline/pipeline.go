@@ -376,7 +376,7 @@ func (*worker) unsolved(result bundle.Fix) bool {
 // again. The earlier result stands when the agent makes things worse.
 func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
 	w.agentRuns++
-	record := bundle.Agent{Attempts: 1}
+	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model, Attempts: 1}
 	if earlier.Agent != nil {
 		record = *earlier.Agent
 		record.Attempts++

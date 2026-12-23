@@ -1,0 +1,71 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/skills"
+)
+
+const program = "claude"
+
+// claudeReply is what Claude Code prints at the end.
+type claudeReply struct {
+	IsError    bool            `json:"is_error"`
+	Subtype    string          `json:"subtype"`
+	Result     string          `json:"result"`
+	Structured json.RawMessage `json:"structured_output"`
+	Cost       float64         `json:"total_cost_usd"`
+}
+
+// runClaude starts Claude Code once.
+func (h Host) runClaude(ctx context.Context, model string, work job) (result, error) {
+	tools, permissions := "Read,Glob,Grep", "dontAsk"
+	if work.edit {
+		tools, permissions = "Read,Edit,Write,Glob,Grep", "acceptEdits"
+	}
+	args := []string{
+		"--print", "--output-format", "json",
+		"--model", model,
+		"--max-budget-usd", strconv.FormatFloat(work.budgetUSD, 'f', 2, 64),
+		"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
+		"--tools", tools,
+		"--permission-mode", permissions, "--permission-prompts", "none",
+	}
+	if work.schema != "" {
+		args = append(args, "--json-schema", work.schema)
+	}
+	env := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	if key := h.Getenv(KeyVariable); key != "" { // otherwise Claude Code uses its own login
+		env = append(env, KeyVariable+"="+key)
+	}
+	output, err := h.Runner.Run(ctx, execx.Command{
+		Dir: work.dir, Name: program, Args: args, Stdin: skills.Text(work.skill) + "\n" + work.task(), Timeout: work.timeout, Env: env,
+	})
+	var reply claudeReply
+	start := strings.Index(output, "{")
+	if start < 0 || json.NewDecoder(strings.NewReader(output[start:])).Decode(&reply) != nil {
+		if err == nil {
+			err = errors.New("its answer could not be read")
+		}
+		return result{}, fmt.Errorf("run the agent: %w", err)
+	}
+	done := result{strings.TrimSpace(reply.Result), reply.Cost}
+	switch {
+	case err != nil || reply.IsError:
+		return done, fmt.Errorf("the agent stopped early (%s)", reply.Subtype)
+	case work.schema == "":
+		return done, nil
+	case len(reply.Structured) == 0:
+		return done, errors.New("the agent gave no answer in the expected form")
+	}
+	if err := work.accept(reply.Structured); err != nil {
+		return done, fmt.Errorf("the agent's answer could not be read: %w", err)
+	}
+	return done, nil
+}

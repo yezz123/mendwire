@@ -51,7 +51,8 @@ func (a *App) runCommand() *cobra.Command {
 			"prepares and tests updates. It saves the results in a folder for `mendwire publish`.\n\n" +
 			"Run executes the projects' own tests, so never give it a token that can write.\n" +
 			"It reads " + readTokenVariable + " to clone private repositories, GITHUB_TOKEN to read public\n" +
-			"advisories, and " + agent.KeyVariable + " for the optional agent.",
+			"advisories, and the API key of the model for the optional agent, such as\n" +
+			agent.KeyVariable + " or LLM_GATEWAY_API_KEY.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, err := centralConfig(configPath, only)
@@ -100,7 +101,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	readToken := a.Getenv(readTokenVariable)
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
-		Agent:    &agent.Agent{Runner: a.Runner, Config: cfg.Agent, Key: a.Getenv(agent.KeyVariable)},
+		Agent:    &agent.Agent{Host: a.host(cfg)},
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
 	}
@@ -110,7 +111,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 		answers = runner.Memory
 	}
 	if cfg.Triage.Mode.Asks() {
-		reader := &agent.Reader{Runner: a.Runner, Config: cfg.Triage, Key: a.Getenv(agent.KeyVariable)}
+		reader := &agent.Reader{Host: a.host(cfg)}
 		if err := reader.Ready(); err != nil {
 			return fmt.Errorf("triage is on but cannot run: %w", err)
 		}

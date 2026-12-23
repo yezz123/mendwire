@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/github"
@@ -95,6 +96,11 @@ func (a *App) logger() *slog.Logger {
 }
 
 func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
+
+// host connects the models of a configuration to the outside world.
+func (a *App) host(cfg config.Config) agent.Host {
+	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv}
+}
 
 // readToken returns the token used to read public advisories, if there is one.
 func (a *App) readToken() string {
