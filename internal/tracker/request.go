@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -33,6 +34,7 @@ type Request struct {
 	// Repositories lists the configured projects that the issue is about.
 	Repositories []string
 
+	own   *tracked // the issue, when it is Mendwire's own about a vulnerability
 	reply *github.Comment
 }
 
@@ -66,7 +68,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	case !marker.Read(issue.Body, &state):
 		parts = append(parts, excerpt(issue.Title), excerpt(issue.Body))
 	case state.ID != "":
-		request.IDs = append(request.IDs, state.ID)
+		request.IDs, request.own = append(request.IDs, state.ID), &tracked{issue, state}
 	case marker.Read(issue.Body, &aboutFiles):
 		state.Places = []place{{Repository: aboutFiles.Project.Repository}}
 	}
@@ -178,6 +180,25 @@ func mentions(text, name string) bool {
 // Reply writes the answers under the issue, in one comment that later requests
 // update, and takes the label off so that it can be added again.
 func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.Repository) error {
+	return t.Answer(ctx, request, reply(results))
+}
+
+// Refresh brings an issue of Mendwire's own in line with the results of a
+// request, so that the next run does not go back to an earlier answer.
+func (t *Tracker) Refresh(ctx context.Context, request Request, results []bundle.Repository) error {
+	own := request.own
+	if own == nil {
+		return nil
+	}
+	found, done := bundle.Bundle{Repositories: results}, &progress{now: t.Now().UTC().Truncate(time.Second)}
+	records := map[string]*record{own.state.ID: &own.state}
+	followIDs(map[string]*github.Issue{}, records, found)
+	t.merge(records, found, nil, done.now)
+	return t.syncVulnerability(ctx, &own.issue, own.state, done)
+}
+
+// reply is the text for what the agent found out.
+func reply(results []bundle.Repository) string {
 	var names, answers, problems []string
 	waiting := 0
 	for _, repository := range results {
@@ -215,7 +236,7 @@ func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.R
 		text = fmt.Sprintf("I looked in %s and found no known vulnerability that this issue names. "+
 			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", some(names))
 	}
-	return t.Answer(ctx, request, text)
+	return text
 }
 
 func optional(text string) []string {

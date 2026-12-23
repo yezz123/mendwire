@@ -264,19 +264,59 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 	}
 	requireText(t, issue.Comments[0].Body, "priority high", "acme/web: affected", "a.py#L2")
 
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "Acme/Web"}} // the issue still says acme/web
 	request, err := tracker.Request(context.Background(), issue.Number)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
+		t.Fatalf("request = %+v, %v", request, err)
 	}
 	if err := tracker.Reply(context.Background(), request, checked(nil).Repositories); err != nil {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
-
-	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "Acme/Web"}} // the issue still says acme/web
-	if request, err = tracker.Request(context.Background(), issue.Number); err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
-		t.Errorf("request = %+v, %v", request, err)
+	if err := tracker.Refresh(t.Context(), request, checked(nil).Repositories); err != nil || issue.State != "closed" {
+		t.Errorf("no project has the vulnerability any more, but its issue is %s, %v", issue.State, err)
 	}
+}
+
+// A run remembers its own answers, and may not know the one to a person.
+func TestAnAnswerToAPersonStaysInTheIssue(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+	high := finding("GHSA-aaaa-bbbb-cccc", model.SeverityHigh)
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	sync(t, tracker, checked([]model.Finding{high}, answered(high, triage.NotAffected, triage.Proof{Search: "ui"})), pull)
+	issue := server.Issues[0]
+	requireText(t, issue.Title, "(low)")
+
+	// It has got a CVE number since then.
+	high.Advisory.ID, high.Advisory.Aliases = "CVE-2026-1", []string{high.Advisory.ID}
+	first := answered(high, triage.NotAffected, triage.Proof{Search: "ui"})
+	second := answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1})
+	at.now = at.now.AddDate(0, 0, 1)
+	second.Asked = at.now
+	request, err := tracker.Request(t.Context(), issue.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.Refresh(t.Context(), request, checked([]model.Finding{high}, second).Repositories); err != nil {
+		t.Fatal(err)
+	}
+	if issue.Title != "CVE-2026-1 in @acme/ui (high)" || issue.State != "open" {
+		t.Errorf("%s, title = %q", issue.State, issue.Title)
+	}
+	requireText(t, issue.Body, "### acme/web: affected", pull.URL)
+
+	at.now = at.now.AddDate(0, 0, 1)
+	if got := sync(t, tracker, checked([]model.Finding{high}, first), pull); got != (Summary{}) {
+		t.Errorf("a run with the first answer: %+v\n%s", got, issue.Body)
+	}
+	first.Asked = at.now
+	if got := sync(t, tracker, checked([]model.Finding{high}, first), pull); got != (Summary{Updated: 1}) {
+		t.Errorf("a run that has asked again: %+v\n%s", got, issue.Body)
+	}
+	requireText(t, issue.Title, "(low)")
 }
 
 func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {

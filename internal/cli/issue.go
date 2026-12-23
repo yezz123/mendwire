@@ -106,7 +106,11 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	if results.Issue != issue {
 		return fmt.Errorf("the results in %s are not about issue %d", input, issue)
 	}
-	if err := errors.Join(issues.Reply(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD())); err != nil {
+	err = errors.Join(issues.Reply(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
+	if time.Since(results.FinishedAt) <= maxAge {
+		err = errors.Join(err, issues.Refresh(ctx, request, results.Repositories))
+	}
+	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d.\n", issue)

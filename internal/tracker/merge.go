@@ -254,24 +254,27 @@ func resolve(records map[string]*record, repository bundle.Repository, now time.
 	}
 }
 
-// latest returns the newest answer about a finding: from this run, or else the
-// one in the issue, as long as it is about the same version.
+// latest returns the newest answer about a finding: from this run, or the one in
+// the issue, as long as it is about the same version. That one can be newer than
+// what the run remembers, because a person can ask at any time.
 func latest(state *record, repository bundle.Repository, finding model.Finding) *answer {
+	var newest *answer
 	if found := triage.Find(repository.Triage.Answers, finding); found != nil {
 		kept := *found
 		kept.Basis, kept.Proof = "", slices.Clone(found.Proof)
 		for i := range kept.Proof {
 			kept.Proof[i].Text = "" // the link shows it to those who may see the code
 		}
-		return &answer{repository.Name, repository.Commit, kept}
+		newest = &answer{repository.Name, repository.Commit, kept}
 	}
 	if state == nil {
-		return nil
+		return newest
 	}
 	for _, earlier := range state.Answers {
-		if earlier.Repository == repository.Name && earlier.Matches(finding) && slices.Contains(earlier.Versions, finding.Component.Version) {
-			return &earlier
+		about := earlier.Repository == repository.Name && earlier.Matches(finding) && slices.Contains(earlier.Versions, finding.Component.Version)
+		if about && (newest == nil || earlier.Asked.After(newest.Asked)) {
+			newest = &earlier
 		}
 	}
-	return nil
+	return newest
 }

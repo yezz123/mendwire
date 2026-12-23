@@ -149,13 +149,15 @@ func TestAStoppedPublishFails(t *testing.T) {
 }
 
 // GitHub can repeat a job of last week. What was found since then would look as
-// if it were resolved. An answer to a question is still an answer.
+// if it were resolved. An answer to a question is still an answer, but the state
+// of Mendwire's own issue can be newer.
 func TestOldResultsAreRefused(t *testing.T) {
 	t.Parallel()
 	app, hub := newApp(t), githubtest.New(t)
 	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
-	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "Is left-pad a problem?"}}
+	known := `Known. <!-- mendwire {"id":"CVE-2026-1","severity":"high","projects":[{"repository":"acme/web","component":"left-pad@1.0.0","path":"package-lock.json"}]} -->`
+	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: known, State: "open"}}
 	save := func(age time.Duration, issue int) string {
 		dir := t.TempDir()
 		if err := bundle.Write(dir, bundle.Bundle{Issue: issue, FinishedAt: time.Now().UTC().Add(-age), Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
@@ -165,7 +167,16 @@ func TestOldResultsAreRefused(t *testing.T) {
 	}
 	app.do(ExitOK, "publish", "-c", config, "-i", save(7*time.Hour, 0))
 	contains(t, app.do(ExitError, "publish", "-c", config, "-i", save(50*time.Hour, 0)), "are 50 hours old, and a newer run may know more: start a new one")
-	app.do(ExitOK, "publish", "--issue", "1", "-c", config, "-i", save(50*time.Hour, 1))
+	for _, tt := range []struct {
+		age   time.Duration
+		state string
+	}{{50 * time.Hour, "open"}, {7 * time.Hour, "closed"}} {
+		app.do(ExitOK, "publish", "--issue", "1", "-c", config, "-i", save(tt.age, 1))
+		contains(t, hub.Issues[0].Comments[0].Body, "I looked in acme/web and found no")
+		if hub.Issues[0].State != tt.state || (hub.Issues[0].Body == known) != (tt.state == "open") {
+			t.Errorf("after an answer of %s, the issue is %s:\n%s", tt.age, hub.Issues[0].State, hub.Issues[0].Body)
+		}
+	}
 }
 
 func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {
