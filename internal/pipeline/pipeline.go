@@ -131,7 +131,8 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	if p.Config.Triage.Mode.Leads() {
 		answers = outcome.Triage.Answers
 	}
-	plans := fix.Plans(triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true))
+	urgent := triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true)
+	plans := fix.Plans(slices.DeleteFunc(urgent, inProtectedFile))
 	worker := &worker{
 		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
 		fixer:  &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
@@ -144,6 +145,12 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	made, err := worker.workarounds(ctx, outcome)
 	outcome.Fixes = append(outcome.Fixes, made...)
 	return outcome, err
+}
+
+// inProtectedFile reports whether only a person can update the component. The
+// publisher refuses a change to such a file, and the whole update with it.
+func inProtectedFile(finding model.Finding) bool {
+	return len(bundle.Protected([]string{finding.Component.Path})) > 0
 }
 
 // weaknesses looks for secrets and unsafe workflows. It also returns the files

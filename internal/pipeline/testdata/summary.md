@@ -5,7 +5,7 @@ Repositories checked: 6. Time: 1m23s. Mode: pull-request.
 | Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | acme/gone | could not be checked | | | | | | |
-| acme/web | 1 | 7 | 0 | 0 | 0 | 8 | 5 |
+| acme/web | 1 | 8 | 0 | 0 | 0 | 9 | 5 |
 | acme/api | 0 | 1 | 1 | 1 | 1 | 3 | 0 |
 | acme/incomplete | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -36,6 +36,7 @@ Left for a later run: 2 more updates.
 Needs action, without an update in this run:
 
 - critical [CVE-no-update](https://osv.dev/CVE-no-update) in `no-update@1.0.0`
+- high [CVE-plain](https://osv.dev/CVE-plain) in `plain@1.0.0`, fixed in `2.0.0`; a person has to change `.github/actions/scan/package-lock.json`
 
 ### acme/api
 

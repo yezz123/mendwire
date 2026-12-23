@@ -197,6 +197,24 @@ func TestPlainUpdateNeedsNoAgent(t *testing.T) {
 	}
 }
 
+// The publisher refuses a change to such a file, and the whole update with it.
+func TestUpdatesLeaveProtectedFilesAlone(t *testing.T) {
+	t.Parallel()
+	const action = ".github/actions/scan/package-lock.json"
+	fake := &tools{npm: func(dir string) (string, error) { put(t, dir, "package-lock.json", lockBoth("2.0.0")); return "", nil }}
+	got, dir := runWith(t, fake, nil, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		put(t, origin, action, lockBoth("1.0.0")) // zip is nowhere else
+		commit(t, origin)
+	})
+	if len(got.Fixes) != 1 || got.Fixes[0].Plan.Name != "ui" || got.Fixes[0].Outcome.Status != fix.StatusFixed {
+		t.Fatalf("updates = %+v", got.Fixes)
+	}
+	if text := patch(t, dir, got.Fixes[0]); strings.Contains(text, action) || !strings.Contains(text, "package-lock.json") {
+		t.Errorf("patch:\n%s", text)
+	}
+}
+
 func TestAgentAdaptsTheCode(t *testing.T) {
 	t.Parallel()
 	fake := &tools{claude: func(dir string) (string, error) {

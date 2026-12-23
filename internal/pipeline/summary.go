@@ -178,8 +178,12 @@ func testResult(tests bundle.Tests) string {
 
 // withoutUpdate leaves out the findings that an update in the table is for.
 func withoutUpdate(findings []model.Finding, fixes []bundle.Fix) []model.Finding {
-	key := func(finding model.Finding) string { return finding.Component.Key() + "\x00" + finding.Advisory.ID }
-	covered := map[string]bool{}
+	type place struct {
+		component model.Component
+		advisory  string
+	}
+	key := func(finding model.Finding) place { return place{finding.Component, finding.Advisory.ID} }
+	covered := map[place]bool{}
 	for _, item := range fixes {
 		for _, finding := range item.Plan.Findings {
 			covered[key(finding)] = true
@@ -188,7 +192,8 @@ func withoutUpdate(findings []model.Finding, fixes []bundle.Fix) []model.Finding
 	return slices.DeleteFunc(findings, func(finding model.Finding) bool { return covered[key(finding)] })
 }
 
-// findingList names each finding once, whatever the number of files it is in.
+// findingList names each finding once, whatever the number of files it is in,
+// but names every file that only a person can change.
 func findingList(findings []model.Finding) string {
 	if len(findings) == 0 {
 		return ""
@@ -203,6 +208,9 @@ func findingList(findings []model.Finding) string {
 		}
 		if advisory.Briefing != "" {
 			line += " (" + report.Link("urgent", advisory.Briefing) + ")"
+		}
+		if finding.FixedVersion != "" && inProtectedFile(finding) {
+			line += "; a person has to change " + report.Code(finding.Component.Path)
 		}
 		line += "\n"
 		if slices.Contains(lines, line) {

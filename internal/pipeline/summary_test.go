@@ -55,6 +55,9 @@ func TestSummary(t *testing.T) {
 	for _, item := range fixes {
 		findings = append(findings, item.Plan.Findings...)
 	}
+	guarded := vulnerable("plain", model.SeverityHigh, "2.0.0") // the update does not reach this file
+	guarded.Component.Path = ".github/actions/scan/package-lock.json"
+	findings = append(findings, guarded)
 	urgent := vulnerable("urgent", model.SeverityLow, "2.0.0")
 	urgent.Advisory.Briefing = "https://zw.test/1"
 	secret := model.Weakness{Tool: scanner.Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "deploy.sh", Line: 3, Severity: model.SeverityCritical}
