@@ -59,12 +59,15 @@ func (c cveChange) safe() bool { return c.Status == "unaffected" }
 // name returns the name of the product in lower case. Go writes itself into the
 // vendor, and the package with the flaw into the product.
 func (a cveAffected) name() string {
-	switch strings.ToLower(a.Vendor) {
-	case "go standard library", "go toolchain":
+	if strings.EqualFold(a.Vendor, "Go standard library") || a.isGoTool() {
 		return "go"
 	}
 	return strings.ToLower(a.Product)
 }
+
+// isGoTool reports whether the flaw is in a tool such as the go command, which
+// is not part of the programs that it compiles.
+func (a cveAffected) isGoTool() bool { return strings.EqualFold(a.Vendor, "Go toolchain") }
 
 func fetchCVE(ctx context.Context, client *httpx.Client, baseURL, id string) (cveRecord, error) {
 	var record cveRecord
@@ -82,22 +85,31 @@ var everything = version.Ranges{{}}
 // is about other products only.
 func (r cveRecord) versions(products []string) (affected, unclear version.Ranges, named bool) {
 	for _, part := range r.Containers.CNA.Affected {
-		if !slices.Contains(products, part.name()) {
-			continue
+		if slices.Contains(products, part.name()) {
+			inside, open := part.ranges()
+			affected, unclear, named = append(affected, inside...), append(unclear, open...), true
 		}
-		named = true
-		if strings.EqualFold(part.DefaultStatus, "affected") {
-			unclear = everything // the list names the versions that are safe
-		}
-		for _, entry := range part.Versions {
-			inside, open := entry.ranges()
-			affected, unclear = append(affected, inside...), append(unclear, open...)
-		}
+	}
+	return affected, unclear, named
+}
+
+// ranges returns the affected versions, and those for which the question stays
+// open.
+func (a cveAffected) ranges() (affected, unclear version.Ranges) {
+	if strings.EqualFold(a.DefaultStatus, "affected") {
+		unclear = everything // the list names the versions that are safe
+	}
+	for _, entry := range a.Versions {
+		inside, open := entry.ranges()
+		affected, unclear = append(affected, inside...), append(unclear, open...)
 	}
 	if !slices.ContainsFunc(affected, func(span version.Range) bool { return !span.IsExact() }) {
 		unclear = everything // Oracle leaves out the releases that it no longer supports
 	}
-	return affected, unclear, named
+	if a.isGoTool() {
+		return nil, append(unclear, affected...) // the scan does not know whether it is there
+	}
+	return affected, unclear
 }
 
 // ranges returns the affected versions of the entry, and those for which it

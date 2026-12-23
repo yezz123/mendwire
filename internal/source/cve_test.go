@@ -159,10 +159,18 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"1.21": "by hand", "1.23": "Rebuild to pick up Go 1.23.5", "1.25": "safe"},
 		},
 		{
-			"Go names its tools as the vendor, as in CVE-2025-4674", "go",
+			"Go's tools are not part of a program, as in CVE-2025-4674", "go",
 			[]string{`{"vendor":"Go toolchain","product":"cmd/go","versions":[
 				{"version":"0","status":"affected","lessThan":"1.23.11"},{"version":"1.24.0-0","status":"affected","lessThan":"1.24.5"}]}`},
-			map[string]string{"1.23.10": "affected, 1.23.11", "1.24.5": "safe"},
+			map[string]string{"1.23.10": "by hand", "1.23.11": "safe", "1.24.4": "by hand", "1.24.5": "safe"},
+			map[string]string{"1.23": "by hand", "1.25": "safe"},
+		},
+		{
+			"a flaw in Go's library and in its tools", "go",
+			[]string{`{"vendor":"Go toolchain","product":"cmd/go","versions":[{"version":"0","status":"affected","lessThan":"1.26.2"}]},
+				{"vendor":"Go standard library","product":"net/url","versions":[{"version":"1.26.0-0","status":"affected","lessThan":"1.26.1"}]},
+				{"vendor":"Go standard library","product":"net/http","versions":[{"version":"0","status":"affected","lessThan":"1.25.9"}]}`},
+			map[string]string{"1.25.8": "affected, 1.25.9", "1.25.9": "by hand", "1.26.0": "affected, 1.26.1", "1.26.1": "by hand", "1.26.2": "safe"},
 			nil,
 		},
 		{
