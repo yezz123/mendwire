@@ -121,7 +121,7 @@ RUN --mount=type=bind,from=ghcr.io/yezz123/mendwire,source=/mendwire,target=/usr
 USER node
 ```
 
-The check needs root to read every file. The last line switches back to your own user. This also works in images without a shell. [Docker](docs/docker.md) has a complete example, and explains the build cache.
+The check needs root to read every file. The last line switches back to your own user; leave out both `USER` lines if your image has none. This also works in images without a shell. [Docker](docs/docker.md) has a complete example, and explains the build cache.
 
 ## What it understands
 
