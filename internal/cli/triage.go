@@ -160,6 +160,9 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 		return triageReport{}, err
 	}
 	wanted := slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool { return !options.wants(finding) })
+	if len(wanted) > 0 && len(result.Undecided) > 0 { // attackers may use one of them, which decides more than any answer
+		return triageReport{}, incomplete(result.Undecided)
+	}
 	answers, err := triager.Run(ctx, triage.Request{
 		Repository: options.repository, Dir: options.dir, Findings: wanted, Asked: options.asks(),
 		Notes: repository.Facts, Accepted: result.Ignored,

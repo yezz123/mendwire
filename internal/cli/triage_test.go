@@ -244,6 +244,22 @@ func TestTriageSaysWhyItDoesNotAsk(t *testing.T) {
 	}
 }
 
+// A vulnerability that attackers use is urgent whatever the agent says, so an
+// answer without CISA's list could be wrong.
+func TestTriageNeedsTheListOfExploitedVulnerabilities(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Endpoints.KEV += "/missing"
+	claude := &fakeClaude{answer: saysNotAffected}
+	app.Runner = claude
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')\n"})
+	contains(t, app.do(ExitError, "triage", dir), "the check is incomplete: cisa-kev: ")
+	contains(t, app.do(ExitOK, "triage", dir, "--id", "CVE-2026-9"), "No known vulnerability matches")
+	if len(claude.prompts) > 0 {
+		t.Errorf("paid for %d answers", len(claude.prompts))
+	}
+}
+
 func TestTriageRefusesOptionsWithoutEffect(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
