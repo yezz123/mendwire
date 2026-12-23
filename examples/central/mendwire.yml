@@ -1,0 +1,37 @@
+# The repositories Mendwire looks after. Every option is explained here:
+# https://github.com/yezz123/mendwire/blob/main/docs/configuration.md
+version: 1
+
+# report: only check and report.
+# pull-request: also prepare, test and propose updates. A person merges them.
+mode: report
+
+fail_on: high
+
+repositories:
+  - name: acme/web
+    owner: octocat # gets the new issues
+    test: # says whether an update broke something
+      - npm ci
+      - npm test
+
+# One issue for each vulnerability, and a weekly summary. Use the name of this
+# repository, and keep it private: the issues show which projects are vulnerable.
+tracker:
+  repository: acme/security
+  deadlines: # in days
+    exploited: 3 # attackers already use it
+    critical: 7
+    high: 30
+
+# Other tools, in containers without network.
+scanners:
+  trivy: true    # a second opinion about vulnerable packages
+  gitleaks: true # passwords and keys in the files
+  zizmor: true   # unsafe GitHub Actions workflows
+
+# Both need an API key, saved as a secret of this repository.
+agent:
+  enabled: false
+triage:
+  mode: "off" # then watch, suggest, lead

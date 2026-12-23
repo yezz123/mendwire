@@ -1,0 +1,121 @@
+# Checks every repository in mendwire.yml twice a day, and sums up the week on
+# Mondays. It needs no secrets to start. The setup guide names those it can use:
+# https://github.com/yezz123/mendwire/blob/main/docs/setup.md
+name: Mendwire
+
+on:
+  schedule:
+    # GitHub can delay or drop a timed run, so there are two. A run that finds
+    # nothing new changes nothing.
+    - cron: "23 5,14 * * *"
+    - cron: "41 6 * * 1" # the digest; keep it in line with the conditions below
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mendwire
+
+jobs:
+  # Runs the projects' own code: installs and tests. So it only gets tokens that
+  # can read, and it shares no cache with the next job, which it could fill with
+  # something harmful.
+  run:
+    if: github.event.schedule != '41 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      saved: ${{ steps.results.outputs.saved }}
+    env:
+      HAS_AGENT: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.LLM_GATEWAY_API_KEY != '' }}
+      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      # Add other tools that your projects need here.
+      - name: Install Claude Code, which runs the models from Anthropic
+        if: env.HAS_CLAUDE == 'true'
+        run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
+      # Remembers what the agent answered and which updates it could not solve,
+      # so that it does not pay for the same work every day.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.HAS_AGENT == 'true'
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}
+          restore-keys: mendwire-memory-
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - name: Check the repositories and prepare updates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
+          # One of these is enough. Add the key of your own provider here.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+        run: >-
+          mendwire run --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+      # One unreachable repository fails the step above, but the results of the
+      # others are still good.
+      - id: results
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/results/result.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.results.outputs.saved == 'true' }}
+        with:
+          name: mendwire-results
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  # Holds the tokens that can write, and runs only Mendwire, built again in this
+  # job. GitHub's built-in token writes the issues here. It cannot
+  # reach other repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
+  publish:
+    needs: run
+    if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mendwire-results
+          path: ${{ runner.temp }}/results
+      - name: Open pull requests and update tracking issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: mendwire publish --input "$RUNNER_TEMP/results"
+
+  digest:
+    if: github.event.schedule == '41 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - name: Post the weekly summary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mendwire digest --post
