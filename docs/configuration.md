@@ -101,6 +101,20 @@ scanners:               # other tools for `mendwire run`; they need Docker
 
 A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
 
+### Only what a change adds
+
+A project with old vulnerabilities would fail every check. `--baseline` names a folder with an older version of it, and leaves out what that version has too:
+
+```bash
+git worktree add ../before main
+```
+
+```bash
+mendwire check --baseline ../before
+```
+
+Both versions are checked now, so a vulnerability that was published today is not blamed on the change. One that moves to another file or version of the same package is not new either. In GitHub Actions, `only-new: "true"` does all of this for pull requests.
+
 ## Triage
 
 | `triage.mode` | The agent's answers |
