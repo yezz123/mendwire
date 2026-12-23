@@ -13,17 +13,30 @@ var toolNames = map[string]string{
 	"golang": "go", "go": "go", "java": "java",
 }
 
-var toolVersion = regexp.MustCompile(`\d+(\.\d+)*[0-9A-Za-z.]*`)
+// toolNumber matches a version that stands alone, or behind the name of a build
+// that counts like the runtime itself.
+var toolNumber = regexp.MustCompile(`^(?:(?:node|c?python|ruby|php|go|` +
+	`(?:(?:adopt)?openjdk|corretto|liberica|microsoft|oracle|temurin)(?:64)?)[-@]?)?v?(\d[0-9A-Za-z.]*)`)
+
+// toolVersion returns the version in a text such as 3.4.1 or ruby-3.4.1. There is
+// none in an alias such as lts/iron, nor in jruby-9.4.5.0 or zulu-21.38.21, which
+// have numbers of their own.
+func toolVersion(text string) string {
+	if match := toolNumber.FindStringSubmatch(text); match != nil {
+		return match[1]
+	}
+	return ""
+}
 
 // versionFile returns a parser for files such as .nvmrc that hold one version
-// per line. An alias, such as lts/iron, gives a runtime without a version.
+// per line.
 func versionFile(name string) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		var components []model.Component
 		for number, line := range strings.Split(string(data), "\n") {
 			line, _, _ = strings.Cut(line, "#")
-			if strings.TrimSpace(line) != "" {
-				components = append(components, runtime(name, toolVersion.FindString(line), file, number+1, 3))
+			if line = strings.TrimSpace(line); line != "" {
+				components = append(components, runtime(name, toolVersion(line), file, number+1, 3))
 			}
 		}
 		return components, nil
@@ -40,7 +53,7 @@ func parseToolVersions(file string, data []byte) ([]model.Component, error) {
 			continue
 		}
 		if name, ok := toolNames[fields[0]]; ok {
-			components = append(components, runtime(name, toolVersion.FindString(fields[1]), file, number+1, 3))
+			components = append(components, runtime(name, toolVersion(fields[1]), file, number+1, 3))
 		}
 	}
 	return components, nil

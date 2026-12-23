@@ -140,8 +140,20 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		},
 		{"nvmrc", ".nvmrc", "v26.14.0\n", []string{"node@26.14.0:01"}},
 		{"nvmrc major", ".nvmrc", "26\n", []string{"~node@26:01"}},
-		{"nvmrc alias", ".nvmrc", "# Iron\n\nlts/iron\n", []string{"~node:03"}},
-		{"tool versions", ".tool-versions", "nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\nruby latest\nphp\n", []string{"node@26.14.0:01", "python@3.13.1:03", "~ruby:04"}},
+		{"nvmrc alias", ".nvmrc", "# Iron\n\nlts/iron\nlts/-1\n", []string{"~node:03", "~node:04"}},
+		{
+			"python version", ".python-version",
+			"3.13.1/envs/app\ncpython-3.12.3-macos-aarch64-none\npypy3.10-7.3.12\nminiconda3-4.7.12\nenv2\n",
+			[]string{"python@3.12.3:02", "python@3.13.1:01", "~python:03", "~python:04", "~python:05"},
+		},
+		{"ruby version", ".ruby-version", "ruby-3.4.1@app\njruby-9.4.5.0\n", []string{"ruby@3.4.1:01", "~ruby:02"}},
+		{"java version", ".java-version", "17.0.7\nopenjdk64-17.0.2\ngraalvm64-22.3.0\n", []string{"java@17.0.2:02", "java@17.0.7:01", "~java:03"}},
+		{"go version", ".go-version", "go1.27.1\n", []string{"go@1.27.1:01"}},
+		{
+			"tool versions", ".tool-versions",
+			"nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\nruby latest\nphp\njava temurin-21.0.5+11.0.LTS\njava zulu-21.38.21\n",
+			[]string{"java@21.0.5:06", "node@26.14.0:01", "python@3.13.1:03", "~java:07", "~ruby:04"},
+		},
 		{
 			"compose", "compose.yaml",
 			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  app:\n    build: .\n",
