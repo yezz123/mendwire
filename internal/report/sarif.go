@@ -2,12 +2,15 @@ package report
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -89,13 +92,16 @@ var sarifLevels = map[model.Severity]struct{ level, score string }{
 // SARIF writes a report for GitHub code scanning.
 func SARIF(w io.Writer, report Report) error {
 	rules, results := []sarifRule{}, []sarifResult{}
-	known := map[string]bool{}
+	known, copies := map[string]bool{}, map[string]int{}
 	for _, finding := range report.Findings {
 		if id := finding.Advisory.ID; !known[id] {
 			known[id] = true
 			rules = append(rules, newRule(finding.Advisory))
 		}
-		results = append(results, newResult(finding, report.Folder))
+		file := path.Join(report.Folder, finding.Component.Path) // GitHub starts at the root of the repository
+		hash := fingerprint(finding, file)
+		copies[hash]++
+		results = append(results, newResult(finding, file, fmt.Sprintf("%s:%d", hash, copies[hash])))
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
@@ -128,11 +134,9 @@ func newRule(advisory model.Advisory) sarifRule {
 	return rule
 }
 
-// newResult describes a finding in a folder of the repository. GitHub reads the
-// address of a file from the root of the repository.
-func newResult(finding model.Finding, folder string) sarifResult {
+func newResult(finding model.Finding, file, hash string) sarifResult {
 	advisory, component := finding.Advisory, finding.Component
-	address := url.URL{Path: path.Join(folder, component.Path)}
+	address := url.URL{Path: file}
 	message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)
 	if finding.FixedVersion != "" {
 		message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
@@ -145,8 +149,16 @@ func newResult(finding model.Finding, folder string) sarifResult {
 		Locations: []sarifLocation{{sarifPhysical{
 			Artifact: sarifArtifact{address.String()}, Region: sarifRegion{max(component.Line, 1)},
 		}}},
-		Fingerprints: map[string]string{"mendwire/v1": advisory.ID + ":" + component.Key() + ":" + component.Path},
+		Fingerprints: map[string]string{"primaryLocationLineHash": hash}, // GitHub reads no other name
 	}
+}
+
+// fingerprint identifies a problem in a file. It leaves out the line and the
+// version, because the problem is the same when they change.
+func fingerprint(finding model.Finding, file string) string {
+	parts := []string{finding.Advisory.ID, finding.Component.Ecosystem, finding.Component.Name, file}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:8])
 }
 
 // notifications says what is missing in a report. A note is about a gap that

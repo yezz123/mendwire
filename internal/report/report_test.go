@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -301,6 +302,57 @@ func TestSARIFPathsStartAtTheRootOfTheRepository(t *testing.T) {
 		if got := log.Runs[0].Results[0].Locations[0].Physical.Artifact.URI; got != test.want {
 			t.Errorf("%q in %q has the address %q, want %q", test.path, test.folder, got, test.want)
 		}
+	}
+}
+
+func TestSARIFFingerprintsFollowTheProblem(t *testing.T) {
+	t.Parallel()
+	fingerprints := func(report Report) []string {
+		var log sarifLog
+		if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+			t.Fatal(err)
+		}
+		var all []string
+		for _, result := range log.Runs[0].Results {
+			all = append(all, result.Fingerprints["primaryLocationLineHash"])
+		}
+		return all
+	}
+	one := func() Report {
+		report := sample()
+		report.Findings = report.Findings[:1]
+		return report
+	}
+	first := fingerprints(one())[0]
+	if !regexp.MustCompile(`^[0-9a-f]{16}:1$`).MatchString(first) {
+		t.Errorf("fingerprint = %q", first)
+	}
+	for _, test := range []struct {
+		change string
+		edit   func(*Report)
+		same   bool
+	}{
+		{"line", func(r *Report) { r.Findings[0].Component.Line = 9 }, true},
+		{"version", func(r *Report) { r.Findings[0].Component.Version = "26.14.1" }, true},
+		{"severity", func(r *Report) { r.Findings[0].Advisory.Severity = model.SeverityLow }, true},
+		{"advisory", func(r *Report) { r.Findings[0].Advisory.ID = "CVE-2026-9" }, false},
+		{"name", func(r *Report) { r.Findings[0].Component.Name = "bun" }, false},
+		{"ecosystem", func(r *Report) { r.Findings[0].Component.Ecosystem = "npm" }, false},
+		{"file", func(r *Report) { r.Findings[0].Component.Path = "web/Dockerfile" }, false},
+		{"folder", func(r *Report) { r.Folder = "web" }, false},
+	} {
+		report := one()
+		test.edit(&report)
+		if got := fingerprints(report)[0]; (got == first) != test.same {
+			t.Errorf("with another %s: %q after %q, want the same: %t", test.change, got, first, test.same)
+		}
+	}
+	report := one()
+	older := report.Findings[0]
+	older.Component.Version = "26.13.0"
+	report.Findings = append(report.Findings, older)
+	if both := fingerprints(report); both[0] != first || both[1] == first {
+		t.Errorf("two versions in one file are two alerts: %q", both)
 	}
 }
 

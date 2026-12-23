@@ -85,6 +85,8 @@ permissions:
 
 Code scanning is free for public repositories. A private one needs GitHub Code Security.
 
+Mendwire gives every alert its own fingerprint, so an alert stays the same when lines move. The upload warns that it calculated another fingerprint. You can ignore that.
+
 ### Check a merge queue
 
 A required check also has to run for the queue. There, `only-new` needs the whole history, because a change can have many commits:
