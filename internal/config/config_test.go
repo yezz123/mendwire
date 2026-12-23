@@ -92,6 +92,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"agent attempts":     {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
 		"agent budget":       {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
 		"agent timeout":      {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
+		"triage model":       {"version: 1\ntriage: {mode: 'off', model: acme/m}\n", `triage.model: "acme/m" has the unknown provider`},
 		"empty test":         {"version: 1\nrepositories: [{name: a/b, test: [npm ci, ' ']}]\n", "repositories[0].test[1] runs nothing"},
 		"forgotten test":     {"version: 1\nrepositories: [{name: a/b, test: [~]}]\n", "repositories[0].test[0] runs nothing"},
 		"test is a comment":  {"version: 1\nrepositories: [{name: a/b, test: [\"# npm test\\n\\n  # later\"]}]\n", "repositories[0].test[0] runs nothing"},

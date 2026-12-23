@@ -142,11 +142,11 @@ func (c Config) checkAgent(p *problems) {
 func (c Config) checkTriage(p *problems) {
 	p.check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
 		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
+	_, err := c.FindModel(c.Triage.Model) // the label on an issue uses it in every mode
+	p.check(err == nil, "triage.model: %v", err)
 	if !c.Triage.Mode.Asks() {
 		return
 	}
-	_, err := c.FindModel(c.Triage.Model)
-	p.check(err == nil, "triage.model: %v", err)
 	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
 	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
 }
