@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/inventory"
-	"github.com/yezz123/mendwire/internal/model"
 )
 
 // Images answers whether an image tag exists.
@@ -41,33 +40,33 @@ func isContainerFile(name string) bool {
 
 // edit replaces the vulnerable versions in a file. It goes through os.Root so
 // that a link in the project cannot lead the write outside of it.
-func (f *Fixer) edit(ctx context.Context, dir string, target Target) error {
-	root, err := os.OpenRoot(dir)
+func (f *Fixer) edit(ctx context.Context, wanted request) error {
+	root, err := os.OpenRoot(wanted.root)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	data, err := root.ReadFile(target.Path)
+	data, err := root.ReadFile(wanted.file)
 	if err != nil {
 		return err
 	}
 	lines := strings.SplitAfter(string(data), "\n")
-	for _, place := range target.Places {
-		if err := f.editPlace(ctx, lines, target, place); err != nil {
-			return fmt.Errorf("%s:%d: %w", target.Path, place.Line, err)
+	for _, place := range wanted.changes {
+		if err := f.editPlace(ctx, lines, place); err != nil {
+			return fmt.Errorf("%s:%d: %w", wanted.file, place.Line, err)
 		}
 	}
-	info, err := root.Stat(target.Path)
+	info, err := root.Stat(wanted.file)
 	if err != nil {
 		return err
 	}
-	return root.WriteFile(target.Path, []byte(strings.Join(lines, "")), info.Mode().Perm())
+	return root.WriteFile(wanted.file, []byte(strings.Join(lines, "")), info.Mode().Perm())
 }
 
-func (f *Fixer) editPlace(ctx context.Context, lines []string, target Target, place model.Component) error {
+func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) error {
 	index := -1
 	for i := max(place.Line-1, 0); i < min(place.Line+maxContinuation, len(lines)); i++ {
-		if _, ok := replaceVersion(lines[i], place.Version, target.To); ok {
+		if _, ok := replaceVersion(lines[i], place.Version, place.to); ok {
 			index = i
 			break
 		}
@@ -77,24 +76,24 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, target Target, pl
 	}
 	line := lines[index]
 	switch {
-	case strings.HasSuffix(target.Path, ".txt"):
+	case strings.HasSuffix(place.Path, ".txt"):
 		if strings.Contains(line, "--hash") || strings.HasSuffix(strings.TrimSpace(line), `\`) {
 			return errors.New("the requirement is pinned by hash, so the file must be generated again")
 		}
-	case isContainerFile(path.Base(target.Path)):
-		return f.editImage(ctx, lines, index, place, target.To)
+	case isContainerFile(path.Base(place.Path)):
+		return f.editImage(ctx, lines, index, place)
 	}
-	lines[index], _ = replaceVersion(line, place.Version, target.To)
+	lines[index], _ = replaceVersion(line, place.Version, place.to)
 	return nil
 }
 
 // editImage updates an image tag, or the variable a tag is built from, after
 // checking that the new image exists.
-func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place model.Component, to string) error {
+func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place change) error {
 	line := lines[index]
 	for _, match := range imageReference.FindAllStringSubmatchIndex(line, -1) {
 		repository, tag := line[match[2]:match[3]], line[match[4]:match[5]]
-		newTag, ok := replaceVersion(tag, place.Version, to)
+		newTag, ok := replaceVersion(tag, place.Version, place.to)
 		if !ok {
 			continue
 		}
@@ -119,11 +118,11 @@ func (f *Fixer) editImage(ctx context.Context, lines []string, index int, place 
 		}
 	}
 	if image := inventory.OfficialImage(place.Name); image != "" {
-		if _, err := f.requireImage(ctx, image, to); err != nil {
+		if _, err := f.requireImage(ctx, image, place.to); err != nil {
 			return err
 		}
 	}
-	lines[index], _ = replaceVersion(line, place.Version, to)
+	lines[index], _ = replaceVersion(line, place.Version, place.to)
 	return nil
 }
 

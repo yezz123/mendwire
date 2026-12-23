@@ -84,7 +84,7 @@ func TestCommands(t *testing.T) {
 		{"Cargo, two versions", "Cargo.lock", cargoLock + strings.ReplaceAll(cargoLock, "1.0.0", "2.0.0"), nil, []string{
 			"cargo update --package ui@1.0.0",
 			"cargo update --package ui@2.0.0",
-			"cargo update --package ui@1.0.0 --precise 2.0.4",
+			"cargo update --package ui@1.0.0 --precise 1.1.0",
 			"cargo update --package ui@2.0.0 --precise 2.0.4",
 		}, nil},
 		{"Bundler", "Gemfile.lock", gemLock, nil, []string{"bundle lock --update ui"}, nil},

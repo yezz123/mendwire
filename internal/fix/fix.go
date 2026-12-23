@@ -59,7 +59,7 @@ func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Re
 	var commands, details []string
 	unsupported := 0
 	for _, target := range plan.Targets {
-		ran, err := f.update(ctx, dir, plan, target)
+		ran, err := f.update(ctx, dir, plan, target.Path, before)
 		commands = append(commands, ran...)
 		if err := ctx.Err(); err != nil {
 			return Outcome{}, err
@@ -83,22 +83,22 @@ func (f *Fixer) Apply(ctx context.Context, dir string, plan Plan, before scan.Re
 }
 
 // update changes one file and reports the commands it ran.
-func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target) ([]string, error) {
-	manager, known := toolFor(target.Path)
+func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, before scan.Result) ([]string, error) {
+	wanted := newRequest(dir, plan, file, before)
+	if len(wanted.changes) == 0 {
+		return nil, nil
+	}
+	manager, known := toolFor(file)
 	if !known {
-		if !editable(target.Path) {
-			return nil, fmt.Errorf("%s: %w: Mendwire cannot update this file", target.Path, errUnsupported)
+		if !editable(file) {
+			return nil, fmt.Errorf("%s: %w: Mendwire cannot update this file", file, errUnsupported)
 		}
-		return nil, f.edit(ctx, dir, target)
+		return nil, f.edit(ctx, wanted)
 	}
 	if !f.Runner.Available(manager.program) {
-		return nil, fmt.Errorf("%s: %w: %s is not installed", target.Path, errUnsupported, manager.program)
+		return nil, fmt.Errorf("%s: %w: %s is not installed", file, errUnsupported, manager.program)
 	}
 
-	wanted := request{root: dir, file: target.Path, name: plan.Name, to: target.To}
-	for _, place := range target.Places {
-		wanted.from = append(wanted.from, place.Version)
-	}
 	var ran []string
 	var last error
 	for _, args := range manager.update(wanted) {
@@ -107,7 +107,7 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target
 		if err != nil {
 			continue
 		}
-		left, err := f.remaining(ctx, dir, plan, target.Path)
+		left, err := f.remaining(ctx, dir, plan, file)
 		if err != nil {
 			return ran, err
 		}
@@ -115,7 +115,7 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target
 			break
 		}
 	}
-	if last == nil && path.Base(target.Path) == "go.mod" {
+	if last == nil && path.Base(file) == "go.mod" {
 		line, err := f.run(ctx, manager, wanted, manager.sync[0])
 		ran, last = append(ran, line), err
 	}

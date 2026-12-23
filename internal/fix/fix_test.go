@@ -192,7 +192,10 @@ func TestNewFindingsAreReported(t *testing.T) {
 func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 	t.Parallel()
 	old, fresh := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-	images := fakeImages{"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh}
+	images := fakeImages{
+		"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh, "node:24.5.1": fresh,
+		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh,
+	}
 	tests := []struct{ name, file, before, after, detail string }{
 		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS a\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS a\nRUN echo 26.14.0\n", ""},
 		{"tag and digest", "Dockerfile", "FROM docker.io/library/node:26.14.0-slim@" + old + "\n", "FROM docker.io/library/node:26.15.1-slim@" + fresh + "\n", ""},
@@ -206,6 +209,8 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"two stages", "Dockerfile", "FROM node:26.14.0 AS build\nRUN make\nFROM node:26.14.0-slim\n", "FROM node:26.15.1 AS build\nRUN make\nFROM node:26.15.1-slim\n", ""},
 		{"two stages with one argument", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", "ARG NODE=26.15.1\nFROM node:${NODE} AS build\nFROM node:${NODE}-slim\n", ""},
 		{"two services", "compose.yml", "services:\n  a:\n    image: node:26.14.0\n  b:\n    image: node:26.14.0\n", "services:\n  a:\n    image: node:26.15.1\n  b:\n    image: node:26.15.1\n", ""},
+		{"two release lines", "compose.yml", "services:\n  old:\n    image: postgres:13.10\n  new:\n    image: postgres:15.3-alpine\n", "services:\n  old:\n    image: postgres:13.21\n  new:\n    image: postgres:15.13-alpine\n", ""},
+		{"two release lines in stages", "Dockerfile", "FROM node:26.14.0 AS build\nFROM node:24.1.0\n", "FROM node:26.15.1 AS build\nFROM node:24.5.1\n", ""},
 		{"requirement for two systems", "requirements.txt", "requests==2.31.0 ; os_name == 'nt'\nrequests==2.31.0 ; os_name != 'nt'\n", "requests==2.33.0 ; os_name == 'nt'\nrequests==2.33.0 ; os_name != 'nt'\n", ""},
 		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
 		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
@@ -215,7 +220,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "26.15.1", "requests": "2.33.0"})}
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "requests": "2.33.0"})}
 			outcome := apply(t, fixer, dir)
 			if tt.detail != "" {
 				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {
@@ -246,8 +251,12 @@ func TestPlansGroupAndSkip(t *testing.T) {
 		t.Fatalf("plans = %+v", plans)
 	}
 	plan := plans[0]
-	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" || len(plan.Targets[0].Places) != 1 {
+	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" {
 		t.Errorf("plan = %+v", plan)
+	}
+	now := scan.Result{Findings: plan.Findings}
+	if wanted := newRequest("", plan, "x/package-lock.json", now); len(wanted.changes) != 1 || wanted.changes[0].to != "2.0.0" {
+		t.Errorf("two findings for one version make %+v", wanted.changes)
 	}
 	for versions, want := range map[string]bool{"": false, "1.9.0": false, "0.9.9,1.2.0": false, "1.2.0,3.0.0": true} {
 		if got := plan.CrossesMajor(strings.Split(versions, ",")); versions != "" && got != want {

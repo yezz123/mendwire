@@ -25,10 +25,8 @@ type Plan struct {
 // Target is one file that declares the component.
 type Target struct {
 	Path string `json:"path"`
-	// To is the lowest version that resolves the findings in this file.
+	// To is the lowest version that resolves every finding in this file.
 	To string `json:"to"`
-	// Places lists the vulnerable declarations in the file.
-	Places []model.Component `json:"places"`
 }
 
 // To returns the version that resolves every finding of the plan.
@@ -96,21 +94,13 @@ func Plans(findings []model.Finding) []Plan {
 func newPlan(findings []model.Finding) Plan {
 	component := findings[0].Component
 	plan := Plan{Kind: component.Kind, Ecosystem: component.Ecosystem, Name: component.Name, Findings: findings}
-	index := map[string]int{}
 	byFile := map[string][]model.Finding{}
 	for _, finding := range findings {
-		place := finding.Component
-		position, known := index[place.Path]
-		if !known {
-			position = len(plan.Targets)
-			index[place.Path] = position
-			plan.Targets = append(plan.Targets, Target{Path: place.Path})
+		file := finding.Component.Path
+		if byFile[file] == nil {
+			plan.Targets = append(plan.Targets, Target{Path: file})
 		}
-		target := &plan.Targets[position]
-		if !slices.Contains(target.Places, place) {
-			target.Places = append(target.Places, place)
-		}
-		byFile[place.Path] = append(byFile[place.Path], finding)
+		byFile[file] = append(byFile[file], finding)
 	}
 	for i := range plan.Targets {
 		plan.Targets[i].To = scan.RequiredVersion(byFile[plan.Targets[i].Path])

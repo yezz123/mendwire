@@ -6,23 +6,57 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
-// request is what a package manager needs to know about one update.
+// request is the update of one file.
 type request struct {
-	root string // the project on disk
-	file string // the lockfile, relative to root
-	name string
-	to   string
-	from []string // the vulnerable versions
+	root    string // the project on disk
+	file    string // relative to root
+	name    string
+	changes []change
 }
 
-// folder returns where the lockfile is on disk.
+// change is a vulnerable version in a file, and the lowest one that fixes it.
+// Each version has its own, because the fix of another one can be a new major
+// version.
+type change struct {
+	model.Component
+	to string
+}
+
+// newRequest asks for the changes that a scan still calls for.
+func newRequest(dir string, plan Plan, file string, now scan.Result) request {
+	wanted := request{root: dir, file: file, name: plan.Name}
+	for _, finding := range stillThere(plan, now) {
+		if finding.Component.Path != file || finding.FixedVersion == "" {
+			continue
+		}
+		i := slices.IndexFunc(wanted.changes, func(known change) bool { return known.Component == finding.Component })
+		if i < 0 {
+			wanted.changes = append(wanted.changes, change{finding.Component, finding.FixedVersion})
+		} else if version.Compare(finding.FixedVersion, wanted.changes[i].to) > 0 {
+			wanted.changes[i].to = finding.FixedVersion
+		}
+	}
+	return wanted
+}
+
+// highest returns the version that fixes all of them.
+func highest(changes []change) string {
+	return slices.MaxFunc(changes, func(a, b change) int { return version.Compare(a.to, b.to) }).to
+}
+
+// folder returns where the file is on disk.
 func (r request) folder() string {
 	return filepath.Join(r.root, filepath.FromSlash(path.Dir(r.file)))
 }
 
-// has reports whether a file exists next to the lockfile.
+// has reports whether another file exists next to this one.
 func (r request) has(file string) bool {
 	_, err := os.Stat(filepath.Join(r.folder(), file))
 	return err == nil
@@ -46,7 +80,7 @@ var tools = map[string]tool{
 	"pnpm-lock.yaml": {
 		program: "pnpm",
 		update: func(r request) [][]string {
-			return [][]string{pnpmUpdate(r, r.name), pnpmUpdate(r, r.name+"@"+r.to)}
+			return [][]string{pnpmUpdate(r, r.name), pnpmUpdate(r, r.name+"@"+highest(r.changes))}
 		},
 		sync: [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
 	},
@@ -68,10 +102,11 @@ var tools = map[string]tool{
 	"go.mod": {
 		program: "go",
 		update: func(r request) [][]string {
+			to := highest(r.changes) // go.mod has one version of a module
 			if r.name == "go" {
-				return [][]string{{"get", "toolchain@go" + r.to}}
+				return [][]string{{"get", "toolchain@go" + to}}
 			}
-			return [][]string{{"get", r.name + "@v" + r.to}}
+			return [][]string{{"get", r.name + "@v" + to}}
 		},
 		sync: [][]string{{"mod", "tidy"}},
 		env:  []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
@@ -80,11 +115,11 @@ var tools = map[string]tool{
 		program: "cargo",
 		update: func(r request) [][]string {
 			var steps [][]string
-			for _, from := range r.from {
-				steps = append(steps, []string{"update", "--package", r.name + "@" + from})
+			for _, crate := range r.changes {
+				steps = append(steps, []string{"update", "--package", crate.String()})
 			}
-			for _, from := range r.from {
-				steps = append(steps, []string{"update", "--package", r.name + "@" + from, "--precise", r.to})
+			for _, crate := range r.changes {
+				steps = append(steps, []string{"update", "--package", crate.String(), "--precise", crate.to})
 			}
 			return steps
 		},
@@ -120,7 +155,7 @@ var npm = tool{
 		quiet := []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
 		steps := [][]string{append([]string{"update", r.name}, quiet...)}
 		if requirement, direct := npmRequirement(filepath.Join(r.folder(), "package.json"), r.name); direct {
-			install := append([]string{"install", r.name + "@" + r.to}, quiet...)
+			install := append([]string{"install", r.name + "@" + highest(r.changes)}, quiet...)
 			if exactVersion.MatchString(requirement) {
 				install = append(install, "--save-exact")
 			}
