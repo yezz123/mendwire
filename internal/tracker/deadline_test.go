@@ -149,6 +149,29 @@ func TestCosts(t *testing.T) {
 	requireText(t, server.Issues[0].Body, "Last 30 days: **$0.10**")
 }
 
+// Every request in an issue is a run, too.
+func TestCostsOfManyRunsFit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	tracker, server, at := newTracker(t)
+	var state costRecord
+	for i := range 2 * maxRuns {
+		state.Runs = append(state.Runs, costOfRun{at.now.Add(-time.Duration(i+1) * 15 * time.Minute), 123.25})
+	}
+	text, err := marker.Append("", state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Issues = []*githubtest.Issue{{Number: 1, Title: costTitle, Body: text, State: "closed", Names: []string{costLabel}}}
+	if err := tracker.AddCost(ctx, at.now, 123.25); err != nil {
+		t.Fatal(err)
+	}
+	kept, _, err := tracker.costs(ctx)
+	if want := 123.25 * (2*maxRuns + 1); err != nil || len(kept.Runs) != maxRuns || kept.since(at.now.Add(-month)) != want {
+		t.Errorf("%d runs for $%.2f, want $%.2f, %v", len(kept.Runs), kept.since(at.now.Add(-month)), want, err)
+	}
+}
+
 // The start of a run comes from another job, whose clock can be wrong.
 func TestCostsFromTheFutureDoNotCountForYears(t *testing.T) {
 	t.Parallel()

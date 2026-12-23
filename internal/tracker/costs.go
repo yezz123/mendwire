@@ -14,8 +14,10 @@ import (
 const (
 	costLabel = "mendwire-costs"
 	costTitle = "What Mendwire's agent costs"
-	// costDays is how long the cost of one run stays in the issue.
+	// costDays is how long the cost of one run stays in the issue, and maxRuns how
+	// many of them have room there.
 	costDays = 62
+	maxRuns  = 700
 )
 
 // costRecord holds what each run cost. It is kept in one closed issue, because
@@ -79,6 +81,11 @@ func (t *Tracker) AddCost(ctx context.Context, at time.Time, usd float64) error 
 	}
 	state.Runs = slices.DeleteFunc(state.Runs, func(run costOfRun) bool { return now.Sub(run.At) > costDays*24*time.Hour })
 	slices.SortFunc(state.Runs, func(a, b costOfRun) int { return b.At.Compare(a.At) })
+	for len(state.Runs) > maxRuns { // the sum stays right
+		last := len(state.Runs) - 1
+		state.Runs[last-1].USD += state.Runs[last].USD
+		state.Runs = state.Runs[:last]
+	}
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "Last 30 days: **$%.2f**. This issue is closed because nobody has to do anything. Mendwire keeps it up to date.\n\n| Run | Cost |\n| --- | ---: |\n", state.since(now.Add(-month)))
