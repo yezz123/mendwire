@@ -6,6 +6,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -85,5 +86,51 @@ func TestAnAnswerStaysWithItsVersion(t *testing.T) {
 	sync(t, tracker, checked([]model.Finding{sameFile, otherFile}))
 	if text := server.Issues[0].Body; strings.Contains(text, "### acme/web") {
 		t.Errorf("the project no longer has the version of the answer:\n%s", text)
+	}
+}
+
+func TestEachPlaceIsResolvedOnItsOwn(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	first, second := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-1", model.SeverityHigh)
+	first.Component.Path, second.Component.Path = "a/package-lock.json", "b/package-lock.json"
+	sync(t, tracker, checked([]model.Finding{first, second}))
+	issue := server.Issues[0]
+
+	at.now = at.now.AddDate(0, 0, 10)
+	if got := sync(t, tracker, checked([]model.Finding{second})); got != (Summary{Updated: 1}) {
+		t.Errorf("one of two files is fixed: %+v", got)
+	}
+	requireText(t, issue.Body, "| a/package-lock.json | `1.0.1` |  | resolved on 2026-12-11 |\n",
+		"| b/package-lock.json | `1.0.1` | 2026-12-31 | open since 2026-12-01 |\n")
+	if got := sync(t, tracker, checked(nil)); got != (Summary{Closed: 1}) {
+		t.Errorf("both are fixed: %+v", got)
+	}
+}
+
+// A person can accept a vulnerability in one package. In the others, it still
+// counts.
+func TestEachPackageIsAcceptedOnItsOwn(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	ui, other := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-1", model.SeverityHigh)
+	other.Component.Name = "@acme/server"
+	unused := answered(ui, triage.NotAffected, triage.Proof{Search: "ui"})
+	sync(t, tracker, checked([]model.Finding{ui, other}, unused))
+	issue := server.Issues[0]
+	requireText(t, issue.Body, "### acme/web: not affected", "No person has confirmed it")
+
+	run := checked([]model.Finding{other}, unused)
+	run.Repositories[0].Scan.Ignored = []scan.Ignored{{Finding: ui, Reason: "we do not call it"}}
+	sync(t, tracker, run)
+	requireText(t, issue.Body, "| `@acme/ui@1.0.0` | package-lock.json | `1.0.1` |  | accepted on 2026-12-01: we do not call it |\n",
+		"| `@acme/server@1.0.0` | package-lock.json | `1.0.1` | 2026-12-31 | open since 2026-12-01 |\n")
+	_, digest, err := tracker.Digest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(issue.Body, "No person has confirmed it") || strings.Contains(digest, "has to confirm it") {
+		t.Errorf("a person has confirmed it:\n%s\n%s", issue.Body, digest)
 	}
 }

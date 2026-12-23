@@ -149,22 +149,20 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 	}
 }
 
-// resolve closes what a repository no longer has, or what a person accepted.
+// resolve closes each place that a repository no longer has, or that a person
+// accepted.
 func resolve(records map[string]*record, repository bundle.Repository, now time.Time) {
-	present, accepted := map[string]bool{}, map[string]string{}
+	present, accepted := map[*place]bool{}, map[*place]string{}
 	for _, finding := range repository.Scan.Findings {
-		present[finding.Advisory.ID] = true
+		present[records[finding.Advisory.ID].find(repository.Name, finding.Component)] = true
 	}
 	for _, ignored := range repository.Scan.Ignored {
-		accepted[ignored.Advisory.ID] = ignored.Reason
+		accepted[records[ignored.Advisory.ID].find(repository.Name, ignored.Component)] = ignored.Reason
 	}
 	for _, state := range records {
-		if present[state.ID] {
-			continue
-		}
 		for i := range state.Places {
-			if p := &state.Places[i]; p.Repository == repository.Name && p.open() {
-				p.ResolvedAt, p.Accepted = now, accepted[state.ID]
+			if p := &state.Places[i]; p.Repository == repository.Name && p.open() && !present[p] {
+				p.ResolvedAt, p.Accepted = now, accepted[p]
 			}
 		}
 	}

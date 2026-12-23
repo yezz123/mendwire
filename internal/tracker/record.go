@@ -111,15 +111,17 @@ func (r record) onlyInTools() bool {
 	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
 }
 
-// affects reports whether something is open in a repository.
-func (r record) affects(repository string) bool {
-	return slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && p.Repository == repository })
+// counts reports whether the package that an answer is about is still open.
+func (r record) counts(a answer) bool {
+	return slices.ContainsFunc(r.Places, func(p place) bool {
+		return p.open() && p.Repository == a.Repository && nameOf(p.Component) == a.Package
+	})
 }
 
 // unconfirmed reports whether the agent has called an open place safe, which a
 // person has to confirm.
 func (r record) unconfirmed() bool {
-	return slices.ContainsFunc(r.Answers, func(a answer) bool { return a.Verdict == triage.NotAffected && r.affects(a.Repository) })
+	return slices.ContainsFunc(r.Answers, func(a answer) bool { return a.Verdict == triage.NotAffected && r.counts(a) })
 }
 
 // update takes over what the sources say about the vulnerability now.
@@ -132,21 +134,33 @@ func (r *record) update(advisory model.Advisory) {
 	}
 }
 
+// find returns the place of a component, whatever its version is, or nil. The
+// record can be nil too.
+func (r *record) find(repository string, component model.Component) *place {
+	if r == nil {
+		return nil
+	}
+	index := slices.IndexFunc(r.Places, func(p place) bool {
+		return p.Repository == repository && p.Path == component.Path && nameOf(p.Component) == component.Name
+	})
+	if index < 0 {
+		return nil
+	}
+	return &r.Places[index]
+}
+
 // seen returns the place of a component, and starts it afresh when it is new or
 // came back.
 func (r *record) seen(repository string, component model.Component, now time.Time) *place {
 	fresh := place{Repository: repository, Path: component.Path, FirstSeen: now}
-	index := slices.IndexFunc(r.Places, func(p place) bool {
-		return p.Repository == repository && p.Path == component.Path && nameOf(p.Component) == component.Name
-	})
+	p := r.find(repository, component)
 	switch {
-	case index < 0:
-		index = len(r.Places)
+	case p == nil:
 		r.Places = append(r.Places, fresh)
-	case !r.Places[index].open():
-		r.Places[index] = fresh
+		p = &r.Places[len(r.Places)-1]
+	case !p.open():
+		*p = fresh
 	}
-	p := &r.Places[index]
 	p.Component = component.String() // its version can change
 	return p
 }

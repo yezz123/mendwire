@@ -56,7 +56,7 @@ func write(state record) (string, error) {
 		out.WriteString(p.row())
 	}
 	for _, found := range state.Answers {
-		if state.affects(found.Repository) {
+		if state.counts(found) {
 			out.WriteString("\n" + describe(found))
 		}
 	}
