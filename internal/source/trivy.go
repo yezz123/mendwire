@@ -53,9 +53,8 @@ func (t *Trivy) After(before []model.Component) *Trivy {
 func (t *Trivy) About(components []model.Component) *Trivy {
 	results := slices.Clone(t.results)
 	for i, report := range results {
-		ecosystem, kind := trivyEcosystem(report)
 		results[i].Vulnerabilities = slices.DeleteFunc(slices.Clone(report.Vulnerabilities), func(entry trivyVulnerability) bool {
-			_, found := trivyComponent(components, kind, ecosystem, trivyName(ecosystem, entry.Name), trivyVersion(kind, entry.InstalledVersion), report.Target)
+			_, found := sameComponent(components, report.component(entry))
 			return !found
 		})
 	}
@@ -109,21 +108,17 @@ func (*Trivy) Name() string { return "trivy" }
 func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, error) {
 	var result Result
 	for _, report := range t.results {
-		ecosystem, kind := trivyEcosystem(report)
 		for _, entry := range report.Vulnerabilities {
 			if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Name) == "" {
 				continue
 			}
-			name, installed := trivyName(ecosystem, entry.Name), trivyVersion(kind, entry.InstalledVersion)
-			component, found := trivyComponent(components, kind, ecosystem, name, installed, report.Target)
-			if _, known := trivyComponent(t.before, kind, ecosystem, name, installed, report.Target); known && !found {
+			wanted := report.component(entry)
+			component, found := sameComponent(components, wanted)
+			if _, known := sameComponent(t.before, wanted); known && !found {
 				continue
 			}
 			if !found {
-				component = model.Component{Kind: kind, Ecosystem: ecosystem, Name: name, Version: installed, Path: report.Target}
-				if len(entry.Locations) > 0 && entry.Locations[0].StartLine > 0 {
-					component.Line = entry.Locations[0].StartLine
-				}
+				component = wanted
 			}
 			severity, _ := model.ParseSeverity(entry.Severity)
 			advisory := model.Advisory{
@@ -134,7 +129,7 @@ func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, e
 				advisory.Published = published.UTC()
 			}
 			result.Matches = append(result.Matches, Match{
-				Component: component, Advisory: advisory, Fixed: nearestFix(kind, entry.FixedVersion, installed), Report: true,
+				Component: component, Advisory: advisory, Fixed: nearestFix(wanted.Kind, entry.FixedVersion, wanted.Version), Report: true,
 			})
 		}
 	}
@@ -154,20 +149,20 @@ func oneToOne(ids []string) []string {
 	return kept
 }
 
-// trivyEcosystem returns the ecosystem and kind of the packages in a result.
-func trivyEcosystem(report trivyResult) (string, model.Kind) {
-	if report.Class == "os-pkgs" {
-		return report.Type, model.KindOS
+// component describes the package of an entry the way the inventory does.
+func (r trivyResult) component(entry trivyVulnerability) model.Component {
+	kind, ecosystem := model.KindPackage, cmp.Or(trivyEcosystems[r.Type], r.Type)
+	if r.Class == "os-pkgs" {
+		kind, ecosystem = model.KindOS, r.Type
 	}
-	if ecosystem, known := trivyEcosystems[report.Type]; known {
-		return ecosystem, model.KindPackage
+	component := model.Component{
+		Kind: kind, Ecosystem: ecosystem, Name: model.PackageName(ecosystem, strings.TrimSpace(entry.Name)),
+		Version: trivyVersion(kind, entry.InstalledVersion), Path: r.Target,
 	}
-	return report.Type, model.KindPackage
-}
-
-// trivyName writes a package name the way the inventory does.
-func trivyName(ecosystem, name string) string {
-	return model.PackageName(ecosystem, strings.TrimSpace(name))
+	if len(entry.Locations) > 0 {
+		component.Line = max(0, entry.Locations[0].StartLine)
+	}
+	return component
 }
 
 // trivyVersion writes a version the way the inventory does: Trivy keeps the
@@ -180,20 +175,20 @@ func trivyVersion(kind model.Kind, value string) string {
 	return value
 }
 
-// trivyComponent finds the inventory's component for an entry: the one in the
-// same file, or else the only one with that name and version. Trivy names
-// distributions differently, so operating system packages are matched by name
-// and version alone.
-func trivyComponent(components []model.Component, kind model.Kind, ecosystem, name, installed, target string) (model.Component, bool) {
+// sameComponent finds the inventory's component for the one in a report: the
+// one in the same file, or else the only one with that name and version. Trivy
+// names distributions differently, so operating system packages are matched by
+// name and version alone.
+func sameComponent(components []model.Component, wanted model.Component) (model.Component, bool) {
 	var candidates []model.Component
 	for _, component := range components {
-		sameEcosystem := component.Ecosystem == ecosystem || kind == model.KindOS
-		if component.Kind == kind && sameEcosystem && component.Name == name && component.Version == installed {
+		sameEcosystem := component.Ecosystem == wanted.Ecosystem || wanted.Kind == model.KindOS
+		if component.Kind == wanted.Kind && sameEcosystem && component.Name == wanted.Name && component.Version == wanted.Version {
 			candidates = append(candidates, component)
 		}
 	}
 	slices.SortFunc(candidates, model.CompareComponents)
-	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == target }); index >= 0 {
+	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == wanted.Path }); index >= 0 {
 		return candidates[index], true
 	}
 	if len(candidates) == 1 {
