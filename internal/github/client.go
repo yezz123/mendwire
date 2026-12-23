@@ -20,7 +20,7 @@ const (
 	defaultBaseURL = "https://api.github.com"
 	apiVersion     = "2022-11-28"
 	pageSize       = 100
-	maxPages       = 20
+	maxPages       = 100
 )
 
 // Client calls the API. The token may be empty for public data.
@@ -97,21 +97,29 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 
 // list reads every page of a collection, up to a limit that no real use reaches.
 func list[T any](ctx context.Context, c *Client, path string, query url.Values) ([]T, error) {
+	all, more, err := pages[T](ctx, c, path, query, maxPages)
+	if more {
+		return nil, fmt.Errorf("%s has more than %d pages", path, maxPages)
+	}
+	return all, err
+}
+
+// pages reads the first pages of a collection, and reports whether there are more.
+func pages[T any](ctx context.Context, c *Client, path string, query url.Values, limit int) (all []T, more bool, err error) {
 	page := url.Values{"per_page": {strconv.Itoa(pageSize)}}
 	maps.Copy(page, query)
-	var all []T
-	for range maxPages {
+	for range limit {
 		var items []T
 		header, err := c.send(ctx, http.MethodGet, path, page, nil, &items)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		all = append(all, items...)
 		if page, err = nextPage(header); page == nil || err != nil {
-			return all, err
+			return all, false, err
 		}
 	}
-	return nil, fmt.Errorf("%s has more than %d pages", path, maxPages)
+	return all, true, nil
 }
 
 var nextLink = regexp.MustCompile(`<([^<>]*)>; *rel="next"`)

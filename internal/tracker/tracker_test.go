@@ -240,7 +240,7 @@ func TestALongHistoryDoesNotStopTheTracker(t *testing.T) {
 	tracker, server, _ := newTracker(t)
 	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)})
 	sync(t, tracker, run)
-	for number := 3; number <= 1_500; number++ {
+	for number := 3; number <= 3_000; number++ {
 		body, err := render(record{ID: fmt.Sprintf("CVE-2020-%d", number), Severity: model.SeverityHigh})
 		if err != nil {
 			t.Fatal(err)

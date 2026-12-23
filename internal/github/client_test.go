@@ -81,18 +81,46 @@ func TestListsReadEveryPage(t *testing.T) {
 // A list that never ends must not keep a run busy forever.
 func TestListsHaveALimit(t *testing.T) {
 	t.Parallel()
-	var requests atomic.Int32
-	client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		w.Header().Set("Link", `<https://github.test/repositories/1/issues?after=1>; rel="next"`)
-		answer(http.StatusOK, "[{}]")(w, r)
-	})
-	issues, err := client.Issues(t.Context(), repository, "bug")
-	if err == nil || !strings.Contains(err.Error(), "/repos/acme/web/issues has more than 20 pages") || len(issues) != 0 {
-		t.Errorf("%d issues, error = %v", len(issues), err)
+	comments := func(ctx context.Context, c *Client) (int, error) {
+		found, err := c.Comments(ctx, repository, 1)
+		return len(found), err
 	}
-	if requests.Load() != maxPages {
-		t.Errorf("%d requests", requests.Load())
+	issues := func(ctx context.Context, c *Client) (int, error) {
+		found, err := c.Issues(ctx, repository, "bug")
+		return len(found), err
+	}
+	tests := []struct {
+		name     string
+		call     func(context.Context, *Client) (int, error)
+		endless  string // a part of the address
+		entries  int
+		requests int32
+		problem  string
+	}{
+		{"comments", comments, "comments", 0, 100, "/repos/acme/web/issues/1/comments has more than 100 pages"},
+		{"open issues", issues, "state=open", 0, 100, `acme/web has more than 10000 open issues with the label "bug"; close those that nobody will work on, or give some projects another tracker`},
+		{"closed issues", issues, "state=closed", 21, 21, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+				number := requests.Add(1)
+				if strings.Contains(r.URL.String(), tt.endless) {
+					w.Header().Set("Link", "<https://github.test/issues?"+r.URL.RawQuery+`>; rel="next"`)
+				}
+				answer(http.StatusOK, fmt.Sprintf(`[{"number":%d}]`, number))(w, r)
+			})
+			entries, err := tt.call(t.Context(), client)
+			problem := ""
+			if err != nil {
+				problem = err.Error()
+			}
+			if entries != tt.entries || requests.Load() != tt.requests || problem != tt.problem {
+				t.Errorf("%d entries after %d requests, error = %v", entries, requests.Load(), err)
+			}
+		})
 	}
 }
 
@@ -129,39 +157,50 @@ func TestListsAskForClosedOnesToo(t *testing.T) {
 	tests := []struct {
 		name string
 		call func(context.Context, *Client) error
-		want string
+		want []string
 	}{
 		{"issues", func(ctx context.Context, c *Client) error {
 			_, err := c.Issues(ctx, repository, "bug")
 			return err
-		}, "/repos/acme/web/issues?labels=bug&per_page=100&state=all"},
+		}, []string{"/repos/acme/web/issues?labels=bug&per_page=100&state=open", "/repos/acme/web/issues?direction=desc&labels=bug&per_page=100&sort=updated&state=closed"}},
 		{"pull requests", func(ctx context.Context, c *Client) error {
 			_, err := c.PullRequests(ctx, repository, "mendwire/npm/ui")
 			return err
-		}, "/repos/acme/web/pulls?direction=desc&head=acme%3Amendwire%2Fnpm%2Fui&per_page=100&sort=created&state=all"},
+		}, []string{"/repos/acme/web/pulls?direction=desc&head=acme%3Amendwire%2Fnpm%2Fui&per_page=100&sort=created&state=all"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			var requests atomic.Int32
 			client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.String() != tt.want {
-					t.Errorf("asked for %s, want %s", r.URL, tt.want)
+				if number := int(requests.Add(1)); number > len(tt.want) || r.URL.String() != tt.want[number-1] {
+					t.Errorf("request %d asked for %s", number, r.URL)
 				}
 				answer(http.StatusOK, "[]")(w, r)
 			})
-			if err := tt.call(t.Context(), client); err != nil {
-				t.Error(err)
+			if err := tt.call(t.Context(), client); err != nil || int(requests.Load()) != len(tt.want) {
+				t.Errorf("%d requests, error = %v", requests.Load(), err)
 			}
 		})
 	}
 }
 
-func TestIssuesLeavesOutPullRequests(t *testing.T) {
+func TestIssuesAreTheNewestFirst(t *testing.T) {
 	t.Parallel()
-	client := serve(t, "", answer(http.StatusOK, `[{"number":3},{"number":2,"pull_request":{"url":"https://github.test/pull/2"}},{"number":1,"pull_request":null}]`))
+	client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") == "closed" { // somebody closes number 3 after the first answer
+			answer(http.StatusOK, `[{"number":1,"state":"closed"},{"number":3,"state":"closed"},{"number":4,"state":"closed","pull_request":{}}]`)(w, r)
+			return
+		}
+		answer(http.StatusOK, `[{"number":5,"state":"open","pull_request":{"url":"https://github.test/pull/5"}},{"number":3,"state":"open"},{"number":2,"state":"open","pull_request":null}]`)(w, r)
+	})
 	issues, err := client.Issues(t.Context(), repository, "bug")
-	if err != nil || len(issues) != 2 || issues[0].Number != 3 || issues[1].Number != 1 {
-		t.Errorf("issues = %+v, %v", issues, err)
+	var got []string
+	for _, issue := range issues {
+		got = append(got, fmt.Sprintf("%d %s", issue.Number, issue.State))
+	}
+	if want := []string{"3 closed", "2 open", "1 closed"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("issues = %q, %v, want %q", got, err, want)
 	}
 }
 

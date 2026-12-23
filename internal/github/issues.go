@@ -1,7 +1,9 @@
 package github
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -26,16 +28,29 @@ type Issue struct {
 	PullRequest *struct{} `json:"pull_request"`
 }
 
-// Issues returns every issue with a label, open or closed.
+// Issues returns the issues with a label, the newest first: every open one, and
+// the 2,000 closed ones that changed last. More and more of those pile up.
 func (c *Client) Issues(ctx context.Context, repository, label string) ([]Issue, error) {
-	all, err := list[Issue](ctx, c, "/repos/"+repository+"/issues", url.Values{"labels": {label}, "state": {"all"}})
-	issues := all[:0]
-	for _, issue := range all {
-		if issue.PullRequest == nil {
-			issues = append(issues, issue)
-		}
+	const closedPages = 20
+	path := "/repos/" + repository + "/issues"
+	open, more, err := pages[Issue](ctx, c, path, url.Values{"labels": {label}, "state": {"open"}}, maxPages)
+	if err != nil {
+		return nil, err
 	}
-	return issues, err
+	if more {
+		return nil, fmt.Errorf("%s has more than %d open issues with the label %q; close those that nobody will work on, or give some projects another tracker", repository, maxPages*pageSize, label)
+	}
+	query := url.Values{"labels": {label}, "state": {"closed"}, "sort": {"updated"}, "direction": {"desc"}}
+	closed, _, err := pages[Issue](ctx, c, path, query, closedPages)
+	if err != nil {
+		return nil, err
+	}
+	// Somebody may close an issue between the two answers. Then it is in both,
+	// and what the later one says counts.
+	issues := slices.Concat(closed, open)
+	issues = slices.DeleteFunc(issues, func(i Issue) bool { return i.PullRequest != nil })
+	slices.SortStableFunc(issues, func(a, b Issue) int { return cmp.Compare(b.Number, a.Number) })
+	return slices.CompactFunc(issues, func(a, b Issue) bool { return a.Number == b.Number }), nil
 }
 
 // Issue returns one issue.
