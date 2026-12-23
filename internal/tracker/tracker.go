@@ -66,6 +66,10 @@ type project struct {
 
 	Priority model.Severity `json:"priority,omitempty"`
 	Why      string         `json:"why,omitempty"`
+	// Workaround links to the pull request with a temporary change, and Change
+	// is its text when there is no pull request.
+	Workaround string `json:"workaround,omitempty"`
+	Change     string `json:"change,omitempty"`
 	// OnlyInTools marks a component that only development tools use.
 	OnlyInTools bool `json:"only_in_tools,omitempty"`
 }
@@ -202,9 +206,14 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 	now := t.Now().UTC().Truncate(time.Second)
 	var order []string
 	pullRequests := map[string]string{}
+	workarounds := map[string]publish.Result{}
 	for _, result := range published {
-		if result.URL != "" {
-			pullRequests[result.Repository+"\x00"+result.Ecosystem+"\x00"+result.Package] = result.URL
+		key := result.Repository + "\x00" + result.Ecosystem + "\x00" + result.Package
+		switch {
+		case result.Workaround != "":
+			workarounds[key+"\x00"+result.Workaround] = result
+		case result.URL != "":
+			pullRequests[key] = result.URL
 		}
 	}
 
@@ -267,12 +276,18 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 		p := &state.Projects[index]
 		if !p.open() { // it came back
-			p.FirstSeen, p.ResolvedAt, p.PullRequest, p.Accepted = now, time.Time{}, "", ""
+			*p = project{Repository: p.Repository, Path: p.Path, FirstSeen: now}
 		}
 		p.Component, p.Fixed = component.String(), item.finding.FixedVersion
 		p.Priority, p.Why, p.OnlyInTools = item.decision.Priority, item.decision.Why, triage.OnlyInTools(item.finding)
-		if url := pullRequests[item.repository.Name+"\x00"+component.Ecosystem+"\x00"+component.Name]; url != "" {
+		key := item.repository.Name + "\x00" + component.Ecosystem + "\x00" + component.Name
+		if url := pullRequests[key]; url != "" {
 			p.PullRequest = url
+		}
+		if made := workarounds[key+"\x00"+advisory.ID]; made.URL != "" {
+			p.Workaround, p.Change = made.URL, ""
+		} else if made.Change != "" {
+			p.Workaround, p.Change = "", made.Change
 		}
 		state.keep(item.repository.Name, component, item.answer)
 	}
@@ -358,7 +373,24 @@ func issueTitle(state record) string {
 	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority)
 }
 
+// maxIssue is a little below the longest text that GitHub accepts.
+const maxIssue = 65_000
+
+// render writes the text of an issue. When it gets too long, it leaves out the
+// text of the workarounds, which are also in the run's artifact.
 func render(state record) (string, error) {
+	text, err := write(state)
+	if err != nil || len(text) <= maxIssue {
+		return text, err
+	}
+	state.Projects = slices.Clone(state.Projects)
+	for i := range state.Projects {
+		state.Projects[i].Change = ""
+	}
+	return write(state)
+}
+
+func write(state record) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", report.Escape(state.Summary))
 	most := state.urgent()
@@ -382,6 +414,11 @@ func render(state record) (string, error) {
 		case p.Fixed == "":
 			status = "waiting for a fix"
 		}
+		if p.open() && p.Workaround != "" {
+			status += ", " + report.Link("temporary workaround", p.Workaround)
+		} else if p.open() && p.Change != "" {
+			status += ", temporary workaround below"
+		}
 		fixed := "none yet"
 		if p.Fixed != "" {
 			fixed = report.Code(p.Fixed)
@@ -391,6 +428,15 @@ func render(state record) (string, error) {
 	for _, found := range state.Answers {
 		if slices.ContainsFunc(state.Projects, func(p project) bool { return p.open() && p.Repository == found.Repository }) {
 			out.WriteString("\n" + describe(found))
+		}
+	}
+	shown := map[string]bool{}
+	for _, p := range state.Projects {
+		if p.open() && p.Change != "" && !shown[p.Repository] {
+			shown[p.Repository] = true
+			fmt.Fprintf(&out, "\n<details><summary>Temporary workaround for %s</summary>\n\n%s is public, so this has no pull request, which would show the weak spot. "+
+				"The tests pass with this change. Save it as a file and use <code>git apply</code>.\n\n%s\n\n</details>\n",
+				report.Escape(p.Repository), report.Escape(p.Repository), report.Block("diff", p.Change))
 		}
 	}
 	out.WriteString("\nMendwire updates this issue and closes it when no project is affected.")

@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -195,4 +196,35 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
+}
+
+func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	high.FixedVersion = ""
+	run := checked([]model.Finding{high})
+	result := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", Workaround: "CVE-2026-1"}
+	const diff = "--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n a\n+```\n \n"
+
+	result.Change = diff
+	sync(t, tracker, run, result)
+	issue := server.Issues[0]
+	requireText(t, issue.Body, "waiting for a fix, temporary workaround below", "````diff\n"+diff+"````")
+	if sync(t, tracker, run); issue.State != "open" || !strings.Contains(issue.Body, "````diff") {
+		t.Errorf("a later run lost the workaround:\n%s", issue.Body)
+	}
+
+	result.Change, result.URL = "", "https://github.test/pull/9"
+	sync(t, tracker, run, result)
+	requireText(t, issue.Body, "waiting for a fix, [temporary workaround](https://github.test/pull/9)")
+	if strings.Contains(issue.Body, "````diff") || strings.Contains(issue.Body, "review the pull request") {
+		t.Errorf("issue:\n%s", issue.Body)
+	}
+
+	result.Change, result.URL = strings.Repeat("+x\n", 25_000), ""
+	sync(t, tracker, run, result)
+	if len(issue.Body) > maxIssue {
+		t.Errorf("the issue has %d characters", len(issue.Body))
+	}
 }
