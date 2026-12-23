@@ -160,7 +160,7 @@ func TestWorkspaceSkipsAClosedFolder(t *testing.T) {
 	if err := os.Chmod(closed, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) //nolint:gosec // so that it can be deleted
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) // so that it can be deleted
 	if got := use(w, listTool, in{"files": "*.py"}); got != "app.py\nsrc/deep/b.py" {
 		t.Errorf("a list: %s", got)
 	}
@@ -171,7 +171,7 @@ func TestWorkspaceSkipsAClosedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := use(w, listTool, nil)
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // as it was
+	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if os.Getuid() != 0 && !strings.Contains(got, "permission denied") {
