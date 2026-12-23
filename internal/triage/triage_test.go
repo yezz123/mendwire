@@ -1,0 +1,224 @@
+package triage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+type fakeAsker struct {
+	mu     sync.Mutex
+	asked  []Question
+	budget []float64
+	answer func(question Question, id string) Answer
+	cost   float64
+	err    error
+}
+
+func (f *fakeAsker) Ask(_ context.Context, _ string, question Question, budget float64) (Reply, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked, f.budget = append(f.asked, question), append(f.budget, budget)
+	reply := Reply{CostUSD: min(f.cost, budget)}
+	if f.err != nil {
+		return reply, f.err
+	}
+	for _, vulnerability := range question.Vulnerabilities {
+		answer := f.answer(question, vulnerability.ID)
+		answer.Vulnerability = vulnerability.ID
+		reply.Answers = append(reply.Answers, answer)
+	}
+	return reply, nil
+}
+
+type fakeMemory struct {
+	mu    sync.Mutex
+	saved map[string]Answer
+}
+
+func (f *fakeMemory) Answer(key string) (Answer, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	answer, ok := f.saved[key]
+	return answer, ok
+}
+
+func (f *fakeMemory) SaveAnswer(key string, answer Answer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved[key] = answer
+}
+
+func finding(name, id string) model.Finding {
+	return model.Finding{
+		Component: model.Component{Kind: model.KindPackage, Ecosystem: "PyPI", Name: name, Version: "1.0", Path: "uv.lock"},
+		Advisory:  model.Advisory{ID: id, Summary: "Paths in StaticFiles are not checked", Severity: model.SeverityHigh},
+	}
+}
+
+func good(Question, string) Answer {
+	return Answer{Verdict: NotAffected, Reason: "The project never   uses\nStaticFiles.", Proof: []Proof{{Search: "StaticFiles"}}}
+}
+
+func triager(asker Asker, memory Memory, now *time.Time) *Triager {
+	return &Triager{Asker: asker, Budget: NewBudget(10), Memory: memory, Now: func() time.Time { return *now }}
+}
+
+func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	asker, memory := &fakeAsker{answer: good, cost: 0.1}, &fakeMemory{saved: map[string]Answer{}}
+	target := triager(asker, memory, &now)
+	details := "first text"
+	target.Details = func(context.Context, model.Advisory) (string, error) { return details, nil }
+	request := Request{Repository: "acme/web", Dir: dir, Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	step := func(name string, questions int) {
+		t.Helper()
+		result, err := target.Run(context.Background(), request)
+		if err != nil || len(result.Answers) != 1 || result.Answers[0].Verdict != NotAffected || result.Answers[0].Reason != "The project never uses StaticFiles." {
+			t.Fatalf("%s: %+v, %v", name, result, err)
+		}
+		if len(asker.asked) != questions {
+			t.Fatalf("%s: %d questions so far, want %d", name, len(asker.asked), questions)
+		}
+	}
+	step("first", 1)
+	step("the same day", 1)
+	details = "the advisory says more now"
+	step("a new advisory text", 2)
+	request.Findings[0].Component.Version = "1.1"
+	step("a new version", 3)
+	now = now.Add(maxAge)
+	step("a month later", 4)
+	request.Report = "a person asks"
+	step("a report", 5)
+	request.Report = ""
+	step("after the report", 5)
+
+	// Now the project starts to use it: the proof breaks, so the agent has to
+	// look again, and its old answer no longer passes.
+	if err := os.WriteFile(filepath.Join(dir, "app", "files.py"), []byte("app.mount(StaticFiles())\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := target.Run(context.Background(), request)
+	if err != nil || len(asker.asked) != 7 || result.Answers[0].Verdict != NotSure || !strings.Contains(result.Answers[0].Reason, "does find something, in app/files.py") {
+		t.Fatalf("after the code changed: %d questions, %+v, %v", len(asker.asked), result, err)
+	}
+	if got := asker.asked[6].Refused; len(got) != 1 || !strings.Contains(got[0], "CVE-1: the search") {
+		t.Errorf("the second attempt did not say what was wrong: %q", got)
+	}
+}
+
+func TestOneRetryFixesAnAnswer(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{cost: 0.2, answer: func(question Question, id string) Answer {
+		if id == "CVE-2" && question.Refused == nil {
+			return Answer{Verdict: Affected, Reason: reason}
+		}
+		return good(question, id)
+	}}
+	result, err := triager(asker, nil, &now).Run(context.Background(), Request{
+		Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1"), finding("starlette", "CVE-2")},
+	})
+	if err != nil || len(result.Answers) != 2 || result.Answers[1].Verdict != NotAffected || result.CostUSD != 0.4 {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	if second := asker.asked[1].Vulnerabilities; len(second) != 1 || second[0].ID != "CVE-2" {
+		t.Errorf("the second attempt asked about %+v", second)
+	}
+}
+
+func TestQuestionsAreGroupedAndDevelopmentIsLeftOut(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	var findings []model.Finding
+	for i := range perQuestion + 1 {
+		findings = append(findings, finding("starlette", fmt.Sprintf("CVE-%d", i)))
+	}
+	other := finding("starlette", "CVE-0")
+	other.Component.Path, other.Component.Version = "examples/uv.lock", "0.9"
+	tool, attacked := finding("pillow", "CVE-90"), finding("filelock", "CVE-91")
+	tool.Component.Scope, attacked.Component.Scope = model.ScopeDevelopment, model.ScopeDevelopment
+	attacked.Advisory.Exploited = &model.Exploited{}
+	findings = append(findings, other, tool, attacked)
+
+	asker := &fakeAsker{answer: good}
+	result, err := triager(asker, nil, &now).Run(context.Background(), Request{Dir: checkout(t), Findings: findings})
+	if err != nil || len(result.Answers) != perQuestion+2 || len(asker.asked) != 3 {
+		t.Fatalf("%d answers, %d questions, %v", len(result.Answers), len(asker.asked), err)
+	}
+	if result.Answers[0].Vulnerability != "CVE-91" {
+		t.Errorf("the attacked one is not first: %+v", result.Answers[0])
+	}
+	for _, answer := range result.Answers {
+		if answer.Vulnerability == "CVE-0" && strings.Join(answer.Versions, " ") != "0.9 1.0" {
+			t.Errorf("versions = %v", answer.Versions)
+		}
+	}
+}
+
+func TestBudgetIsForTheWholeRun(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good, cost: 0.6}
+	target := triager(asker, nil, &now)
+	target.Budget = NewBudget(1.25)
+	var findings []model.Finding
+	for i := range 6 {
+		findings = append(findings, finding(fmt.Sprintf("package-%d", i), "CVE-1"))
+	}
+	result, err := target.Run(context.Background(), Request{Dir: checkout(t), Findings: findings})
+	if err != nil || result.CostUSD > 1.25 || result.Waiting == 0 || len(result.Answers)+result.Waiting != 6 {
+		t.Errorf("%+v, %v", result, err)
+	}
+	for _, budget := range asker.budget {
+		if budget > questionBudget {
+			t.Errorf("a question may cost %v", budget)
+		}
+	}
+}
+
+func TestFailuresLeaveFindingsOpen(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	memory := &fakeMemory{saved: map[string]Answer{}}
+	asker := &fakeAsker{err: errors.New("overloaded"), cost: 0.05}
+	result, err := triager(asker, memory, &now).Run(context.Background(), Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+	if err != nil || result.Waiting != 1 || len(result.Answers) != 0 || result.CostUSD != 0.05 || len(result.Problems) != 1 || len(memory.saved) != 0 {
+		t.Errorf("%+v, %v, saved %v", result, err, memory.saved)
+	}
+}
+
+// The file with saved answers is shared with a job that runs other people's
+// code, so an answer in it has to pass the same checks again.
+func TestTamperedMemoryIsNotTrusted(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	now := time.Now()
+	memory := &fakeMemory{saved: map[string]Answer{}}
+	request := Request{Repository: "acme/web", Dir: dir, Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	asker := &fakeAsker{answer: func(Question, string) Answer {
+		return Answer{Verdict: Affected, Reach: ReachEasy, Reason: reason, Proof: []Proof{{File: "app/policy.py", Line: 4, Text: "request.url.path"}}}
+	}}
+	if _, err := triager(asker, memory, &now).Run(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	for key, answer := range memory.saved {
+		answer.Verdict, answer.Proof = NotAffected, []Proof{{Search: "starlette"}}
+		memory.saved[key] = answer
+	}
+	result, err := triager(asker, memory, &now).Run(context.Background(), request)
+	if err != nil || result.Answers[0].Verdict != Affected || len(asker.asked) != 2 {
+		t.Errorf("%+v, %v", result, err)
+	}
+}

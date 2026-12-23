@@ -1,0 +1,412 @@
+package triage
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+const (
+	// perQuestion is how many vulnerabilities of one package share a question,
+	// so that the agent reads the same code only once.
+	perQuestion = 6
+	// atOnce is how many questions about one project run at the same time.
+	atOnce = 3
+	// attempts is how often the agent may answer. The second time it sees why
+	// Mendwire refused the first answer.
+	attempts = 2
+	// questionBudget is the most that one attempt may cost, in dollars.
+	questionBudget = 1.0
+	// leastBudget is what is needed to start a question at all.
+	leastBudget = 0.1
+
+	maxAge        = 30 * 24 * time.Hour
+	maxAgeNotSure = 7 * 24 * time.Hour
+	maxDetails    = 6000
+	maxEarlier    = 5
+)
+
+// Question asks about vulnerabilities of one package in one project.
+type Question struct {
+	Repository      string
+	Package         string
+	Ecosystem       string
+	Uses            []Use
+	Vulnerabilities []Vulnerability
+	// Earlier holds answers about the same package.
+	Earlier []Earlier `json:",omitempty"`
+	// Report is what a person wrote in an issue, with any logs.
+	Report string `json:",omitempty"`
+	// Refused says what was wrong with the agent's last answers.
+	Refused []string `json:",omitempty"`
+}
+
+// Use is one place that declares the package.
+type Use struct {
+	Version, File string
+	Scope         model.Scope `json:",omitempty"`
+}
+
+// Vulnerability is what is known about one vulnerability.
+type Vulnerability struct {
+	ID, Summary, Details string
+	OfficialRating       string
+	FixedIn              string `json:",omitempty"`
+	UsedByAttackers      bool
+}
+
+// Earlier is an answer about the same package.
+type Earlier struct{ Vulnerability, Answer, Reason string }
+
+// Reply is what the agent answers.
+type Reply struct {
+	Answers []Answer
+	CostUSD float64
+}
+
+// Asker asks the agent a question about the checkout in dir. It returns the cost
+// also when it fails.
+type Asker interface {
+	Ask(ctx context.Context, dir string, question Question, budgetUSD float64) (Reply, error)
+}
+
+// Memory keeps answers between runs.
+type Memory interface {
+	Answer(key string) (Answer, bool)
+	SaveAnswer(key string, answer Answer)
+}
+
+// Budget is what all questions of a run may cost together.
+type Budget struct {
+	mu   sync.Mutex
+	left float64
+}
+
+// NewBudget returns a budget in dollars.
+func NewBudget(dollars float64) *Budget { return &Budget{left: dollars} }
+
+// take reserves money for one attempt, or returns 0 when too little is left.
+func (b *Budget) take() float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	amount := min(questionBudget, b.left)
+	if amount < leastBudget {
+		return 0
+	}
+	b.left -= amount
+	return amount
+}
+
+func (b *Budget) giveBack(amount float64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.left += amount
+}
+
+// Triager asks the agent about findings, checks its answers and remembers them.
+type Triager struct {
+	Asker  Asker
+	Budget *Budget
+	// Details returns the full text of an advisory. It may be nil.
+	Details func(ctx context.Context, advisory model.Advisory) (string, error)
+	// Memory may be nil.
+	Memory Memory
+	Now    func() time.Time
+}
+
+// Request describes what to look at.
+type Request struct {
+	Repository string
+	Dir        string
+	Findings   []model.Finding
+	// Report is what a person wrote about these findings. With a report, the
+	// agent looks again even when it has answered before.
+	Report string
+}
+
+// Result holds the answers about one project.
+type Result struct {
+	Answers []Answer `json:"answers,omitempty"`
+	CostUSD float64  `json:"cost_usd,omitempty"`
+	// Waiting counts vulnerabilities that got no answer in this run.
+	Waiting int `json:"waiting,omitempty"`
+	// Problems says why, when it is not only the cost limit.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// topic is one vulnerability in one package, wherever the project declares it.
+type topic struct {
+	finding  model.Finding
+	versions []string
+	uses     []Use
+	details  string
+	basis    string
+	answer   *Answer
+}
+
+func (t *topic) key(repository string) string {
+	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")
+}
+
+// text is everything the advisory says.
+func (t *topic) text() string { return t.finding.Advisory.Summary + "\n" + t.details }
+
+func (t *topic) files() []string {
+	files := make([]string, len(t.uses))
+	for i, use := range t.uses {
+		files[i] = use.File
+	}
+	return files
+}
+
+// Run answers what it can within the budget, the most urgent first. Findings in
+// development tools are left out, because their priority is low whatever the
+// answer is, unless attackers use the vulnerability or a person asks.
+func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
+	project, err := Open(request.Dir)
+	if err != nil {
+		return Result{}, err
+	}
+	defer project.Close()
+	topics := topicsOf(request)
+	if t.Details != nil {
+		var group errgroup.Group
+		group.SetLimit(8)
+		for _, item := range topics {
+			group.Go(func() error {
+				// Without the full text, the summary has to do.
+				item.details, _ = t.Details(ctx, item.finding.Advisory)
+				return nil
+			})
+		}
+		_ = group.Wait()
+	}
+	var open []*topic
+	for _, item := range topics {
+		sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{strings.Join(item.versions, " "), item.text()}))
+		item.basis = hex.EncodeToString(sum[:8])
+		if request.Report == "" {
+			item.answer = t.recall(project, request.Repository, item)
+		}
+		if item.answer == nil {
+			open = append(open, item)
+		}
+	}
+
+	var result Result
+	var mu sync.Mutex
+	var group errgroup.Group
+	group.SetLimit(atOnce)
+	groups := grouped(open)
+	questions := make([]Question, len(groups)) // all of them before any answer changes
+	for i, asked := range groups {
+		questions[i] = questionAbout(request, asked, topics)
+	}
+	for i, asked := range groups {
+		group.Go(func() error {
+			cost, err := t.ask(ctx, project, request, questions[i], asked)
+			mu.Lock()
+			defer mu.Unlock()
+			result.CostUSD += cost
+			if err != nil && !slices.Contains(result.Problems, err.Error()) {
+				result.Problems = append(result.Problems, err.Error())
+			}
+			return nil
+		})
+	}
+	_ = group.Wait() // problems are part of the result
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	for _, item := range topics {
+		if item.answer == nil {
+			result.Waiting++
+			continue
+		}
+		result.Answers = append(result.Answers, *item.answer)
+	}
+	slices.Sort(result.Problems)
+	return result, nil
+}
+
+// topicsOf groups the findings by package and vulnerability, most urgent first.
+func topicsOf(request Request) []*topic {
+	findings := slices.Clone(request.Findings)
+	Sort(findings, nil)
+	var topics []*topic
+	index := map[string]*topic{}
+	for _, finding := range findings {
+		component := finding.Component
+		if component.Scope == model.ScopeDevelopment && finding.Advisory.Exploited == nil && finding.Advisory.Briefing == "" && request.Report == "" {
+			continue
+		}
+		item := &topic{finding: finding}
+		if known := index[item.key("")]; known != nil {
+			item = known
+		} else {
+			index[item.key("")] = item
+			topics = append(topics, item)
+		}
+		if !slices.Contains(item.versions, component.Version) {
+			item.versions = append(item.versions, component.Version)
+			slices.Sort(item.versions)
+		}
+		item.uses = append(item.uses, Use{component.Version, component.Path, component.Scope})
+	}
+	return topics
+}
+
+// grouped splits topics into questions about one package each.
+func grouped(topics []*topic) [][]*topic {
+	var order []string
+	byPackage := map[string][]*topic{}
+	for _, item := range topics {
+		name := item.finding.Component.Ecosystem + "\x00" + item.finding.Component.Name
+		if byPackage[name] == nil {
+			order = append(order, name)
+		}
+		byPackage[name] = append(byPackage[name], item)
+	}
+	var questions [][]*topic
+	for _, name := range order {
+		questions = slices.AppendSeq(questions, slices.Chunk(byPackage[name], perQuestion))
+	}
+	return questions
+}
+
+// recall returns the saved answer when it still holds: the same versions, the
+// same advisory, and proofs that are still true of today's code.
+func (t *Triager) recall(project *Project, repository string, item *topic) *Answer {
+	if t.Memory == nil {
+		return nil
+	}
+	saved, known := t.Memory.Answer(item.key(repository))
+	if !known || saved.Basis != item.basis || !saved.Matches(item.finding) {
+		return nil
+	}
+	limit := maxAge
+	if saved.Verdict == NotSure {
+		limit = maxAgeNotSure
+	}
+	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
+		return nil
+	}
+	checked, err := project.verify(saved, item.text(), item.files())
+	if err != nil {
+		return nil
+	}
+	return &checked
+}
+
+// ask puts one question and checks the answers. What the agent cannot prove, it
+// is not sure about.
+func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
+	refused := map[*topic]string{}
+	for range attempts {
+		budget := t.Budget.take()
+		if budget == 0 {
+			return cost, nil // the rest waits for a later run
+		}
+		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget)
+		t.Budget.giveBack(budget - reply.CostUSD)
+		cost += reply.CostUSD
+		if err != nil {
+			return cost, fmt.Errorf("%s: %w", question.Package, err)
+		}
+		question.Refused, question.Vulnerabilities = nil, nil
+		for _, item := range open {
+			if item.answer != nil {
+				continue
+			}
+			answer, err := t.check(project, item, reply.Answers)
+			if err == nil {
+				item.answer = &answer
+				t.save(request.Repository, item)
+				continue
+			}
+			refused[item] = err.Error()
+			question.Refused = append(question.Refused, item.finding.Advisory.ID+": "+err.Error())
+			question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
+		}
+		if len(question.Refused) == 0 {
+			return cost, nil
+		}
+	}
+	for _, item := range open {
+		if problem := refused[item]; item.answer == nil && problem != "" {
+			item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten("The agent's answer did not pass Mendwire's checks: "+problem+".", maxReason)}
+			t.complete(item.answer, item)
+			t.save(request.Repository, item)
+		}
+	}
+	return cost, nil
+}
+
+func questionAbout(request Request, open, all []*topic) Question {
+	component := open[0].finding.Component
+	question := Question{Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem, Report: request.Report}
+	for _, item := range open {
+		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
+		for _, use := range item.uses {
+			if !slices.Contains(question.Uses, use) {
+				question.Uses = append(question.Uses, use)
+			}
+		}
+	}
+	for _, item := range all {
+		if item.answer != nil && item.finding.Component.Name == component.Name && item.finding.Component.Ecosystem == component.Ecosystem && len(question.Earlier) < maxEarlier {
+			question.Earlier = append(question.Earlier, Earlier{item.finding.Advisory.ID, string(item.answer.Verdict), item.answer.Reason})
+		}
+	}
+	return question
+}
+
+func describe(item *topic) Vulnerability {
+	advisory := item.finding.Advisory
+	return Vulnerability{
+		ID: advisory.ID, Summary: advisory.Summary, Details: shorten(item.details, maxDetails), OfficialRating: advisory.Severity.String(),
+		FixedIn: item.finding.FixedVersion, UsedByAttackers: advisory.Exploited != nil || advisory.Briefing != "",
+	}
+}
+
+func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer, error) {
+	index := slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == item.finding.Advisory.ID })
+	if index < 0 {
+		return Answer{}, fmt.Errorf("there is no answer about %s", item.finding.Advisory.ID)
+	}
+	answer := replies[index]
+	answer.Reason = tidy(answer.Reason)
+	answer.Reach = cmp.Or(answer.Reach, ReachUnknown)
+	t.complete(&answer, item)
+	return project.verify(answer, item.text(), item.files())
+}
+
+// complete fills in what the agent does not decide.
+func (t *Triager) complete(answer *Answer, item *topic) {
+	component := item.finding.Component
+	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
+	answer.Versions, answer.Basis, answer.Asked = item.versions, item.basis, t.Now().UTC().Truncate(time.Second)
+}
+
+func (t *Triager) save(repository string, item *topic) {
+	if t.Memory != nil {
+		t.Memory.SaveAnswer(item.key(repository), *item.answer)
+	}
+}
+
+func shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return text
+}
