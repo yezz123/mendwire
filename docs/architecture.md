@@ -28,7 +28,7 @@ The agent can read and edit files in the checkout, and for triage only read. It 
 
 The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
 
-**What remains:** the tests run in the same job as the read token and the agent's key, and hostile code could look for them. So this token must only read, and the key needs a low spending limit. The write token may reach more, because `publish` runs no project code. Read every pull request before you merge it, above all changes by the agent.
+**What remains:** the tests run in the same job as the read token and the agent's key, and hostile code could look for them. Mendwire stops what a test leaves running, except on Windows, and never uses the token in a folder where tests ran, but hostile code can hide from that. So this token must only read, and the key needs a low spending limit. The write token may reach more, because `publish` runs no project code. Read every pull request before you merge it, above all changes by the agent.
 
 ## What leaves your machine
 

@@ -54,7 +54,7 @@ ignore:
 repositories:
   - name: acme/web
     branch: main        # default: the repository's default branch
-    test: [npm ci, npm test]
+    test: [npm ci, npm test] # what a command leaves running is stopped when it ends
     owner: sam          # GitHub user who gets the new issues
     notes: notes/web.md # facts for the agent; see "Notes about a project"
     exclude_paths: []
