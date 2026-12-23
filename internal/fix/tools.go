@@ -91,17 +91,24 @@ func (r request) readJSON(name string, into any) bool {
 	return json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(into) == nil
 }
 
-// attempt returns the commands of one way to update a package.
-type attempt func(request) [][]string
+// step returns the arguments of the commands that answer a request.
+type step func(request) [][]string
+
+// always is a step that does not depend on the request.
+func always(args ...string) step {
+	return func(request) [][]string { return [][]string{args} }
+}
 
 // tool updates one kind of lockfile with its package manager.
 type tool struct {
 	program string
 	// attempts start with the gentlest. Each one is asked to fix what is still
 	// vulnerable after the one before it, which can be another version by then.
-	attempts []attempt
+	attempts []step
+	// finish cleans up after an update that worked.
+	finish step
 	// sync rewrites the lockfile after someone edited the manifest.
-	sync [][]string
+	sync step
 	env  []string
 }
 
@@ -111,46 +118,47 @@ var tools = map[string]tool{
 	"npm-shrinkwrap.json": npm,
 	"pnpm-lock.yaml": {
 		program:  "pnpm",
-		attempts: []attempt{pnpmInRange, pnpmByVersion},
-		sync:     [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
+		attempts: []step{pnpmInRange, pnpmByVersion},
+		sync:     always("install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"),
 	},
 	"uv.lock": {
 		program:  "uv",
-		attempts: []attempt{func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} }},
-		sync:     [][]string{{"lock"}},
+		attempts: []step{func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} }},
+		sync:     always("lock"),
 	},
 	"poetry.lock": {
 		program:  "poetry",
-		attempts: []attempt{func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} }},
-		sync:     [][]string{{"lock", "--no-interaction"}},
+		attempts: []step{func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} }},
+		sync:     always("lock", "--no-interaction"),
 	},
 	"pdm.lock": {
 		program:  "pdm",
-		attempts: []attempt{func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} }},
-		sync:     [][]string{{"lock", "--update-reuse"}},
+		attempts: []step{func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} }},
+		sync:     always("lock", "--update-reuse"),
 	},
 	"go.mod": {
 		program:  "go",
-		attempts: []attempt{goGet},
-		sync:     [][]string{{"mod", "tidy"}},
+		attempts: []step{goGet},
+		finish:   always("mod", "tidy"),
+		sync:     always("mod", "tidy"),
 		env:      []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
 	},
 	"Cargo.lock": {
 		program:  "cargo",
-		attempts: []attempt{cargoInRange, cargoByVersion},
-		sync:     [][]string{{"update", "--workspace"}},
+		attempts: []step{cargoInRange, cargoByVersion},
+		sync:     always("update", "--workspace"),
 	},
 	"Gemfile.lock": {
 		program:  "bundle",
-		attempts: []attempt{func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} }},
-		sync:     [][]string{{"lock"}},
+		attempts: []step{func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} }},
+		sync:     always("lock"),
 	},
 	"composer.lock": {
 		program: "composer",
-		attempts: []attempt{func(r request) [][]string {
+		attempts: []step{func(r request) [][]string {
 			return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}
 		}},
-		sync: [][]string{{"update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}},
+		sync: always("update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"),
 	},
 }
 
@@ -227,8 +235,8 @@ func compatible(a, b string) bool {
 
 var npm = tool{
 	program:  "npm",
-	attempts: []attempt{npmUpdate, npmInstall},
-	sync:     [][]string{append([]string{"install"}, npmFlags...)},
+	attempts: []step{npmUpdate, npmInstall},
+	sync:     always(append([]string{"install"}, npmFlags...)...),
 }
 
 var npmFlags = []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}

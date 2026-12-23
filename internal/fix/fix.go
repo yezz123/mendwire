@@ -97,28 +97,27 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, 
 
 	var ran []string
 	var problem error
+	wanted := newRequest(dir, plan, file, now)
 	for i, attempt := range manager.attempts {
 		if i > 0 {
-			var err error
-			if now, err = f.scan(ctx, dir); err != nil {
+			now, err := f.scan(ctx, dir)
+			if err != nil {
 				return ran, err
 			}
+			wanted = newRequest(dir, plan, file, now)
 		}
-		wanted := newRequest(dir, plan, file, now)
 		if len(wanted.changes) == 0 {
 			problem = nil // whatever failed was not needed
 			break
 		}
 		if commands := attempt(wanted); len(commands) > 0 {
-			var lines []string
-			lines, problem = f.run(ctx, manager, wanted, commands)
-			ran = append(ran, lines...)
+			lines, err := f.run(ctx, manager, wanted, commands)
+			ran, problem = append(ran, lines...), err
 		}
 	}
-	if problem == nil && len(ran) > 0 && path.Base(file) == "go.mod" {
-		var lines []string
-		lines, problem = f.run(ctx, manager, request{root: dir, file: file}, manager.sync)
-		ran = append(ran, lines...)
+	if manager.finish != nil && problem == nil && len(ran) > 0 {
+		lines, err := f.run(ctx, manager, wanted, manager.finish(wanted))
+		ran, problem = append(ran, lines...), err
 	}
 	return ran, problem
 }
@@ -159,7 +158,8 @@ func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
 		if !known {
 			continue
 		}
-		if _, err := f.run(ctx, manager, request{root: dir, file: target.Path}, manager.sync); err != nil {
+		wanted := request{root: dir, file: target.Path, name: plan.Name}
+		if _, err := f.run(ctx, manager, wanted, manager.sync(wanted)); err != nil {
 			return err
 		}
 	}
