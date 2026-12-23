@@ -77,7 +77,7 @@ docker run --rm -v "$PWD:/work:ro" ghcr.io/yezz123/mendwire check
 | `latest`, `1`, `1.2.3` | Mendwire alone, about 20 MB, no shell, not root |
 | `runner`, `1-runner`, `1.2.3-runner` | with Git, npm, uv and Go, for `fix` and `run` |
 
-Both are built for amd64 and arm64. They are signed only when the repository is public, because a signature puts its name into a public log. They are published when a version tag such as `v1.2.3` is pushed, and are private at first: sign in with `docker login ghcr.io`, or make the package public in its settings. Until then, or to try a change, build them yourself as `ghcr.io/yezz123/mendwire:dev` and `:dev-runner`:
+Both are built for amd64 and arm64, and signed. To try a change, build them yourself as `ghcr.io/yezz123/mendwire:dev` and `:dev-runner`:
 
 ```bash
 make docker
