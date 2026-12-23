@@ -31,8 +31,8 @@ func (a *App) fixCommand() *cobra.Command {
 		Long: "Fix updates what `mendwire check` would fail on, using the project's own package\n" +
 			"manager, and scans again to confirm the result. It only changes files. Review the\n" +
 			"difference and run your tests before you commit it.\n\n" +
-			"Exit codes: 0 when nothing is left to update, 1 when some vulnerabilities are left,\n" +
-			"and 2 when fix could not finish.",
+			"Exit codes: 0 when nothing is left to update and after a dry run, 1 when an update\n" +
+			"did not work, and 2 when fix could not finish.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			options.dir = "."
