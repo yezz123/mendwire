@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +38,107 @@ func TestPnpmDirect(t *testing.T) {
 			t.Parallel()
 			if got := PnpmDirect([]byte(tt.text), "ui"); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestPnpmBrokenDocument checks that a document that cannot be read fails the
+// whole file. Then no package is taken as development, and the report shows
+// the problem.
+func TestPnpmBrokenDocument(t *testing.T) {
+	t.Parallel()
+	for name, second := range map[string]string{
+		"syntax":             "packages:\n  a@1.0.0: {\n",
+		"wrong shape":        "packages: [a@1.0.0]\n",
+		"after a good one":   pnpmLock9 + "---\nimporters: 1\n",
+		"after an empty one": "packages:\n  a@1.0.0: {}\n---\n---\nnothing\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFile(t, dir, "pnpm-lock.yaml", pnpmOwn+second)
+			result, err := Project(dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Components) > 0 || len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "pnpm-lock.yaml: invalid YAML") {
+				t.Errorf("components %s, problems %v", scoped(result.Components), result.Problems)
+			}
+		})
+	}
+}
+
+// TestPnpmDocuments checks that no document of a lockfile is skipped. The
+// decoder stops at an empty document, which hid every package after it.
+func TestPnpmDocuments(t *testing.T) {
+	t.Parallel()
+	const a, b = "packages:\n  a@1.0.0: {}\n", "packages:\n  b@1.0.0: {}\n"
+	tests := []struct {
+		name, text string
+		want       []string
+	}{
+		{"empty document first", "---\n---\n" + a, []string{"a@1.0.0"}},
+		{"empty document after one without packages", "lockfileVersion: '9.0'\n---\n---\n" + a, []string{"a@1.0.0"}},
+		{"comment-only document", b + "---\n# comment\n---\n" + a, []string{"a@1.0.0", "b@1.0.0"}},
+		{"empty documents last", a + "---\n---\n", []string{"a@1.0.0"}},
+		{"directive", "%YAML 1.2\n---\n" + a, []string{"a@1.0.0"}},
+		{"directive for each document", "%YAML 1.2\n---\n" + b + "...\n%YAML 1.2\n---\n" + a, []string{"a@1.0.0", "b@1.0.0"}},
+		{"flow mapping on the marker line", "--- {}\n---\n" + a, []string{"a@1.0.0"}},
+		{"comment on the marker line", b + "--- # comment\n--- # project\n" + a, []string{"a@1.0.0", "b@1.0.0"}},
+		{"anchor on the marker line", "---\n--- &all\n" + a, []string{"a@1.0.0"}},
+		{"end marker", b + "...\n" + a, []string{"a@1.0.0", "b@1.0.0"}},
+		{"end marker and empty documents", b + "... # done\n---\n...\n---\n" + a + "...\n", []string{"a@1.0.0", "b@1.0.0"}},
+		{"markers in a block scalar", "note: |\n  one\n  ---\n  ...\n" + a + "---\n" + b, []string{"a@1.0.0", "b@1.0.0"}},
+		{"marker in a block scalar of a package", "packages:\n  a@1.0.0:\n    note: |\n      one\n      ---\n  b@1.0.0: {}\n", []string{"a@1.0.0", "b@1.0.0"}},
+		{"dashes that are no marker", "---x: 1\n----: 1\n" + a, []string{"a@1.0.0"}},
+		{"Windows line ends", strings.ReplaceAll(b+"---\n---\n"+a, "\n", "\r\n"), []string{"a@1.0.0", "b@1.0.0"}},
+		{"old Mac line ends", strings.ReplaceAll(b+"---\n---\n"+a, "\n", "\r"), []string{"a@1.0.0", "b@1.0.0"}},
+		{"lone marker", "---\n", nil},
+		{"lone marker without a line end", "---", nil},
+		{"only comments and directives", "# comment\n%YAML 1.2\n---\n# comment\n...\n", nil},
+		{"empty file", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(tt.text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(components); !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestPnpmUnreadableDocument checks that a part of the file that is not one
+// readable document fails the file, wherever it is.
+func TestPnpmUnreadableDocument(t *testing.T) {
+	t.Parallel()
+	const a, b = "packages:\n  a@1.0.0: {}\n", "packages:\n  b@1.0.0: {}\n"
+	for name, text := range map[string]string{
+		"scalar after an empty document":       b + "---\n---\nnothing\n",
+		"broken after an empty document":       b + "---\n---\npackages: {\n",
+		"directive without a document":         b + "...\n%YAML 1.2\n",
+		"text after an end marker":             b + "...x\n" + a,
+		"block scalar on the marker line":      b + "--- |\n  text\n",
+		"tag on the marker line":               b + "--- !lock\n" + a, // the decoder reads no tag on a mapping
+		"tag without a document":               b + "--- !lock\n",
+		"marker in a quoted scalar":            "note: \"one\n---\n  two\"\n" + a,
+		"marker in a flow sequence":            "note: [\n---\n]\n" + a,
+		"end marker in a quoted scalar":        "note: \"one\n...two: \"\n" + a,
+		"end marker in a single-quoted scalar": "note: 'one\n...two: '\n" + a,
+		"end marker in a flow sequence":        "note: [one,\n...two]\n" + a,
+		"content on the line of a marker":      "--- " + a,
+		"wrong shape in the last document":     a + "---\n---\n---\npackages: [b@1.0.0]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parsePnpmLock("pnpm-lock.yaml", []byte(text))
+			if err == nil || !strings.HasPrefix(err.Error(), "invalid YAML") || len(components) > 0 {
+				t.Errorf("components %v, error %v", describe(components), err)
 			}
 		})
 	}
