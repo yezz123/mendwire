@@ -20,6 +20,7 @@ The agent cost $1.05.
 ### acme/web
 
 - **Not added:** epss: 404 Not Found
+
 | Update | To | Result | Tests |
 | --- | --- | --- | --- |
 | `plain` | `2.0.0` | fixed | passed |
@@ -35,13 +36,13 @@ The agent cost $1.05.
 ### acme/api
 
 - **Problem:** zizmor could not run: exit status 1
+- **Triage:** the agent ran out of time
+
 In the project's own files:
 
 | Severity | Problem | Where |
 | --- | --- | --- |
 | critical | gitleaks/private-key: looks like a secret: private key | [deploy.sh:3](https://github.com/acme/api/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/deploy.sh#L3) |
-
-- **Triage:** the agent ran out of time
 
 | Priority | Vulnerability | Affects the project | Why |
 | --- | --- | --- | --- |
@@ -58,6 +59,4 @@ In the project's own files:
 
 ### acme/waiting
 
-
 3 more vulnerabilities have no answer yet, so their official rating counts.
-
