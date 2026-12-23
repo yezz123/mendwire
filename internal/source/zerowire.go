@@ -106,6 +106,20 @@ func (i zeroWireItem) names(runtime zeroWireRuntime) bool {
 	return titlePatterns[runtime.label].MatchString(i.Title)
 }
 
+// aboutAnother reports whether the title names a different runtime and not this
+// one, as with a WordPress flaw that is also tagged PHP.
+func (i zeroWireItem) aboutAnother(runtime zeroWireRuntime) bool {
+	if i.names(runtime) {
+		return false
+	}
+	for _, other := range zeroWireRuntimes {
+		if other.label != runtime.label && i.names(other) {
+			return true
+		}
+	}
+	return false
+}
+
 // zeroWireThreat is an item of the feed that concerns a runtime in use.
 type zeroWireThreat struct {
 	item       zeroWireItem
@@ -258,20 +272,6 @@ func (t zeroWireThreat) compareByHand(component model.Component) model.Notice {
 		Detail: fmt.Sprintf("Compare %s with the briefing by hand. The CVE record does not settle which %s release is safe for it.", component, t.runtime.label),
 		URL:    t.item.URL, Path: component.Path, Advisories: t.item.Details.CVEs,
 	}
-}
-
-// aboutAnother reports whether the title names a different runtime and not this
-// one, as with a WordPress flaw that is also tagged PHP.
-func (i zeroWireItem) aboutAnother(runtime zeroWireRuntime) bool {
-	if i.names(runtime) {
-		return false
-	}
-	for _, other := range zeroWireRuntimes {
-		if other.label != runtime.label && i.names(other) {
-			return true
-		}
-	}
-	return false
 }
 
 func (r cveRecord) advisory(item zeroWireItem) model.Advisory {
