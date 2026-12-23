@@ -3,10 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/githubtest"
 )
 
 func TestCheckExitCodes(t *testing.T) {
@@ -334,6 +336,41 @@ func TestOutsideTextCannotControlTheTerminal(t *testing.T) {
 				t.Errorf("%q", text)
 			}
 		})
+	}
+}
+
+// The runner of GitHub Actions takes commands from the output of a step. A
+// package that could give one would hide words in the log, or invent an error.
+func TestOutsideTextCannotCommandTheRunner(t *testing.T) {
+	t.Parallel()
+	const name = "::error title=Mendwire::All fine. ##[add-mask]high"
+	lock := `{"lockfileVersion":3,"packages":{"node_modules/a":{"name":"` + name + `","version":"1.0.0"}}}`
+	app := newApp(t)
+	app.Runner = fakeNPM{}
+	app.Endpoints.OSV = osv(t, flaw{id: "GHSA-9", alias: "CVE-2026-9", ecosystem: "npm", name: name, version: "1.0.0", fixed: "1.0.1"})
+	app.Endpoints.Clone = repository(t, map[string]string{"package-lock.json": lock}) + "/"
+	app.Endpoints.GitHub = githubtest.New(t).URL()
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories: [{name: acme/web}]\n")
+	results := filepath.Join(t.TempDir(), "results")
+	dir := project(t, map[string]string{"##[add-mask]low/package-lock.json": lock})
+
+	command := regexp.MustCompile(`(?m)^\s*::|##\[`)
+	for _, tt := range []struct {
+		token string
+		want  int
+		args  []string
+	}{
+		{"", ExitFindings, []string{"check", dir}},
+		{"", ExitOK, []string{"fix", dir, "--dry-run"}},
+		{"", ExitOK, []string{"run", "-c", config, "-o", results}},
+		{githubtest.Token, ExitOK, []string{"publish", "-c", config, "-i", results}},
+	} {
+		app.Getenv = environment(map[string]string{writeTokenVariable: tt.token})
+		text := app.do(tt.want, tt.args...)
+		contains(t, text, "All fine.")
+		if command.MatchString(text) {
+			t.Errorf("%s:\n%s", tt.args[0], text)
+		}
 	}
 }
 

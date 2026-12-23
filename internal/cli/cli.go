@@ -100,6 +100,9 @@ func (a *App) logger() *slog.Logger {
 			if attr.Key == slog.TimeKey {
 				return slog.Attr{} // CI logs already have timestamps
 			}
+			if kind := attr.Value.Kind(); kind == slog.KindString || kind == slog.KindAny { // such as a name or an error
+				attr.Value = slog.StringValue(report.Printable(attr.Value.String()))
+			}
 			return attr
 		},
 	}))

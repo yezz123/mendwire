@@ -31,9 +31,15 @@ func (f fakeNPM) Run(ctx context.Context, command execx.Command) (string, error)
 // that holds it, in the layout of a Git host.
 func origin(t *testing.T) string {
 	t.Helper()
+	return repository(t, map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
+}
+
+// repository commits files into acme/web, and returns the base of its address.
+func repository(t *testing.T, files map[string]string) string {
+	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme", "web.git")
-	writeFiles(t, dir, map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
+	writeFiles(t, dir, files)
 	for _, args := range [][]string{
 		{"init", "--quiet", "--initial-branch", "main"},
 		{"add", "--all"},

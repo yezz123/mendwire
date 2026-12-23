@@ -12,9 +12,20 @@ import (
 // Names, summaries and answers come from outside. These functions make such a
 // text safe to print or to place in Markdown.
 
-// Printable drops control and invisible formatting characters, so that outside
-// text cannot take over a terminal. It keeps the lines.
+// command matches what the runner of GitHub Actions takes for a command in the
+// output of a step: "::name::" at the start of a line, and the older "##[name]"
+// anywhere in it.
+var command = regexp.MustCompile(`(?m)^(\s*:)(:)|(##)(\[)`)
+
+// Printable makes outside text safe for a terminal and for the log of a
+// workflow. It drops control and invisible formatting characters, and breaks up
+// commands to the runner. It keeps the lines.
 func Printable(text string) string {
+	return command.ReplaceAllString(visible(text), "$1$3 $2$4")
+}
+
+// visible drops control and invisible formatting characters.
+func visible(text string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n', r == '\t':

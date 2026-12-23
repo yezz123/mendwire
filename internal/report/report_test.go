@@ -287,6 +287,25 @@ func TestMarkdownDefusesOutsideText(t *testing.T) {
 	}
 }
 
+func TestPrintable(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"two\n\tlines":             "two\n\tlines",
+		"50%\rdone\x1b[2J\u202e":   "50% done[2J",
+		"::error::a":               ": :error::a",
+		"a\n \t::error::b":         "a\n \t: :error::b",
+		"std::vector, a::b::c":     "std::vector, a::b::c",
+		"a ##[add-mask]b":          "a ## [add-mask]b",
+		"##\u200b[error]b":         "## [error]b",
+		":\x00:error::a":           ": :error::a",
+		"# Title [1], ## Part [2]": "# Title [1], ## Part [2]",
+	} {
+		if got := Printable(text); got != want {
+			t.Errorf("Printable(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestLinkNeedsAPlainAddress(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{
