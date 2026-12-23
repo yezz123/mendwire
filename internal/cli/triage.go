@@ -78,7 +78,7 @@ func (a *App) triageCommand() *cobra.Command {
 	command.MarkFlagsMutuallyExclusive("issue", "expect")
 	command.MarkFlagsMutuallyExclusive("issue", "package")
 	command.MarkFlagsMutuallyExclusive("issue", "id")
-	flags.Float64Var(&options.maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd)")
+	flags.Float64Var(&options.maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
 	return command
 }
 
@@ -151,6 +151,9 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 	cfg, path, err := loadConfig(o.configPath, o.dir)
 	if err != nil {
 		return cfg, config.Repository{}, err
+	}
+	if o.configPath == "" { // whoever wrote the file does not pay
+		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {

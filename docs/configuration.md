@@ -126,6 +126,8 @@ An answer never hides a vulnerability: one that is "not affected" still gets its
 
 The label `triage` on an issue works in every mode, also `off`, as soon as the key of a model is there. Each use has its own limit of `max_budget_usd`.
 
+`mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limit, but not raise it above $2. `--max-cost` and a file that you name with `--config` can.
+
 ## Notes about a project
 
 Write down what the code does not say, and name the file in `notes`:

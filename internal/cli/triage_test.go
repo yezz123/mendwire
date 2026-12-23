@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +26,7 @@ import (
 type fakeClaude struct {
 	execx.System
 	answer string
+	cost   float64 // of every answer; 0 means $0.10
 
 	mu      sync.Mutex
 	prompts []string
@@ -37,7 +41,7 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prompts = append(f.prompts, command.Stdin)
-	return `{"total_cost_usd":0.1,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",` + f.answer + `}]}}`, nil
+	return fmt.Sprintf(`{"total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), f.answer), nil
 }
 
 const (
@@ -99,6 +103,53 @@ func TestAProjectCannotRedirectTheKey(t *testing.T) {
 			t.Fatalf("%s: a trusted provider got no key", name)
 		}
 		contacted = false
+	}
+}
+
+// Every question costs a dollar here. The limit of a file that only lies in the
+// project may be lower than the usual $2, but not higher.
+func TestTheCostLimit(t *testing.T) {
+	t.Parallel()
+	const own = "OWN CONFIGURATION"
+	for name, tt := range map[string]struct {
+		file string // max_budget_usd in the project's mendwire.yml
+		args []string
+		want int
+		text string
+	}{
+		"the usual one":            {"", nil, ExitOK, "Cost: $2.00."},
+		"the project wants more":   {"1000", nil, ExitOK, "Cost: $2.00."},
+		"the project wants less":   {"1", nil, ExitOK, "Cost: $1.00."},
+		"the user trusts the file": {"3", []string{"--config", own}, ExitOK, "Cost: $3.00."},
+		"the user wants more":      {"1", []string{"--max-cost", "4"}, ExitOK, "Cost: $4.00."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			claude := &fakeClaude{answer: saysAffected, cost: 1}
+			app.Runner = claude
+			files, flaws, packages := map[string]string{}, []flaw{}, []string{}
+			for _, name := range []string{"a", "b", "c", "d", "e"} {
+				flaws = append(flaws, flaw{id: "GHSA-" + name, alias: "CVE-2026-" + name, ecosystem: "npm", name: name, version: "1.0.0", fixed: "1.0.1"})
+				packages = append(packages, `"node_modules/`+name+`":{"version":"1.0.0"}`)
+			}
+			app.Endpoints.OSV = osv(t, flaws...)
+			files["package-lock.json"] = `{"lockfileVersion":3,"packages":{` + strings.Join(packages, ",") + `}}`
+			if tt.file != "" {
+				files["mendwire.yml"] = "version: 1\ntriage: {max_budget_usd: " + tt.file + "}\n"
+			}
+			dir := project(t, files)
+			args := append([]string{"triage", dir}, tt.args...)
+			if index := slices.Index(args, own); index >= 0 {
+				args[index] = filepath.Join(dir, "mendwire.yml")
+			}
+			// Nobody answers about the right vulnerability here, so some questions stay open.
+			code := app.Run(t.Context(), args)
+			contains(t, app.stdout.String()+app.stderr.String(), tt.text)
+			if tt.want == ExitError && (code != ExitError || len(claude.prompts) > 0) {
+				t.Errorf("exit %d after %d questions", code, len(claude.prompts))
+			}
+		})
 	}
 }
 
