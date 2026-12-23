@@ -5,6 +5,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -18,7 +19,7 @@ import (
 func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
-		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
+		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(time.Second), cfg.Mode)
 	out.WriteString("| Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, repository := range results.Repositories {
 		if repository.Error != "" && len(repository.Scan.Findings) == 0 {
