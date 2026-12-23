@@ -103,39 +103,46 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	now := t.Now().UTC().Truncate(time.Second)
 	var problems []error
 	for _, id := range t.merge(records, results, published, now) {
-		state, issue := records[id], known[id]
-		text, err := render(*state)
-		if err != nil {
-			return summary, err
-		}
-		change := github.IssueChange{Title: issueTitle(*state), Body: text}
-		switch {
-		case issue == nil && !state.open():
-			continue
-		case issue == nil && state.onlyInTools():
-			summary.OnlyInTools++
-			continue
-		case issue == nil && summary.Created >= t.Config.Tracker.NewIssues:
-			summary.Waiting++
-			continue
-		case issue == nil:
-			summary.Created++
-		case issue.State == "open" && !state.open():
-			change.State, change.StateReason = "closed", "completed"
-		case issue.State != "open" && state.open() && t.reappeared(*state, *issue):
-			change.State = "open"
-		}
-		number, err := t.save(ctx, issue, change, issueLabel, &summary)
-		if err != nil {
+		if err := t.syncVulnerability(ctx, known[id], *records[id], now, &summary); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", id, err))
-			continue
 		}
-		t.assign(ctx, number, t.newOwners(*state, issue != nil, now))
 	}
 	if err := t.syncWeaknesses(ctx, results, now, &summary); err != nil {
 		problems = append(problems, err)
 	}
 	return summary, errors.Join(problems...)
+}
+
+// syncVulnerability brings one issue in line with its record. The issue is nil
+// for something new.
+func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, state record, now time.Time, summary *Summary) error {
+	text, err := render(state)
+	if err != nil {
+		return err
+	}
+	change := github.IssueChange{Title: issueTitle(state), Body: text}
+	switch {
+	case issue == nil && !state.open():
+		return nil
+	case issue == nil && state.onlyInTools():
+		summary.OnlyInTools++
+		return nil
+	case issue == nil && summary.Created >= t.Config.Tracker.NewIssues:
+		summary.Waiting++
+		return nil
+	case issue == nil:
+		summary.Created++
+	case issue.State == "open" && !state.open():
+		change.State, change.StateReason = "closed", "completed"
+	case issue.State != "open" && state.open() && t.reappeared(state, *issue):
+		change.State = "open"
+	}
+	number, err := t.save(ctx, issue, change, issueLabel, summary)
+	if err != nil {
+		return err
+	}
+	t.assign(ctx, number, t.newOwners(state, issue != nil, now))
+	return nil
 }
 
 // save creates or changes an issue, and returns its number. It writes nothing
