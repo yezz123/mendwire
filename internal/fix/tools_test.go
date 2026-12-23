@@ -142,6 +142,12 @@ func TestCommands(t *testing.T) {
 		{"Go, a vendor folder", "go.mod", goMod, map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
 			goEnv + "go get example.com/ui@v1.1.0",
 		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
+		{"Go, a workspace with a vendor folder", "go.mod", goMod, map[string]string{"../go.work": "go 1.0\n\nuse ./app\n", "../vendor/modules.txt": "## workspace\n# example.com/ui v1.0.0\n"}, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy", goEnv + "go work vendor"}},
+		{"Go, a vendor folder of its own in a workspace", "go.mod", goMod, map[string]string{"go.work": "go 1.0\n\nuse .\n", "vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
 		{"Go itself", "go.mod", "module example.com/app\n\ngo 1.0\n\ntoolchain go1.0.0\n", nil, []string{
 			goEnv + "go get toolchain@go1.1.0",
 		}, []string{goEnv + "go mod tidy"}},

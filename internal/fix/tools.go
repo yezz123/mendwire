@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"io"
@@ -197,10 +198,15 @@ func goGet(r request) [][]string {
 	return [][]string{{"get", r.name + "@v" + to}}
 }
 
-// goTidy also brings a vendor folder in line, or go refuses to build.
+// goTidy also brings a vendor folder in line, or go refuses to build. That of a
+// workspace is next to go.work.
 func goTidy(r request) [][]string {
 	commands := [][]string{{"mod", "tidy"}}
-	if r.has("vendor/modules.txt") {
+	const vendored = "vendor/modules.txt"
+	switch {
+	case bytes.HasPrefix(readFile(r.nearest("go.work"), vendored), []byte("## workspace")):
+		commands = append(commands, []string{"work", "vendor"})
+	case r.has(vendored):
 		commands = append(commands, []string{"mod", "vendor"})
 	}
 	return commands
