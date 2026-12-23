@@ -133,3 +133,31 @@ func TestDeadlinesAndOwners(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestNotes(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "central")
+	write := func(name, text string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("notes/web.md", "Only staff can reach it.\n")
+	write("notes/long.md", strings.Repeat("x", maxNotes+1))
+	write("../outside.md", "secret")
+	cfg, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: notes/web.md}, {name: a/api}]\n"))
+	if err != nil || cfg.Repositories[0].Facts != "Only staff can reach it." || cfg.Repositories[1].Facts != "" {
+		t.Errorf("repositories = %+v, %v", cfg.Repositories, err)
+	}
+	for _, name := range []string{"notes/gone.md", "notes/long.md", "../outside.md"} {
+		if _, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: "+name+"}]\n")); err == nil || !strings.Contains(err.Error(), "repositories[0]: notes: ") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

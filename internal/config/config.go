@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -123,6 +124,11 @@ type Repository struct {
 	Branch string `yaml:"branch"`
 	// Owner is the GitHub user who looks after new issues about the project.
 	Owner string `yaml:"owner"`
+	// Notes is a text file with facts about the project for the agent. Its path
+	// starts at the folder of this configuration.
+	Notes string `yaml:"notes"`
+	// Facts is what the notes say. Load reads them.
+	Facts string `yaml:"-"`
 	// Test holds shell commands that must pass before a fix is proposed.
 	Test         []string `yaml:"test"`
 	ExcludePaths []string `yaml:"exclude_paths"`
@@ -271,7 +277,41 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read configuration: %w", err)
 	}
-	return Parse(path, data)
+	config, err := Parse(path, data)
+	if err != nil {
+		return Config{}, err
+	}
+	var problems []error
+	for i := range config.Repositories {
+		if err := config.Repositories[i].readNotes(filepath.Dir(path)); err != nil {
+			problems = append(problems, fmt.Errorf("%s: repositories[%d]: notes: %w", path, i, err))
+		}
+	}
+	return config, errors.Join(problems...)
+}
+
+// maxNotes keeps the notes short, because the agent reads them with every
+// question.
+const maxNotes = 4000
+
+func (r *Repository) readNotes(dir string) error {
+	if r.Notes == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(dir) // the file has to be next to the configuration, or below
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(filepath.FromSlash(r.Notes))
+	switch {
+	case err != nil:
+		return err
+	case len(data) > maxNotes:
+		return fmt.Errorf("%s has %d bytes, and the limit is %d", r.Notes, len(data), maxNotes)
+	}
+	r.Facts = strings.TrimSpace(string(data))
+	return nil
 }
 
 // Parse decodes and validates the contents of a file.
