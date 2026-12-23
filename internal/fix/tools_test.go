@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ const (
 	quietNPM  = " --package-lock-only --ignore-scripts --no-audit --no-fund"
 	goEnv     = "GOFLAGS=-mod=mod GOTOOLCHAIN=auto "
 	npmLock   = `{"packages":{"node_modules/ui":{"version":"1.0.0"}}}`
-	pnpmLock  = "lockfileVersion: '9.0'\npackages:\n  ui@1.0.0: {}\n"
+	pnpmLock  = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      ui: {specifier: 1.0.0, version: 1.0.0}\npackages:\n  ui@1.0.0: {}\n"
 	tomlLock  = "[[package]]\nname = \"ui\"\nversion = \"1.0.0\"\n"
 	cargoLock = tomlLock + "source = \"registry+https://crates.example.com\"\n"
 	goMod     = "module example.com/app\n\ngo 1.0\n\nrequire example.com/ui v1.0.0\n"
@@ -24,6 +25,16 @@ const (
 )
 
 var everyProgram = []string{"npm", "pnpm", "uv", "poetry", "pdm", "go", "cargo", "bundle", "composer"}
+
+// pnpmWorkspace is a lockfile for one project for each version that it asks for.
+func pnpmWorkspace(versions ...string) string {
+	var projects, packages strings.Builder
+	for i, version := range versions {
+		fmt.Fprintf(&projects, "  web%d:\n    devDependencies:\n      ui: {specifier: ^%s, version: %s(react@19.0.0)}\n", i, version, version)
+		fmt.Fprintf(&packages, "  ui@%s: {}\n", version)
+	}
+	return "lockfileVersion: '9.0'\nimporters:\n" + projects.String() + "packages:\n" + packages.String()
+}
 
 // asTyped shows a command with its variables, as a person would type it.
 func asTyped(command execx.Command) string {
@@ -119,17 +130,27 @@ func TestCommands(t *testing.T) {
 			"pnpm update --lockfile-only --ignore-scripts ui",
 			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
 		}, nil},
-		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.0: {}\n", nil, []string{
+		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmWorkspace("1.0.0", "2.0.0"), nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
-		{"pnpm, a newer major version without the vulnerability", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.4: {}\n", nil, []string{
+		{"pnpm, a newer major version without the vulnerability", "pnpm-lock.yaml", pnpmWorkspace("1.0.0", "2.0.4"), nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
-		{"pnpm, a newer version without the vulnerability", "pnpm-lock.yaml", pnpmLock + "  ui@1.1.3: {}\n", nil, []string{
+		{"pnpm, a newer version without the vulnerability", "pnpm-lock.yaml", pnpmWorkspace("1.0.0", "1.1.3"), nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 			"pnpm update --lockfile-only --ignore-scripts ui@1.1.3",
 		}, nil},
-		{"pnpm, two release lines below 1.0", "pnpm-lock.yaml", "lockfileVersion: '9.0'\npackages:\n  ui@0.2.0: {}\n  ui@0.21.0: {}\n", nil, []string{
+		{"pnpm, two release lines below 1.0", "pnpm-lock.yaml", pnpmWorkspace("0.2.0", "0.21.0"), nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+		}, nil},
+		{"pnpm, another package brings a newer major version", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.4: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
+		{"pnpm, only another package has the vulnerable version", "pnpm-lock.yaml", pnpmWorkspace("2.0.4") + "  ui@1.0.0: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+		}, nil},
+		{"pnpm, a package of the workspace with the same name", "pnpm-lock.yaml", strings.Replace(pnpmWorkspace("1.0.0", "3.0.0"), "3.0.0(react@19.0.0)", "link:../ui", 1), nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
 		{"uv", "uv.lock", tomlLock, nil, []string{"uv lock --upgrade-package ui"}, nil},
@@ -214,7 +235,8 @@ func TestReasons(t *testing.T) {
 		{"a line for another module", "go.mod", goMod + "\nreplace example.com/old => example.com/fork v1.0.0\n", 2, left + "go.mod"},
 		{"a line with a good version", "go.mod", goMod + "\nreplace example.com/old => example.com/ui v1.3.0\n", 2, left + "go.mod"},
 		{"pnpm", "pnpm-lock.yaml", pnpmLock, 2, left + "pnpm-lock.yaml"},
-		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.4: {}\n", 1, "pnpm-lock.yaml: ui is in use as 1.0.0 and 2.0.4, and pnpm can only set the same version for all of them"},
+		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmWorkspace("1.0.0", "2.0.4"), 1, "pnpm-lock.yaml: ui is in use as 1.0.0 and 2.0.4, and pnpm can only set the same version for all of them"},
+		{"pnpm, a version that another package brings", "pnpm-lock.yaml", pnpmWorkspace("2.0.4") + "  ui@1.0.0: {}\n", 1, left + "pnpm-lock.yaml"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

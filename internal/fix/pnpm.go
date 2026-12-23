@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -14,12 +15,28 @@ func pnpmInRange(r request) ([][]string, error) {
 	return [][]string{pnpmUpdate(r, r.name)}, nil
 }
 
+// pnpmByVersion changes the version that projects ask for. What only another
+// package brings along stays in the range of that package, whatever is named.
+//
+// Every project of a workspace that names the package gets the same version. So
+// it has to be new enough for all of them, and none is right for several release
+// lines.
 func pnpmByVersion(r request) ([][]string, error) {
-	to := pnpmVersion(r)
-	if to == "" {
-		return nil, fmt.Errorf("%s: %s is in use as %s, and pnpm can only set the same version for all of them", r.file, r.name, strings.Join(r.inUse, " and "))
+	asked := inventory.PnpmDirect(readFile(r.root, r.file), r.name)
+	var wanted []string
+	vulnerable := false
+	for _, used := range asked {
+		to := r.fix(used)
+		vulnerable = vulnerable || to != ""
+		wanted = append(wanted, cmp.Or(to, used))
 	}
-	return [][]string{pnpmUpdate(r, r.name+"@"+to)}, nil
+	switch {
+	case !vulnerable:
+		return nil, nil
+	case slices.ContainsFunc(wanted, func(other string) bool { return !compatible(other, wanted[0]) }):
+		return nil, fmt.Errorf("%s: %s is in use as %s, and pnpm can only set the same version for all of them", r.file, r.name, strings.Join(asked, " and "))
+	}
+	return [][]string{pnpmUpdate(r, r.name+"@"+slices.MaxFunc(wanted, version.Compare))}, nil
 }
 
 func pnpmUpdate(r request, what string) []string {
@@ -48,20 +65,6 @@ func pnpmScope(r request) []string {
 		return nil
 	}
 	return []string{"--ignore-workspace"}
-}
-
-// pnpmVersion returns the version to ask for by name, or "" for none. Every
-// package of a workspace that names this one gets it. So it has to be new enough
-// for all of them, and no version is right for several release lines.
-func pnpmVersion(r request) string {
-	var wanted []string
-	for _, used := range r.inUse {
-		wanted = append(wanted, cmp.Or(r.fix(used), used))
-	}
-	if len(wanted) == 0 || slices.ContainsFunc(wanted, func(other string) bool { return !compatible(other, wanted[0]) }) {
-		return ""
-	}
-	return slices.MaxFunc(wanted, version.Compare)
 }
 
 // compatible reports whether a range such as ^1.0.0 can allow both versions.

@@ -22,7 +22,6 @@ type request struct {
 	file    string // relative to root
 	name    string
 	changes []change
-	inUse   []string // every version of the package in the file
 }
 
 // change is a vulnerable version in a file, and the lowest one that fixes it.
@@ -35,7 +34,7 @@ type change struct {
 
 // newRequest asks for the changes that a scan still calls for.
 func newRequest(dir string, plan Plan, file string, now scan.Result) request {
-	wanted := request{root: dir, file: file, name: plan.Name, inUse: plan.inUse(now, file)}
+	wanted := request{root: dir, file: file, name: plan.Name}
 	for _, finding := range stillThere(plan, now) {
 		if finding.Component.Path != file || finding.FixedVersion == "" {
 			continue
