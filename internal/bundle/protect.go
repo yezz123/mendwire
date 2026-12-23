@@ -8,9 +8,10 @@ import (
 	"github.com/yezz123/mendwire/internal/glob"
 )
 
-// protected lists files that an update never needs to change, and that could
-// give it control over CI, git or later agent runs. They are in lower case, the
-// way glob.FoldCase writes a name.
+// protected lists files that an update never needs to change, and that reach
+// further than the project's own code: into CI, Git, editors, agents, package
+// managers and the choice of reviewers. They are in lower case, the way
+// glob.FoldCase writes a name.
 var protected = append([]string{
 	".git", "**/.gitattributes", "**/.gitmodules", ".lfsconfig", "**/codeowners",
 
