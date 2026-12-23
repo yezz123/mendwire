@@ -143,3 +143,16 @@ func TestALabelIsCreatedOnce(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestATestCanRefuseRequests(t *testing.T) {
+	t.Parallel()
+	server := New(t)
+	server.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPost }
+	client := server.Client()
+	if _, err := client.CreateIssue(t.Context(), repository, "Title", "Text", nil); !httpx.HasStatus(err, http.StatusForbidden) || len(server.Issues) != 0 {
+		t.Errorf("%d issues, error = %v", len(server.Issues), err)
+	}
+	if _, err := client.Repository(t.Context(), repository); err != nil {
+		t.Error(err)
+	}
+}

@@ -48,6 +48,8 @@ type Server struct {
 	Runs map[string][]github.WorkflowRun
 	Jobs map[int64][]github.Job
 	Logs map[int64]string
+	// Refuse picks requests that fail, without an effect.
+	Refuse func(*http.Request) bool
 	// Writes counts the requests that ask for a change.
 	Writes int
 }
@@ -82,6 +84,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		if r.Method != http.MethodGet {
 			s.Writes++
+		}
+		if s.Refuse != nil && s.Refuse(r) {
+			refuse(w, http.StatusForbidden, "Resource not accessible by personal access token")
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
