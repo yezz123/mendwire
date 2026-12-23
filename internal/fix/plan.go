@@ -47,6 +47,18 @@ func (p Plan) From() []string {
 	return versions
 }
 
+// inUse lists the versions that a scan found in some files, lowest first.
+func (p Plan) inUse(result scan.Result, files ...string) []string {
+	var versions []string
+	for _, component := range result.Found {
+		if component.Name == p.Name && component.Ecosystem == p.Ecosystem && slices.Contains(files, component.Path) {
+			versions = append(versions, component.Version)
+		}
+	}
+	slices.SortFunc(versions, version.Compare)
+	return slices.Compact(versions)
+}
+
 // CrossesMajor reports whether one of the new versions has a major version that
 // was not in use before, so that it may need changes to the code.
 func (p Plan) CrossesMajor(installed []string) bool {
