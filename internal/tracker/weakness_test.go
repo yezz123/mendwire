@@ -3,10 +3,12 @@ package tracker
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
@@ -25,6 +27,7 @@ func unsafe(rule, file string, severity model.Severity) model.Weakness {
 func TestWeaknessIssueLifecycle(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web", Owner: "sam"}}
 	low, high := unsafe("artipacked", "a.yml", model.SeverityLow), unsafe("unpinned-uses", "a.yml", model.SeverityHigh)
 	if got := sync(t, tracker, files(low)); got != (Summary{}) || len(server.Issues) != 0 {
 		t.Fatalf("only a low one: %+v", got)
@@ -33,6 +36,10 @@ func TestWeaknessIssueLifecycle(t *testing.T) {
 		t.Fatalf("a high one: %+v", got)
 	}
 	issue := server.Issues[0]
+	if !slices.Equal(issue.Assignees, []string{"sam"}) {
+		t.Errorf("assignees = %v", issue.Assignees)
+	}
+	issue.Assignees = []string{"someone"}                     // a person gave it to somebody else
 	issue.Body = strings.ReplaceAll(issue.Body, "\n", "\r\n") // as after an edit in a browser
 	requireText(t, issue.Body, "Due on 2026-12-31", "have 2 unsafe settings", "/blob/"+strings.Repeat("a", 40)+"/a.yml#L3", "- id: \"zizmor/unpinned-uses\"")
 
@@ -71,6 +78,9 @@ func TestWeaknessIssueLifecycle(t *testing.T) {
 	}
 	if got := sync(t, tracker, files(high, unsafe("unpinned-uses", "b.yml", model.SeverityHigh))); got.Updated != 1 || issue.State != "open" {
 		t.Errorf("something new: %+v", got)
+	}
+	if !slices.Equal(issue.Assignees, []string{"someone"}) {
+		t.Errorf("assignees at the end = %v", issue.Assignees)
 	}
 }
 
