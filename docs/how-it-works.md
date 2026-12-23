@@ -16,7 +16,7 @@
 The official rating says how bad a vulnerability can be, not whether it matters to your project. Triage answers that second question.
 
 1. Vulnerabilities in tools that only development uses are left out, unless attackers use them. They have low priority, get no new issue, and still get updates.
-2. For the rest, the agent gets the advisory and what is known about attacks. It reads the project's code and answers `affected`, `not affected` or `not sure`, with a reason and a proof.
+2. For the rest, the agent gets the advisory and what is known about attacks. The advisory's full text comes from OSV.dev, or from the repository that published it when OSV.dev does not have it yet. It reads the project's code and answers `affected`, `not affected` or `not sure`, with a reason and a proof.
 3. Mendwire looks up each proof. A proof is a line of code, which has to be there, or a search that finds nothing. An entry in a lockfile or manifest is not enough, because it only shows that the package is installed. An answer without a good proof becomes `not sure`.
 4. Fixed rules turn the answer into a priority:
 
