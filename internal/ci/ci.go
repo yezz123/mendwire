@@ -42,6 +42,10 @@ type Result struct {
 const (
 	maxLogs = 3 // of this many jobs
 	maxLog  = 6000
+
+	// held is the status of a run that waits for an approval, which can take
+	// weeks. The jobs that need none have ended.
+	held = "waiting"
 )
 
 // Look reads the checks of a commit. A job that also fails for the base commit
@@ -65,6 +69,9 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 		}
 	}
 	if len(failing) == 0 {
+		if slices.ContainsFunc(ended, func(run github.WorkflowRun) bool { return run.Status == held }) {
+			return Result{Status: Waiting}, nil
+		}
 		return Result{Status: Passed}, nil
 	}
 	result := Result{Status: Failed}
@@ -82,19 +89,19 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 	return result, ctx.Err()
 }
 
-// latest returns the newest run of each workflow that has ended, and newer ones
-// that have not.
+// latest returns the newest run of each workflow that has ended or is held, and
+// newer ones that still run.
 func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
 	seen := map[string]bool{}
 	for _, run := range runs {
 		key := run.Path + "\x00" + run.Event
 		switch {
 		case seen[key]: // a newer run of the same workflow counts
-		case slices.Contains([]string{"queued", "in_progress", "requested", "pending"}, run.Status):
-			running = append(running, run)
-		default:
+		case run.Status == "completed" || run.Status == held:
 			seen[key] = true
 			ended = append(ended, run)
+		default:
+			running = append(running, run)
 		}
 	}
 	return ended, running
@@ -129,7 +136,7 @@ func (f failure) same(other failure) bool {
 func failures(ctx context.Context, client *github.Client, repository string, runs []github.WorkflowRun) ([]failure, error) {
 	var failed []failure
 	for _, run := range runs {
-		if run.Conclusion != "failure" && run.Conclusion != "timed_out" {
+		if run.Status != held && run.Conclusion != "failure" && run.Conclusion != "timed_out" {
 			continue
 		}
 		jobs, err := client.Jobs(ctx, repository, run.ID)

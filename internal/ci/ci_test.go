@@ -23,6 +23,12 @@ func nightly(run github.WorkflowRun) github.WorkflowRun {
 	return run
 }
 
+// approval turns a run into one that waits for a person.
+func approval(run github.WorkflowRun) github.WorkflowRun {
+	run.Status = "waiting"
+	return run
+}
+
 func job(id int64, name, conclusion string) github.Job {
 	return github.Job{ID: id, Name: name, Conclusion: conclusion, URL: "https://github.test/job/" + name}
 }
@@ -46,6 +52,10 @@ func TestLook(t *testing.T) {
 		{"cancelled", []github.WorkflowRun{run(1, "cancelled")}, nil, Passed, ""},
 		{"an older run hangs", []github.WorkflowRun{run(3, "success"), run(1, "")}, nil, Passed, ""},
 		{"another workflow runs on the base", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{nightly(run(4, "")), run(1, "failure")}, Passed, ""},
+		{"waits for an approval", []github.WorkflowRun{approval(run(3, ""))}, nil, Waiting, ""},
+		{"failed, and waits for an approval", []github.WorkflowRun{approval(run(1, ""))}, nil, Failed, "lint test"},
+		{"another workflow waits for an approval", []github.WorkflowRun{nightly(approval(run(3, ""))), run(1, "failure")}, nil, Failed, "lint test"},
+		{"the base waits for an approval", []github.WorkflowRun{run(1, "failure")}, []github.WorkflowRun{approval(run(2, ""))}, Failed, "test"},
 		{"the workflow runs again on the base", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{run(4, ""), run(1, "failure")}, Passed, ""},
 	}
 	for _, tt := range tests {
