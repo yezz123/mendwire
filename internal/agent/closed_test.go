@@ -26,7 +26,7 @@ func (c *curious) Run(_ context.Context, command execx.Command) (string, error) 
 		return "", err
 	}
 	c.saw = string(data)
-	_, _ = io.WriteString(command.Stdout, `{"result":"done"}`)
+	_, _ = io.WriteString(command.Stdout, `{"subtype":"success","result":"done"}`)
 	return "", os.WriteFile(c.path, []byte("changed"), 0o600)
 }
 

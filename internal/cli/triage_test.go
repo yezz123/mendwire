@@ -45,7 +45,7 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 	if f.answered != nil {
 		defer f.answered()
 	}
-	fmt.Fprintf(command.Stdout, `{"total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), f.answer)
+	fmt.Fprintf(command.Stdout, `{"subtype":"success","total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), f.answer)
 	return "", nil
 }
 

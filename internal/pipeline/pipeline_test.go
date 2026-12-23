@@ -189,7 +189,7 @@ func TestAgentAdaptsTheCode(t *testing.T) {
 	t.Parallel()
 	fake := &tools{claude: func(dir string) (string, error) {
 		put(t, dir, "code.txt", "uses ui 2\n")
-		return `{"result":"Moved to the new API.","total_cost_usd":0.25}`, nil
+		return `{"subtype":"success","result":"Moved to the new API.","total_cost_usd":0.25}`, nil
 	}}
 	got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
 	fixed := got.Fixes[0]
@@ -223,7 +223,7 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 			fake := &tools{claude: func(dir string) (string, error) {
 				tt.edit(t, dir)
 				locked = true
-				return `{"result":"Done.","total_cost_usd":0.1}`, nil
+				return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
 			}}
 			fake.npm = func(dir string) (string, error) {
 				if !locked { // the sync after the agent keeps what it finds

@@ -23,7 +23,7 @@ func question() triage.Question {
 
 func TestReaderCannotChangeAnything(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: `{"result":"","total_cost_usd":0.25,"structured_output":{"answers":[
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"","total_cost_usd":0.25,"structured_output":{"answers":[
 		{"vulnerability":"CVE-1","answer":"affected","reach":"easy","reason":"It is used.","proof":[{"file":"a.py","line":3,"text":"x"}]}]}}`}
 	reader := &Reader{host(runner, "sk-secret")}
 	if err := reader.Ready(); err != nil {
@@ -54,7 +54,7 @@ func TestReaderCannotChangeAnything(t *testing.T) {
 
 func TestReaderUsesTheLoginWithoutAKey(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: `{"structured_output":{"answers":[]}}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","structured_output":{"answers":[]}}`}
 	reader := &Reader{host(runner, "")}
 	if err := reader.Ready(); err != nil {
 		t.Errorf("a computer needs no key: %v", err)
@@ -78,10 +78,10 @@ func TestReaderFailuresKeepTheCost(t *testing.T) {
 		cost   float64
 	}{
 		"over the budget": {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: exit}, 0.5},
-		"no answer":       {fakeRunner{output: `{"result":"I could not decide","total_cost_usd":0.5}`}, 0.5},
-		"nothing in it":   {fakeRunner{output: `{"structured_output":{},"total_cost_usd":0.5}`}, 0.5},
-		"a wrong form":    {fakeRunner{output: `{"structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5},
-		"late at the end": {fakeRunner{output: `{"result":"","total_cost_usd":0.5}`, err: late}, 0.5},
+		"no answer":       {fakeRunner{output: `{"subtype":"success","result":"I could not decide","total_cost_usd":0.5}`}, 0.5},
+		"nothing in it":   {fakeRunner{output: `{"subtype":"success","structured_output":{},"total_cost_usd":0.5}`}, 0.5},
+		"a wrong form":    {fakeRunner{output: `{"subtype":"success","structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5},
+		"late at the end": {fakeRunner{output: `{"subtype":"success","result":"","total_cost_usd":0.5}`, err: late}, 0.5},
 		// Nobody knows what these cost, so they count as much as they may cost.
 		"out of time":     {fakeRunner{err: late}, 0.75},
 		"unreadable text": {fakeRunner{output: "hello"}, 0.75},
@@ -96,7 +96,7 @@ func TestReaderFailuresKeepTheCost(t *testing.T) {
 
 func TestWorkaroundPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"result":" Added a check. ","total_cost_usd":0.5}`}
+	runner := &fakeRunner{output: `{"subtype":"success","result":" Added a check. ","total_cost_usd":0.5}`}
 	client := &Agent{host(runner, "sk-secret")}
 	result, err := client.Workaround(context.Background(), WorkaroundTask{Dir: "/work", Plan: task().Plan, Answer: triage.Answer{Reason: "It is \"used\"."}, Failure: "boom"})
 	if err != nil || result.Summary != "Added a check." || result.CostUSD != 0.5 {

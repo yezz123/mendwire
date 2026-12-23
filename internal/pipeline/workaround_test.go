@@ -52,7 +52,7 @@ func claudeWrites(t *testing.T, name, text string) *tools {
 	t.Helper()
 	return &tools{claude: func(dir string) (string, error) {
 		put(t, dir, name, text)
-		return `{"result":"Added a check.","total_cost_usd":0.25}`, nil
+		return `{"subtype":"success","result":"Added a check.","total_cost_usd":0.25}`, nil
 	}}
 }
 

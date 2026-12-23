@@ -66,7 +66,7 @@ func task() Task {
 
 func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: `{"result":" Changed it. ","total_cost_usd":0.5}` + "\n"}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":" Changed it. ","total_cost_usd":0.5}` + "\n"}
 	client := &Agent{host(runner, "sk-secret")}
 	if err := client.Ready(); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 
 func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"result":"Done."}`}
+	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
 	if _, err := (&Agent{host(runner, "k")}).Run(context.Background(), task()); err != nil {
 		t.Fatal(err)
 	}
@@ -136,10 +136,13 @@ func TestAgentFailures(t *testing.T) {
 		runner fakeRunner
 		want   string
 	}{
-		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":2}`}, "error_max_budget_usd"},
+		"over budget":       {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($2)"]}`, err: exit}, "stopped early: Reached maximum budget ($2)"},
+		"no reason":         {fakeRunner{output: `{"subtype":"error_during_execution"}`}, "stopped early: error_during_execution"},
+		"a wrong key":       {fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Invalid API key ` + token + `"}`, err: exit}, "stopped early: Invalid API key [removed]"},
+		"another object":    {fakeRunner{output: `{"plugin":"x"}`}, "stopped early: it did not say why"},
 		"an old version":    {fakeRunner{messages: "Update it.\nerror: unknown option '--restricted'\n", err: exit}, "exit status 1: error: unknown option '--restricted'"},
 		"a key in messages": {fakeRunner{messages: "wrong key " + token, err: exit}, "exit status 1: wrong key [removed]"},
-		"exit code":         {fakeRunner{output: `{"subtype":"success"}`, err: exit}, "stopped early"},
+		"exit code":         {fakeRunner{output: `{"subtype":"success","result":"Done."}`, err: exit}, "run the agent: claude: exit status 1"},
 		"unreadable text":   {fakeRunner{output: "hello"}, "could not be read"},
 	} {
 		if _, err := (&Agent{host(&tt.runner, "k")}).Run(context.Background(), task()); err == nil || !strings.Contains(err.Error(), tt.want) {

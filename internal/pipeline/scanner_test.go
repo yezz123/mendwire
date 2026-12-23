@@ -65,7 +65,7 @@ func TestTheAgentIsToldWhichFilesAreClosed(t *testing.T) {
 func TestTestOutputHidesKeys(t *testing.T) {
 	t.Parallel()
 	const key = "a1B2a1B2" // the command puts it together, because the output also shows the command
-	fake := &tools{claude: func(string) (string, error) { return `{"result":"I cannot"}`, nil }}
+	fake := &tools{claude: func(string) (string, error) { return `{"subtype":"success","result":"I cannot"}`, nil }}
 	got, _ := runWith(t, fake, func(c *config.Config) {
 		c.Repositories[0].Test = []string{"if grep -q 2.0.0 package-lock.json; then echo token ghp_$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9); exit 1; fi"}
 	}, func(*Pipeline) {})

@@ -108,7 +108,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 		}
 		if problem != "" {
 			if reminders++; reminders > maxReminders {
-				return done, errors.New("the agent did not work as it should: " + problem)
+				return done, fmt.Errorf("the model gave no usable answer after %d tries; it was told last: %q", reminders, problem)
 			}
 			talk.Messages = append(talk.Messages, llm.User(problem))
 		}

@@ -71,7 +71,7 @@ func TestTheAgentRepairsWhatTheProjectsCIFinds(t *testing.T) {
 			t.Error("the agent does not see the pull request's change")
 		}
 		put(t, dir, "code.txt", "uses ui 2\n")
-		return `{"result":"Uses the new type.","total_cost_usd":0.2}`, nil
+		return `{"subtype":"success","result":"Uses the new type.","total_cost_usd":0.2}`, nil
 	}}
 	got, dir := runOpen(t, fake, "failure", nil, nil)
 	fixed := got.Fixes[0]
@@ -88,7 +88,9 @@ func TestTheAgentRepairsWhatTheProjectsCIFinds(t *testing.T) {
 
 func TestFailingChecksWithoutARepair(t *testing.T) {
 	t.Parallel()
-	idle := func(string) (string, error) { return `{"result":"I found nothing.","total_cost_usd":0.1}`, nil }
+	idle := func(string) (string, error) {
+		return `{"subtype":"success","result":"I found nothing.","total_cost_usd":0.1}`, nil
+	}
 	tests := []struct {
 		name   string
 		claude func(string) (string, error)

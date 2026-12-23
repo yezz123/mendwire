@@ -19,9 +19,12 @@ const program = "claude"
 
 // claudeReply is what Claude Code prints at the end.
 type claudeReply struct {
-	IsError    bool            `json:"is_error"`
+	IsError bool `json:"is_error"`
+	// Subtype is "success" also when a request failed, such as the sign-in. The
+	// result then says why.
 	Subtype    string          `json:"subtype"`
 	Result     string          `json:"result"`
+	Errors     []string        `json:"errors"`
 	Structured json.RawMessage `json:"structured_output"`
 	Cost       float64         `json:"total_cost_usd"`
 }
@@ -66,8 +69,11 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 	}
 	done := result{strings.TrimSpace(reply.Result), reply.Cost}
 	switch {
-	case err != nil || reply.IsError:
-		return done, fmt.Errorf("the agent stopped early (%s)", reply.Subtype)
+	case reply.IsError || reply.Subtype != "success":
+		why := cmp.Or(done.text, strings.Join(reply.Errors, "; "), reply.Subtype, "it did not say why")
+		return done, fmt.Errorf("the agent stopped early: %s", redact.LastLine(why))
+	case err != nil:
+		return done, fmt.Errorf("run the agent: %w", err)
 	case work.schema == "":
 		return done, nil
 	case len(reply.Structured) == 0:

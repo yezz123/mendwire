@@ -138,8 +138,8 @@ func TestLoopStops(t *testing.T) {
 	}{
 		"at the cost limit":      {calls(listTool, in{}), 0.45, 0, "cost limit of $0.45", 5},
 		"when it goes in circle": {calls(listTool, in{}), 1000, 0, "within its limits", maxTurns},
-		"when it only talks":     {says("Hm."), 1000, 0, "Hand in your answer", 3},
-		"when it only guesses":   {calls(submitTool, in{"answers": []in{}}), 1000, 0, "not looked at the project", 3},
+		"when it only talks":     {says("Hm."), 1000, 0, `no usable answer after 3 tries; it was told last: "Hand in your answer`, 3},
+		"when it only guesses":   {calls(submitTool, in{"answers": []in{}}), 1000, 0, `no usable answer after 3 tries; it was told last: "You have not looked at the project`, 3},
 		"when time is up":        {calls(listTool, in{}), 1000, time.Nanosecond, "ran out of time", 0},
 	} {
 		host, bodies := provider(t, tt.message)
