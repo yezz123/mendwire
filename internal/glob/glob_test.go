@@ -21,6 +21,9 @@ func TestMatch(t *testing.T) {
 		{"@acme/*", "@acme/ui", true},
 		{"@acme/*", "@acme-labs/ui", false},
 		{"a.b", "axb", false},
+		{"v?.lock", "v1.lock", true},
+		{"v?.lock", "v12.lock", false},
+		{"v?.lock", "v/.lock", false},
 		{".github/**", ".github/workflows/a\nb.yml", true}, // Git allows a line break in a name
 		{"**/.env", "a\nb/.env", true},
 		{"a\xff", "a\xff", false}, // not valid UTF-8
