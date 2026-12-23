@@ -625,7 +625,7 @@ func TestALargeChangeFailsAlone(t *testing.T) {
 		commit(t, origin)
 	})
 	if len(got.Fixes) != 2 || got.Fixes[0].Patch != "" || got.Fixes[0].Outcome.Status != fix.StatusUnknown ||
-		!strings.Contains(got.Fixes[0].Outcome.Detail, "larger than 32 MB") || got.Fixes[1].Patch == "" {
+		!strings.Contains(got.Fixes[0].Outcome.Detail, "the change cannot be proposed: ") || got.Fixes[1].Patch == "" {
 		t.Errorf("fixes = %+v", got.Fixes)
 	}
 }

@@ -215,7 +215,7 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	}
 	name := bundle.PatchName(w.repository.Name, result.Plan)
 	if err := bundle.CheckPatch(w.bundleDir, name); err != nil {
-		return err
+		return fmt.Errorf("the change cannot be proposed: %w", err)
 	}
 	result.Patch = name
 	run := w.test(ctx)
