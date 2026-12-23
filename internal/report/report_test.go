@@ -283,6 +283,27 @@ func TestSARIF(t *testing.T) {
 	}
 }
 
+func TestSARIFPathsStartAtTheRootOfTheRepository(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ folder, path, want string }{
+		{"", "web/package-lock.json", "web/package-lock.json"},
+		{"services/web", "package-lock.json", "services/web/package-lock.json"},
+		{"my app", "ü/50% #1?.txt", "my%20app/%C3%BC/50%25%20%231%3F.txt"},
+		{"", "registry.test:5000/app", "./registry.test:5000/app"}, // without ./, the colon would end a scheme
+	} {
+		report := sample()
+		report.Folder, report.Findings = test.folder, report.Findings[:1]
+		report.Findings[0].Component.Path = test.path
+		var log sarifLog
+		if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+			t.Fatal(err)
+		}
+		if got := log.Runs[0].Results[0].Locations[0].Physical.Artifact.URI; got != test.want {
+			t.Errorf("%q in %q has the address %q, want %q", test.path, test.folder, got, test.want)
+		}
+	}
+}
+
 func TestSARIFSaysWhatIsMissing(t *testing.T) {
 	t.Parallel()
 	report := sample()

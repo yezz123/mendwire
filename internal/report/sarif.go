@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
+	"path"
 	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -93,7 +95,7 @@ func SARIF(w io.Writer, report Report) error {
 			known[id] = true
 			rules = append(rules, newRule(finding.Advisory))
 		}
-		results = append(results, newResult(finding))
+		results = append(results, newResult(finding, report.Folder))
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
@@ -126,8 +128,11 @@ func newRule(advisory model.Advisory) sarifRule {
 	return rule
 }
 
-func newResult(finding model.Finding) sarifResult {
+// newResult describes a finding in a folder of the repository. GitHub reads the
+// address of a file from the root of the repository.
+func newResult(finding model.Finding, folder string) sarifResult {
 	advisory, component := finding.Advisory, finding.Component
+	address := url.URL{Path: path.Join(folder, component.Path)}
 	message := fmt.Sprintf("%s is affected by %s.", component, advisory.ID)
 	if finding.FixedVersion != "" {
 		message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
@@ -138,7 +143,7 @@ func newResult(finding model.Finding) sarifResult {
 	return sarifResult{
 		RuleID: advisory.ID, Level: sarifLevels[advisory.Severity].level, Message: sarifText{Plain(message)},
 		Locations: []sarifLocation{{sarifPhysical{
-			Artifact: sarifArtifact{component.Path}, Region: sarifRegion{max(component.Line, 1)},
+			Artifact: sarifArtifact{address.String()}, Region: sarifRegion{max(component.Line, 1)},
 		}}},
 		Fingerprints: map[string]string{"mendwire/v1": advisory.ID + ":" + component.Key() + ":" + component.Path},
 	}

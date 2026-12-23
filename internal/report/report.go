@@ -21,6 +21,9 @@ type Report struct {
 	scan.Result
 	// Target names what was scanned.
 	Target string `json:"target"`
+	// Folder is where the scanned folder is in its repository, such as
+	// "services/web", or "" for the root and for a folder outside of one.
+	Folder string `json:"-"`
 	// Threshold is the lowest severity that fails the check.
 	Threshold model.Severity `json:"fail_on"`
 	// IgnoreUnfixed is true when findings without a fix do not count.
