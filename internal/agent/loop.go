@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -87,6 +89,10 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 		case turn == 1 && answer.CostUSD == 0:
 			return s.result, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		case httpx.HasStatus(err, http.StatusBadRequest, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity):
+			// The provider took the key and the model before, but not this
+			// conversation, for example because it is too long.
+			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 		default:
 			return s.result, err
 		}

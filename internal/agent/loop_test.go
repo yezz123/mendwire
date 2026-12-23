@@ -246,17 +246,22 @@ func TestAModelThatCannotBeUsed(t *testing.T) {
 	look := fmt.Sprintf(`{"choices":[{"message":%s}],"usage":{"cost":0.1}}`, calls(listTool, in{}))
 	const down = `{"error":{"message":"overloaded"}}`
 	for name, tt := range map[string]struct {
-		replies     []string // an error status, or the body of an answer
-		want        string
-		cost        float64
-		unavailable bool
+		replies []string // an error status, or the body of an answer
+		want    string
+		cost    float64
+		kind    error // nil when the next run may try again
 	}{
-		"a wrong key":         {[]string{"401"}, "401", 0, true},
-		"down":                {[]string{down}, "overloaded", 0, true},
-		"no price":            {[]string{`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":5}}`}, "add its price", 0, true},
-		"down after a turn":   {[]string{look, down}, "overloaded", 0.1, false},
-		"down, but not free":  {[]string{`{"choices":[{"finish_reason":"error"}],"usage":{"cost":0.1}}`}, "stopped in the middle", 0.1, false},
-		"refused in the talk": {[]string{look, "401"}, "401", 0.1, false},
+		"a wrong key":               {[]string{"401"}, "401", 0, ErrUnavailable},
+		"a wrong name":              {[]string{"400"}, "400", 0, ErrUnavailable},
+		"down":                      {[]string{down}, "overloaded", 0, ErrUnavailable},
+		"no price":                  {[]string{`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":5}}`}, "add its price", 0, ErrUnavailable},
+		"down after a turn":         {[]string{look, down}, "overloaded", 0.1, nil},
+		"down, but not free":        {[]string{`{"choices":[{"finish_reason":"error"}],"usage":{"cost":0.1}}`}, "stopped in the middle", 0.1, nil},
+		"the key ends in the talk":  {[]string{look, "401"}, "401", 0.1, nil},
+		"the talk is too long":      {[]string{look, "400"}, "400", 0.1, triage.ErrUnfinished},
+		"the talk is too large":     {[]string{look, "413"}, "413", 0.1, triage.ErrUnfinished},
+		"the talk is not allowed":   {[]string{look, "403"}, "403", 0.1, triage.ErrUnfinished},
+		"the talk cannot be worked": {[]string{look, "422"}, "422", 0.1, triage.ErrUnfinished},
 	} {
 		replies := tt.replies
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -274,8 +279,10 @@ func TestAModelThatCannotBeUsed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) || reply.CostUSD != tt.cost || len(replies) > 0 {
 			t.Errorf("%s: $%v, %v, want %q", name, reply.CostUSD, err, tt.want)
 		}
-		if errors.Is(err, ErrUnavailable) != tt.unavailable || errors.Is(err, triage.ErrUnfinished) {
-			t.Errorf("%s: %v", name, err)
+		for _, kind := range []error{ErrUnavailable, triage.ErrUnfinished} {
+			if errors.Is(err, kind) != errors.Is(tt.kind, kind) {
+				t.Errorf("%s: %v", name, err)
+			}
 		}
 		server.Close()
 	}
