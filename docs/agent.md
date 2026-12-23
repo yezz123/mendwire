@@ -33,13 +33,13 @@ The name says who runs the model:
 | `llmgateway/glm-5.4` | Mendwire, through [LLM Gateway](https://llmgateway.io) | `LLM_GATEWAY_API_KEY` |
 | `NAME/model` | Mendwire, through your own provider | what you write under `providers` |
 
-The test is small. Passing it means that a model can do the work, not that it is always right. To compare models on a real project, write down the right answers first, and then run each model:
+The test is small, so a model that passes can still be wrong. To compare models on a real project, write down the right answers first:
 
 ```bash
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
 ```
 
-When you change `triage.model`, the new model answers everything again, within the cost limit. Issues and pull requests name the model.
+A new `triage.model` answers everything again, within the cost limit.
 
 ## Add your own provider
 
@@ -62,26 +62,22 @@ providers:
         output: 0
 ```
 
-- **Prices** are needed because the cost limits must work. LLM Gateway reports the cost of each request, so it needs none. If nobody says what a model costs, Mendwire stops.
-- **In the workflows**, add the key to `env` next to `LLM_GATEWAY_API_KEY`. That is one line in [mendwire.yml](../.github/workflows/mendwire.yml) and one in [triage.yml](../.github/workflows/triage.yml).
-- **Your own gateway:** a provider with the name `llmgateway` replaces the built-in one.
-- **On your computer**, `mendwire triage` refuses providers from a file that it only found in the project. Otherwise a stranger's project could send your key to its author. If you trust the file, name it with `--config`.
+- **Prices** make the cost limits work. Without them, Mendwire stops.
+- **In the workflows**, add the key next to `LLM_GATEWAY_API_KEY` in `mendwire.yml` and `triage.yml`, in `.github/workflows`.
+- **On your computer**, name the file with `--config`. `mendwire triage` refuses providers from a file that it only found in the project, because a stranger's project could send your key to its author.
 
-Whoever runs the model receives the code that the agent reads. Check what they do with it before you use them for private projects.
+Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not the files in which Gitleaks found a secret, if [that is on](configuration.md#other-tools)
+- the project's code, but not files in which [Gitleaks](configuration.md#other-tools) found a secret
 - the advisory, and whether attackers use the vulnerability
-- your [notes about the project](configuration.md#notes-about-a-project), and why you accepted other risks of the same package
-- its earlier answers about the same package
+- your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed
-
-The weekly summary shows what all of this cost in the last 30 days.
 
 ## The instructions
 
-What the agent should do is written in three files, in the open [Agent Skills](https://agentskills.io) format:
+Every model gets the same instructions, in the [Agent Skills](https://agentskills.io) format:
 
 | File | For |
 | --- | --- |
@@ -89,11 +85,6 @@ What the agent should do is written in three files, in the open [Agent Skills](h
 | [repair-update](../skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](../skills/write-workaround/SKILL.md) | no update can be installed yet |
 
-Every model gets the same text. They become part of the program, so a change needs a new build. When you change one:
+They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
-- **Name no model, vendor or tool.** Mendwire adds the names of the tools itself. A test checks this.
-- **Say what to do**, in steps, and when each step is done.
-- **Keep it short.** Small models lose track of long texts, so a test allows at most 1,000 words.
-- **Test it with two models**, a large and a small one, with `mendwire models test`. On 23 December 2026, `claude-sonnet-5-6` and `claude-haiku-5-5` both did all seven jobs right, for $0.16 and $0.01.
-
-The rules that must hold are not in these files. Whatever a model says, Mendwire checks each proof, sets the priority, limits the cost, protects files, and keeps known kinds of keys out of issues and pull requests.
+The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and protects files.
