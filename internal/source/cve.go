@@ -33,6 +33,7 @@ type cveRecord struct {
 }
 
 type cveAffected struct {
+	Vendor        string `json:"vendor"`
 	Product       string `json:"product"`
 	DefaultStatus string `json:"defaultStatus"`
 	Versions      []struct {
@@ -41,6 +42,16 @@ type cveAffected struct {
 		LessThanOrEqual string `json:"lessThanOrEqual"`
 		Status          string `json:"status"`
 	} `json:"versions"`
+}
+
+// name returns the name of the product in lower case. Go writes itself into the
+// vendor, and the package with the flaw into the product.
+func (a cveAffected) name() string {
+	switch strings.ToLower(a.Vendor) {
+	case "go standard library", "go toolchain":
+		return "go"
+	}
+	return strings.ToLower(a.Product)
 }
 
 func fetchCVE(ctx context.Context, client *httpx.Client, baseURL, id string) (cveRecord, error) {
@@ -58,7 +69,7 @@ var rangeOperator = regexp.MustCompile(`[<>=,]`)
 func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive bool) {
 	conclusive = true
 	for _, affected := range r.Containers.CNA.Affected {
-		if !slices.Contains(products, strings.ToLower(affected.Product)) {
+		if !slices.Contains(products, affected.name()) {
 			continue
 		}
 		if strings.EqualFold(affected.DefaultStatus, "affected") {

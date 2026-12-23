@@ -91,6 +91,32 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"26": "Rebuild to pick up Node.js 26.15.1 and by hand", "26.8": "by hand", "26.16": "by hand"},
 		},
 		{
+			"Go names its standard library as the vendor, as in CVE-2024-45336", "go",
+			[]string{`{"vendor":"Go standard library","product":"net/http","packageName":"net/http","defaultStatus":"unaffected","versions":[
+				{"version":"0","status":"affected","lessThan":"1.22.11"},
+				{"version":"1.23.0-0","status":"affected","lessThan":"1.23.5"},
+				{"version":"1.24.0-0","status":"affected","lessThan":"1.24.0-rc.2"}]}`},
+			map[string]string{
+				"1.22.10": "affected, 1.22.11", "1.22.11": "safe", "1.23.4": "affected, 1.23.5", "1.23.5": "safe",
+				"1.24.0-rc.1": "affected, 1.24.0-rc.2", "1.24.0": "safe", "1.27.5": "safe",
+			},
+			map[string]string{"1.21": "by hand", "1.23": "Rebuild to pick up Go 1.23.5", "1.25": "safe"},
+		},
+		{
+			"Go names its tools as the vendor, as in CVE-2025-4674", "go",
+			[]string{`{"vendor":"Go toolchain","product":"cmd/go","versions":[
+				{"version":"0","status":"affected","lessThan":"1.23.11"},{"version":"1.24.0-0","status":"affected","lessThan":"1.24.5"}]}`},
+			map[string]string{"1.23.10": "affected, 1.23.11", "1.24.5": "safe"}, nil,
+		},
+		{
+			"another product of the same vendor", "redis",
+			[]string{
+				`{"vendor":"redis","product":"redis","versions":[{"version":"< 8.2.2","status":"affected"}]}`,
+				`{"vendor":"redis","product":"hiredis","versions":[{"version":"< 9.0.0","status":"affected"}]}`,
+			},
+			map[string]string{"8.2.1": "affected, 8.2.2", "8.2.2": "safe"}, nil,
+		},
+		{
 			"only exact versions, as Oracle writes them", "java",
 			[]string{`{"product":"Oracle Java SE","versions":[{"version":"21.0.13","status":"affected"}]}`},
 			map[string]string{"21.0.13": "affected, no fix", "21.0.5": "by hand"},

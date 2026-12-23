@@ -30,7 +30,7 @@ var zeroWireRuntimes = map[string]zeroWireRuntime{
 	"php":        {"PHP", []string{"php"}, []string{"php"}},
 	"ruby":       {"Ruby", []string{"ruby"}, []string{"ruby"}},
 	"python":     {"Python", []string{"python", "cpython"}, []string{"python", "cpython"}},
-	"go":         {"Go", []string{"go", "golang"}, []string{"go", "go standard library"}},
+	"go":         {"Go", []string{"go", "golang"}, []string{"go"}},
 	"java":       {"Java", []string{"java", "openjdk"}, []string{"openjdk", "oracle java se", "java se"}},
 	"nginx":      {"nginx", []string{"nginx"}, []string{"nginx", "nginx open source"}},
 	"apache":     {"Apache HTTP Server", []string{"apache", "apache http server", "httpd"}, []string{"apache http server"}},
