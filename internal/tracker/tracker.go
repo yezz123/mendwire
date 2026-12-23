@@ -143,17 +143,19 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 // syncVulnerability brings one issue in line with its record. The issue is nil
 // for something new.
 func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, state record, done *progress) error {
+	if issue == nil && !state.open() {
+		return nil
+	}
+	if issue == nil && state.onlyInTools() {
+		done.OnlyInTools++
+		return nil
+	}
 	text, err := render(state)
 	if err != nil {
 		return err
 	}
 	change := github.IssueChange{Title: issueTitle(state), Body: text}
 	switch {
-	case issue == nil && !state.open():
-		return nil
-	case issue == nil && state.onlyInTools():
-		done.OnlyInTools++
-		return nil
 	case issue == nil: // a new one
 	case issue.State == "open" && !state.open():
 		change.State, change.StateReason = "closed", "completed"

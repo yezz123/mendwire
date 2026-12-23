@@ -21,18 +21,48 @@ func issueTitle(state record) string {
 // maxIssue is a little below the longest text that GitHub accepts.
 const maxIssue = 65_000
 
-// render writes the text of an issue. When it gets too long, it leaves out the
-// text of the workarounds, which are also in the run's artifact.
+// render writes the text of an issue. Each step leaves out more, until GitHub
+// accepts the length.
 func render(state record) (string, error) {
-	text, err := write(state)
-	if err != nil || len(text) <= maxIssue {
-		return text, err
+	state.Places, state.Answers = slices.Clone(state.Places), slices.Clone(state.Answers)
+	for _, leaveOut := range []func(*record){
+		func(*record) {}, // nothing at first
+		(*record).dropChanges,
+		(*record).dropReasons,
+		(*record).dropPast,
+	} {
+		leaveOut(&state)
+		if text, err := write(state); err != nil || len(text) <= maxIssue {
+			return text, err
+		}
 	}
-	state.Places = slices.Clone(state.Places)
-	for i := range state.Places {
-		state.Places[i].Change = ""
+	return "", fmt.Errorf("an issue has no room for %s", report.Count(len(state.Places), "place"))
+}
+
+// dropChanges leaves out the workarounds, which are also in the results of the
+// run.
+func (r *record) dropChanges() {
+	for i := range r.Places {
+		r.Places[i].Change = ""
 	}
-	return write(state)
+}
+
+// dropReasons leaves only the verdicts of the agent, and what they are about.
+func (r *record) dropReasons() {
+	for i := range r.Answers {
+		r.Answers[i].Reason, r.Answers[i].Proof = "", nil
+	}
+}
+
+// dropPast leaves out what nobody has to do any more. One place always stays,
+// because the title and the priority need it.
+func (r *record) dropPast() {
+	most := r.urgent()
+	r.Places = slices.DeleteFunc(r.Places, func(p place) bool { return !p.open() })
+	if len(r.Places) == 0 {
+		r.Places = []place{most}
+	}
+	r.Answers = slices.DeleteFunc(r.Answers, func(a answer) bool { return !r.counts(a) })
 }
 
 // write puts everything into one text, with the record at the end.

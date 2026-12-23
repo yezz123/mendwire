@@ -1,0 +1,124 @@
+package tracker
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
+)
+
+// spread returns a run in which many projects have the same vulnerability.
+func spread(projects int, found model.Finding, answers ...triage.Answer) bundle.Bundle {
+	var run bundle.Bundle
+	for i := range projects {
+		one := checked([]model.Finding{found}, answers...).Repositories[0]
+		one.Name = fmt.Sprintf("acme/project-%03d", i)
+		run.Repositories = append(run.Repositories, one)
+	}
+	return run
+}
+
+// GitHub refuses a text that is too long, and the fake server does it too.
+func TestAnIssueAboutManyProjectsFits(t *testing.T) {
+	t.Parallel()
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	found := answered(high, triage.NotAffected, triage.Proof{Search: "ui"}, triage.Proof{File: "src/a.py", Line: 7})
+	found.Reason = strings.Repeat("No code of the project imports it. ", 15)
+	for _, projects := range []int{5, 30, 80} {
+		t.Run(fmt.Sprint(projects), func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			tracker.Config.Triage.Mode = config.TriageSuggest
+			if got := sync(t, tracker, spread(projects, high, found)); got != (Summary{Created: 1}) {
+				t.Fatalf("summary = %+v", got)
+			}
+			issue := server.Issues[0]
+			if rows, answers := strings.Count(issue.Body, "open since 2026-12-01"), strings.Count(issue.Body, ": not affected"); rows != projects || answers != projects {
+				t.Errorf("%d rows and %d answers in:\n%s", rows, answers, issue.Body)
+			}
+			if inFull := strings.Contains(issue.Body, "No code of the project"); inFull != (projects == 5) {
+				t.Errorf("with reasons: %t", inFull)
+			}
+
+			at.now = at.now.AddDate(0, 0, 1)
+			if got := sync(t, tracker, spread(projects, high)); got != (Summary{}) || !strings.HasSuffix(issue.Title, "(low)") {
+				t.Errorf("a run without new answers: %+v, issue %q", got, issue.Title)
+			}
+			if got := sync(t, tracker, spread(projects, high, found)); got != (Summary{}) {
+				t.Errorf("the same answers again: %+v", got)
+			}
+		})
+	}
+}
+
+func TestAnIssueAboutManyProjectsCanBeClosed(t *testing.T) {
+	t.Parallel()
+	const projects = 140
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	for name, reason := range map[string]string{"resolved": "", "accepted": strings.Repeat("Nobody calls it. ", 20)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			sync(t, tracker, spread(projects, high))
+			issue := server.Issues[0]
+			at.now = at.now.AddDate(0, 0, 9)
+			for _, done := range []int{projects - 1, projects} {
+				run := spread(projects, high)
+				for i := range run.Repositories[:done] {
+					run.Repositories[i].Scan.Findings = nil
+					if reason != "" {
+						run.Repositories[i].Scan.Ignored = []scan.Ignored{{Finding: high, Reason: reason}}
+					}
+				}
+				sync(t, tracker, run)
+				if left := strings.Count(issue.Body, "open since 2026-12-01"); left != projects-done || (issue.State == "open") != (left > 0) {
+					t.Errorf("%d of %d are done, and %d are open in an issue that is %s", done, projects, left, issue.State)
+				}
+			}
+			requireText(t, issue.Title, "CVE-2026-1 in @acme/ui (high)")
+			requireText(t, issue.Body, "**Priority: high**", name+" on 2026-12-10")
+		})
+	}
+}
+
+func TestTooManyPlacesAreAClearError(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := spread(300, finding("CVE-2026-1", model.SeverityCritical))
+	tool := finding("CVE-2026-2", model.SeverityHigh)
+	tool.Component.Scope = model.ScopeDevelopment
+	for i := range run.Repositories {
+		run.Repositories[i].Scan.Findings = append(run.Repositories[i].Scan.Findings, tool)
+	}
+	run.Repositories[0].Scan.Findings = append(run.Repositories[0].Scan.Findings, finding("CVE-2026-3", model.SeverityHigh))
+	got, err := tracker.Sync(t.Context(), run, nil)
+	if err == nil || err.Error() != "CVE-2026-1: an issue has no room for 300 places" {
+		t.Errorf("error = %v", err)
+	}
+	if got != (Summary{Created: 1, OnlyInTools: 1}) || len(server.Issues) != 1 {
+		t.Errorf("the other vulnerabilities: %+v", got)
+	}
+}
+
+// The text of a workaround is also in the results of the run.
+func TestLongWorkaroundsAreLeftOutFirst(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := spread(7, finding("CVE-2026-1", model.SeverityHigh))
+	var published []publish.Result
+	for _, repository := range run.Repositories {
+		published = append(published, publish.Result{
+			Repository: repository.Name, Ecosystem: "npm", Package: "@acme/ui", Workaround: "CVE-2026-1", Change: strings.Repeat("+// a line\n", 900),
+		})
+	}
+	sync(t, tracker, run, published...)
+	if text := server.Issues[0].Body; strings.Contains(text, "a line") || strings.Contains(text, "workaround below") || strings.Count(text, "open since") != 7 {
+		t.Errorf("issue:\n%s", text)
+	}
+}
