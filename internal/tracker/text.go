@@ -134,7 +134,7 @@ func write(state record) (string, error) {
 }
 
 // row is one line of the table in an issue.
-func (p place) row() string {
+func (p *place) row() string {
 	fixed, due := "none yet", ""
 	if p.Fixed != "" {
 		fixed = report.Code(p.Fixed)
@@ -146,7 +146,7 @@ func (p place) row() string {
 }
 
 // status says what happened in this place, or what comes next.
-func (p place) status() string {
+func (p *place) status() string {
 	switch {
 	case p.Accepted != "":
 		return "accepted on " + p.ResolvedAt.Format(time.DateOnly) + ": " + report.Escape(p.Accepted)

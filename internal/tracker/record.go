@@ -60,7 +60,7 @@ type answer struct {
 	triage.Answer
 }
 
-func (p place) open() bool { return p.ResolvedAt.IsZero() }
+func (p *place) open() bool { return p.ResolvedAt.IsZero() }
 
 // schedule sets the deadline. When something becomes more urgent, its new time
 // starts now. When it becomes less urgent, its time counts from the first day.
@@ -85,18 +85,20 @@ func (p *place) schedule(days int, now time.Time) {
 }
 
 // late returns how many days ago the deadline was, or 0.
-func (p place) late(now time.Time) int {
+func (p *place) late(now time.Time) int {
 	if !p.open() || p.Due.IsZero() {
 		return 0
 	}
 	return max(0, int(now.Truncate(24*time.Hour).Sub(p.Due).Hours()/24))
 }
 
-func (r record) open() bool { return slices.ContainsFunc(r.Places, place.open) }
+func (r *record) open() bool {
+	return slices.ContainsFunc(r.Places, func(p place) bool { return p.open() })
+}
 
 // urgent returns the place with the highest priority. Resolved ones only count
 // when nothing is open.
-func (r record) urgent() place {
+func (r *record) urgent() place {
 	var most place
 	for i, p := range r.Places {
 		if i == 0 || p.open() && !most.open() || p.open() == most.open() && p.Priority > most.Priority {
@@ -107,12 +109,12 @@ func (r record) urgent() place {
 }
 
 // onlyInTools reports whether no open place runs the component.
-func (r record) onlyInTools() bool {
+func (r *record) onlyInTools() bool {
 	return !slices.ContainsFunc(r.Places, func(p place) bool { return p.open() && !p.OnlyInTools })
 }
 
 // counts reports whether the package that an answer is about is still open.
-func (r record) counts(a answer) bool {
+func (r *record) counts(a answer) bool {
 	return slices.ContainsFunc(r.Places, func(p place) bool {
 		return p.open() && p.Repository == a.Repository && nameOf(p.Component) == a.Package
 	})
@@ -120,7 +122,7 @@ func (r record) counts(a answer) bool {
 
 // unconfirmed reports whether the agent has called an open place safe, which a
 // person has to confirm.
-func (r record) unconfirmed() bool {
+func (r *record) unconfirmed() bool {
 	return slices.ContainsFunc(r.Answers, func(a answer) bool { return a.Verdict == triage.NotAffected && r.counts(a) })
 }
 

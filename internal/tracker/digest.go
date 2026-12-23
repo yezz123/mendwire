@@ -169,7 +169,7 @@ func compareItems(a, b openItem) int {
 }
 
 // table shows the numbers. Some of them are only there when they are not zero.
-func (n numbers) table(cost float64) string {
+func (n *numbers) table(cost float64) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "| | |\n| --- | ---: |\n| Open vulnerabilities | %d |\n", len(n.open))
 	if n.late > 0 {
