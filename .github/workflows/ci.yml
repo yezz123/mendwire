@@ -187,5 +187,42 @@ jobs:
         with:
           ignore-unfixed: "true"
           only-new: "true"
+
+  # Uses both actions on a project with old versions. The check must fail, and
+  # its outputs must say why.
+  action:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir old && echo 'jinja2==2.10' > old/requirements.txt
+      - uses: ./
+        id: old
+        continue-on-error: true
+        with:
+          directory: old
+          sarif-file: reports/old.sarif
+      - name: Compare the outputs
+        env:
+          RESULT: ${{ steps.old.outputs.result }}
+          FAILING: ${{ steps.old.outputs.failing }}
+          SARIF: ${{ steps.old.outputs.sarif-file }}
+          JSON: ${{ steps.old.outputs.json-file }}
+        run: |
+          echo "$RESULT, $FAILING failing, $SARIF, $JSON"
+          [ "$RESULT" = failed ]
+          [ "$FAILING" -ge 1 ]
+          [ "$SARIF" = reports/old.sarif ]
+          [ -s "$SARIF" ]
+          [ -s "$JSON" ]
       - uses: ./setup
       - run: mendwire --version && mendwire config validate examples/central/mendwire.yml
