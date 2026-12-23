@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -51,7 +50,7 @@ func newScenario(t *testing.T) *scenario {
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
 	s.publisher = &Publisher{
 		GitHub: s.server.Client(), Config: cfg, Tools: execx.System{}, Token: githubtest.Token,
-		CloneURL: func(string) string { return s.origin }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		CloneURL: func(string) string { return s.origin }, Log: slog.New(slog.DiscardHandler),
 	}
 	return s
 }
@@ -307,7 +306,7 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 }
 
 // A small patch can make a huge file, which must not fill the memory first.
-func TestTheSizeOfFilesCountsBeforeTheirText(t *testing.T) {
+func TestReadFiles(t *testing.T) {
 	t.Parallel()
 	s := &scenario{t: t}
 	dir := t.TempDir()

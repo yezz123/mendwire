@@ -83,9 +83,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so %s edited the project. Review these changes with care.\n\n> %s\n",
 			author(agent), report.Escape(agent.Summary))
 	}
-	if item.Tests.After == bundle.TestsFailed {
-		writeFolded(&out, "Test output", item.Tests.Output)
-	}
+	writeFolded(&out, "Test output", item.Tests.Output)
 	writeFolded(&out, "What went wrong", item.Outcome.Detail)
 	writeFolded(&out, "Commands", strings.Join(item.Outcome.Commands, "\n"))
 	out.WriteString("\nMendwire keeps this pull request up to date until someone else pushes to the branch. Close it to skip this version.\n")

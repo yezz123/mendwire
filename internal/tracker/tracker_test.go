@@ -3,7 +3,6 @@ package tracker
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -30,7 +29,7 @@ func newTracker(t *testing.T) (*Tracker, *githubtest.Server, *clock) {
 	cfg := config.Default()
 	cfg.Tracker.Repository = "acme/security"
 	return &Tracker{
-		GitHub: server.Client(), Config: cfg, Now: func() time.Time { return at.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		GitHub: server.Client(), Config: cfg, Now: func() time.Time { return at.now }, Log: slog.New(slog.DiscardHandler),
 	}, server, at
 }
 
