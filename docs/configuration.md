@@ -1,12 +1,12 @@
 # Configuration
 
-Mendwire reads `mendwire.yml`. A project can have its own file for `mendwire check` and `mendwire fix`; the central repository has one with `repositories` for `mendwire run`. Every option is optional except `version`. Unknown options are errors, so typing mistakes do not go unnoticed:
+Mendwire reads `mendwire.yml`. The central repository has one with `repositories`, and a project can have its own for `check` and `fix`. Only `version` is required. This finds typing mistakes:
 
 ```bash
 mendwire config validate
 ```
 
-This example shows the defaults, except for the lists, which are empty by default:
+These are the defaults, except for the lists, which are empty by default:
 
 ```yaml
 version: 1
@@ -99,11 +99,11 @@ scanners:               # other tools for `mendwire run`; they need Docker
   zizmor: false         # unsafe GitHub Actions workflows
 ```
 
-A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
+A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when CISA or Zero Wire says that attackers use it.
 
 ### Only what a change adds
 
-A project with old vulnerabilities would fail every check. `--baseline` names a folder with an older version of it, and leaves out what that version has too:
+`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In GitHub Actions, `only-new: "true"` does this for pull requests.
 
 ```bash
 git worktree add ../before main
@@ -113,8 +113,6 @@ git worktree add ../before main
 mendwire check --baseline ../before
 ```
 
-Both versions are checked now, so a vulnerability that was published today is not blamed on the change. One that moves to another file or version of the same package is not new either. In GitHub Actions, `only-new: "true"` does all of this for pull requests.
-
 ## Triage
 
 | `triage.mode` | The agent's answers |
@@ -122,52 +120,57 @@ Both versions are checked now, so a vulnerability that was published today is no
 | `off` | There are none. |
 | `watch` | They are only in the summary of the run. |
 | `suggest` | They are also in the tracking issues, and in pull requests of private repositories. |
-| `lead` | They also decide what is fixed first. When no update can be installed, the agent may prepare a [temporary workaround](how-it-works.md#workarounds); that also needs `agent.enabled`, `mode: pull-request` and `test`. |
+| `lead` | They also decide what is fixed first. With `agent.enabled`, `mode: pull-request` and `test`, the agent may prepare a [workaround](how-it-works.md#workarounds). |
 
-An answer never hides a vulnerability. Even with `lead`, one that is "not affected" still gets its update, only later. To accept it, add it to `ignore` in a pull request. The tracking issue has the text to copy.
+An answer never hides a vulnerability: one that is "not affected" still gets its update, only later. To accept it, add it to `ignore`. The tracking issue has the text to copy.
+
+The label `triage` on an issue works in every mode, also `off`, as soon as the key of a model is there. Each use has its own limit of `max_budget_usd`.
 
 ## Notes about a project
 
-The agent only sees the code. Write down what the code does not say, for example who can reach the service:
+Write down what the code does not say, and name the file in `notes`:
 
 ```markdown
 - The admin pages are only reachable inside our VPN.
 - Users can upload images, but no other files.
 ```
 
-Save this next to `mendwire.yml` and name the file in `notes`. It can have up to 4,000 bytes. Keep it out of the project itself, where a stranger could propose a change to it, and leave out passwords. When you change the file, the agent answers again. Notes do not prove anything alone: the agent still has to show proof in the code.
+It can have up to 4,000 bytes. Keep it next to `mendwire.yml`, not in the project, where a stranger could propose a change to it, and leave out passwords. The agent still has to show proof in the code.
 
-The agent also sees the reasons in `ignore` for other vulnerabilities of the same package.
+To use the notes on your computer, name the file and the repository:
+
+```bash
+mendwire triage path/to/web --config mendwire.yml --repository acme/web
+```
 
 ## Owners and deadlines
 
-A new issue is assigned to the `owner` of each project in it. The owner needs access to `tracker.repository`; otherwise the issue stays without one. If a person changes the assignment, it stays that way.
+The `owner` of a project gets its new issues, and needs access to `tracker.repository`. If a person changes the assignment, it stays that way.
 
-The deadline counts from the day Mendwire first saw the vulnerability in the project. If the priority goes up later, it counts from that day, but the date never moves back. Late issues come first in the weekly summary.
+The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. It never moves back.
 
 ## Other tools
 
-With `scanners`, each timed run also starts these tools, each in its own container:
+`scanners` starts these tools in each timed run:
 
 | Tool | Finds | Its results |
 | --- | --- | --- |
 | [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
-| [Gitleaks](https://gitleaks.io) | passwords and keys in the current files, not in old commits | one issue for each project |
+| [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
 | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
 
-Issues open from the rating in `fail_on`. If a tool cannot run, the run fails and says so, and no issue is closed because of it. `ignore` accepts a single rule, and `path` limits that to some files. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
+If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
 
 ## Environment variables
 
 | Variable | Used by | For |
 | --- | --- | --- |
-| `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit for public advisories; needs no permissions |
-| the same | `publish`, `digest` | the issues in `tracker.repository`; needs **Issues** write |
-| the same | `triage --issue` | reading the issue; needs **Issues** read |
-| `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and what CI says about them |
-| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
-| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic; on your own computer, the login of the `claude` command also works |
+| `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit; needs no permissions |
+| the same | `publish`, `digest`, `triage --issue` | the issues in `tracker.repository` |
+| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is another repository; `run` refuses to start when it is set |
+| `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and their CI |
+| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage` | the models of that provider |
 
-`mendwire models test` needs the key of the model it tests. [Models and instructions](agent.md) explains how to choose one.
+[Setup](setup.md) explains how to create the tokens.
