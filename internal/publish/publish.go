@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const maxCommitSize = 32 << 20
@@ -46,6 +47,11 @@ type Result struct {
 	Status     Status `json:"status"`
 	URL        string `json:"url,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// Workaround is the vulnerability that a temporary change is for. An update
+	// has none.
+	Workaround string `json:"workaround,omitempty"`
+	// Change is the text of a workaround that got no pull request.
+	Change string `json:"change,omitempty"`
 }
 
 // Status is the result of publishing one update.
@@ -79,14 +85,25 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
 		ready := 0
+		private := p.private(ctx, repository)
+		var answers []triage.Answer
+		if private && p.Config.Triage.Mode.Shows() {
+			answers = repository.Triage.Answers
+		}
 		for _, item := range repository.Fixes {
 			if item.Patch != "" {
 				ready++
 			}
 			result := Result{Repository: repository.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
+			if item.Plan.Workaround {
+				result.Workaround = item.Plan.Findings[0].Advisory.ID
+			}
 			if ready > p.Config.Limits.PullRequests {
 				result.Status, result.Reason = StatusSkipped, "over the limit for one run"
-			} else if err := p.publish(ctx, dir, configured, item, &result); err != nil {
+			} else if item.Plan.Workaround && item.Patch != "" && !private {
+				result.Status, result.Reason = StatusSkipped, "the repository is public, so the workaround is only in the tracking issue"
+				result.Change = p.change(dir, item)
+			} else if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
 				result.Status, result.Reason = StatusFailed, err.Error()
 			}
 			if err := ctx.Err(); err != nil {
@@ -100,7 +117,36 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 	return all, nil
 }
 
-func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, result *Result) error {
+// private reports whether pull requests may show how a vulnerability affects the
+// project. In a public repository that would tell attackers how to get in, so
+// there the answers and workarounds only appear in the tracking issues.
+func (p *Publisher) private(ctx context.Context, repository bundle.Repository) bool {
+	if len(repository.Triage.Answers) == 0 {
+		return false // there is nothing to show
+	}
+	found, err := p.GitHub.Repository(ctx, repository.Name)
+	if err != nil {
+		p.Log.Warn("could not tell whether the repository is private, so its pull requests leave out the answers", "repository", repository.Name, "error", err)
+		return false
+	}
+	return found.Private
+}
+
+// change returns the text of a patch, if an issue has room for it.
+func (p *Publisher) change(dir string, item bundle.Fix) string {
+	const maxChange = 10_000
+	path, err := bundle.PatchPath(dir, item.Patch)
+	if err != nil {
+		return ""
+	}
+	patch, err := os.ReadFile(path)
+	if err != nil || len(patch) > maxChange {
+		return ""
+	}
+	return strings.ToValidUTF8(string(patch), "")
+}
+
+func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
 	name, branch := repository.Name, proposal.Branch(item.Plan)
 	existing, err := proposal.Find(ctx, p.GitHub, name, item.Plan)
 	if err != nil {
@@ -113,6 +159,9 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return nil
 	case existing.Status == proposal.Declined:
 		result.Status, result.Reason = StatusSkipped, "a pull request for this version was closed"
+		return nil
+	case existing.Status == proposal.Merged:
+		result.Status, result.Reason = StatusSkipped, "the workaround is in the project already"
 		return nil
 	case item.Patch == "" && item.Skipped != "" && existing.Status == proposal.Open:
 		result.Status = StatusUnchanged
@@ -146,7 +195,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
 		return err
 	}
-	text, err := marker.Append(body(item), next)
+	text, err := marker.Append(body(item, answers), next)
 	if err != nil {
 		return err
 	}
@@ -156,7 +205,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	}
 	request := github.NewPullRequest{
 		Title: title(item), Body: text, Head: branch, Base: base,
-		Draft: item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
+		Draft: item.Plan.Workaround || item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
 	}
 	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
 	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {

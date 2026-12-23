@@ -77,6 +77,21 @@ func lock(version string) string {
 	return `{"packages":{"node_modules/ui":{"version":"` + version + `"}}}` + "\n"
 }
 
+func command(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = dir
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, output)
+	}
+}
+
+func commit(t *testing.T, dir string) {
+	t.Helper()
+	command(t, dir, "add", "--all")
+	command(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "change")
+}
+
 // project creates a repository whose test passes while code.txt names the
 // installed major version of ui.
 func project(t *testing.T) string {
@@ -84,17 +99,8 @@ func project(t *testing.T) string {
 	dir := t.TempDir()
 	put(t, dir, "package-lock.json", lock("1.0.0"))
 	put(t, dir, "code.txt", "uses ui 1\n")
-	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "main"},
-		{"add", "--all"},
-		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
-	} {
-		command := exec.Command("git", args...)
-		command.Dir = dir
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, output)
-		}
-	}
+	command(t, dir, "init", "--quiet", "--initial-branch", "main")
+	commit(t, dir)
 	return dir
 }
 

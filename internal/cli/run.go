@@ -21,11 +21,16 @@ import (
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/tracker"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
 	readTokenVariable  = "MENDWIRE_READ_TOKEN"  //nolint:gosec // the name of a variable
 	writeTokenVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
+	// hereVariable is set by GitHub Actions to the repository of the workflow.
+	hereVariable = "GITHUB_REPOSITORY"
+
+	defaultResults = "mendwire-results"
 )
 
 func (a *App) cloneURL(name string) string {
@@ -61,9 +66,9 @@ func (a *App) runCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
-	flags.StringVarP(&output, "output", "o", "mendwire-results", "folder for the results")
+	flags.StringVarP(&output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&summary, "summary", "", "also write a Markdown summary to this file")
-	flags.StringVar(&memory, "memory", "", "file that remembers which updates the agent could not solve, so that it waits a week before trying again")
+	flags.StringVar(&memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice")
 	flags.StringArrayVar(&only, "repository", nil, "only handle this configured repository (repeatable)")
 	return command
 }
@@ -99,8 +104,17 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
 	}
+	var answers triage.Memory // stays nil without a file
 	if memory != "" {
 		runner.Memory = pipeline.LoadMemory(memory)
+		answers = runner.Memory
+	}
+	if cfg.Triage.Mode.Asks() {
+		reader := &agent.Reader{Runner: a.Runner, Config: cfg.Triage, Key: a.Getenv(agent.KeyVariable)}
+		if err := reader.Ready(); err != nil {
+			return fmt.Errorf("triage is on but cannot run: %w", err)
+		}
+		runner.Triager = a.triager(cfg, runner.Engine, reader, answers)
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {
@@ -138,29 +152,76 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 
 func (a *App) publishCommand() *cobra.Command {
 	var configPath, input string
+	var issue int
 	command := &cobra.Command{
 		Use:   "publish",
 		Short: "Open pull requests and update tracking issues from the results of a run",
 		Long: "Publish reads the folder that `mendwire run` wrote. In pull-request mode it opens or\n" +
 			"updates one pull request per update, and never merges them. When tracker.repository is\n" +
 			"set it also keeps one issue per vulnerability. It runs no project code.\n\n" +
-			"It needs a token in " + writeTokenVariable + ".",
+			"Pull requests need a personal access token in " + writeTokenVariable + ". For the issues,\n" +
+			"the GITHUB_TOKEN that GitHub gives every workflow is enough.\n\n" +
+			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, err := centralConfig(configPath, nil)
 			if err != nil {
 				return err
 			}
+			if issue != 0 {
+				return a.reply(command.Context(), cfg, input, issue)
+			}
 			return a.publish(command.Context(), cfg, input)
 		},
 	}
 	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
-	command.Flags().StringVarP(&input, "input", "i", "mendwire-results", "folder with the results of a run")
+	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
+	command.Flags().IntVar(&issue, "issue", 0, "only answer this issue in tracker.repository")
 	return command
 }
 
-func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+// readResults loads the results of a run. They come from a job that handled
+// other people's code, so they cannot add repositories.
+func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
+	if err != nil {
+		return results, err
+	}
+	for _, repository := range results.Repositories {
+		if !slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == repository.Name }) {
+			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
+		}
+	}
+	return results, nil
+}
+
+// reply answers the issue in which a person asked the agent to look at
+// something. It answers without results too, so that nobody waits in vain.
+func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue int) error {
+	if cfg.Tracker.Repository == "" {
+		return errors.New("--issue needs tracker.repository in the configuration")
+	}
+	issues, err := a.tracker(cfg)
+	if err != nil {
+		return err
+	}
+	request, err := issues.Request(ctx, issue)
+	if err != nil {
+		return err
+	}
+	results, err := readResults(cfg, input)
+	if err != nil {
+		return errors.Join(err, issues.Answer(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
+	}
+	if err := issues.Reply(ctx, request, results.Repositories); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(a.Stdout, "Answered issue %d.\n", issue)
+	return err
+}
+
+func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+	results, err := readResults(cfg, input)
 	if err != nil {
 		return err
 	}
@@ -168,45 +229,66 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 		_, err := fmt.Fprintln(a.Stdout, "Nothing to publish: report mode is on and no tracker is configured.")
 		return err
 	}
-	client, err := a.writeClient()
-	if err != nil {
-		return err
-	}
-	publisher := &publish.Publisher{
-		GitHub: client, Config: cfg, Tools: a.Runner, CloneURL: a.cloneURL, Token: a.Getenv(writeTokenVariable), Log: a.logger(),
-	}
-	published, err := publisher.Publish(ctx, input, results)
-	if err != nil {
-		return err
-	}
 	var problems []error
+	published, err := a.publishUpdates(ctx, cfg, input, results)
+	if err != nil {
+		problems = append(problems, err) // the issues are still worth updating
+	}
 	for _, result := range published {
 		fmt.Fprintf(a.Stdout, "%s %s: %s\n", result.Repository, result.Package, strings.TrimSpace(strings.Join([]string{string(result.Status), result.URL, result.Reason}, " ")))
 		if result.Status == publish.StatusFailed {
 			problems = append(problems, fmt.Errorf("%s %s: %s", result.Repository, result.Package, result.Reason))
 		}
 	}
-	if cfg.Tracker.Repository != "" {
-		summary, err := a.tracker(client, cfg).Sync(ctx, results, published)
-		if err != nil {
+	if cfg.Tracker.Repository != "" && ctx.Err() == nil {
+		if err := a.track(ctx, cfg, results, published); err != nil {
 			problems = append(problems, fmt.Errorf("tracker: %w", err))
 		}
-		fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
-			summary.Created, summary.Updated, summary.Closed, summary.Waiting)
 	}
 	return errors.Join(problems...)
 }
 
-func (a *App) writeClient() (*github.Client, error) {
+func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input string, results bundle.Bundle) ([]publish.Result, error) {
+	if cfg.Mode != config.ModePullRequest {
+		return nil, nil
+	}
 	token := a.Getenv(writeTokenVariable)
 	if token == "" {
-		return nil, fmt.Errorf("%s is not set", writeTokenVariable)
+		return nil, fmt.Errorf("no pull requests were opened, because %s is not set; docs/setup.md explains how to create it", writeTokenVariable)
 	}
-	return github.New(a.http(), a.Endpoints.GitHub, token), nil
+	publisher := &publish.Publisher{
+		GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Tools: a.Runner, CloneURL: a.cloneURL, Token: token, Log: a.logger(),
+	}
+	return publisher.Publish(ctx, input, results)
 }
 
-func (a *App) tracker(client *github.Client, cfg config.Config) *tracker.Tracker {
-	return &tracker.Tracker{GitHub: client, Config: cfg, Log: a.logger(), Now: time.Now}
+func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, published []publish.Result) error {
+	issues, err := a.tracker(cfg)
+	if err != nil {
+		return err
+	}
+	summary, err := issues.Sync(ctx, results, published)
+	fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
+		summary.Created, summary.Updated, summary.Closed, summary.Waiting)
+	if summary.OnlyInTools > 0 {
+		fmt.Fprintf(a.Stdout, "%d more vulnerabilities get no issue, because only development tools have them.\n", summary.OnlyInTools)
+	}
+	return err
+}
+
+// tracker connects to the issues. GitHub gives every workflow a token for its
+// own repository, so only issues in another repository need the personal one.
+func (a *App) tracker(cfg config.Config) (*tracker.Tracker, error) {
+	token := a.readToken()
+	here := a.Getenv(hereVariable)
+	if token == "" || here != "" && !strings.EqualFold(here, cfg.Tracker.Repository) {
+		token = a.Getenv(writeTokenVariable)
+	}
+	if token == "" {
+		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", cfg.Tracker.Repository, writeTokenVariable)
+	}
+	client := github.New(a.http(), a.Endpoints.GitHub, token)
+	return &tracker.Tracker{GitHub: client, Config: cfg, Log: a.logger(), Now: time.Now}, nil
 }
 
 func (a *App) digestCommand() *cobra.Command {
@@ -224,11 +306,10 @@ func (a *App) digestCommand() *cobra.Command {
 			if cfg.Tracker.Repository == "" {
 				return errors.New("the digest needs tracker.repository in the configuration")
 			}
-			client, err := a.writeClient()
+			issues, err := a.tracker(cfg)
 			if err != nil {
 				return err
 			}
-			issues := a.tracker(client, cfg)
 			title, text, err := issues.Digest(command.Context())
 			if err != nil {
 				return err

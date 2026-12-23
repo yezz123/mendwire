@@ -3,6 +3,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,11 +20,14 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
 	issueLabel  = "mendwire"
 	digestLabel = "mendwire-digest"
+	// TriageLabel asks the agent to look at an issue.
+	TriageLabel = "triage"
 	labelColor  = "0e6b5c"
 )
 
@@ -42,8 +46,10 @@ type record struct {
 	Summary   string         `json:"summary"`
 	URL       string         `json:"url,omitempty"`
 	Briefing  string         `json:"briefing,omitempty"`
+	Exploited string         `json:"exploited,omitempty"` // the day CISA listed it
 	Published time.Time      `json:"published,omitzero"`
 	Projects  []project      `json:"projects"`
+	Answers   []answer       `json:"answers,omitempty"`
 }
 
 // project is one repository affected by a vulnerability.
@@ -55,10 +61,46 @@ type project struct {
 	FirstSeen   time.Time `json:"first_seen"`
 	ResolvedAt  time.Time `json:"resolved_at,omitzero"`
 	PullRequest string    `json:"pull_request,omitempty"`
+	// Accepted is why the configuration ignores the vulnerability here.
+	Accepted string `json:"accepted,omitempty"`
+
+	Priority model.Severity `json:"priority,omitempty"`
+	Why      string         `json:"why,omitempty"`
+	// Workaround links to the pull request with a temporary change, and Change
+	// is its text when there is no pull request.
+	Workaround string `json:"workaround,omitempty"`
+	Change     string `json:"change,omitempty"`
+	// OnlyInTools marks a component that only development tools use.
+	OnlyInTools bool `json:"only_in_tools,omitempty"`
 }
 
-func (r record) open() bool {
-	return slices.ContainsFunc(r.Projects, func(p project) bool { return p.ResolvedAt.IsZero() })
+// answer is what the agent found out about one repository.
+type answer struct {
+	Repository string `json:"repository"`
+	// Commit is the version of the code that the agent read.
+	Commit string `json:"commit"`
+	triage.Answer
+}
+
+func (p project) open() bool { return p.ResolvedAt.IsZero() }
+
+func (r record) open() bool { return slices.ContainsFunc(r.Projects, project.open) }
+
+// urgent returns the project with the highest priority. Resolved ones only
+// count when nothing is open.
+func (r record) urgent() project {
+	var most project
+	for i, p := range r.Projects {
+		if i == 0 || p.open() && !most.open() || p.open() == most.open() && p.Priority > most.Priority {
+			most = p
+		}
+	}
+	return most
+}
+
+// onlyInTools reports whether no open project runs the component.
+func (r record) onlyInTools() bool {
+	return !slices.ContainsFunc(r.Projects, func(p project) bool { return p.open() && !p.OnlyInTools })
 }
 
 // Summary counts what Sync did.
@@ -66,6 +108,9 @@ type Summary struct {
 	Created, Updated, Closed int
 	// Waiting counts vulnerabilities without an issue because of the limit.
 	Waiting int
+	// OnlyInTools counts vulnerabilities without an issue because only
+	// development tools have them. They still get updates.
+	OnlyInTools int
 }
 
 // Check makes sure the tracker cannot reveal which projects are vulnerable.
@@ -88,6 +133,9 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	}
 	name := t.Config.Tracker.Repository
 	if err := t.GitHub.EnsureLabel(ctx, name, issueLabel, labelColor, "A vulnerability tracked by Mendwire"); err != nil {
+		return summary, err
+	}
+	if err := t.GitHub.EnsureLabel(ctx, name, TriageLabel, labelColor, "Asks Mendwire's agent to read this issue and look at the code"); err != nil {
 		return summary, err
 	}
 	issues, err := t.GitHub.Issues(ctx, name, issueLabel)
@@ -115,6 +163,9 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		change := github.IssueChange{Title: issueTitle(*state), Body: text}
 		switch {
 		case !exists && !state.open():
+			continue
+		case !exists && state.onlyInTools():
+			summary.OnlyInTools++
 			continue
 		case !exists && summary.Created >= t.Config.Tracker.NewIssues:
 			summary.Waiting++
@@ -155,37 +206,50 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 	now := t.Now().UTC().Truncate(time.Second)
 	var order []string
 	pullRequests := map[string]string{}
+	workarounds := map[string]publish.Result{}
 	for _, result := range published {
-		if result.URL != "" {
-			pullRequests[result.Repository+"\x00"+result.Ecosystem+"\x00"+result.Package] = result.URL
+		key := result.Repository + "\x00" + result.Ecosystem + "\x00" + result.Package
+		switch {
+		case result.Workaround != "":
+			workarounds[key+"\x00"+result.Workaround] = result
+		case result.URL != "":
+			pullRequests[key] = result.URL
 		}
 	}
 
 	type entry struct {
 		finding    model.Finding
-		repository string
+		repository *bundle.Repository
+		answer     *answer
+		decision   triage.Decision
 	}
 	var current []entry
-	for _, repository := range results.Repositories {
+	for i := range results.Repositories {
+		repository := &results.Repositories[i]
 		if repository.Error != "" || !repository.Scan.Complete() {
 			continue
 		}
-		present := map[string]bool{}
-		for _, finding := range repository.Scan.Findings {
-			present[finding.Advisory.ID] = true
+		t.resolve(records, repository, now)
+		var answers []triage.Answer
+		if t.Config.Triage.Mode.Shows() {
+			answers = repository.Triage.Answers
 		}
-		for _, state := range records {
-			for i := range state.Projects {
-				if p := &state.Projects[i]; p.Repository == repository.Name && !present[state.ID] && p.ResolvedAt.IsZero() {
-					p.ResolvedAt = now
-				}
+		for _, finding := range triage.Urgent(repository.Scan, answers, t.Config.Threshold(), t.Config.IgnoreUnfixed) {
+			item := entry{finding: finding, repository: repository}
+			if t.Config.Triage.Mode.Shows() {
+				item.answer = latest(records[finding.Advisory.ID], repository, finding)
 			}
-		}
-		for _, finding := range repository.Scan.Failing(t.Config.Threshold(), t.Config.IgnoreUnfixed) {
-			current = append(current, entry{finding, repository.Name})
+			if item.answer == nil {
+				item.decision = triage.Decide(finding, nil)
+			} else {
+				item.decision = triage.Decide(finding, &item.answer.Answer)
+			}
+			current = append(current, item)
 		}
 	}
-	slices.SortStableFunc(current, func(a, b entry) int { return model.CompareFindings(a.finding, b.finding) })
+	slices.SortStableFunc(current, func(a, b entry) int {
+		return triage.Compare(a.finding, b.finding, a.decision.Priority, b.decision.Priority)
+	})
 
 	for _, item := range current {
 		advisory, component := item.finding.Advisory, item.finding.Component
@@ -199,21 +263,33 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 		state.Severity, state.Summary, state.URL = advisory.Severity, advisory.Summary, advisory.URL
 		state.Briefing, state.Published = advisory.Briefing, advisory.Published
+		state.Exploited = ""
+		if advisory.Exploited != nil {
+			state.Exploited = cmp.Or(advisory.Exploited.Added, "an unknown day")
+		}
 		index := slices.IndexFunc(state.Projects, func(p project) bool {
-			return p.Repository == item.repository && p.Path == component.Path && nameOf(p.Component) == component.Name
+			return p.Repository == item.repository.Name && p.Path == component.Path && nameOf(p.Component) == component.Name
 		})
 		if index < 0 {
-			state.Projects = append(state.Projects, project{Repository: item.repository, Path: component.Path, FirstSeen: now})
+			state.Projects = append(state.Projects, project{Repository: item.repository.Name, Path: component.Path, FirstSeen: now})
 			index = len(state.Projects) - 1
 		}
 		p := &state.Projects[index]
-		if !p.ResolvedAt.IsZero() { // it came back
-			p.FirstSeen, p.ResolvedAt, p.PullRequest = now, time.Time{}, ""
+		if !p.open() { // it came back
+			*p = project{Repository: p.Repository, Path: p.Path, FirstSeen: now}
 		}
 		p.Component, p.Fixed = component.String(), item.finding.FixedVersion
-		if url := pullRequests[item.repository+"\x00"+component.Ecosystem+"\x00"+component.Name]; url != "" {
+		p.Priority, p.Why, p.OnlyInTools = item.decision.Priority, item.decision.Why, triage.OnlyInTools(item.finding)
+		key := item.repository.Name + "\x00" + component.Ecosystem + "\x00" + component.Name
+		if url := pullRequests[key]; url != "" {
 			p.PullRequest = url
 		}
+		if made := workarounds[key+"\x00"+advisory.ID]; made.URL != "" {
+			p.Workaround, p.Change = made.URL, ""
+		} else if made.Change != "" {
+			p.Workaround, p.Change = "", made.Change
+		}
+		state.keep(item.repository.Name, component, item.answer)
 	}
 	for _, id := range slices.Sorted(maps.Keys(records)) {
 		if !slices.Contains(order, id) {
@@ -221,6 +297,65 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 	}
 	return order
+}
+
+// resolve closes what a repository no longer has, or what a person accepted.
+func (t *Tracker) resolve(records map[string]*record, repository *bundle.Repository, now time.Time) {
+	present, accepted := map[string]bool{}, map[string]string{}
+	for _, finding := range repository.Scan.Findings {
+		present[finding.Advisory.ID] = true
+	}
+	for _, ignored := range repository.Scan.Ignored {
+		accepted[ignored.Advisory.ID] = ignored.Reason
+	}
+	for _, state := range records {
+		if present[state.ID] {
+			continue
+		}
+		for i := range state.Projects {
+			if p := &state.Projects[i]; p.Repository == repository.Name && p.open() {
+				p.ResolvedAt, p.Accepted = now, accepted[state.ID]
+			}
+		}
+	}
+}
+
+// latest returns the newest answer about a finding: from this run, or else the
+// one in the issue, as long as it is about the same version.
+func latest(state *record, repository *bundle.Repository, finding model.Finding) *answer {
+	if found := triage.Find(repository.Triage.Answers, finding); found != nil {
+		kept := *found
+		kept.Basis, kept.Proof = "", slices.Clone(found.Proof)
+		for i := range kept.Proof {
+			kept.Proof[i].Text = "" // the link shows it to those who may see the code
+		}
+		return &answer{repository.Name, repository.Commit, kept}
+	}
+	if state == nil {
+		return nil
+	}
+	for _, earlier := range state.Answers {
+		if earlier.Repository == repository.Name && earlier.Matches(finding) && slices.Contains(earlier.Versions, finding.Component.Version) {
+			return &earlier
+		}
+	}
+	return nil
+}
+
+// keep stores the answer about a component, or removes an outdated one.
+func (r *record) keep(repository string, component model.Component, found *answer) {
+	about := func(a answer) bool {
+		return a.Repository == repository && a.Package == component.Name && a.Ecosystem == component.Ecosystem
+	}
+	index := slices.IndexFunc(r.Answers, about)
+	switch {
+	case found == nil:
+		r.Answers = slices.DeleteFunc(r.Answers, about)
+	case index < 0:
+		r.Answers = append(r.Answers, *found)
+	default:
+		r.Answers[index] = *found
+	}
 }
 
 func nameOf(component string) string {
@@ -235,13 +370,38 @@ func issueTitle(state record) string {
 	if len(state.Projects) > 0 {
 		name = " in " + nameOf(state.Projects[0].Component)
 	}
-	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.Severity)
+	return fmt.Sprintf("%s%s (%s)", state.ID, name, state.urgent().Priority)
 }
 
+// maxIssue is a little below the longest text that GitHub accepts.
+const maxIssue = 65_000
+
+// render writes the text of an issue. When it gets too long, it leaves out the
+// text of the workarounds, which are also in the run's artifact.
 func render(state record) (string, error) {
+	text, err := write(state)
+	if err != nil || len(text) <= maxIssue {
+		return text, err
+	}
+	state.Projects = slices.Clone(state.Projects)
+	for i := range state.Projects {
+		state.Projects[i].Change = ""
+	}
+	return write(state)
+}
+
+func write(state record) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", report.Escape(state.Summary))
-	fmt.Fprintf(&out, "Severity: %s. Details: %s.\n", state.Severity, report.Link(state.ID, state.URL))
+	most := state.urgent()
+	fmt.Fprintf(&out, "**Priority: %s**, because %s.", most.Priority, report.Escape(most.Why))
+	if most.Priority != state.Severity {
+		fmt.Fprintf(&out, " Official rating: %s.", state.Severity)
+	}
+	fmt.Fprintf(&out, " Details: %s.\n", report.Link(state.ID, state.URL))
+	if state.Exploited != "" {
+		fmt.Fprintf(&out, "\n**Urgent:** attackers use it. CISA listed it on %s.\n", report.Escape(state.Exploited))
+	}
 	if state.Briefing != "" {
 		fmt.Fprintf(&out, "\n**Urgent:** %s covers this threat.\n", report.Link("Zero Wire", state.Briefing))
 	}
@@ -249,12 +409,19 @@ func render(state record) (string, error) {
 	for _, p := range state.Projects {
 		status := "open since " + p.FirstSeen.Format(time.DateOnly)
 		switch {
-		case !p.ResolvedAt.IsZero():
+		case p.Accepted != "":
+			status = "accepted on " + p.ResolvedAt.Format(time.DateOnly) + ": " + report.Escape(p.Accepted)
+		case !p.open():
 			status = "resolved on " + p.ResolvedAt.Format(time.DateOnly)
 		case p.PullRequest != "":
 			status = report.Link("review the pull request", p.PullRequest)
 		case p.Fixed == "":
 			status = "waiting for a fix"
+		}
+		if p.open() && p.Workaround != "" {
+			status += ", " + report.Link("temporary workaround", p.Workaround)
+		} else if p.open() && p.Change != "" {
+			status += ", temporary workaround below"
 		}
 		fixed := "none yet"
 		if p.Fixed != "" {
@@ -262,6 +429,24 @@ func render(state record) (string, error) {
 		}
 		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n", report.Escape(p.Repository), report.Code(p.Component), report.Escape(p.Path), fixed, status)
 	}
-	out.WriteString("\nMendwire updates this issue and closes it when no project is affected.\n")
+	for _, found := range state.Answers {
+		if slices.ContainsFunc(state.Projects, func(p project) bool { return p.open() && p.Repository == found.Repository }) {
+			out.WriteString("\n" + describe(found))
+		}
+	}
+	shown := map[string]bool{}
+	for _, p := range state.Projects {
+		if p.open() && p.Change != "" && !shown[p.Repository] {
+			shown[p.Repository] = true
+			fmt.Fprintf(&out, "\n<details><summary>Temporary workaround for %s</summary>\n\n%s is public, so this has no pull request, which would show the weak spot. "+
+				"The tests pass with this change. Save it as a file and use <code>git apply</code>.\n\n%s\n\n</details>\n",
+				report.Escape(p.Repository), report.Escape(p.Repository), report.Block("diff", p.Change))
+		}
+	}
+	out.WriteString("\nMendwire updates this issue and closes it when no project is affected.")
+	if len(state.Answers) > 0 {
+		fmt.Fprintf(&out, " If you know more, write a comment, for example with logs, and add the label `%s`. The agent then looks again.", TriageLabel)
+	}
+	out.WriteString("\n")
 	return marker.Append(out.String(), state)
 }

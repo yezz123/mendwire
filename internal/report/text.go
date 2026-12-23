@@ -166,3 +166,12 @@ func Link(text, url string) string {
 func Code(text string) string {
 	return "`" + strings.NewReplacer("`", "'", "|", "/").Replace(plain(cmp.Or(text, "?"))) + "`"
 }
+
+// Block shows a text literally, with a fence longer than any inside.
+func Block(language, text string) string {
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + language + "\n" + strings.ToValidUTF8(strings.Trim(text, "\n"), "") + "\n" + fence
+}

@@ -4,20 +4,29 @@ Mendwire runs from one repository, which holds `mendwire.yml` and the workflow. 
 
 ## 1. Reports
 
-Nothing to set up. List your repositories in `mendwire.yml` and start the **Mendwire** workflow by hand, or wait for the next morning. The result is in the run's summary.
+Nothing to set up. List your repositories in `mendwire.yml` and start the **Mendwire** workflow by hand, or wait for the next timed run. The result is in the run's summary.
 
 For private repositories, add a secret named `MENDWIRE_READ_TOKEN`: a fine-grained personal access token for those repositories, with read access to **Contents** and **Pull requests** and nothing else.
 
-## 2. Pull requests and tracking issues
+## 2. Tracking issues
 
-Mendwire needs a GitHub App of your own to write. Pull requests opened with the default workflow token would not start your CI.
+Nothing to set up. Mendwire keeps one issue for each vulnerability in `tracker.repository`, and posts a summary on Mondays. It uses the token that GitHub gives every workflow. That token only works in the repository that runs the workflow, so `tracker.repository` has to be this one.
 
-1. [Create a GitHub App](https://github.com/settings/apps/new). Turn the webhook off, and allow these repository permissions: **Contents**, **Pull requests** and **Issues**, each read and write.
-2. Generate a private key for the app.
-3. Install the app on the repositories in `mendwire.yml` and on this one.
-4. In this repository's settings, under **Secrets and variables > Actions**, add the variable `MENDWIRE_APP_CLIENT_ID` and the secret `MENDWIRE_APP_PRIVATE_KEY`.
+## 3. Pull requests
 
-The tracking issues and the Monday summary start now, in both modes. To get pull requests too, set `mode: pull-request`, and give each repository the commands that test it:
+Pull requests go to your other repositories, which the built-in token cannot reach. They need one personal access token. There is no app to create or install.
+
+1. [Create the token](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write). The link fills in the name, 90 days, and write access to **Contents** and **Pull requests**.
+2. Under **Repository access**, choose **Only select repositories** and pick the ones in `mendwire.yml`.
+3. Save the token as a secret of this repository. The command asks for the value, so it stays out of your shell history:
+
+```bash
+gh secret set MENDWIRE_WRITE_TOKEN --repo yezz123/mendwire
+```
+
+The pull requests are opened in your name, so your CI starts by itself. You can merge them, but you cannot approve your own, so a rule that asks for an approval needs a second person. One token covers the repositories of one owner. When it expires, the **publish** job fails and says so.
+
+Then set `mode: pull-request`, and give each repository the commands that test it:
 
 ```yaml
 mode: pull-request
@@ -32,15 +41,37 @@ Without `test`, pull requests say that nothing was tested.
 
 If your tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](../.github/workflows/mendwire.yml).
 
-## 3. The agent, if you want it
+## 4. The agent, if you want it
 
-Some updates need changes to your code. With `agent.enabled: true`, Claude Code edits the project when an update breaks its tests or cannot be made, and the tests run again.
+The agent has two jobs. They share one API key, and you can turn on either one alone. Create a key with a low spending limit, only for this, and save it as a secret:
 
-1. Create an API key with a low spending limit, only for this.
-2. Add it as the secret `ANTHROPIC_API_KEY`.
-3. Set `agent.enabled: true`.
+```bash
+gh secret set ANTHROPIC_API_KEY --repo yezz123/mendwire
+```
+
+**Triage** finds out which vulnerabilities affect your projects. Turn it on in three steps, and go on when you trust the answers:
+
+```yaml
+triage:
+  mode: watch   # then suggest, then lead
+```
+
+[Configuration](configuration.md#triage) says what each mode does. All repositories together cost at most $2 in a run. The label `triage` works on issues as soon as the key is there, also with `mode: "off"`. Each use has its own limit of $2.
+
+**Fixing** helps when an update breaks the tests or cannot be made. Claude Code edits the project, and the tests run again:
+
+```yaml
+agent:
+  enabled: true
+```
 
 By default one repository can cost at most $6 in a run: 3 attempts of $2. An update that the agent could not solve is left alone for a week.
+
+To try triage on your own computer first, run it in a checkout. It uses the login of the `claude` command if there is no key:
+
+```bash
+mendwire triage --max-cost 1
+```
 
 ## Working with the pull requests
 
@@ -50,5 +81,6 @@ By default one repository can cost at most $6 in a run: 3 attempts of $2. An upd
 | push to the branch | leaves the branch to you |
 | close it | does not propose that version again, but does propose a newer one |
 | never want it | add the vulnerability to `ignore`, with a reason |
+| merge a workaround | keeps the issue open until the real update, and does not propose the workaround again |
 
 Mendwire updates an open pull request when a newer fix or another vulnerability appears, or when it no longer merges cleanly.

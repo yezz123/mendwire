@@ -66,7 +66,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetErr(a.Stderr)
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddCommand(
-		a.checkCommand(), a.fixCommand(), // for one project
+		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
 		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
 		a.configCommand(), a.versionCommand(),
 	)
@@ -107,7 +107,7 @@ func (a *App) readToken() string {
 // engine builds the scan engine a configuration describes.
 func (a *App) engine(cfg config.Config) *scan.Engine {
 	client := a.http()
-	engine := &scan.Engine{PrivatePackages: cfg.PrivatePackages, Ignore: cfg.Ignore}
+	engine := &scan.Engine{PrivatePackages: cfg.PrivatePackages, Ignore: cfg.IgnoredIn("")}
 	if cfg.Sources.OSV {
 		engine.Sources = append(engine.Sources, source.NewOSV(client, a.Endpoints.OSV))
 	}

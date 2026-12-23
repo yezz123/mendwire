@@ -9,6 +9,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // Summary writes an overview of a run in Markdown.
@@ -36,6 +37,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 				cost += item.Agent.CostUSD
 			}
 		}
+		cost += repository.Triage.CostUSD
 		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow],
 			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
@@ -63,7 +65,7 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		return
 	}
 	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps) == 0 {
+	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems) == 0 {
 		return
 	}
 	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))
@@ -73,22 +75,27 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 	for _, gap := range repository.Scan.Gaps {
 		fmt.Fprintf(out, "- **Not added:** %s\n", report.Escape(gap))
 	}
+	writeTriage(out, repository)
 	if len(repository.Fixes) > 0 {
 		out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")
 		for _, item := range repository.Fixes {
 			result := string(item.Outcome.Status)
-			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" {
+			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" && !item.Plan.Workaround {
 				result += ", with changes by the agent"
 			}
+			to := item.Outcome.Version(item.Plan)
+			if item.Plan.Workaround {
+				to = "workaround for " + item.Plan.Findings[0].Advisory.ID
+			}
 			if item.Skipped != "" {
-				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), report.Escape(item.Skipped))
+				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(to), report.Escape(item.Skipped))
 				continue
 			}
 			if item.Patch == "" {
 				reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 				result += ": " + report.Escape(reason)
 			}
-			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Outcome.Version(item.Plan)), result, testResult(item.Tests))
+			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(to), result, testResult(item.Tests))
 		}
 		if repository.Postponed > 0 {
 			fmt.Fprintf(out, "\n%d more updates wait for a later run.\n", repository.Postponed)
@@ -114,5 +121,32 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		}
 		seen[line] = true
 		out.WriteString(line + "\n")
+	}
+}
+
+// writeTriage lists the agent's answers, the most urgent first.
+func writeTriage(out *strings.Builder, repository bundle.Repository) {
+	for _, problem := range repository.Triage.Problems {
+		fmt.Fprintf(out, "- **Triage:** %s\n", report.Escape(problem))
+	}
+	decided := triage.Decisions(repository.Scan.Findings, repository.Triage.Answers)
+	if len(decided) > 0 {
+		out.WriteString("\n| Priority | Vulnerability | Affects the project | Why |\n| --- | --- | --- | --- |\n")
+	}
+	const limit = 30
+	for i, item := range decided {
+		if i == limit {
+			fmt.Fprintf(out, "\nAnd %d more answers, in the run's artifact.\n", len(decided)-i)
+			break
+		}
+		verdict := map[triage.Verdict]string{triage.Affected: "yes", triage.NotAffected: "no, not confirmed", triage.NotSure: "not sure"}[item.Verdict]
+		advisory := item.Finding.Advisory
+		fmt.Fprintf(out, "| %s | %s in %s | %s | %s |\n", item.Priority, report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdict, report.Escape(item.Reason))
+	}
+	if repository.Triage.Waiting > 0 {
+		fmt.Fprintf(out, "\n%d more vulnerabilities have no answer yet, so their official rating counts.\n", repository.Triage.Waiting)
+	}
+	if len(decided)+repository.Triage.Waiting > 0 {
+		out.WriteString("\n")
 	}
 }

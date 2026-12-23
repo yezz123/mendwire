@@ -31,6 +31,9 @@ const (
 	Edited
 	// Declined means that a person closed the pull request for this version.
 	Declined
+	// Merged means that this workaround is in the project already. The
+	// vulnerability is still reported until the real update.
+	Merged
 )
 
 // Record is what Mendwire remembers in the text of a pull request.
@@ -63,6 +66,8 @@ func Find(ctx context.Context, client *github.Client, repository string, plan fi
 		found.Status = Open
 	case found.PullRequest.State == "open":
 		found.Status = Edited
+	case plan.Workaround && found.PullRequest.MergedAt != nil && known && found.Record.Plan == ID(plan):
+		found.Status = Merged
 	case found.PullRequest.MergedAt == nil && known && found.Record.To == plan.To():
 		found.Status = Declined
 	}
@@ -94,6 +99,9 @@ func ID(plan fix.Plan) string {
 	for _, finding := range plan.Findings {
 		advisories = append(advisories, finding.Advisory.ID)
 	}
+	if plan.Workaround {
+		parts = append(parts, "workaround")
+	}
 	slices.Sort(advisories)
 	parts = append(parts, slices.Compact(advisories)...)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
@@ -108,6 +116,9 @@ func Branch(plan fix.Plan) string {
 	clean := func(text string) string {
 		text = strings.Trim(unsafeInBranch.ReplaceAllString(strings.ToLower(text), "-"), "-.")
 		return strings.ReplaceAll(text, "..", "-")
+	}
+	if plan.Workaround {
+		return "mendwire/workaround/" + clean(plan.Name) + "/" + clean(plan.Findings[0].Advisory.ID)
 	}
 	return "mendwire/" + clean(plan.Ecosystem) + "/" + clean(plan.Name)
 }

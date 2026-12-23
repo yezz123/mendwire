@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -54,6 +55,7 @@ type Config struct {
 	Repositories []Repository `yaml:"repositories"`
 	Limits       Limits       `yaml:"limits"`
 	Agent        Agent        `yaml:"agent"`
+	Triage       Triage       `yaml:"triage"`
 	Tracker      Tracker      `yaml:"tracker"`
 }
 
@@ -78,8 +80,10 @@ type Watch struct {
 type Ignore struct {
 	ID      string `yaml:"id"`
 	Package string `yaml:"package"`
-	Reason  string `yaml:"reason"`
-	Until   Date   `yaml:"until"`
+	// Repository limits the entry to one of the configured repositories.
+	Repository string `yaml:"repository"`
+	Reason     string `yaml:"reason"`
+	Until      Date   `yaml:"until"`
 }
 
 // Matches reports whether the entry covers a finding on the given day. The
@@ -97,6 +101,18 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// IgnoredIn returns the entries that apply to a repository. Without a name, it
+// returns those that apply everywhere.
+func (c Config) IgnoredIn(repository string) []Ignore {
+	var entries []Ignore
+	for _, entry := range c.Ignore {
+		if entry.Repository == "" || entry.Repository == repository {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 // Repository is one project that `mendwire run` looks after.
@@ -128,6 +144,35 @@ type Agent struct {
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
 }
+
+// Triage configures the agent that finds out which findings matter.
+type Triage struct {
+	Mode  TriageMode `yaml:"mode"`
+	Model string     `yaml:"model"`
+	// MaxBudgetUSD is the most that all questions of one run may cost together.
+	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
+	Timeout      time.Duration `yaml:"timeout"`
+}
+
+// TriageMode says how much the agent's answers count.
+type TriageMode string
+
+// Triage modes. Each one also does what the ones before it do.
+const (
+	TriageOff     TriageMode = "off"
+	TriageWatch   TriageMode = "watch"   // answers are only in the run's summary
+	TriageSuggest TriageMode = "suggest" // answers are also in issues and pull requests
+	TriageLead    TriageMode = "lead"    // answers also decide what is fixed first
+)
+
+// Asks reports whether the agent runs.
+func (m TriageMode) Asks() bool { return m != TriageOff }
+
+// Shows reports whether answers appear outside the run's summary.
+func (m TriageMode) Shows() bool { return m == TriageSuggest || m == TriageLead }
+
+// Leads reports whether answers change what is fixed first.
+func (m TriageMode) Leads() bool { return m == TriageLead }
 
 // Tracker configures the issue kept for each advisory.
 type Tracker struct {
@@ -171,6 +216,12 @@ func Default() Config {
 			Attempts:     2,
 			MaxBudgetUSD: 2,
 			Timeout:      15 * time.Minute,
+		},
+		Triage: Triage{
+			Mode:         TriageOff,
+			Model:        "claude-sonnet-5-6",
+			MaxBudgetUSD: 2,
+			Timeout:      10 * time.Minute,
 		},
 		Tracker: Tracker{NewIssues: 20},
 	}
@@ -243,6 +294,7 @@ func (c Config) Validate() error {
 	for i, ignore := range c.Ignore {
 		check(ignore.ID != "", "ignore[%d]: id is required", i)
 		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
 	seen := map[string]bool{}
 	for i, repository := range c.Repositories {
@@ -259,6 +311,13 @@ func (c Config) Validate() error {
 		check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
 		check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
 		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
+	}
+	check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
+		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
+	if c.Triage.Mode.Asks() {
+		check(c.Triage.Model != "", "triage.model is required")
+		check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
+		check(c.Triage.Timeout > 0, "triage.timeout must be positive")
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")

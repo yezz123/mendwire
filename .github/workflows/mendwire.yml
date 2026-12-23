@@ -1,10 +1,12 @@
-# Checks every repository in mendwire.yml each morning, and sums up the week on
-# Mondays. See docs/setup.md for the GitHub App and the secrets it uses.
+# Checks every repository in mendwire.yml twice a day, and sums up the week on
+# Mondays. See docs/setup.md for the secrets it can use. It needs none to start.
 name: Mendwire
 
 on:
   schedule:
-    - cron: "23 5 * * *"
+    # GitHub can delay or drop a timed run, so there are two. A run that finds
+    # nothing new changes nothing.
+    - cron: "23 5,14 * * *"
     - cron: "41 6 * * 1" # the digest; keep it in line with the conditions below
   workflow_dispatch:
 
@@ -46,8 +48,8 @@ jobs:
       - name: Install Claude Code for the agent
         if: env.HAS_AGENT == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
-      # Remembers which updates the agent could not solve, so that it does not
-      # try the same ones every day.
+      # Remembers what the agent answered and which updates it could not solve,
+      # so that it does not pay for the same work every day.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: env.HAS_AGENT == 'true'
         with:
@@ -75,13 +77,17 @@ jobs:
           path: ${{ runner.temp }}/results
           retention-days: 14
 
-  # Holds the write token, and runs only Mendwire, built again from this
-  # repository.
+  # Holds the tokens that can write, and runs only Mendwire, built again from
+  # this repository. GitHub's built-in token writes the issues here. It cannot
+  # reach other repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
   publish:
     needs: run
-    if: ${{ !cancelled() && needs.run.outputs.saved == 'true' && vars.MENDWIRE_APP_CLIENT_ID != '' }}
+    if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,24 +101,19 @@ jobs:
         with:
           name: mendwire-results
           path: ${{ runner.temp }}/results
-      - id: token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.MENDWIRE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.MENDWIRE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-issues: write
       - name: Open pull requests and update tracking issues
         env:
-          MENDWIRE_WRITE_TOKEN: ${{ steps.token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
         run: bin/mendwire publish --input "$RUNNER_TEMP/results"
 
   digest:
-    if: github.event.schedule == '41 6 * * 1' && vars.MENDWIRE_APP_CLIENT_ID != ''
+    if: github.event.schedule == '41 6 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,13 +123,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: make build
-      - id: token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.MENDWIRE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.MENDWIRE_APP_PRIVATE_KEY }}
-          permission-issues: write
       - name: Post the weekly summary
         env:
-          MENDWIRE_WRITE_TOKEN: ${{ steps.token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: bin/mendwire digest --post

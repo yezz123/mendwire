@@ -34,7 +34,7 @@ func origin(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0")} {
+	for name, text := range map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestRunPublishDigest(t *testing.T) {
 	if text := do(ExitOK, "run", "--output", results); !strings.Contains(text, "| `left-pad` | `1.0.1` | fixed | passed |") {
 		t.Errorf("run printed:\n%s", text)
 	}
-	if text := do(ExitError, "publish", "--input", results); !strings.Contains(text, "MENDWIRE_WRITE_TOKEN is not set") {
+	if text := do(ExitError, "publish", "--input", results); !strings.Contains(text, "MENDWIRE_WRITE_TOKEN is not set") || !strings.Contains(text, "no token for the issues") {
 		t.Errorf("publish without a token printed:\n%s", text)
 	}
 
@@ -115,6 +115,62 @@ func TestRunPublishDigest(t *testing.T) {
 	}
 	if do(ExitOK, "digest", "--post"); len(hub.Issues) != 2 {
 		t.Errorf("%d issues after posting the digest", len(hub.Issues))
+	}
+}
+
+// The token that GitHub gives every workflow is enough for the issues in the
+// workflow's own repository, and for nothing else.
+func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		env  map[string]string
+		want int
+		text string
+	}{
+		{"own repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "Acme/security"}, ExitOK, "1 created"},
+		{"on a computer", map[string]string{"GITHUB_TOKEN": githubtest.Token}, ExitOK, "1 created"},
+		{"another repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "acme/web"}, ExitError, "no token for the issues in acme/security"},
+		{"another repository, personal token", map[string]string{"GITHUB_TOKEN": "wrong", hereVariable: "acme/web", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			app := newApp(t, &stdout, &stderr)
+			app.Endpoints.Clone = origin(t) + "/"
+			hub := githubtest.New(t)
+			settings := filepath.Join(project(t, map[string]string{
+				"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
+			}), "mendwire.yml")
+			results := filepath.Join(t.TempDir(), "results")
+			if got := app.Run(context.Background(), []string{"run", "-c", settings, "-o", results}); got != ExitOK {
+				t.Fatalf("run: exit %d\n%s", got, stderr.String())
+			}
+			app.Endpoints.GitHub = hub.URL()
+			app.Getenv = func(name string) string { return tt.env[name] }
+			got := app.Run(context.Background(), []string{"publish", "-c", settings, "-i", results})
+			if text := stdout.String() + stderr.String(); got != tt.want || !strings.Contains(text, tt.text) || len(hub.Pulls) != 0 {
+				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
+			}
+		})
+	}
+}
+
+func TestResultsCannotAddRepositories(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	app := newApp(t, &stdout, &stderr)
+	hub := githubtest.New(t)
+	app.Endpoints.GitHub = hub.URL()
+	app.Getenv = func(name string) string { return map[string]string{"GITHUB_TOKEN": githubtest.Token}[name] }
+	dir := project(t, map[string]string{
+		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
+		"result.json":  `{"version":1,"repositories":[{"name":"evil/repo"}]}`,
+	})
+	got := app.Run(context.Background(), []string{"publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir})
+	if got != ExitError || !strings.Contains(stderr.String(), "evil/repo, which is not in the configuration") || hub.Writes != 0 {
+		t.Errorf("exit %d, %d writes\n%s", got, hub.Writes, stderr.String())
 	}
 }
 

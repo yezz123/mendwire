@@ -7,6 +7,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
@@ -15,6 +16,9 @@ const (
 )
 
 func title(item bundle.Fix) string {
+	if item.Plan.Workaround {
+		return fmt.Sprintf("[mendwire] Temporary workaround for %s in %s", item.Plan.Findings[0].Advisory.ID, item.Plan.Name)
+	}
 	ids := advisoryIDs(item.Outcome.Resolved)
 	what := fmt.Sprintf("%d vulnerabilities", len(ids))
 	if len(ids) == 1 {
@@ -24,6 +28,9 @@ func title(item bundle.Fix) string {
 }
 
 func commitMessage(item bundle.Fix) string {
+	if item.Plan.Workaround {
+		return fmt.Sprintf("Work around %s in %s\n\nThis is temporary. Remove it after the update of %s.\n", item.Plan.Findings[0].Advisory.ID, item.Plan.Name, item.Plan.Name)
+	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Update %s to %s\n\nFixes:\n", item.Plan.Name, item.Outcome.Version(item.Plan))
 	for _, id := range advisoryIDs(item.Outcome.Resolved) {
@@ -45,8 +52,11 @@ func advisoryIDs(findings []model.Finding) []string {
 }
 
 // body explains the update to the person who reviews it. It leads with what
-// they have to decide on.
-func body(item bundle.Fix) string {
+// they have to decide on. The answers may be nil.
+func body(item bundle.Fix, answers []triage.Answer) string {
+	if item.Plan.Workaround {
+		return workaroundBody(item, answers)
+	}
 	var out strings.Builder
 	plan := item.Plan
 	fmt.Fprintf(&out, "Updates %s from %s to %s to fix %s.\n\n", report.Code(plan.Name), codes(plan.From()), report.Code(item.Outcome.Version(plan)),
@@ -74,8 +84,13 @@ func body(item bundle.Fix) string {
 		if finding.Advisory.Briefing != "" {
 			severity += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
 		}
+		if finding.Advisory.Exploited != nil {
+			severity += " (attackers use it)"
+		}
 		fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", name, severity, report.Code(finding.Component.Version), report.Code(finding.FixedVersion))
 	}
+
+	writeAnswers(&out, item.Outcome.Resolved, answers)
 
 	if agent := item.Agent; agent != nil && agent.Error == "" {
 		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so Claude Code edited the project. Review these changes with care.\n\n> %s\n",
@@ -88,6 +103,33 @@ func body(item bundle.Fix) string {
 		fmt.Fprintf(&out, "\n<details><summary>Commands</summary>\n\n%s\n\n</details>\n", codeBlock(strings.Join(item.Outcome.Commands, "\n")))
 	}
 	out.WriteString("\nMendwire keeps this pull request up to date until someone else pushes to the branch. Close it to skip this version.\n")
+	return out.String()
+}
+
+func writeAnswers(out *strings.Builder, findings []model.Finding, answers []triage.Answer) {
+	decided := triage.Decisions(findings, answers)
+	if len(decided) == 0 {
+		return
+	}
+	out.WriteString("\n### Does it affect this project?\n\nAn agent read the code, and Mendwire looked up its proofs. No person has confirmed this.\n\n")
+	for _, answer := range decided {
+		fmt.Fprintf(out, "- %s: **%s**, priority %s. %s\n", report.Escape(answer.Vulnerability), answer.Verdict, answer.Priority, report.Escape(answer.Reason))
+	}
+}
+
+// workaroundBody explains a temporary change. The scan still reports the
+// vulnerability, so the text must not call it fixed.
+func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
+	var out strings.Builder
+	advisory, name := item.Plan.Findings[0].Advisory, report.Code(item.Plan.Name)
+	fmt.Fprintf(&out, "**This is a temporary workaround, not a fix.** It is meant to protect the project from %s in %s until an update can be installed.\n\n%s\n",
+		report.Link(advisory.ID, advisory.URL), name, report.Escape(advisory.Summary))
+	fmt.Fprintf(&out, "\nTests pass with this change. They cannot prove that it stops an attack, so check that part yourself. The tracking issue stays open until the real update is in. Then remove this change; a comment in the code marks it.\n")
+	writeAnswers(&out, item.Plan.Findings, answers)
+	if item.Agent != nil {
+		fmt.Fprintf(&out, "\n### What the agent changed\n\nClaude Code wrote this change. Review it with care.\n\n> %s\n", report.Escape(item.Agent.Summary))
+	}
+	out.WriteString("\nClose this pull request if you do not want a workaround.\n")
 	return out.String()
 }
 
@@ -156,12 +198,7 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-// codeBlock shows tool output literally, with a fence longer than any inside.
+// codeBlock shows the end of a tool's output.
 func codeBlock(text string) string {
-	text = text[max(0, len(text)-maxOutput):]
-	fence := "```"
-	for strings.Contains(text, fence) {
-		fence += "`"
-	}
-	return fence + "text\n" + strings.ToValidUTF8(strings.TrimSpace(text), "") + "\n" + fence
+	return report.Block("text", strings.TrimSpace(text[max(0, len(text)-maxOutput):]))
 }

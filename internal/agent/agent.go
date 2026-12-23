@@ -1,9 +1,10 @@
-// Package agent asks Claude Code to adapt a project when an update breaks it.
+// Package agent asks Claude Code to adapt a project when an update breaks it,
+// and to find out whether a vulnerability affects a project.
 //
-// The agent can only read and edit files inside the checkout. It has no shell
-// and no network, so Mendwire runs package managers and tests itself and shows
-// the agent the output. Advisories and test output are outside text, so what
-// the agent changes is checked afterwards rather than trusted.
+// The agent can only reach files inside the checkout. It has no shell and no
+// network, so Mendwire runs package managers and tests itself and shows the
+// agent the output. Advisories and test output are outside text, so what the
+// agent changes or answers is checked afterwards rather than trusted.
 package agent
 
 import (
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
@@ -34,12 +36,21 @@ type Agent struct {
 
 // Ready explains why the agent cannot run, or returns nil.
 func (a *Agent) Ready() error {
-	switch {
-	case !a.Config.Enabled:
+	if !a.Config.Enabled {
 		return errors.New("the agent is turned off")
-	case a.Key == "":
+	}
+	return ready(a.Runner, a.Key)
+}
+
+func ready(runner execx.Runner, key string) error {
+	if key == "" {
 		return errors.New(KeyVariable + " is not set")
-	case !a.Runner.Available(program):
+	}
+	return installed(runner)
+}
+
+func installed(runner execx.Runner) error {
+	if !runner.Available(program) {
 		return errors.New("the claude command is not installed")
 	}
 	return nil
@@ -62,39 +73,61 @@ type Result struct {
 
 // Run lets the agent edit the checkout once.
 func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
-	output, err := a.Runner.Run(ctx, execx.Command{
-		Dir:  task.Dir,
-		Name: program,
-		Args: []string{
-			"--print", "--output-format", "json",
-			"--model", a.Config.Model,
-			"--max-budget-usd", strconv.FormatFloat(a.Config.MaxBudgetUSD, 'f', 2, 64),
-			"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
-			"--tools", "Read,Edit,Write,Glob,Grep",
-			"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-		},
-		Env:     []string{KeyVariable + "=" + a.Key, "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"},
-		Stdin:   Prompt(task),
-		Timeout: a.Config.Timeout,
-	})
-	var answer struct {
-		IsError bool    `json:"is_error"`
-		Subtype string  `json:"subtype"`
-		Result  string  `json:"result"`
-		Cost    float64 `json:"total_cost_usd"`
+	reply, err := call{
+		key: a.Key, dir: task.Dir, model: a.Config.Model, budgetUSD: a.Config.MaxBudgetUSD, timeout: a.Config.Timeout,
+		tools: "Read,Edit,Write,Glob,Grep", permissions: "acceptEdits", prompt: Prompt(task),
+	}.run(ctx, a.Runner)
+	return Result{Summary: strings.TrimSpace(reply.Result), CostUSD: reply.Cost}, err
+}
+
+// call is one start of Claude Code.
+type call struct {
+	key, dir, model    string
+	budgetUSD          float64
+	timeout            time.Duration
+	tools, permissions string
+	// schema asks for an answer in this JSON Schema. It may be empty.
+	schema, prompt string
+}
+
+type reply struct {
+	IsError    bool            `json:"is_error"`
+	Subtype    string          `json:"subtype"`
+	Result     string          `json:"result"`
+	Structured json.RawMessage `json:"structured_output"`
+	Cost       float64         `json:"total_cost_usd"`
+}
+
+// run returns the reply. The cost is set also when it fails.
+func (c call) run(ctx context.Context, runner execx.Runner) (reply, error) {
+	args := []string{
+		"--print", "--output-format", "json",
+		"--model", c.model,
+		"--max-budget-usd", strconv.FormatFloat(c.budgetUSD, 'f', 2, 64),
+		"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
+		"--tools", c.tools,
+		"--permission-mode", c.permissions, "--permission-prompts", "none",
 	}
+	if c.schema != "" {
+		args = append(args, "--json-schema", c.schema)
+	}
+	env := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	if c.key != "" { // otherwise Claude Code uses its own login
+		env = append(env, KeyVariable+"="+c.key)
+	}
+	output, err := runner.Run(ctx, execx.Command{Dir: c.dir, Name: program, Args: args, Stdin: c.prompt, Timeout: c.timeout, Env: env})
+	var answer reply
 	start := strings.Index(output, "{")
 	if start < 0 || json.NewDecoder(strings.NewReader(output[start:])).Decode(&answer) != nil {
 		if err == nil {
 			err = errors.New("its answer could not be read")
 		}
-		return Result{}, fmt.Errorf("run the agent: %w", err)
+		return reply{}, fmt.Errorf("run the agent: %w", err)
 	}
-	result := Result{Summary: strings.TrimSpace(answer.Result), CostUSD: answer.Cost}
 	if err != nil || answer.IsError {
-		return result, fmt.Errorf("the agent stopped early (%s)", answer.Subtype)
+		return answer, fmt.Errorf("the agent stopped early (%s)", answer.Subtype)
 	}
-	return result, nil
+	return answer, nil
 }
 
 const instructions = `You are helping to land a security update in the project in the current directory.

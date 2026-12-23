@@ -37,6 +37,47 @@ func (c *Client) Issues(ctx context.Context, repository, label string) ([]Issue,
 	return issues, err
 }
 
+// Issue returns one issue.
+func (c *Client) Issue(ctx context.Context, repository string, number int) (Issue, error) {
+	var issue Issue
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/issues/"+itoa(number), nil, nil, &issue)
+	return issue, err
+}
+
+// Comment is a comment on an issue.
+type Comment struct {
+	ID   int64  `json:"id"`
+	URL  string `json:"html_url"`
+	Body string `json:"body"`
+}
+
+// Comments returns the comments on an issue, oldest first.
+func (c *Client) Comments(ctx context.Context, repository string, number int) ([]Comment, error) {
+	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil)
+}
+
+// CreateComment writes a comment.
+func (c *Client) CreateComment(ctx context.Context, repository string, number int, body string) (Comment, error) {
+	var created Comment
+	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil, map[string]string{"body": body}, &created)
+	return created, err
+}
+
+// UpdateComment replaces the text of a comment.
+func (c *Client) UpdateComment(ctx context.Context, repository string, id int64, body string) error {
+	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/issues/comments/"+strconv.FormatInt(id, 10), nil, map[string]string{"body": body}, nil)
+}
+
+// RemoveLabel takes a label off an issue. It does nothing when the issue does
+// not have it.
+func (c *Client) RemoveLabel(ctx context.Context, repository string, number int, label string) error {
+	err := c.call(ctx, http.MethodDelete, "/repos/"+repository+"/issues/"+itoa(number)+"/labels/"+url.PathEscape(label), nil, nil, nil)
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return nil
+	}
+	return err
+}
+
 // CreateIssue opens an issue.
 func (c *Client) CreateIssue(ctx context.Context, repository, title, body string, labels []string) (Issue, error) {
 	var created Issue

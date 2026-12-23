@@ -18,6 +18,9 @@ type Plan struct {
 	Name      string          `json:"name"`
 	Targets   []Target        `json:"targets"`
 	Findings  []model.Finding `json:"findings"`
+	// Workaround marks a temporary change to the project's own code, for one
+	// vulnerability that no update resolves yet. It has no targets.
+	Workaround bool `json:"workaround,omitempty"`
 }
 
 // Target is one file that declares the component.
@@ -74,6 +77,8 @@ func Plans(findings []model.Finding) []Plan {
 	}
 	plans := make([]Plan, 0, len(order))
 	for _, key := range order {
+		// The same findings always make the same plan, however urgent they are.
+		slices.SortStableFunc(grouped[key], model.CompareFindings)
 		plans = append(plans, newPlan(grouped[key]))
 	}
 	return plans

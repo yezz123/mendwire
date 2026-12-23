@@ -1,0 +1,98 @@
+# Answers an issue when someone adds the label "triage" to it. The agent reads
+# the issue and its comments, looks at the code again, and Mendwire writes a
+# comment. Only people who may add labels here can start it. It needs
+# ANTHROPIC_API_KEY.
+name: Triage
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+
+jobs:
+  # Reads the issue and the projects, and asks the agent. It shares a cache with
+  # the job that runs the projects' own code, which could fill it with something
+  # harmful. So this job cannot write to GitHub.
+  look:
+    if: github.event.label.name == 'triage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      saved: ${{ steps.results.outputs.saved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Claude Code
+        run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
+      # The same file as in mendwire.yml, so the next run knows the answers.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}
+          restore-keys: mendwire-memory-
+      - run: make build
+      - name: Look into the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: >-
+          bin/mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json"
+      - id: results
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/results/result.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.results.outputs.saved == 'true' }}
+        with:
+          name: triage-results
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  # Holds the token that can write, and runs only Mendwire, built again from this
+  # repository. It answers also when the job above failed.
+  answer:
+    needs: look
+    if: ${{ !cancelled() && needs.look.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.look.outputs.saved == 'true'
+        with:
+          name: triage-results
+          path: ${{ runner.temp }}/results
+      - name: Answer the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: bin/mendwire publish --issue "$ISSUE" --input "$RUNNER_TEMP/results"

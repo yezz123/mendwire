@@ -19,5 +19,8 @@ repositories:
 tracker:
   repository: yezz123/mendwire
 
+# Both need the secret ANTHROPIC_API_KEY.
 agent:
   enabled: false
+triage:
+  mode: "off" # then watch, suggest, lead
