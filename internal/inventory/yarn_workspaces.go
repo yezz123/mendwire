@@ -26,8 +26,8 @@ type packageList struct {
 	// directories hold a package.json.
 	directories []string
 	// unread are the directories that the walk did not look into: excluded
-	// paths, folders that are never read, folders that cannot be read, and
-	// links, which Yarn follows.
+	// paths, installed packages, folders that cannot be read, and links, which
+	// Yarn follows.
 	unread []string
 	// failed says that the walk itself did not finish.
 	failed bool
@@ -91,7 +91,7 @@ func listPackages(root *os.Root, dir string, exclude []string) packageList {
 			if manifest {
 				list.unread = append(list.unread, path.Dir(name))
 			}
-		case folder && skippedDirectories[entry.Name()]:
+		case folder && Installed(root.FS(), name):
 			list.unread = append(list.unread, name)
 			return fs.SkipDir
 		case manifest && regular:

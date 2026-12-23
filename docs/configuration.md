@@ -32,7 +32,9 @@ watch:
 # Names that are never sent to an outside service. They are not checked.
 private_packages: ["@acme/internal-*"]
 
-exclude_paths: ["examples/**"] # from the root of the project, without ./
+# Paths to leave out, from the root of the project and without ./. Installed packages
+# and built files, such as those in node_modules, are always left out.
+exclude_paths: ["examples/**"]
 
 # Groups of development packages that you deploy. All others count as development.
 # The names are those of the dependency groups in uv and Poetry, devDependencies for

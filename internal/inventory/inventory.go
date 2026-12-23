@@ -107,12 +107,6 @@ func parserFor(file string, root *os.Root, options Options) parser {
 	return nil
 }
 
-// skippedDirectories hold installed or generated files, not declarations.
-var skippedDirectories = map[string]bool{
-	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true,
-	"__pycache__": true, ".tox": true, ".nox": true, ".next": true, "target": true,
-}
-
 // Project reads the dependency files of the repository in dir.
 func Project(dir string, options Options) (Result, error) {
 	root, err := os.OpenRoot(dir) // keeps symlinks from leading outside dir
@@ -133,7 +127,7 @@ func Project(dir string, options Options) (Result, error) {
 			return skipUnreadable(entry)
 		}
 		if entry.IsDir() {
-			if skippedDirectories[entry.Name()] {
+			if Installed(root.FS(), name) {
 				return fs.SkipDir
 			}
 			return nil
