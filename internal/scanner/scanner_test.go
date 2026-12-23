@@ -98,6 +98,7 @@ func TestWeaknesses(t *testing.T) {
 func TestToolsThatFailAreNeverClean(t *testing.T) {
 	t.Parallel()
 	broken := errors.New("exit status 1")
+	long := strings.Repeat("x", 290) + " ghp_abcdefghijklmnopqrstuvwxyz" // a message ends after 300 characters
 	tests := []struct {
 		name  string
 		tools *docker
@@ -105,6 +106,7 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 	}{
 		{"no docker", &docker{missing: true}, "docker is not installed"},
 		{"crash", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Gitleaks: "one\nbad key: ghp_abcdefghijklmnopqrstuvwxyz\n"}}, "could not run: exit status 1"},
+		{"crash with a long message", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Zizmor: long, Trivy: long}}, "could not run: exit status 1"},
 		{"no report", &docker{}, "report"},
 		{"broken report", &docker{reports: map[string]string{Gitleaks: `{"Secret":"` + secret, Zizmor: secret, Trivy: `{"SchemaVersion":9}`}}, "report"},
 	}
@@ -117,10 +119,11 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 				t.Errorf("got %+v", got)
 			}
 			scanner.Prepare(context.Background(), t.TempDir())
-			if report, err := scanner.Vulnerabilities(context.Background(), t.TempDir(), nil); err == nil || report != nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("trivy: %v, %v", report, err)
+			report, err := scanner.Vulnerabilities(context.Background(), t.TempDir(), nil)
+			if err == nil || report != nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("trivy: %v, %v", report, err)
 			}
-			if text := strings.Join(got.Problems, " "); strings.Contains(text, secret) || strings.Contains(text, "ghp_") {
+			if text := strings.Join(append(got.Problems, err.Error()), " "); strings.Contains(text, secret) || strings.Contains(text, "ghp_") {
 				t.Errorf("a secret is in: %s", text)
 			}
 		})

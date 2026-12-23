@@ -156,7 +156,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 		if tool == Gitleaks { // what it says could quote a secret
 			messages = "run it by hand to see why"
 		}
-		return nil, &failure{tool, err, lastLine(messages)}
+		return nil, &failure{tool, err, redact.LastLine(messages)}
 	}
 	return report.buffer.Bytes(), nil
 }
@@ -181,12 +181,6 @@ func (f *failure) Unwrap() error { return f.err }
 func says(err error, text string) bool {
 	var failed *failure
 	return errors.As(err, &failed) && strings.Contains(failed.message, text)
-}
-
-func lastLine(text string) string {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	line := []rune(strings.TrimSpace(lines[len(lines)-1]))
-	return redact.Text(string(line[:min(len(line), 300)]))
 }
 
 // limited keeps a report in memory, up to a limit. The buffer is not embedded,
