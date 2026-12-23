@@ -1,9 +1,11 @@
-# Regular updates. Mendwire itself handles the urgent ones.
+# Regular updates, a week after a release, because most malicious ones are found
+# by then. Mendwire itself handles the urgent updates.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       go: { patterns: ["*"] }
     ignore:
@@ -14,10 +16,12 @@ updates:
     # others only the files that stand right in them.
     directories: [/, /setup, /examples/central/.github/workflows]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: docker
     directories: [/, /examples/docker, /internal/scanner]
     schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
     groups:
       images: { patterns: ["*"] }
