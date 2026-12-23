@@ -9,6 +9,16 @@ import (
 // npmDevelopment is what package.json calls the group of development packages.
 const npmDevelopment = "devDependencies"
 
+// scopeOf returns the scope of a package when its lockfile says whether only
+// development needs it. The group of those packages can run in production all
+// the same.
+func scopeOf(development bool, group string, production []string) model.Scope {
+	if development && !slices.Contains(production, group) {
+		return model.ScopeDevelopment
+	}
+	return model.ScopeRuntime
+}
+
 // graph follows the dependencies in a lockfile, to find out which packages run
 // with the project and which only help to develop it.
 type graph struct {

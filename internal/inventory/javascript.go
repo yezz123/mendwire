@@ -36,12 +36,6 @@ type packageLockDependency struct {
 // parsePackageLock takes the scope from npm, which marks with "dev" what only
 // development packages need. With "devOptional" it can also be in production.
 func parsePackageLock(file string, data []byte, production []string) ([]model.Component, error) {
-	scope := func(dev bool) model.Scope {
-		if dev && !slices.Contains(production, npmDevelopment) {
-			return model.ScopeDevelopment
-		}
-		return model.ScopeRuntime
-	}
 	var lock packageLock
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
@@ -56,7 +50,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 			name = entry.Name // installed under an alias
 		}
 		if component, ok := pkg(model.EcosystemNPM, name, entry.Version, file, 0); ok {
-			component.Scope = scope(entry.Dev)
+			component.Scope = scopeOf(entry.Dev, npmDevelopment, production)
 			components = append(components, component)
 		}
 	}
@@ -72,7 +66,7 @@ func parsePackageLock(file string, data []byte, production []string) ([]model.Co
 				name, value, _ = strings.CutLast(alias, "@")
 			}
 			if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
-				component.Scope = scope(entry.Dev)
+				component.Scope = scopeOf(entry.Dev, npmDevelopment, production)
 				components = append(components, component)
 			}
 			visit(entry.Dependencies)
@@ -150,10 +144,7 @@ func parsePnpmLock(file string, data []byte, production []string) ([]model.Compo
 			}
 			component.Scope = scopes[name+"@"+value]
 			if entry.Dev != nil {
-				component.Scope = model.ScopeRuntime
-				if *entry.Dev && !slices.Contains(production, npmDevelopment) {
-					component.Scope = model.ScopeDevelopment
-				}
+				component.Scope = scopeOf(*entry.Dev, npmDevelopment, production)
 			}
 			components = append(components, component)
 		}
