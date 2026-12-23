@@ -181,11 +181,12 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 		if !strings.EqualFold(record.Metadata.State, "PUBLISHED") {
 			continue
 		}
-		ranges, conclusive := record.ranges(runtime.products)
-		if len(ranges) == 0 {
+		parts := record.about(runtime.products)
+		if len(parts) == 0 {
 			continue // about another product, such as a bundled library
 		}
 		mentioned = true
+		ranges, conclusive := affectedRanges(parts)
 		for _, component := range components {
 			place := place(component)
 			if component.Floating {

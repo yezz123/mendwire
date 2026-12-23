@@ -163,6 +163,13 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"8.2": "safe", "8.3": "Rebuild to pick up PHP 8.3.36"},
 		},
 		{
+			"ranges in the version, as GitHub writes them", "redis",
+			[]string{`{"product":"redis","versions":[
+				{"version":">= 7.4.0, < 7.4.2","status":"affected"},{"version":"7.2.0 - 7.2.6","status":"affected"},{"version":"6.x","status":"affected"}]}`},
+			map[string]string{"6.2.1": "affected, no fix", "7.0.0": "safe", "7.2.3": "affected, no fix", "7.2.7": "safe", "7.4.1": "affected, 7.4.2", "7.4.2": "safe"},
+			map[string]string{"6": "by hand", "7.4": "Rebuild to pick up Redis 7.4.2", "8": "safe"},
+		},
+		{
 			"a list that names safe versions too", "node",
 			[]string{`{"product":"node","versions":[
 				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"},{"version":"27.0.0","status":"unknown"}]}`},
@@ -222,5 +229,27 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUnreadableVersionsNeedALook(t *testing.T) {
+	t.Parallel()
+	for _, entry := range []string{
+		`"version":"before 1.5.4"`,
+		`"version":"1.5.0","lessThan":"unspecified"`,
+		`"version":"1.5.0","lessThan":"1.4.9"`,
+		`"version":"R5","lessThan":"R6"`,
+		`"version":"0","lessThan":"*","changes":[{"at":"the next release","status":"unaffected"}]`,
+	} {
+		source := threat(t, "memcached", `{"product":"memcached","versions":[
+			{"status":"affected","version":"1.6.0","lessThan":"1.6.22"},{"status":"affected",`+entry+`}]}`)
+		for value, want := range map[string]string{"1.5.0": "by hand", "1.6.1": "affected, 1.6.22"} {
+			if got := verdict(t, source, runtime("memcached", value, false)); got != want {
+				t.Errorf("%s with %s: %s, want %s", value, entry, got, want)
+			}
+		}
+		if got := verdict(t, source, runtime("memcached", "1.5", true)); got != "by hand" {
+			t.Errorf("tag 1.5 with %s: %s", entry, got)
+		}
 	}
 }

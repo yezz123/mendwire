@@ -69,16 +69,20 @@ func fetchCVE(ctx context.Context, client *httpx.Client, baseURL, id string) (cv
 
 var rangeOperator = regexp.MustCompile(`[<>=,]`)
 
-// ranges returns the affected versions of the named products. It reports false
-// when the record does not settle the question for every version: when it does
-// not mention the products, cannot be parsed, or only lists exact versions, as
-// Oracle does for the releases it still supports.
-func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive bool) {
+// about returns the parts of the record about the named products.
+func (r cveRecord) about(products []string) []cveAffected {
+	return slices.DeleteFunc(slices.Clone(r.Containers.CNA.Affected), func(affected cveAffected) bool {
+		return !slices.Contains(products, affected.name())
+	})
+}
+
+// affectedRanges returns the affected versions of one product. It reports false
+// when the record does not settle the question for every version: when it names
+// a version that cannot be read, or only exact versions, as Oracle does for the
+// releases it still supports.
+func affectedRanges(parts []cveAffected) (ranges version.Ranges, conclusive bool) {
 	conclusive = true
-	for _, affected := range r.Containers.CNA.Affected {
-		if !slices.Contains(products, affected.name()) {
-			continue
-		}
+	for _, affected := range parts {
 		if strings.EqualFold(affected.DefaultStatus, "affected") {
 			conclusive = false // the list names the versions that are safe
 		}
@@ -92,6 +96,7 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 			read, err := entry.ranges()
 			if err != nil {
 				conclusive = false
+				continue
 			}
 			ranges = append(ranges, read...)
 		}
@@ -104,13 +109,16 @@ func (r cveRecord) ranges(products []string) (ranges version.Ranges, conclusive 
 
 // ranges returns the versions that the entry describes.
 func (v cveVersion) ranges() (version.Ranges, error) {
-	if rangeOperator.MatchString(v.Version) {
+	upper := cmp.Or(v.LessThan, v.LessThanOrEqual)
+	if upper == "" || rangeOperator.MatchString(v.Version) {
 		return version.ParseRanges(v.Version)
 	}
-	span := version.Range{Introduced: v.Version, LineFixes: v.fixes()}
-	switch upper := cmp.Or(v.LessThan, v.LessThanOrEqual); {
-	case upper == "":
-		span = version.Exact(v.Version)
+	// "8.2.*" starts at 8.2, and "*" at the first version of all.
+	span := version.Range{Introduced: strings.TrimRight(v.Version, ".*xX"), LineFixes: v.fixes()}
+	if span.Introduced == "unspecified" {
+		span.Introduced = ""
+	}
+	switch {
 	case upper == "*": // no end
 	case strings.HasSuffix(upper, "*"): // a whole release line, which gets no fix of its own
 		span.LastAffected = version.EndOf(upper)
@@ -119,7 +127,7 @@ func (v cveVersion) ranges() (version.Ranges, error) {
 	default:
 		span.LastAffected = v.LessThanOrEqual
 	}
-	return version.Ranges{span}, nil
+	return version.Ranges{span}, span.Check()
 }
 
 // fixes returns the fixes inside the range. F5 names one for each release line

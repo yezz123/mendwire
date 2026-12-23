@@ -69,6 +69,24 @@ const endOfLine = ".999999999999999"
 // after every version on that line.
 func EndOf(line string) string { return strings.TrimRight(line, ".*xX") + endOfLine }
 
+// Check returns an error when a bound is not a version, or when no version is
+// inside the range.
+func (r Range) Check() error {
+	for _, bound := range append([]string{r.Introduced, r.Fixed, r.LastAffected}, r.LineFixes...) {
+		if bound != "" && (!versionPattern.MatchString(bound) || unclear.MatchString(bound)) {
+			return fmt.Errorf("cannot read %q", bound)
+		}
+	}
+	upper := cmp.Or(r.Fixed, r.LastAffected)
+	if r.Introduced == "" || upper == "" {
+		return nil
+	}
+	if order := Compare(r.Introduced, upper); order > 0 || order == 0 && (r.Fixed != "" || r.AfterIntroduced) {
+		return fmt.Errorf("the range from %s holds no version", r.Introduced)
+	}
+	return nil
+}
+
 // Ranges is the set of spans one advisory affects.
 type Ranges []Range
 
@@ -158,12 +176,13 @@ func NearestFix(kind model.Kind, value string, candidates []string) string {
 const versionForm = `[vV]?(\d+(?:[.\-+!]?[0-9A-Za-z]+)*)`
 
 var (
-	termPattern   = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*` + versionForm + `$`)
-	spanPattern   = regexp.MustCompile(`^` + versionForm + `\s+(?:-|to|through)\s+` + versionForm + `$`)
-	linePattern   = regexp.MustCompile(`^(?:=|==)?\s*[vV]?(\d+(?:\.\d+)*)\.[xX*]$`)
-	listPattern   = regexp.MustCompile(`^\d\S*(\s+\d\S*)+$`)
-	bareLower     = regexp.MustCompile(`(^|,)\s*[vV]?(\d[^\s,<>=]*)\s*(<=?)`)
-	spacedPattern = regexp.MustCompile(`(>=|<=|==|>|<|=)\s*`)
+	versionPattern = regexp.MustCompile(`^` + versionForm + `$`)
+	termPattern    = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*` + versionForm + `$`)
+	spanPattern    = regexp.MustCompile(`^` + versionForm + `\s+(?:-|to|through)\s+` + versionForm + `$`)
+	linePattern    = regexp.MustCompile(`^(?:=|==)?\s*[vV]?(\d+(?:\.\d+)*)\.[xX*]$`)
+	listPattern    = regexp.MustCompile(`^\d\S*(\s+\d\S*)+$`)
+	bareLower      = regexp.MustCompile(`(^|,)\s*[vV]?(\d[^\s,<>=]*)\s*(<=?)`)
+	spacedPattern  = regexp.MustCompile(`(>=|<=|==|>|<|=)\s*`)
 
 	// tightSpan finds a second version behind a "-". A longer number is a date,
 	// as in the nightly build 1.0.0-20261201.1.
@@ -257,7 +276,7 @@ func parseGroup(group string) (Ranges, error) {
 		return nil, errors.New("no versions found")
 	}
 	for _, r := range ranges {
-		if err := r.check(); err != nil {
+		if err := r.Check(); err != nil {
 			return nil, err
 		}
 	}
@@ -283,23 +302,6 @@ func exactOrSpan(value string) Range {
 		return spanBetween(span[1], span[2])
 	}
 	return Exact(value)
-}
-
-// check returns an error when a bound is unclear, or when no version fits.
-func (r Range) check() error {
-	for _, bound := range []string{r.Introduced, r.Fixed, r.LastAffected} {
-		if unclear.MatchString(bound) {
-			return fmt.Errorf("cannot read %q", bound)
-		}
-	}
-	upper := cmp.Or(r.Fixed, r.LastAffected)
-	if r.Introduced == "" || upper == "" {
-		return nil
-	}
-	if order := Compare(r.Introduced, upper); order > 0 || order == 0 && (r.Fixed != "" || r.AfterIntroduced) {
-		return fmt.Errorf("the range from %s holds no version", r.Introduced)
-	}
-	return nil
 }
 
 // splitTerms breaks a group into single comparisons. Besides commas it splits
