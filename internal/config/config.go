@@ -377,8 +377,8 @@ func Parse(path string, data []byte) (Config, error) {
 // mistake says what is wrong in a YAML file, and where. It does not show the
 // line, as the YAML package would, because a secret can stand in it.
 func mistake(path string, err error) error {
-	var found yaml.Error
-	if !errors.As(err, &found) || found.GetToken() == nil {
+	found, ok := errors.AsType[yaml.Error](err)
+	if !ok || found.GetToken() == nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	message := found.GetMessage()
@@ -392,15 +392,13 @@ func mistake(path string, err error) error {
 // expected says in plain words what a setting takes, or returns "" when the
 // mistake is another one.
 func expected(err error) string {
-	var value *yaml.TypeError
-	if errors.As(err, &value) {
+	if value, ok := errors.AsType[*yaml.TypeError](err); ok {
 		return map[reflect.Kind]string{
 			reflect.Bool: "true or false", reflect.Int: "a whole number", reflect.Float64: "a number",
 			reflect.Int64: "a time such as 20m", reflect.String: "a text",
 		}[value.DstType.Kind()]
 	}
-	var several *yaml.UnexpectedNodeTypeError
-	if errors.As(err, &several) {
+	if several, ok := errors.AsType[*yaml.UnexpectedNodeTypeError](err); ok {
 		return map[ast.NodeType]string{ast.SequenceType: "a list", ast.MappingType: "a group of settings"}[several.Expected]
 	}
 	return ""
