@@ -1,6 +1,9 @@
 package glob
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestMatch(t *testing.T) {
 	t.Parallel()
@@ -20,8 +23,9 @@ func TestMatch(t *testing.T) {
 		{"a.b", "axb", false},
 		{".github/**", ".github/workflows/a\nb.yml", true}, // Git allows a line break in a name
 		{"**/.env", "a\nb/.env", true},
+		{"a\xff", "a\xff", false}, // not valid UTF-8
 	}
-	for _, tt := range tests {
+	for _, tt := range slices.Concat(tests, tests) { // the second time, each pattern is known
 		if got := Match(tt.pattern, tt.name); got != tt.want {
 			t.Errorf("Match(%q, %q) = %v, want %v", tt.pattern, tt.name, got, tt.want)
 		}
