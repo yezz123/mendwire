@@ -512,9 +512,9 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, dir, "web/package-lock.json", "{ truncated")
-	writeFile(t, dir, "tool/package.json", "{}")
+	writeFile(t, dir, "tool/package.json", `{"dependencies": {"x": "1"}}`)
 	writeFile(t, dir, "mono/pnpm-lock.yaml", "packages: {}\n")
-	writeFile(t, dir, "mono/apps/site/package.json", "{}")
+	writeFile(t, dir, "mono/apps/site/package.json", `{"dependencies": {"x": "1"}}`)
 	writeFile(t, dir, "requirements.txt", "requests\nflask>=3\n")
 	writeFile(t, dir, "Dockerfile", "FROM node:26\nFROM python:3.14.1\nFROM redis\nFROM nginx:alpine\n")
 	writeFile(t, dir, ".nvmrc", "lts/iron\n")
@@ -541,6 +541,80 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	}
 	if !slices.Equal(details, want) {
 		t.Errorf("got  %q\nwant %q", details, want)
+	}
+}
+
+func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
+	t.Parallel()
+	const compiled = "alphapkg==1.2.3\n    # via app (pyproject.toml)\n"
+	for _, tt := range []struct {
+		name     string
+		manifest string
+		text     string
+		others   map[string]string
+		want     bool
+	}{
+		{name: "npm", manifest: "package.json", text: `{"dependencies": {"x": "1"}}`, want: true},
+		{name: "npm, for development", manifest: "package.json", text: `{"devDependencies": {"x": "1"}}`, want: true},
+		{name: "npm, for the program that uses it", manifest: "package.json", text: `{"peerDependencies": {"x": "1"}}`, want: true},
+		{name: "npm settings", manifest: "package.json", text: `{"private": true, "type": "module", "dependencies": {}}`},
+		{name: "npm, not readable", manifest: "package.json", text: `{"private": true,`, want: true},
+		{name: "python", manifest: "pyproject.toml", text: "[project]\nname = \"x\"\ndependencies = [\"django==4.2.0\"]\n", want: true},
+		{name: "python extra", manifest: "pyproject.toml", text: "[project.optional-dependencies]\nweb = [\"django\"]\n", want: true},
+		{name: "python group", manifest: "pyproject.toml", text: "[dependency-groups]\nempty = []\ndev = [\"pytest\"]\n", want: true},
+		{name: "python settings", manifest: "pyproject.toml", text: "[project]\ndependencies = []\n\n[dependency-groups]\ndev = []\n\n[tool.ruff]\nline-length = 100\n"},
+		{name: "python, not readable", manifest: "pyproject.toml", text: "[project", want: true},
+		{name: "poetry", manifest: "pyproject.toml", text: "[tool.poetry.dependencies]\npython = \"^3.12\"\ndjango = \"^4\"\n", want: true},
+		{name: "poetry group", manifest: "pyproject.toml", text: "[tool.poetry.group.dev.dependencies]\npytest = \"*\"\n", want: true},
+		{name: "poetry with only the language", manifest: "pyproject.toml", text: "[tool.poetry.dependencies]\npython = \"^3.12\"\n"},
+		{name: "older poetry", manifest: "pyproject.toml", text: "[tool.poetry.dev-dependencies]\npytest = \"*\"\n", want: true},
+		{name: "older pdm", manifest: "pyproject.toml", text: "[tool.pdm.dev-dependencies]\ntest = [\"pytest\"]\n", want: true},
+		{name: "older uv", manifest: "pyproject.toml", text: "[tool.uv]\ndev-dependencies = [\"pytest\"]\n", want: true},
+		{
+			name: "python with a lockfile further up", manifest: "api/pyproject.toml", text: "[project]\ndependencies = [\"django\"]\n",
+			others: map[string]string{"uv.lock": "version = 1\n"},
+		},
+		{
+			name: "compiled requirements", manifest: "api/pyproject.toml", text: "[project]\ndependencies = [\"alphapkg\"]\n",
+			others: map[string]string{"api/requirements.txt": compiled},
+		},
+		{
+			name: "compiled requirements in a folder", manifest: "pyproject.toml", text: "[project]\ndependencies = [\"alphapkg\"]\n",
+			others: map[string]string{"requirements/main.txt": "#    uv pip compile pyproject.toml -o requirements/main.txt\nalphapkg==1.2.3\n"},
+		},
+		{
+			name: "compiled requirements of another project", manifest: "pyproject.toml", text: "[project]\ndependencies = [\"alphapkg\"]\n",
+			others: map[string]string{"api/requirements.txt": compiled}, want: true,
+		},
+		{
+			name: "written requirements", manifest: "pyproject.toml", text: "[project]\ndependencies = [\"alphapkg\"]\n",
+			others: map[string]string{"requirements.txt": "# More are in pyproject.toml.\nbetapkg==2.0.0\n"}, want: true,
+		},
+		{name: "cargo", manifest: "Cargo.toml", text: "[target.'cfg(windows)'.build-dependencies]\nx = \"1\"\n", want: true},
+		{name: "cargo without dependencies", manifest: "Cargo.toml", text: "[package]\nname = \"x\"\n\n[dependencies]\n"},
+		{name: "composer", manifest: "composer.json", text: `{"require": {"php": ">=8.2"}, "require-dev": {"x/y": "^1"}}`, want: true},
+		{name: "composer with only the language", manifest: "composer.json", text: `{"require": {"php": ">=8.2"}}`},
+		{name: "bundler", manifest: "Gemfile", text: "gem \"x\"\n", want: true},
+		{name: "pipenv", manifest: "Pipfile", text: "[packages]\nx = \"*\"\n", want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFile(t, dir, tt.manifest, tt.text)
+			for name, text := range tt.others {
+				writeFile(t, dir, name, text)
+			}
+			result, err := Project(dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := slices.ContainsFunc(result.Notices, func(notice model.Notice) bool {
+				return notice.Path == tt.manifest && notice.Title == "Dependencies are not locked"
+			})
+			if reported != tt.want {
+				t.Errorf("reported = %v, want %v", reported, tt.want)
+			}
+		})
 	}
 }
 

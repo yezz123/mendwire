@@ -123,7 +123,7 @@ func Project(dir string, options Options) (Result, error) {
 	defer root.Close()
 
 	var result Result
-	var manifests []string
+	var asking []string
 	present := map[string]bool{}
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -143,8 +143,8 @@ func Project(dir string, options Options) (Result, error) {
 			return nil
 		}
 		present[name] = true
-		if _, ok := lockfiles[entry.Name()]; ok {
-			manifests = append(manifests, name)
+		if _, ok := manifests[entry.Name()]; ok {
+			asking = append(asking, name)
 		}
 		parse := parserFor(name, options.Production)
 		if entry.Name() == "yarn.lock" { // its scopes are in the package.json files around it
@@ -158,7 +158,7 @@ func Project(dir string, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
-	result.reportUnlocked(manifests, present)
+	result.reportUnlocked(root, asking, present)
 	result.finish()
 	return result, nil
 }
