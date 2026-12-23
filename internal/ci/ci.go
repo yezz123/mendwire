@@ -63,15 +63,17 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 	if err != nil {
 		return Result{}, err
 	}
+	certain := true
 	if base != "" && len(failing) > 0 {
-		if failing, err = newSince(ctx, client, repository, base, failing); err != nil {
+		if failing, certain, err = newSince(ctx, client, repository, base, failing); err != nil {
 			return Result{}, err
 		}
 	}
-	if len(failing) == 0 {
-		if slices.ContainsFunc(ended, func(run github.WorkflowRun) bool { return run.Status == held }) {
-			return Result{Status: Waiting}, nil
-		}
+	isHeld := func(run github.WorkflowRun) bool { return run.Status == held }
+	switch {
+	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, isHeld):
+		return Result{Status: Waiting}, nil
+	case len(failing) == 0:
 		return Result{Status: Passed}, nil
 	}
 	result := Result{Status: Failed}
@@ -107,19 +109,21 @@ func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
 	return ended, running
 }
 
-// newSince leaves out the jobs that also fail for the base commit.
-func newSince(ctx context.Context, client *github.Client, repository, base string, failing []failure) ([]failure, error) {
+// newSince leaves out the jobs that also fail for the base commit. That is not
+// certain while the first run of their workflow goes on there.
+func newSince(ctx context.Context, client *github.Client, repository, base string, failing []failure) (fresh []failure, certain bool, err error) {
 	runs, err := client.WorkflowRuns(ctx, repository, base)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ended, _ := latest(runs) // nothing is known yet about those that still run
+	ended, running := latest(runs)
 	before, err := failures(ctx, client, repository, ended)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return slices.DeleteFunc(failing, func(job failure) bool {
-		return slices.ContainsFunc(before, job.same)
+	fresh = slices.DeleteFunc(failing, func(job failure) bool { return slices.ContainsFunc(before, job.same) })
+	return fresh, !slices.ContainsFunc(fresh, func(job failure) bool {
+		return slices.ContainsFunc(running, job.isIn) && !slices.ContainsFunc(ended, job.isIn)
 	}), nil
 }
 
@@ -132,6 +136,8 @@ type failure struct {
 func (f failure) same(other failure) bool {
 	return f.workflow == other.workflow && f.Name == other.Name
 }
+
+func (f failure) isIn(run github.WorkflowRun) bool { return f.workflow == run.Path }
 
 func failures(ctx context.Context, client *github.Client, repository string, runs []github.WorkflowRun) ([]failure, error) {
 	var failed []failure

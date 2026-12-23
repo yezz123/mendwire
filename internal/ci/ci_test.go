@@ -52,6 +52,7 @@ func TestLook(t *testing.T) {
 		{"cancelled", []github.WorkflowRun{run(1, "cancelled")}, nil, Passed, ""},
 		{"an older run hangs", []github.WorkflowRun{run(3, "success"), run(1, "")}, nil, Passed, ""},
 		{"another workflow runs on the base", []github.WorkflowRun{run(2, "failure")}, []github.WorkflowRun{nightly(run(4, "")), run(1, "failure")}, Passed, ""},
+		{"the workflow runs for the first time on the base", []github.WorkflowRun{run(1, "failure")}, []github.WorkflowRun{run(2, "")}, Waiting, ""},
 		{"waits for an approval", []github.WorkflowRun{approval(run(3, ""))}, nil, Waiting, ""},
 		{"failed, and waits for an approval", []github.WorkflowRun{approval(run(1, ""))}, nil, Failed, "lint test"},
 		{"another workflow waits for an approval", []github.WorkflowRun{nightly(approval(run(3, ""))), run(1, "failure")}, nil, Failed, "lint test"},
