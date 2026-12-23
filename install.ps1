@@ -28,7 +28,13 @@
 
     $version = $env:MENDWIRE_VERSION
     if (-not $version) {
-        $version = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repository/releases/latest").tag_name
+        # This address leads to the newest release, and its last part is the tag.
+        # The API would answer only 60 times an hour for a whole office.
+        $request = [Net.WebRequest]::Create("https://github.com/$repository/releases/latest")
+        $request.AllowAutoRedirect = $false
+        $answer = $request.GetResponse()
+        $version = ($answer.Headers['Location'] -split '/')[-1]
+        $answer.Close()
     }
     $version = $version -replace '^v', ''
     if ($version -notmatch '^\d+\.\d+\.\d+') { throw "mendwire: `"$version`" is not a version" }
