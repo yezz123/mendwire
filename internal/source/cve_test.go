@@ -166,6 +166,20 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			nil,
 		},
 		{
+			"HAProxy names its edition, as in CVE-2025-11230", "haproxy",
+			[]string{`{"vendor":"HAProxy Technologies","product":"HAProxy Community Edition","defaultStatus":"unaffected","versions":[
+				{"version":"3.1.0","status":"affected","lessThan":"3.1.9"},{"version":"3.2.0","status":"affected","lessThan":"3.2.6"}]}`},
+			map[string]string{"3.1.8": "affected, 3.1.9", "3.2.6": "safe"},
+			map[string]string{"3.2": "Rebuild to pick up HAProxy 3.2.6"},
+		},
+		{
+			"GitHub names the repository of WordPress, as in CVE-2024-31210", "wordpress",
+			[]string{`{"vendor":"WordPress","product":"wordpress-develop","versions":[
+				{"version":">= 6.4.0, < 6.4.3","status":"affected"},{"version":">= 6.3.0, < 6.3.3","status":"affected"}]}`},
+			map[string]string{"6.3.2": "affected, 6.3.3", "6.4.3": "safe"},
+			map[string]string{"6.4": "Rebuild to pick up WordPress 6.4.3"},
+		},
+		{
 			"another product of the same vendor", "redis",
 			[]string{
 				`{"vendor":"redis","product":"redis","versions":[{"version":"< 8.2.2","status":"affected"}]}`,
