@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,6 +302,25 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 				t.Errorf("%d writes reached GitHub", s.server.Writes)
 			}
 		})
+	}
+}
+
+// A small patch can make a huge file, which must not fill the memory first.
+func TestTheSizeOfFilesCountsBeforeTheirText(t *testing.T) {
+	t.Parallel()
+	s := &scenario{t: t}
+	dir := t.TempDir()
+	s.write(dir, "small", "text")
+	s.write(dir, "huge", "")
+	if err := errors.Join(os.Truncate(filepath.Join(dir, "huge"), maxCommitSize), os.Chmod(filepath.Join(dir, "huge"), 0o200)); err != nil {
+		t.Fatal(err)
+	}
+	contents, deleted, err := readFiles(dir, []string{"small", "gone"})
+	if err != nil || len(contents) != 1 || string(contents["small"]) != "text" || !slices.Equal(deleted, []string{"gone"}) {
+		t.Errorf("contents = %q, deleted = %q, %v", contents, deleted, err)
+	}
+	if _, _, err := readFiles(dir, []string{"small", "huge"}); err == nil || err.Error() != "the change is larger than 32 MB" {
+		t.Errorf("reading files that are too large together: %v", err)
 	}
 }
 

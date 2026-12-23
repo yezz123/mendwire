@@ -298,7 +298,8 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 	return commit, base, nil
 }
 
-// readFiles returns what the changed files hold now, and which ones are gone.
+// readFiles returns what the changed files hold now, and which ones are gone. It
+// looks at the size first, because a small patch can make a huge file.
 func readFiles(dir string, files []string) (contents map[string][]byte, deleted []string, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -306,9 +307,9 @@ func readFiles(dir string, files []string) (contents map[string][]byte, deleted 
 	}
 	defer root.Close()
 	contents = map[string][]byte{}
-	size := 0
+	var size int64
 	for _, file := range files {
-		data, err := root.ReadFile(file)
+		info, err := root.Stat(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			deleted = append(deleted, file)
 			continue
@@ -316,11 +317,12 @@ func readFiles(dir string, files []string) (contents map[string][]byte, deleted 
 		if err != nil {
 			return nil, nil, err
 		}
-		contents[file] = data
-		size += len(data)
-	}
-	if size > maxCommitSize {
-		return nil, nil, fmt.Errorf("the change is larger than %d MB", maxCommitSize>>20)
+		if size += info.Size(); size > maxCommitSize {
+			return nil, nil, fmt.Errorf("the change is larger than %d MB", maxCommitSize>>20)
+		}
+		if contents[file], err = root.ReadFile(file); err != nil {
+			return nil, nil, err
+		}
 	}
 	return contents, deleted, nil
 }
