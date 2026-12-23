@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 )
 
 func goGet(r request) ([][]string, error) {
@@ -20,18 +20,19 @@ func goGet(r request) ([][]string, error) {
 	return [][]string{{"get", r.name + "@v" + to}}, nil
 }
 
-// isReplaced reports whether a vulnerable version comes from a replace line, so
-// that go get cannot change it. A line for just one version of the same module
-// is no obstacle: it no longer applies after the update.
+// isReplaced reports whether a replace line sets a vulnerable version, so that go
+// get cannot change it. A line for just one version of the same module is no
+// obstacle: it no longer applies after the update.
 func isReplaced(r request) bool {
 	mod, err := modfile.Parse(r.file, readFile(r.root, r.file), nil)
 	if err != nil {
 		return false // go can explain that better
 	}
-	return slices.ContainsFunc(mod.Replace, func(line *modfile.Replace) bool {
-		oneVersion := line.Old.Path == r.name && line.Old.Version != ""
-		return line.New.Path == r.name && r.fix(strings.TrimPrefix(line.New.Version, "v")) != "" && !oneVersion
-	})
+	forEveryVersion := func(line *modfile.Replace) bool { return line.Old == module.Version{Path: r.name} }
+	forAnotherModule := func(line *modfile.Require) bool {
+		return line.Mod.Path != r.name && slices.ContainsFunc(r.changes, func(c change) bool { return c.Line == line.Syntax.Start.Line })
+	}
+	return slices.ContainsFunc(mod.Replace, forEveryVersion) || slices.ContainsFunc(mod.Require, forAnotherModule)
 }
 
 // goTidy also brings vendor folders in line, or go refuses to build. A module can
