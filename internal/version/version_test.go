@@ -81,7 +81,7 @@ func TestParseRanges(t *testing.T) {
 		{"version list", "19.0.0, 19.0.1, 19.1.0", []string{"19.0.1", "19.1.0"}, []string{"19.0.2"}},
 		{"single versions with a dash", "1.0.0-rc.1, 2.4.1-1.1, 3.0.0-20261201.1", []string{"1.0.0-rc.1", "2.4.1-1.1", "3.0.0-20261201.1"}, []string{"1.0.0", "2.4.1", "3.0.0", "4.0.0"}},
 		{"a commit of a Go module", "< 0.1.2-0.20261201120000-abcdefabcdef", []string{"0.1.1", "0.1.2-0.20261101120000-abcdefabcdef"}, []string{"0.1.2"}},
-		{"release line", "16.x, 1.9.x", []string{"16.0.0", "16.9.2", "1.9.4"}, []string{"15.9.9", "17.0.0", "1.10.0"}},
+		{"release line", "16.x, 1.9.x", []string{"16.0.0", "16.9.2", "1.9.4"}, []string{"15.9.9", "17.0.0-rc.1", "17.0.0", "1.10.0"}},
 		{"a flaw that came back", "< 2.3.1 || >= 2.3.5", []string{"2.3.0", "2.3.5", "2.3.6", "2.4.0"}, []string{"2.3.1", "2.3.4"}},
 		{"a fix on the line of an open range", ">= 2.0, < 2.3.6; >= 1.0", []string{"1.0", "2.3.5", "2.4.0"}, []string{"2.3.6", "2.3.7"}},
 		{"everything", "*", []string{"0.0.1", "99"}, nil},

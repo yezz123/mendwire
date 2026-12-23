@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -44,14 +43,18 @@ func (r Range) Contains(value string) bool {
 // IsExact reports whether the range holds a single version.
 func (r Range) IsExact() bool { return r.LastAffected != "" && r.Introduced == r.LastAffected }
 
-// Open reports whether the range has no upper bound.
-func (r Range) Open() bool { return r.Fixed == "" && r.LastAffected == "" }
+// Open reports whether the range has no end, or only the end of a release line
+// such as 16.x, which gets new versions too.
+func (r Range) Open() bool {
+	return r.Fixed == "" && (r.LastAffected == "" || strings.HasSuffix(r.LastAffected, endOfLine))
+}
+
+// endOfLine is longer than any date, which some projects use as a number.
+const endOfLine = ".999999999999999"
 
 // EndOf returns the end of a release line such as "19" or "19.*", which sorts
-// after every version on that line. Its last number is longer than any date.
-func EndOf(line string) string {
-	return strings.TrimRight(line, ".*xX") + ".999999999999999"
-}
+// after every version on that line.
+func EndOf(line string) string { return strings.TrimRight(line, ".*xX") + endOfLine }
 
 // Ranges is the set of spans one advisory affects.
 type Ranges []Range
@@ -200,7 +203,7 @@ func parseGroup(group string) (Ranges, error) {
 		}
 		if line := linePattern.FindStringSubmatch(term); line != nil {
 			flush()
-			ranges = append(ranges, Range{Introduced: line[1], Fixed: nextLine(line[1])})
+			ranges = append(ranges, Range{Introduced: line[1], LastAffected: EndOf(line[1])})
 			continue
 		}
 		match := termPattern.FindStringSubmatch(term)
@@ -280,18 +283,6 @@ func (r Range) check() error {
 		return fmt.Errorf("the range from %s holds no version", r.Introduced)
 	}
 	return nil
-}
-
-// nextLine returns the start of the release line after the given one, so "16"
-// gives "17" and "1.9" gives "1.10".
-func nextLine(line string) string {
-	parts := strings.Split(line, ".")
-	last, err := strconv.Atoi(parts[len(parts)-1])
-	if err != nil {
-		return line
-	}
-	parts[len(parts)-1] = strconv.Itoa(last + 1)
-	return strings.Join(parts, ".")
 }
 
 // splitTerms breaks a group into single comparisons. Besides commas it splits
