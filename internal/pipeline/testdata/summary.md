@@ -31,7 +31,7 @@ The agent cost $1.05.
 | `open` | `2.0.0` | a pull request is open | |
 | `avoided` | `workaround for CVE-avoided` | temporary workaround | passed |
 
-2 more updates wait for a later run.
+Left for a later run: 2 more updates.
 
 Needs action, without an update in this run:
 
@@ -52,7 +52,7 @@ In the project's own files:
 | --- | --- | --- | --- |
 | low | [CVE-asked](https://osv.dev/CVE-asked) in `asked` | no, not confirmed | Nothing calls it. |
 
-2 more vulnerabilities have no answer yet, so their official rating counts.
+No answer yet, so the official rating counts: 2 more vulnerabilities.
 
 Needs action, without an update in this run:
 
@@ -77,4 +77,4 @@ Needs action, without an update in this run:
 
 ### acme/waiting
 
-3 more vulnerabilities have no answer yet, so their official rating counts.
+No answer yet, so the official rating counts: 1 more vulnerability.

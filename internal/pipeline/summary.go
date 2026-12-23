@@ -53,9 +53,9 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		problemList(repository),
 		weaknessTable(repository),
 		triageTable(repository),
-		waiting(repository.Triage.Waiting, "%d more vulnerabilities have no answer yet, so their official rating counts.\n"),
+		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
 		updateTable(repository.Fixes),
-		waiting(repository.Postponed, "%d more updates wait for a later run.\n"),
+		left("Left for a later run", repository.Postponed, "update"),
 		findingList(withoutUpdate(failing, repository.Fixes)),
 	}
 	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
@@ -66,11 +66,12 @@ func details(cfg config.Config, repository bundle.Repository) string {
 	return fmt.Sprintf("\n### %s\n\n%s", report.Escape(repository.Name), strings.Join(parts, "\n"))
 }
 
-func waiting(count int, format string) string {
+// left counts what the run did not get to.
+func left(what string, count int, noun string) string {
 	if count == 0 {
 		return ""
 	}
-	return fmt.Sprintf(format, count)
+	return what + ": " + report.Count(count, "more "+noun) + ".\n"
 }
 
 // problemList says what went wrong, and what could not be added to the findings.
@@ -118,7 +119,7 @@ func triageTable(repository bundle.Repository) string {
 			report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdicts[item.Verdict], report.Escape(item.Reason))
 	}
 	if more := len(decided) - limit; more > 0 {
-		fmt.Fprintf(&out, "\nAnd %d more answers, in the run's artifact.\n", more)
+		fmt.Fprintf(&out, "\nIn the run's artifact: %s.\n", report.Count(more, "more answer"))
 	}
 	return out.String()
 }

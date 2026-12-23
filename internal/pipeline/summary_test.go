@@ -81,7 +81,7 @@ func TestSummary(t *testing.T) {
 			Scan:       scan.Result{Findings: []model.Finding{vulnerable("known", model.SeverityHigh, "2.0.0")}, Problems: []string{"osv: 503"}},
 			Weaknesses: scanner.Weaknesses{Found: []model.Weakness{secret}, Problems: []string{"zizmor could not run: exit status 1"}},
 		},
-		{Name: "acme/waiting", Triage: triage.Result{Waiting: 3}},
+		{Name: "acme/waiting", Triage: triage.Result{Waiting: 1}},
 		{Name: "acme/clean"},
 	}}
 
