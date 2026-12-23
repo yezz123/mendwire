@@ -143,8 +143,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $variables = 'registry::HKEY_CURRENT_USER\Environment'
+          Set-ItemProperty $variables Path '%USERPROFILE%\bin' -Type ExpandString
           Get-Content -Raw install.ps1 | Invoke-Expression
           if ((mendwire --version) -notlike "mendwire $env:MENDWIRE_VERSION *") { throw 'the wrong version is installed' }
+          $path = (Get-Item $variables).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if ($path -ne "%USERPROFILE%\bin;$env:LOCALAPPDATA\Programs\mendwire") { throw "the PATH became $path" }
       - name: Install with install.ps1 in Windows PowerShell
         if: runner.os == 'Windows'
         shell: powershell

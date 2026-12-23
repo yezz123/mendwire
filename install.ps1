@@ -55,9 +55,14 @@
     }
 
     Write-Host "Installed $(& "$directory\mendwire.exe" --version) in $directory"
-    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    # From the registry, because [Environment] would replace each %variable% in
+    # your PATH by its value.
+    $variables = 'registry::HKEY_CURRENT_USER\Environment'
+    $path = (Get-Item $variables).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     if (($path -split ';') -notcontains $directory) {
-        [Environment]::SetEnvironmentVariable('Path', "$path;$directory".TrimStart(';'), 'User')
+        Set-ItemProperty $variables Path ("$path;$directory".TrimStart(';')) -Type ExpandString
+        # Tells Windows about the change. The registry alone does not.
+        [Environment]::SetEnvironmentVariable('MENDWIRE_INSTALLED', [NullString]::Value, 'User')
         $env:Path = "$env:Path;$directory"
         Write-Host 'Added it to your PATH. Other windows that are open need a restart.'
     }
