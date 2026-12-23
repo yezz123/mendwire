@@ -80,18 +80,22 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")
 		for _, item := range repository.Fixes {
 			result := string(item.Outcome.Status)
-			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" {
+			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" && !item.Plan.Workaround {
 				result += ", with changes by the agent"
 			}
+			to := item.Outcome.Version(item.Plan)
+			if item.Plan.Workaround {
+				to = "workaround for " + item.Plan.Findings[0].Advisory.ID
+			}
 			if item.Skipped != "" {
-				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(item.Plan.To()), report.Escape(item.Skipped))
+				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(to), report.Escape(item.Skipped))
 				continue
 			}
 			if item.Patch == "" {
 				reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
 				result += ": " + report.Escape(reason)
 			}
-			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(item.Outcome.Version(item.Plan)), result, testResult(item.Tests))
+			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(to), result, testResult(item.Tests))
 		}
 		if repository.Postponed > 0 {
 			fmt.Fprintf(out, "\n%d more updates wait for a later run.\n", repository.Postponed)

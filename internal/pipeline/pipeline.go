@@ -157,8 +157,17 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		}
 		outcome.Fixes = append(outcome.Fixes, prepared)
 	}
-	return outcome, nil
+	if !p.Config.Triage.Mode.Leads() || !p.agentReady() {
+		return outcome, nil
+	}
+	made, err := worker.workarounds(ctx, outcome, p.Config.Limits.PullRequests-ready)
+	outcome.Fixes = append(outcome.Fixes, made...)
+	return outcome, err
 }
+
+// agentReady reports whether the agent may change code. The command refuses to
+// start when the agent is turned on but cannot run.
+func (p *Pipeline) agentReady() bool { return p.Agent != nil && p.Agent.Ready() == nil }
 
 // Look checks some repositories and asks the agent about the findings that a
 // person's report covers. It changes nothing.
@@ -255,6 +264,8 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) (reason string, occ
 		return "someone else has worked on the pull request", true
 	case existing.Status == proposal.Declined:
 		return "a pull request for this version was closed", false
+	case existing.Status == proposal.Merged:
+		return "the workaround is in the project already", false
 	case current:
 		return "a pull request is open", true
 	}
@@ -308,7 +319,7 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	result.Patch, result.Files = "", nil
 	result.Tests.After, result.Tests.Output = bundle.TestsSkipped, ""
-	if result.Outcome.Status != fix.StatusFixed && result.Outcome.Status != fix.StatusPartial {
+	if !slices.Contains([]fix.Status{fix.StatusFixed, fix.StatusPartial, fix.StatusWorkaround}, result.Outcome.Status) {
 		return nil
 	}
 	files, err := w.repo.Changed(ctx)
@@ -333,7 +344,11 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 }
 
 func (w *worker) patchName(plan fix.Plan) string {
-	sum := sha256.Sum256([]byte(w.repository.Name + "\x00" + plan.Ecosystem + "\x00" + plan.Name))
+	name := w.repository.Name + "\x00" + plan.Ecosystem + "\x00" + plan.Name
+	if plan.Workaround {
+		name += "\x00" + plan.Findings[0].Advisory.ID
+	}
+	sum := sha256.Sum256([]byte(name))
 	return hex.EncodeToString(sum[:8]) + ".patch"
 }
 
@@ -341,7 +356,7 @@ func (w *worker) patchName(plan fix.Plan) string {
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {
 	limits := w.pipeline.Config
-	if w.pipeline.Agent == nil || w.pipeline.Agent.Ready() != nil || w.agentRuns >= limits.Limits.AgentRuns {
+	if !w.pipeline.agentReady() || w.agentRuns >= limits.Limits.AgentRuns {
 		return false
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= limits.Agent.Attempts) {
