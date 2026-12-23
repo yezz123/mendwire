@@ -162,3 +162,56 @@ func TestAFileThatMovesKeepsItsDeadline(t *testing.T) {
 		t.Error("moving the file opened the issue again")
 	}
 }
+
+// What no longer needs an issue may still have one, and it has to stay true.
+func TestAnIssueFollowsWhatGetsLessUrgent(t *testing.T) {
+	t.Parallel()
+	line := triage.Proof{File: "a.js", Line: 1}
+	for name, tt := range map[string]struct {
+		change func(*model.Finding, *triage.Answer)
+		title  string
+		want   []string
+	}{
+		"a lower rating": {
+			func(f *model.Finding, _ *triage.Answer) {
+				f.Advisory.Severity, f.FixedVersion = model.SeverityLow, "1.0.7"
+			},
+			"CVE-2026-1 in @acme/ui (medium)",
+			[]string{"Official rating: low.", "| `1.0.7` |  | open since 2026-12-01 |\n", "### acme/web: affected"},
+		},
+		"another answer": {
+			func(_ *model.Finding, a *triage.Answer) { a.Verdict = triage.NotAffected },
+			"CVE-2026-1 in @acme/ui (low)",
+			[]string{"| `1.0.1` |  | open since 2026-12-01 |\n", "### acme/web: not affected"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			tracker.Config.Triage.Mode = config.TriageSuggest
+			known := finding("CVE-2026-1", model.SeverityMedium)
+			found := answered(known, triage.Affected, line)
+			sync(t, tracker, checked([]model.Finding{known}, found))
+			issue := server.Issues[0]
+			requireText(t, issue.Title, "(high)")
+
+			tt.change(&known, &found)
+			at.now = at.now.AddDate(0, 0, 40)
+			if got := sync(t, tracker, checked([]model.Finding{known}, found)); got != (Summary{Updated: 1}) || issue.State != "open" {
+				t.Errorf("summary = %+v, issue %s", got, issue.State)
+			}
+			if issue.Title != tt.title {
+				t.Errorf("title = %q, want %q", issue.Title, tt.title)
+			}
+			requireText(t, issue.Body, tt.want...)
+			if _, digest, err := tracker.Digest(t.Context()); err != nil || strings.Contains(digest, "late") {
+				t.Errorf("%v\n%s", err, digest)
+			}
+
+			sync(t, tracker, checked(nil))
+			if got := sync(t, tracker, checked([]model.Finding{known}, found)); got != (Summary{}) || issue.State != "closed" {
+				t.Errorf("it came back, but it needs no issue: %+v, issue %s", got, issue.State)
+			}
+		})
+	}
+}

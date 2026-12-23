@@ -110,15 +110,23 @@ func onePerPlace(found []current) []current {
 	})
 }
 
-// findings lists what needs an issue in a repository.
+// findings lists what needs an issue in a repository, and what has one.
 func (t *Tracker) findings(records map[string]*record, repository bundle.Repository) []current {
 	shows := t.Config.Triage.Mode.Shows()
 	var answers []triage.Answer
 	if shows {
 		answers = repository.Triage.Answers
 	}
+	wanted := triage.Urgent(repository.Scan, answers, t.Config.Threshold(), t.Config.IgnoreUnfixed)
+	for _, finding := range repository.Scan.Findings {
+		// It can be less urgent now, but its issue has to stay true. An urgent
+		// one is in the list twice then, and merge keeps one for each place.
+		if p := records[finding.Advisory.ID].find(repository.Name, finding.Component); p != nil && p.open() {
+			wanted = append(wanted, finding)
+		}
+	}
 	var all []current
-	for _, finding := range triage.Urgent(repository.Scan, answers, t.Config.Threshold(), t.Config.IgnoreUnfixed) {
+	for _, finding := range wanted {
 		item := current{repository: repository.Name, finding: finding, decision: triage.Decide(finding, nil)}
 		if shows {
 			item.answer = latest(records[finding.Advisory.ID], repository, finding)
