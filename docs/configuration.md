@@ -53,9 +53,17 @@ limits:
   parallel: 4           # repositories at once
   test_timeout: 15m     # per command
 
+# Who runs AI models, besides Anthropic and LLM Gateway, which are built in.
+providers:
+  - name: openai
+    url: https://api.openai.com/v1
+    key: OPENAI_API_KEY # the name of the variable; leave it out if none is needed
+    prices:             # dollars for a million tokens
+      - {model: gpt-6.3-astra, input: 8, output: 40}
+
 agent:
   enabled: false
-  model: claude-sonnet-5-6
+  model: claude-sonnet-5-6 # or llmgateway/glm-5.4; see docs/agent.md
   attempts: 2           # per update
   max_budget_usd: 2     # per attempt
   timeout: 15m
@@ -94,4 +102,8 @@ An answer never hides a vulnerability. Even with `lead`, one that is "not affect
 | the same | `triage --issue` | reading the issue; needs **Issues** read |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories and reading their pull requests |
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is not the repository of the workflow; `run` refuses to start when it is set |
-| `ANTHROPIC_API_KEY` | `run`, `triage` | the agent; on your own computer, `triage` can also use the login of the `claude` command |
+| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic; on your own computer, `triage` can also use the login of the `claude` command |
+| `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
+| your own, from `providers` | `run`, `triage` | the models of that provider |
+
+`mendwire models test` needs the key of the model it tests. [Models and instructions](agent.md) explains how to choose one.

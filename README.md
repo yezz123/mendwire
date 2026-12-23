@@ -34,6 +34,7 @@ bin/mendwire check path/to/project
 | `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container. With `--trivy-report` it also reads a report from Trivy |
 | `mendwire fix [DIR]` | Updates what is vulnerable, with the project's own package manager |
 | `mendwire triage [DIR]` | Lets an agent read the code to find out which vulnerabilities affect the project, with proof |
+| `mendwire models [SEARCH]` | Lists AI models for the agent, with prices. `mendwire models test MODEL` tries one on small jobs with known results |
 | `mendwire run` | Checks every repository in `mendwire.yml` and prepares updates |
 | `mendwire publish` | Opens the pull requests and updates the tracking issues |
 | `mendwire digest` | Sums up the past week |
@@ -90,6 +91,7 @@ Mendwire only looks at exact versions. A dependency without a lockfile is listed
 ## Documentation
 
 - [Setup](docs/setup.md): the token, triage, the agent, and the step from reports to pull requests
+- [Models and instructions](docs/agent.md): choose an AI model from any provider, and change what the agent is told
 - [Configuration](docs/configuration.md): every option in `mendwire.yml`
 - [Docker](docs/docker.md): checks during a build, and the published images
 - [How it works](docs/how-it-works.md): the design, what is sent where, and the limits

@@ -58,7 +58,7 @@ Installing and testing a project runs code from many strangers. The design assum
 
 `publish` takes the list of repositories and the mode from the configuration, not from the results. It refuses changes to workflows, Git settings, agent instructions, `CODEOWNERS` and Mendwire's own configuration, and it refuses links and new executable files. It commits through GitHub's API, so nothing from the project runs there either.
 
-The agent can only read and edit files in the checkout. For triage it can only read. It has no shell, no network tools and no GitHub token. Advisories, logs and code can contain text that is meant to trick it. The prompt says so, but the protection is that such a text can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
+The agent can only read and edit files in the checkout. For triage it can only read. Models from Anthropic run in Claude Code. All others get a few tools from Mendwire, which keep files like `.env` closed, hide common kinds of keys, and refuse links and protected files. It has no shell, no network tools and no GitHub token. Advisories, logs and code can contain text that is meant to trick it. The prompt says so, but the protection is that such a text can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
 
 The label `triage` works in two jobs as well: `triage --issue` reads and asks the agent, and `publish --issue` writes the comment.
 
@@ -73,7 +73,7 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | Cloudflare Radar, cveawg.mitre.org, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update |
-| Anthropic | the files the agent reads, and only when it is on |
+| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
 
 ## Limits
 
@@ -93,6 +93,8 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | `internal/report` | writes tables, JSON, Markdown and SARIF |
 | `internal/triage` | asks about findings, checks the proofs and sets the priorities |
 | `internal/fix`, `internal/agent` | make updates, with or without help |
+| `skills` | the instructions for the agent |
+| `internal/llm`, `internal/trial` | talk to models of any provider, and test whether they are good enough |
 | `internal/pipeline`, `internal/bundle` | handle many repositories, and save the results |
 | `internal/proposal`, `internal/publish` | find, open and update pull requests |
 | `internal/tracker` | keeps the issues and the weekly summary |
