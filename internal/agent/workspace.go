@@ -15,6 +15,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/glob"
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -151,7 +152,7 @@ func (w *workspace) each(files string, visit func(name string) error) error {
 			return fs.SkipDir // such as the files of a database, which are no code
 		case err != nil:
 			return err
-		case entry.IsDir() && triage.SkipFolder(entry.Name()):
+		case entry.IsDir() && inventory.Installed(w.root.FS(), name):
 			return fs.SkipDir
 		case !entry.Type().IsRegular() || hidden(name) || !glob.Match(pattern, name):
 			return nil

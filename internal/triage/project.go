@@ -21,17 +21,6 @@ const (
 	maxCode = 128 << 20 // for all files of a project together
 )
 
-// skippedFolders hold installed packages, files that a program built, or Git's
-// own files.
-var skippedFolders = map[string]bool{
-	".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true,
-	"__pycache__": true, ".tox": true, ".nox": true, ".next": true, "target": true,
-}
-
-// SkipFolder reports whether a folder holds something else than the project's
-// own code.
-func SkipFolder(name string) bool { return skippedFolders[name] }
-
 // Texts about the code have one of these types, or one of these names with no
 // type or .txt.
 var (
@@ -71,12 +60,6 @@ func Declares(name string) bool {
 		name = list + ".txt"
 	}
 	return Lockfile(name) || manifests[path.Base(name)] || inventory.RequirementsFile(name)
-}
-
-// shows reports whether a line of a file can show how the project uses a package.
-func shows(name string) bool {
-	folders := strings.Split(path.Dir(name), "/")
-	return !slices.ContainsFunc(folders, SkipFolder) && !describes(name) && !Declares(name)
 }
 
 // Project is a checkout that a model looks at or changes. Mendwire looks up the
@@ -188,7 +171,7 @@ func (p *Project) read() ([]codeFile, error) {
 		case err != nil:
 			return err
 		case entry.IsDir():
-			if skippedFolders[entry.Name()] {
+			if inventory.Installed(p.root.FS(), name) {
 				return fs.SkipDir
 			}
 			return nil
@@ -228,11 +211,21 @@ func (p *Project) look(proof Proof) (Proof, error) {
 
 // relevant reports whether a proof that holds says anything about a
 // vulnerability, given its advisory and the files that declare the package.
-func relevant(proof Proof, advisory string, declaredIn []string) bool {
+func (p *Project) relevant(proof Proof, advisory string, declaredIn []string) bool {
 	if proof.Search != "" {
 		return bytes.Contains(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
 	}
-	return shows(proof.File) && !slices.Contains(declaredIn, proof.File)
+	return p.shows(proof.File) && !slices.Contains(declaredIn, proof.File)
+}
+
+// shows reports whether a line of a file can show how the project uses a package.
+func (p *Project) shows(name string) bool {
+	for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+		if inventory.Installed(p.root.FS(), folder) {
+			return false
+		}
+	}
+	return !describes(name) && !Declares(name)
 }
 
 // holding returns the proofs that hold, of as many as an answer may have.
@@ -266,7 +259,7 @@ func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (A
 	}
 	answer.Proof = proofs
 	switch {
-	case slices.ContainsFunc(proofs, func(proof Proof) bool { return relevant(proof, advisory, declaredIn) }):
+	case slices.ContainsFunc(proofs, func(proof Proof) bool { return p.relevant(proof, advisory, declaredIn) }):
 		return answer, nil
 	case slices.ContainsFunc(proofs, func(proof Proof) bool { return proof.Search != "" }):
 		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")

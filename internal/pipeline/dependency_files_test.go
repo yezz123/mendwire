@@ -69,23 +69,3 @@ func TestDependencyFilesAreKnownEverywhere(t *testing.T) {
 		t.Errorf("only %d files have a tool, so this test does not see them any more", withTool)
 	}
 }
-
-func TestInstalledPackagesAreLeftOutEverywhere(t *testing.T) {
-	t.Parallel()
-	for _, folder := range []string{
-		".git", "node_modules", "bower_components", "vendor", ".venv", "venv", "env", "site-packages", "__pycache__", ".tox", ".nox", ".eggs",
-		".next", ".nuxt", ".yarn", ".cache", ".gradle", ".terraform", "target", "build", "dist", "out", "src",
-	} {
-		dir := t.TempDir()
-		if err := errors.Join(os.Mkdir(filepath.Join(dir, folder), 0o750), os.WriteFile(filepath.Join(dir, folder, "uv.lock"), nil, 0o600)); err != nil {
-			t.Fatal(err)
-		}
-		found, err := inventory.Project(dir, inventory.Options{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(found.Files) == 0 && !triage.SkipFolder(folder) {
-			t.Errorf("inventory leaves out %s, but triage searches it", folder)
-		}
-	}
-}
