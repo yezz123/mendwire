@@ -262,8 +262,11 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 // agent cost still counts.
 func TestNoPatchIsLeftBehind(t *testing.T) {
 	t.Parallel()
-	for name, prepare := range map[string]func(t *testing.T, fake *tools){
-		"git fails before the second attempt": func(t *testing.T, fake *tools) {
+	for name, tt := range map[string]struct {
+		status  fix.Status
+		prepare func(t *testing.T, fake *tools)
+	}{
+		"git fails before the second attempt": {fix.StatusUnknown, func(t *testing.T, fake *tools) {
 			fake.claude = func(dir string) (string, error) {
 				put(t, dir, "code.txt", "still uses ui 1\n")
 				return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
@@ -275,8 +278,8 @@ func TestNoPatchIsLeftBehind(t *testing.T) {
 				}
 				return applied == 2
 			}
-		},
-		"the repair of a failed update is too large": func(t *testing.T, fake *tools) {
+		}},
+		"the repair of a failed update is too large": {fix.StatusFailed, func(t *testing.T, fake *tools) {
 			asked := false
 			fake.claude = func(dir string) (string, error) {
 				asked = true
@@ -290,17 +293,17 @@ func TestNoPatchIsLeftBehind(t *testing.T) {
 				put(t, dir, "package-lock.json", lock("2.0.0"))
 				return "", nil
 			}
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake := &tools{}
-			prepare(t, fake)
+			tt.prepare(t, fake)
 			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
 			if got.Error != "" || len(got.Fixes) != 1 {
 				t.Fatalf("result = %+v", got)
 			}
-			if made := got.Fixes[0]; made.Patch != "" || made.Outcome.Status != fix.StatusFailed || made.Agent == nil || made.Agent.CostUSD != 0.1 {
+			if made := got.Fixes[0]; made.Patch != "" || made.Outcome.Status != tt.status || made.Agent == nil || made.Agent.CostUSD != 0.1 {
 				t.Errorf("fix = %+v, agent = %+v", made, made.Agent)
 			}
 			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
@@ -340,7 +343,7 @@ func TestALargeChangeFailsAlone(t *testing.T) {
 		put(t, origin, "package-lock.json", lockBoth("1.0.0"))
 		commit(t, origin)
 	})
-	if len(got.Fixes) != 2 || got.Fixes[0].Patch != "" || got.Fixes[0].Outcome.Status != fix.StatusFailed ||
+	if len(got.Fixes) != 2 || got.Fixes[0].Patch != "" || got.Fixes[0].Outcome.Status != fix.StatusUnknown ||
 		!strings.Contains(got.Fixes[0].Outcome.Detail, "larger than 32 MB") || got.Fixes[1].Patch == "" {
 		t.Errorf("fixes = %+v", got.Fixes)
 	}

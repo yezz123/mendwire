@@ -62,7 +62,7 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 	}
 	result, err := w.prepare(ctx, plan)
 	if err != nil {
-		return w.drop(ctx, result, err)
+		return w.drop(ctx, result, fix.StatusUnknown, err)
 	}
 	if result.Patch != "" {
 		w.places--
@@ -71,7 +71,7 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 }
 
 // drop makes a result propose nothing, and says why.
-func (w *worker) drop(ctx context.Context, result bundle.Fix, reason error) (bundle.Fix, error) {
+func (w *worker) drop(ctx context.Context, result bundle.Fix, status fix.Status, reason error) (bundle.Fix, error) {
 	if ctx.Err() != nil { // somebody stopped the run
 		return result, ctx.Err()
 	}
@@ -79,7 +79,7 @@ func (w *worker) drop(ctx context.Context, result bundle.Fix, reason error) (bun
 		return result, err
 	}
 	result.Patch = ""
-	result.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: result.Plan.Findings, Detail: reason.Error()}
+	result.Outcome = fix.Outcome{Status: status, Remaining: result.Plan.Findings, Detail: reason.Error()}
 	return result, nil
 }
 

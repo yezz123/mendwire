@@ -23,6 +23,7 @@ const (
 	StatusPartial     Status = "partial"     // some findings are left
 	StatusFailed      Status = "failed"      // nothing changed for the better
 	StatusUnsupported Status = "unsupported" // no known way to update the file
+	StatusUnknown     Status = "unknown"     // the result could not be checked
 	// StatusWorkaround means that the code avoids the vulnerability for now. The
 	// scan still reports it.
 	StatusWorkaround Status = "temporary workaround"

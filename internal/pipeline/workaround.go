@@ -50,7 +50,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	}
 	result, err := w.tryWorkaround(ctx, plan, answer)
 	if err != nil {
-		if result, err = w.drop(ctx, result, err); err != nil {
+		if result, err = w.drop(ctx, result, fix.StatusFailed, err); err != nil {
 			return result, err
 		}
 	}
@@ -68,7 +68,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.Plan {
 	failed := map[string]bool{}
 	for _, item := range outcome.Fixes {
-		if item.Patch == "" && item.Skipped == "" {
+		if item.Patch == "" && item.Skipped == "" && item.Outcome.Status != fix.StatusUnknown {
 			failed[item.Plan.Ecosystem+"\x00"+item.Plan.Name] = true
 		}
 	}

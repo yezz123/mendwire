@@ -91,6 +91,32 @@ func TestWorkaroundWhenTheUpdateFails(t *testing.T) {
 	}
 }
 
+// fleeting answers the first scan, and is down from then on.
+type fleeting struct {
+	sources
+	asked int
+}
+
+func (f *fleeting) Find(ctx context.Context, components []model.Component) (source.Result, error) {
+	if f.asked++; f.asked > 1 {
+		return source.Result{}, errors.New("503 Service Unavailable")
+	}
+	return f.sources.Find(ctx, components)
+}
+
+// Nobody knows whether this update works, so a workaround could be needless.
+func TestNoWorkaroundForAnUpdateThatCouldNotBeChecked(t *testing.T) {
+	t.Parallel()
+	fake := claudeWrites(t, "code.txt", strings.ReplaceAll(goodWorkaround, "CVE-1", "CVE-ui"))
+	got, _ := runWorkaround(t, fake, &fleeting{}, LoadMemory(""), nil, nil)
+	if len(got.Fixes) != 1 || len(fake.prompts) != 0 {
+		t.Fatalf("the agent ran %d times, fixes = %+v", len(fake.prompts), got.Fixes)
+	}
+	if made := got.Fixes[0].Outcome; made.Status != fix.StatusUnknown || !strings.Contains(made.Detail, "503 Service Unavailable") {
+		t.Errorf("outcome = %+v", made)
+	}
+}
+
 func TestWorkaroundsFollowTheRules(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
