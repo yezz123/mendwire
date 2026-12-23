@@ -92,11 +92,11 @@ func failures(ctx context.Context, client *github.Client, repository, commit str
 	status := Passed
 	seen := map[string]bool{}
 	for _, run := range runs {
-		if key := run.Path + "\x00" + run.Event; seen[key] {
+		key := run.Path + "\x00" + run.Event
+		if seen[key] {
 			continue // a newer run of the same workflow counts
-		} else {
-			seen[key] = true
 		}
+		seen[key] = true
 		switch {
 		case slices.Contains([]string{"queued", "in_progress", "requested", "pending"}, run.Status):
 			return nil, Waiting, nil

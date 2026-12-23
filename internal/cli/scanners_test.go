@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -38,11 +39,11 @@ func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, er
 		return "", nil
 	case strings.Contains(line, "/trivy:"):
 		if f.trivy == "" {
-			return "FATAL no database", fmt.Errorf("docker: exit status 1")
+			return "FATAL no database", errors.New("docker: exit status 1")
 		}
 		report = f.trivy
 	case f.broken && strings.Contains(line, "/gitleaks:"):
-		return "FATAL cannot read " + leaked, fmt.Errorf("docker: exit status 1")
+		return "FATAL cannot read " + leaked, errors.New("docker: exit status 1")
 	case f.clean:
 	case strings.Contains(line, "/gitleaks:"):
 		report = fmt.Sprintf(`[{"RuleID":"stripe-access-token","Description":%[1]q,"File":"/src/index.js","StartLine":1,"Match":%[1]q,"Secret":%[1]q}]`, leaked)
