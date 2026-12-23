@@ -119,12 +119,18 @@ func readFile(folder, name string) []byte {
 	return data
 }
 
-// step returns the arguments of the commands that answer a request.
-type step func(request) [][]string
+// step returns the arguments of the commands that answer a request, or the
+// reason why there are none.
+type step func(request) ([][]string, error)
 
 // always is a step that does not depend on the request.
 func always(args ...string) step {
-	return func(request) [][]string { return [][]string{args} }
+	return func(request) ([][]string, error) { return [][]string{args}, nil }
+}
+
+// named is a step that ends with the name of the package.
+func named(args ...string) step {
+	return func(r request) ([][]string, error) { return [][]string{append(slices.Clone(args), r.name)}, nil }
 }
 
 // tool updates one kind of lockfile with its package manager.
@@ -151,17 +157,17 @@ var tools = map[string]tool{
 	},
 	"uv.lock": {
 		program:  "uv",
-		attempts: []step{func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} }},
+		attempts: []step{named("lock", "--upgrade-package")},
 		sync:     always("lock"),
 	},
 	"poetry.lock": {
 		program:  "poetry",
-		attempts: []step{func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} }},
+		attempts: []step{named("update", "--no-interaction", "--lock")},
 		sync:     always("lock", "--no-interaction"),
 	},
 	"pdm.lock": {
 		program:  "pdm",
-		attempts: []step{func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} }},
+		attempts: []step{named("update", "--no-sync")},
 		sync:     always("lock", "--update-reuse"),
 	},
 	"go.mod": {
@@ -178,29 +184,31 @@ var tools = map[string]tool{
 	},
 	"Gemfile.lock": {
 		program:  "bundle",
-		attempts: []step{func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} }},
+		attempts: []step{named("lock", "--update")},
 		sync:     always("lock"),
 	},
 	"composer.lock": {
-		program: "composer",
-		attempts: []step{func(r request) [][]string {
-			return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}
-		}},
-		sync: always("update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"),
+		program:  "composer",
+		attempts: []step{composerUpdate},
+		sync:     always("update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"),
 	},
 }
 
-func goGet(r request) [][]string {
+func composerUpdate(r request) ([][]string, error) {
+	return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}, nil
+}
+
+func goGet(r request) ([][]string, error) {
 	to := highest(r.changes) // go.mod has one version of a module
 	if r.name == "go" {
-		return [][]string{{"get", "toolchain@go" + to}}
+		return [][]string{{"get", "toolchain@go" + to}}, nil
 	}
-	return [][]string{{"get", r.name + "@v" + to}}
+	return [][]string{{"get", r.name + "@v" + to}}, nil
 }
 
 // goTidy also brings a vendor folder in line, or go refuses to build. That of a
 // workspace is next to go.work.
-func goTidy(r request) [][]string {
+func goTidy(r request) ([][]string, error) {
 	commands := [][]string{{"mod", "tidy"}}
 	const vendored = "vendor/modules.txt"
 	switch {
@@ -209,45 +217,45 @@ func goTidy(r request) [][]string {
 	case r.has(vendored):
 		commands = append(commands, []string{"mod", "vendor"})
 	}
-	return commands
+	return commands, nil
 }
 
 // Cargo.lock can have several versions of a crate, so the old one is a part of
 // its name.
-func cargoInRange(r request) [][]string {
+func cargoInRange(r request) ([][]string, error) {
 	var commands [][]string
 	for _, crate := range r.changes {
 		commands = append(commands, []string{"update", "--package", crate.String()})
 	}
-	return commands
+	return commands, nil
 }
 
-func cargoByVersion(r request) [][]string {
+func cargoByVersion(r request) ([][]string, error) {
 	var commands [][]string
 	for _, crate := range r.changes {
 		commands = append(commands, []string{"update", "--package", crate.String(), "--precise", crate.to})
 	}
-	return commands
+	return commands, nil
 }
 
-func pnpmInRange(r request) [][]string {
-	return [][]string{pnpmUpdate(r, r.name)}
+func pnpmInRange(r request) ([][]string, error) {
+	return [][]string{pnpmUpdate(r, r.name)}, nil
 }
 
-func pnpmByVersion(r request) [][]string {
+func pnpmByVersion(r request) ([][]string, error) {
 	to := pnpmVersion(r)
 	if to == "" {
-		return nil
+		return nil, nil
 	}
-	return [][]string{pnpmUpdate(r, r.name+"@"+to)}
+	return [][]string{pnpmUpdate(r, r.name+"@"+to)}, nil
 }
 
 func pnpmUpdate(r request, what string) []string {
 	return slices.Concat([]string{"update"}, pnpmScope(r), []string{"--lockfile-only", "--ignore-scripts", what})
 }
 
-func pnpmSync(r request) [][]string {
-	return [][]string{slices.Concat([]string{"install"}, pnpmScope(r), []string{"--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"})}
+func pnpmSync(r request) ([][]string, error) {
+	return [][]string{slices.Concat([]string{"install"}, pnpmScope(r), []string{"--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"})}, nil
 }
 
 // ownLockfiles is the setting of a workspace where every package has a lockfile
@@ -300,17 +308,17 @@ var npm = tool{
 
 var npmFlags = []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
 
-func npmUpdate(r request) [][]string {
-	return [][]string{append([]string{"update", r.name}, npmFlags...)}
+func npmUpdate(r request) ([][]string, error) {
+	return [][]string{append([]string{"update", r.name}, npmFlags...)}, nil
 }
 
 // npmInstall changes what the project and its workspaces ask for. Each new
 // version follows from the one that this package.json gets now, not from one
 // that another package brings along.
-func npmInstall(r request) [][]string {
+func npmInstall(r request) ([][]string, error) {
 	var lock npmLockfile
 	if !r.readJSON(path.Base(r.file), &lock) {
-		return nil
+		return nil, nil
 	}
 	var commands [][]string
 	for _, folder := range lock.manifests() {
@@ -329,7 +337,7 @@ func npmInstall(r request) [][]string {
 		}
 		commands = append(commands, append(install, npmRange(requirement)...))
 	}
-	return commands
+	return commands, nil
 }
 
 var exactVersion = regexp.MustCompile(`^=?v?\d+\.\d+\.\d+[^\s|]*$`)

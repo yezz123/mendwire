@@ -111,21 +111,26 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, file string, 
 			problem = nil // whatever failed was not needed
 			break
 		}
-		if commands := attempt(wanted); len(commands) > 0 {
-			lines, err := f.run(ctx, manager, wanted, commands)
-			ran, problem = append(ran, lines...), err
+		lines, err := f.run(ctx, manager, attempt, wanted)
+		ran = append(ran, lines...)
+		if len(lines) > 0 || problem == nil {
+			problem = err
 		}
 	}
-	if manager.finish != nil && problem == nil && len(ran) > 0 {
-		lines, err := f.run(ctx, manager, wanted, manager.finish(wanted))
+	if problem == nil && manager.finish != nil {
+		lines, err := f.run(ctx, manager, manager.finish, wanted)
 		ran, problem = append(ran, lines...), err
 	}
 	return ran, problem
 }
 
-// run gives a package manager its commands. It returns them as text, and what
-// the package manager says when some of them fail.
-func (f *Fixer) run(ctx context.Context, manager tool, wanted request, commands [][]string) ([]string, error) {
+// run lets a package manager do one step. It returns the commands as text, and
+// what the package manager says when some of them fail.
+func (f *Fixer) run(ctx context.Context, manager tool, next step, wanted request) ([]string, error) {
+	commands, err := next(wanted)
+	if err != nil {
+		return nil, err
+	}
 	var ran []string
 	var problems []error
 	for _, args := range commands {
@@ -160,7 +165,7 @@ func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
 			continue
 		}
 		wanted := request{root: dir, file: target.Path, name: plan.Name}
-		if _, err := f.run(ctx, manager, wanted, manager.sync(wanted)); err != nil {
+		if _, err := f.run(ctx, manager, manager.sync, wanted); err != nil {
 			return err
 		}
 	}
