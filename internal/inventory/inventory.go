@@ -77,12 +77,18 @@ var parsersByName = map[string]parser{
 }
 
 var (
-	requirementsName = regexp.MustCompile(`^(requirements|constraints)([-_.].*)?\.txt$`)
-	dockerfileName   = regexp.MustCompile(`(?i)^((docker|container)file(\..+)?|.+\.(docker|container)file)$`)
+	// requirementsPath matches a whole path, because a file in a folder named
+	// requirements can have any name.
+	requirementsPath = regexp.MustCompile(`(?i)(^|/)((requirements|constraints)([-_.][^/]*)?|[^/]+[-_.](requirements|constraints)|requirements/.+)\.txt$`)
+	dockerfileName   = regexp.MustCompile(`(?i)^((docker|container)file([-_.].+)?|.+[-_.](docker|container)file)$`)
 	composeName      = regexp.MustCompile(`^(docker-)?compose([-_.].*)?\.ya?ml$`)
 )
 
-func parserFor(name string, production []string) parser {
+// RequirementsFile reports whether a path names a list of requirements for pip.
+func RequirementsFile(file string) bool { return requirementsPath.MatchString(file) }
+
+func parserFor(file string, production []string) parser {
+	name := path.Base(file)
 	if grouped, ok := groupParsers[name]; ok {
 		return func(name string, data []byte) ([]model.Component, error) { return grouped(name, data, production) }
 	}
@@ -92,7 +98,7 @@ func parserFor(name string, production []string) parser {
 	switch {
 	case strings.HasSuffix(name, ".dockerignore"):
 		return nil
-	case requirementsName.MatchString(name):
+	case RequirementsFile(file):
 		return parseRequirements
 	case dockerfileName.MatchString(name):
 		return parseDockerfile
@@ -149,7 +155,7 @@ func Project(dir string, options Options) (Result, error) {
 		if _, ok := lockfiles[entry.Name()]; ok {
 			manifests = append(manifests, name)
 		}
-		parse := parserFor(entry.Name(), options.Production)
+		parse := parserFor(name, options.Production)
 		if entry.Name() == "yarn.lock" { // its scopes are in the package.json files around it
 			parse = yarnLock(packageFilesIn(root, options.Exclude), options.Production)
 		}

@@ -126,7 +126,7 @@ This also works in images without a shell. [Docker](docs/docker.md) has a comple
 | | Check | Fix |
 | --- | --- | --- |
 | JavaScript | npm, pnpm, Yarn, Bun | npm, pnpm |
-| Python | uv, Poetry, PDM, Pipenv, `requirements*.txt` | uv, Poetry, PDM, `requirements*.txt` |
+| Python | uv, Poetry, PDM, Pipenv, `requirements*.txt` and similar | uv, Poetry, PDM, `requirements*.txt` and similar |
 | Go, Rust, Ruby, PHP | `go.mod`, `Cargo.lock`, `Gemfile.lock`, `composer.lock` | the same |
 | Runtimes | `.nvmrc`, `.python-version`, `.tool-versions` and similar | the same |
 | Images | Dockerfiles and Compose files, for the official images of Node.js, Python, PHP, Ruby, Go, Java, nginx, httpd, HAProxy, PostgreSQL, MariaDB, MongoDB, Redis, Valkey, Memcached, RabbitMQ, WordPress and Grafana | tags and digests on Docker Hub |

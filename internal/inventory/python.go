@@ -183,7 +183,7 @@ func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 
 var (
 	requirementNote = regexp.MustCompile(`(^|\s)#.*`)
-	requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$`)
+	requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*((?:[=<>!~@(].*)?)$`)
 	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*([^\s,;#*]+)\s*$`)
 )
 
@@ -196,7 +196,7 @@ func parseRequirements(file string, data []byte) ([]model.Component, error) {
 		line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
 		match := requirementLine.FindStringSubmatch(line)
 		if match == nil || strings.Contains(line, "://") || strings.HasPrefix(match[2], "@") {
-			continue // a comment, an option, a URL or a local path
+			continue // a comment, an option, a URL, a local path or prose
 		}
 		name := normalizePython(match[1])
 		if pin := pinnedVersion.FindStringSubmatch(match[2]); pin != nil {

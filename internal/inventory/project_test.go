@@ -108,6 +108,7 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\nidna==3.10\t# why\n",
 			[]string{"idna@3.10:09", "pillow@11.3.0:03", "uvicorn@0.30.0:05", "~flask:07", "~requests:06"},
 		},
+		{"prose in a folder of requirements", "requirements/scope.txt", "The system must start in 2 s.\nsrc/app\nuser stories, 3rd draft\n", nil},
 		{
 			"go modules", "go.mod",
 			"module x\n\ngo 1.27.0\n\ntoolchain go1.27.1\n\nrequire (\n\texample.test/a v1.2.3\n\texample.test/b v1.0.0\n\texample.test/c v1.0.0 // indirect\n)\n\nreplace example.test/b => ../b\n\nreplace example.test/c => example.test/fork v1.9.0\n",
@@ -434,15 +435,30 @@ FROM registry.example.test:5000/node:20.0.0
 	}
 }
 
-func TestDockerfileNames(t *testing.T) {
+func TestProjectFindsFilesByTheirPath(t *testing.T) {
 	t.Parallel()
-	for name, want := range map[string]bool{
-		"Dockerfile": true, "Dockerfile.dev": true, "api.Dockerfile": true, "Containerfile": true,
-		"Dockerfile.dockerignore": false, "dockerfile.go": true, "docker.go": false,
+	dir := t.TempDir()
+	var want []string
+	for name, known := range map[string]bool{
+		"Dockerfile": true, "Dockerfile.dev": true, "Dockerfile-dev": true, "Dockerfile_dev": true, "api.Dockerfile": true,
+		"api-dockerfile": true, "Containerfile": true, "dockerfile.go": true,
+		"docker.go": false, "Dockerfiles": false, "Dockerfile.dockerignore": false,
+		"requirements.txt": true, "Requirements-dev.txt": true, "dev-requirements.txt": true, "test_requirements.txt": true,
+		"api/constraints.txt": true, "requirements/base.txt": true, "api/requirements/ci/lint.txt": true,
+		"notes.txt": false, "myrequirements.txt": false, "requirements/README.md": false,
 	} {
-		if got := parserFor(name, nil) != nil; got != want {
-			t.Errorf("parserFor(%q) found = %v, want %v", name, got, want)
+		writeFile(t, dir, name, "# nothing\n")
+		if known {
+			want = append(want, name)
 		}
+	}
+	result, err := Project(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(want)
+	if got := slices.Sorted(slices.Values(result.Files)); !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
