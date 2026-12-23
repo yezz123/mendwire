@@ -1,0 +1,131 @@
+package cli
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
+)
+
+// testApp runs command lines and keeps what they print.
+type testApp struct {
+	*App
+
+	t              *testing.T
+	stdout, stderr bytes.Buffer
+}
+
+// newApp returns an App whose services know one vulnerability, in left-pad 1.0.0.
+func newApp(t *testing.T) *testApp {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/querybatch":
+			body := new(bytes.Buffer)
+			_, _ = body.ReadFrom(r.Body)
+			answer := `{}`
+			if strings.Contains(body.String(), `"left-pad"},"version":"1.0.0"`) {
+				answer = `{"vulns":[{"id":"GHSA-1"}]}`
+			}
+			_, _ = w.Write([]byte(`{"results":[` + answer + `]}`))
+		case "/v1/vulns/GHSA-1":
+			_, _ = w.Write([]byte(`{"id":"GHSA-1","aliases":["CVE-2026-1"],"summary":"Pads the wrong side","database_specific":{"severity":"HIGH"},
+				"affected":[{"package":{"ecosystem":"npm","name":"left-pad"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.1"}]}]}]}`))
+		case "/feed":
+			_, _ = w.Write([]byte(`{"items":[{"url":"https://zw.test","title":"x","tags":[]}]}`))
+		case "/kev":
+			_, _ = w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2026-1","dateAdded":"2026-09-02"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	app := &testApp{t: t}
+	app.App = &App{
+		Stdout: &app.stdout, Stderr: &app.stderr, Getenv: environment(nil), Runner: execx.System{},
+		Endpoints: Endpoints{
+			OSV: server.URL, ZeroWire: server.URL + "/feed", CVE: server.URL + "/cve/", GitHub: server.URL,
+			KEV: server.URL + "/kev", EPSS: server.URL + "/epss",
+		},
+	}
+	return app
+}
+
+// do runs a command line that has to end with the given exit code. It returns
+// what the command printed.
+func (a *testApp) do(want int, args ...string) string {
+	a.t.Helper()
+	a.stdout.Reset()
+	a.stderr.Reset()
+	got := a.Run(a.t.Context(), args)
+	text := a.stdout.String() + a.stderr.String()
+	if got != want {
+		a.t.Fatalf("%v: exit %d, want %d\n%s", args, got, want, text)
+	}
+	return text
+}
+
+// environment is a Getenv that knows only these variables.
+func environment(variables map[string]string) func(string) string {
+	return func(name string) string { return variables[name] }
+}
+
+func contains(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("no %q in:\n%s", part, text)
+		}
+	}
+}
+
+// project writes files into a new folder.
+func project(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, files)
+	return dir
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// read returns the text of a file, or "" when there is none.
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// settings writes a mendwire.yml into a new folder, and returns its path.
+func settings(t *testing.T, text string) string {
+	t.Helper()
+	return filepath.Join(project(t, map[string]string{"mendwire.yml": text}), "mendwire.yml")
+}
+
+func lockfile(version string) string {
+	return `{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"` + version + `"}}}`
+}
+
+// trivyReport has the vulnerability that the services know, and one more.
+const trivyReport = `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
+	{"VulnerabilityID":"CVE-2026-1","VendorIDs":["GHSA-1"],"PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Severity":"HIGH"},
+	{"VulnerabilityID":"CVE-2026-2","PkgName":"right-pad","InstalledVersion":"2.0.0","Severity":"LOW"}]}]}`

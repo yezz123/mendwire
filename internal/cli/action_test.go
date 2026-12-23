@@ -1,11 +1,8 @@
 package cli
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -38,31 +35,20 @@ func useAction(t *testing.T, event string, with map[string]string) actionRun {
 		t.Fatal(err)
 	}
 	temp := t.TempDir()
-	environment := map[string]string{
+	variables := map[string]string{
 		"INPUTS": string(encoded), "RUNNER_TEMP": temp, "GITHUB_EVENT_NAME": event,
 		"GITHUB_OUTPUT": filepath.Join(temp, "output"), "GITHUB_STEP_SUMMARY": filepath.Join(temp, "summary"),
 	}
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
-	app.Getenv = func(name string) string { return environment[name] }
+	app := newApp(t)
+	app.Getenv = environment(variables)
 
-	run := actionRun{code: app.Run(context.Background(), []string{"action"}), outputs: map[string]string{}, log: stdout.String() + stderr.String()}
-	for line := range strings.Lines(read(t, environment["GITHUB_OUTPUT"])) {
+	run := actionRun{code: app.Run(t.Context(), []string{"action"}), outputs: map[string]string{}, log: app.stdout.String() + app.stderr.String()}
+	for line := range strings.Lines(read(t, variables["GITHUB_OUTPUT"])) {
 		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
 		run.outputs[name] = value
 	}
-	run.summary = read(t, environment["GITHUB_STEP_SUMMARY"])
+	run.summary = read(t, variables["GITHUB_STEP_SUMMARY"])
 	return run
-}
-
-// read returns the text of a file, or "" when there is none.
-func read(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func TestAction(t *testing.T) {

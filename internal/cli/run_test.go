@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -31,14 +30,7 @@ func origin(t *testing.T) string {
 	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme", "web.git")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for name, text := range map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFiles(t, dir, map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
 	for _, args := range [][]string{
 		{"init", "--quiet", "--initial-branch", "main"},
 		{"add", "--all"},
@@ -55,39 +47,21 @@ func origin(t *testing.T) string {
 
 func TestRunPublishDigest(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	app.Runner = fakeNPM{}
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
-	settings := filepath.Join(project(t, map[string]string{
-		"mendwire.yml": "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"grep -q 1.0.1 package-lock.json\"]\ntracker: {repository: acme/security}\n",
-	}), "mendwire.yml")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"grep -q 1.0.1 package-lock.json\"]\ntracker: {repository: acme/security}\n")
 	results := filepath.Join(t.TempDir(), "results")
+	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
 
-	do := func(want int, args ...string) string {
-		t.Helper()
-		stdout.Reset()
-		stderr.Reset()
-		if got := app.Run(context.Background(), append(args, "--config", settings)); got != want {
-			t.Fatalf("%v: exit %d, want %d\n%s%s", args, got, want, stdout.String(), stderr.String())
-		}
-		return stdout.String() + stderr.String()
-	}
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "| `left-pad` | `1.0.1` | fixed | passed |")
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "MENDWIRE_WRITE_TOKEN is not set", "no token for the issues")
 
-	if text := do(ExitOK, "run", "--output", results); !strings.Contains(text, "| `left-pad` | `1.0.1` | fixed | passed |") {
-		t.Errorf("run printed:\n%s", text)
-	}
-	if text := do(ExitError, "publish", "--input", results); !strings.Contains(text, "MENDWIRE_WRITE_TOKEN is not set") || !strings.Contains(text, "no token for the issues") {
-		t.Errorf("publish without a token printed:\n%s", text)
-	}
-
-	app.Getenv = func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
-	if text := do(ExitError, "run", "--output", results); !strings.Contains(text, "keep the write token in the publish job") {
-		t.Errorf("run with a write token printed:\n%s", text)
-	}
+	app.Getenv = writer
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results), "keep the write token in the publish job")
 	app.Endpoints.GitHub = hub.URL()
-	do(ExitOK, "publish", "--input", results)
+	app.do(ExitOK, "publish", "-c", config, "-i", results)
 	if len(hub.Pulls) != 1 || !strings.Contains(hub.Pulls[0].Body, "Tests pass with this update. They failed without it.") {
 		t.Fatalf("pull requests: %+v", hub.Pulls)
 	}
@@ -97,23 +71,17 @@ func TestRunPublishDigest(t *testing.T) {
 
 	// The next day, the open pull request is left alone and keeps its place in
 	// the tracking issue.
-	app.Getenv = func(name string) string { return map[string]string{readTokenVariable: githubtest.Token}[name] }
-	if text := do(ExitOK, "run", "--output", results, "--memory", filepath.Join(results, "memory.json")); !strings.Contains(text, "| `left-pad` | `1.0.1` | a pull request is open | |") {
-		t.Errorf("the second run printed:\n%s", text)
-	}
-	app.Getenv = func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
+	app.Getenv = reader
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results, "--memory", filepath.Join(results, "memory.json")), "| `left-pad` | `1.0.1` | a pull request is open | |")
+	app.Getenv = writer
 	head, body := hub.Pulls[0].Head.SHA, hub.Issues[0].Body
-	if text := do(ExitOK, "publish", "--input", results); !strings.Contains(text, "left-pad: unchanged "+hub.Pulls[0].URL) {
-		t.Errorf("the second publish printed:\n%s", text)
-	}
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "left-pad: unchanged "+hub.Pulls[0].URL)
 	if len(hub.Pulls) != 1 || hub.Pulls[0].Head.SHA != head || hub.Issues[0].Body != body {
 		t.Error("the second run changed something")
 	}
 
-	if text := do(ExitOK, "digest"); !strings.Contains(text, "| Waiting for a review | 1 |") {
-		t.Errorf("digest:\n%s", text)
-	}
-	if do(ExitOK, "digest", "--post"); len(hub.Issues) != 2 {
+	contains(t, app.do(ExitOK, "digest", "-c", config), "| Waiting for a review | 1 |")
+	if app.do(ExitOK, "digest", "-c", config, "--post"); len(hub.Issues) != 2 {
 		t.Errorf("%d issues after posting the digest", len(hub.Issues))
 	}
 }
@@ -136,22 +104,16 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var stdout, stderr bytes.Buffer
-			app := newApp(t, &stdout, &stderr)
+			app := newApp(t)
 			app.Endpoints.Clone = origin(t) + "/"
 			hub := githubtest.New(t)
-			settings := filepath.Join(project(t, map[string]string{
-				"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
-			}), "mendwire.yml")
+			config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
 			results := filepath.Join(t.TempDir(), "results")
-			if got := app.Run(context.Background(), []string{"run", "-c", settings, "-o", results}); got != ExitOK {
-				t.Fatalf("run: exit %d\n%s", got, stderr.String())
-			}
-			app.Endpoints.GitHub = hub.URL()
-			app.Getenv = func(name string) string { return tt.env[name] }
-			got := app.Run(context.Background(), []string{"publish", "-c", settings, "-i", results})
-			if text := stdout.String() + stderr.String(); got != tt.want || !strings.Contains(text, tt.text) || len(hub.Pulls) != 0 {
-				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
+			app.do(ExitOK, "run", "-c", config, "-o", results)
+			app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(tt.env)
+			contains(t, app.do(tt.want, "publish", "-c", config, "-i", results), tt.text)
+			if len(hub.Pulls) != 0 {
+				t.Errorf("pull requests: %+v", hub.Pulls)
 			}
 		})
 	}
@@ -159,53 +121,41 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 
 func TestResultsCannotAddRepositories(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	hub := githubtest.New(t)
-	app.Endpoints.GitHub = hub.URL()
-	app.Getenv = func(name string) string { return map[string]string{"GITHUB_TOKEN": githubtest.Token}[name] }
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	dir := project(t, map[string]string{
 		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
 		"result.json":  `{"version":1,"repositories":[{"name":"evil/repo"}]}`,
 	})
-	got := app.Run(context.Background(), []string{"publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir})
-	if got != ExitError || !strings.Contains(stderr.String(), "evil/repo, which is not in the configuration") || hub.Writes != 0 {
-		t.Errorf("exit %d, %d writes\n%s", got, hub.Writes, stderr.String())
+	contains(t, app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir), "evil/repo, which is not in the configuration")
+	if hub.Writes != 0 {
+		t.Errorf("%d writes", hub.Writes)
 	}
 }
 
 func TestReportModeWritesNothing(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	app.Endpoints.Clone = origin(t) + "/"
-	settings := filepath.Join(project(t, map[string]string{"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n"}), "mendwire.yml")
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n")
 	results := filepath.Join(t.TempDir(), "results")
-	if got := app.Run(context.Background(), []string{"run", "-c", settings, "-o", results}); got != ExitOK || !strings.Contains(stdout.String(), "fixed in `1.0.1`") {
-		t.Fatalf("run: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if got := app.Run(context.Background(), []string{"publish", "-c", settings, "-i", results}); got != ExitOK || !strings.Contains(stdout.String(), "Nothing to publish") {
-		t.Errorf("publish: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "fixed in `1.0.1`")
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "Nothing to publish")
 }
 
 func TestFix(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	app.Runner = fakeNPM{}
 	dir := filepath.Join(origin(t), "acme", "web.git")
 	lock := filepath.Join(dir, "package-lock.json")
-	if got := app.Run(context.Background(), []string{"fix", dir, "--dry-run"}); got != ExitOK || !strings.Contains(stdout.String(), "left-pad: 1.0.0, needs 1.0.1 or later") {
-		t.Errorf("dry run: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.0") {
+	contains(t, app.do(ExitOK, "fix", dir, "--dry-run"), "left-pad: 1.0.0, needs 1.0.1 or later")
+	if read(t, lock) != lockfile("1.0.0") {
 		t.Error("the dry run changed the lockfile")
 	}
-	if got := app.Run(context.Background(), []string{"fix", dir}); got != ExitOK || !strings.Contains(stdout.String(), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new") {
-		t.Errorf("fix: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.1") {
-		t.Errorf("lockfile = %s", data)
+	contains(t, app.do(ExitOK, "fix", dir), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new")
+	if got := read(t, lock); got != lockfile("1.0.1") {
+		t.Errorf("lockfile = %s", got)
 	}
 }

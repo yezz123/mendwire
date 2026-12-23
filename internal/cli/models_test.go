@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,10 +17,8 @@ func TestModels(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"big-1","context_length":1048576,"pricing":{"prompt":"0.0000012","completion":"0.000004"}},{"id":"small-2","context_length":131072}]}`))
 	}))
 	t.Cleanup(server.Close)
-	own := filepath.Join(project(t, map[string]string{
-		"mendwire.yml": "version: 1\nproviders:\n  - {name: llmgateway, url: '" + server.URL + "/v1', key: LLM_GATEWAY_API_KEY}\n" +
-			"  - {name: local, url: '" + server.URL + "/v1', prices: [{model: small-2, input: 0.045, output: 0}]}\n",
-	}), "mendwire.yml")
+	own := settings(t, "version: 1\nproviders:\n  - {name: llmgateway, url: '"+server.URL+"/v1', key: LLM_GATEWAY_API_KEY}\n"+
+		"  - {name: local, url: '"+server.URL+"/v1', prices: [{model: small-2, input: 0.045, output: 0}]}\n")
 	for name, tt := range map[string]struct {
 		args        []string
 		want        int
@@ -42,13 +38,9 @@ func TestModels(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var stdout, stderr bytes.Buffer
-			app := newApp(t, &stdout, &stderr)
-			app.Getenv = func(string) string { return "" }
-			got := app.Run(t.Context(), tt.args)
-			text := stdout.String() + stderr.String()
-			if got != tt.want || !strings.Contains(text, tt.text) || tt.other != "" && strings.Contains(text, tt.other) {
-				t.Errorf("exit %d, want %d with %q and without %q in:\n%s", got, tt.want, tt.text, tt.other, text)
+			text := newApp(t).do(tt.want, tt.args...)
+			if !strings.Contains(text, tt.text) || tt.other != "" && strings.Contains(text, tt.other) {
+				t.Errorf("want %q and not %q in:\n%s", tt.text, tt.other, text)
 			}
 		})
 	}
