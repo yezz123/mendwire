@@ -169,6 +169,9 @@ func TestNearestFixStaysOnTheReleaseLine(t *testing.T) {
 			t.Errorf("NearestFix(%s) = %q, want %q", value, got, want)
 		}
 	}
+	if got := NearestFix("1.0-rc1", []string{"1.0.2-canary.3", "1"}); got != "1" {
+		t.Errorf("a fix with fewer parts is nearer: %q", got)
+	}
 }
 
 func TestParseList(t *testing.T) {

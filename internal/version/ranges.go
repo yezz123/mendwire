@@ -115,24 +115,17 @@ func Patched(value string, fixes []string) bool {
 	return false
 }
 
-// NearestFix returns the smallest candidate newer than the version, preferring
-// one on the same release line. It returns "" when none is newer.
+// NearestFix returns the smallest candidate newer than the version, which is on
+// the same release line when that line has a fix. It returns "" when none is
+// newer.
 func NearestFix(value string, candidates []string) string {
-	newer := slices.DeleteFunc(slices.Clone(candidates), func(candidate string) bool {
-		return candidate == "" || Compare(candidate, value) <= 0
-	})
-	if len(newer) == 0 {
-		return ""
-	}
-	slices.SortFunc(newer, Compare)
-	for depth := 2; depth > 0; depth-- {
-		for _, candidate := range newer {
-			if SameLine(candidate, value, depth) {
-				return candidate
-			}
+	nearest := ""
+	for _, candidate := range candidates {
+		if candidate != "" && Compare(candidate, value) > 0 && (nearest == "" || Compare(candidate, nearest) < 0) {
+			nearest = candidate
 		}
 	}
-	return newer[0]
+	return nearest
 }
 
 var (
