@@ -86,7 +86,7 @@ func (v *Vendor) Details(ctx context.Context, advisory model.Advisory) (string, 
 	if repository == "" {
 		return "", nil
 	}
-	advisories, err := v.cache.get(repository, func() ([]github.SecurityAdvisory, error) {
+	advisories, err := v.cache.get(ctx, repository, func() ([]github.SecurityAdvisory, error) {
 		return v.github.SecurityAdvisories(ctx, repository)
 	})
 	if err != nil {

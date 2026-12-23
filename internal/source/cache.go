@@ -1,30 +1,68 @@
 package source
 
-import "sync"
+import (
+	"context"
+	"errors"
+	"sync"
+)
 
 // cache remembers successful fetches, so that scanning several repositories in
-// one run asks each question once. Failures are not remembered.
+// one run asks each question once. Those who ask while a fetch is running wait
+// for its outcome. Failures are not remembered.
 type cache[T any] struct {
-	mu     sync.Mutex
-	values map[string]T
+	mu      sync.Mutex
+	entries map[string]*cacheEntry[T]
 }
 
-func (c *cache[T]) get(key string, fetch func() (T, error)) (T, error) {
-	c.mu.Lock()
-	value, ok := c.values[key]
-	c.mu.Unlock()
-	if ok {
-		return value, nil
+// cacheEntry is the outcome of one fetch. It can be read once done is closed.
+type cacheEntry[T any] struct {
+	done  chan struct{}
+	value T
+	err   error
+}
+
+func (c *cache[T]) get(ctx context.Context, key string, fetch func() (T, error)) (T, error) {
+	for {
+		entry, first := c.entry(key)
+		if first {
+			entry.value, entry.err = fetch()
+			if entry.err != nil {
+				c.forget(key)
+			}
+			close(entry.done)
+			return entry.value, entry.err
+		}
+		select {
+		case <-entry.done:
+		case <-ctx.Done():
+			var none T
+			return none, ctx.Err()
+		}
+		// That the first one was stopped says nothing about the answer.
+		if !errors.Is(entry.err, context.Canceled) {
+			return entry.value, entry.err
+		}
 	}
-	value, err := fetch()
-	if err != nil {
-		return value, err
-	}
+}
+
+// entry returns the entry for the key, and whether the caller is the first one
+// and has to fetch.
+func (c *cache[T]) entry(key string) (entry *cacheEntry[T], first bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.values == nil {
-		c.values = map[string]T{}
+	if entry, known := c.entries[key]; known {
+		return entry, false
 	}
-	c.values[key] = value
-	return value, nil
+	if c.entries == nil {
+		c.entries = map[string]*cacheEntry[T]{}
+	}
+	entry = &cacheEntry[T]{done: make(chan struct{})}
+	c.entries[key] = entry
+	return entry, true
+}
+
+func (c *cache[T]) forget(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, key)
 }

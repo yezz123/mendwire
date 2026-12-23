@@ -97,7 +97,7 @@ func (i zeroWireItem) names(runtime zeroWireRuntime) bool {
 
 // Find implements Source.
 func (z *ZeroWire) Find(ctx context.Context, components []model.Component) (Result, error) {
-	items, err := z.feed.get("", func() ([]zeroWireItem, error) {
+	items, err := z.feed.get(ctx, "", func() ([]zeroWireItem, error) {
 		var feed struct {
 			Items []zeroWireItem `json:"items"`
 		}
@@ -155,7 +155,7 @@ func (z *ZeroWire) examine(ctx context.Context, item zeroWireItem, runtime zeroW
 	fixes := map[string][]string{} // fixes on the line of a floating version
 
 	for _, id := range item.Details.CVEs {
-		record, err := z.records.get(id, func() (cveRecord, error) { return fetchCVE(ctx, z.http, z.cveURL, id) })
+		record, err := z.records.get(ctx, id, func() (cveRecord, error) { return fetchCVE(ctx, z.http, z.cveURL, id) })
 		if err != nil {
 			return nil, nil, err
 		}

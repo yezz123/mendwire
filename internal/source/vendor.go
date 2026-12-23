@@ -78,7 +78,7 @@ func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result
 			continue
 		}
 		group.Go(func() error {
-			advisories, err := v.cache.get(watch.Repository, func() ([]github.SecurityAdvisory, error) {
+			advisories, err := v.cache.get(groupContext, watch.Repository, func() ([]github.SecurityAdvisory, error) {
 				return v.github.SecurityAdvisories(groupContext, watch.Repository)
 			})
 			if httpx.HasStatus(err, http.StatusNotFound) {

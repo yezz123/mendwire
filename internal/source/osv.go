@@ -280,7 +280,7 @@ func ratedAliases(record osvRecord) []string {
 }
 
 func (o *OSV) record(ctx context.Context, id string) (osvRecord, error) {
-	return o.cache.get(id, func() (record osvRecord, err error) {
+	return o.cache.get(ctx, id, func() (record osvRecord, err error) {
 		_, err = o.http.JSON(ctx, httpx.Request{URL: o.baseURL + "/v1/vulns/" + url.PathEscape(id)}, &record)
 		return record, err
 	})
