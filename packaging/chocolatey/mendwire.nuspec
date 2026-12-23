@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by scripts/packages.sh for each release. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>mendwire</id>
+    <version>@VERSION@</version>
+    <title>Mendwire</title>
+    <authors>Yezz LLC. and individual contributors</authors>
+    <owners>yezz123</owners>
+    <projectUrl>https://github.com/yezz123/mendwire</projectUrl>
+    <projectSourceUrl>https://github.com/yezz123/mendwire</projectSourceUrl>
+    <packageSourceUrl>https://github.com/yezz123/mendwire/tree/main/packaging/chocolatey</packageSourceUrl>
+    <docsUrl>https://github.com/yezz123/mendwire/tree/main/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/yezz123/mendwire/issues</bugTrackerUrl>
+    <releaseNotes>https://github.com/yezz123/mendwire/releases/tag/v@VERSION@</releaseNotes>
+    <licenseUrl>https://github.com/yezz123/mendwire/blob/main/LICENSE</licenseUrl>
+    <copyright>2026 Yezz LLC. and individual contributors</copyright>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>mendwire security vulnerability-scanner dependencies cve sarif cli foss</tags>
+    <summary>Finds vulnerable dependencies and proposes tested fixes.</summary>
+    <description>Mendwire finds vulnerable dependencies, runtimes and container images in your projects, and updates them with the project's own package manager.
+
+It reads OSV.dev, the advisories that projects publish in their own repositories, and Cloudflare Zero Wire. Each finding also says whether attackers already use it.
+
+Run `mendwire check` in a project to see what is vulnerable, and `mendwire fix` to update it. From one repository, it can also look after many projects and open tested pull requests.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
