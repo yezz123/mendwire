@@ -172,13 +172,25 @@ func TestActionIgnoresWhatHasNoFix(t *testing.T) {
 
 func TestActionChecksTheFilesOfAnImage(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../inventory/testdata/rootfs")); err != nil {
-		t.Skip(err)
-	}
-	got := useAction(t, "push", map[string]string{"rootfs": root, "allow-partial": "true"})
-	if got.outputs["result"] == "error" || !strings.Contains(got.summary, "container filesystem") {
+	root := project(t, map[string]string{"app/node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.0.0"}`})
+	got := useAction(t, "push", map[string]string{"rootfs": root})
+	if got.outputs["result"] != "failed" || got.outputs["high"] != "1" || !strings.Contains(got.summary, "container filesystem") {
 		t.Errorf("outputs = %v\n%s\n%s", got.outputs, got.log, got.summary)
+	}
+}
+
+func TestActionReadsFilesFromAnotherFolder(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	elsewhere := project(t, map[string]string{
+		"trivy.json":  trivyReport,
+		"central.yml": "version: 1\nignore:\n  - id: GHSA-1\n    reason: not reachable\n",
+	})
+	got := useAction(t, "push", map[string]string{
+		"directory": dir, "trivy-report": filepath.Join(elsewhere, "trivy.json"), "config": filepath.Join(elsewhere, "central.yml"),
+	})
+	if got.outputs["result"] != "passed" || got.outputs["findings"] != "1" || got.outputs["low"] != "1" || !strings.Contains(got.log, "right-pad") {
+		t.Errorf("only what Trivy found must be left: %v\n%s", got.outputs, got.log)
 	}
 }
 
@@ -216,14 +228,7 @@ func TestActionReportsOnlyWhatAPullRequestAdds(t *testing.T) {
 	}
 	commit := func(files map[string]string) {
 		t.Helper()
-		for name, text := range files {
-			if err := os.MkdirAll(filepath.Join(origin, filepath.Dir(name)), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(origin, name), []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		writeFiles(t, origin, files)
 		git(origin, "add", "--all")
 		git(origin, "commit", "--quiet", "--message", "change")
 	}

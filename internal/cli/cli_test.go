@@ -51,12 +51,21 @@ func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
 func project(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	writeFiles(t, dir, files)
+	return dir
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
 	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return dir
 }
 
 func lockfile(version string) string {
@@ -193,12 +202,14 @@ func TestCheckIsCompleteWithoutScores(t *testing.T) {
 	}
 }
 
+// trivyReport has the vulnerability that the services know, and one more.
+const trivyReport = `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
+	{"VulnerabilityID":"CVE-2026-1","VendorIDs":["GHSA-1"],"PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Severity":"HIGH"},
+	{"VulnerabilityID":"CVE-2026-2","PkgName":"right-pad","InstalledVersion":"2.0.0","Severity":"LOW"}]}]}`
+
 func TestCheckReadsATrivyReport(t *testing.T) {
 	t.Parallel()
-	report := `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
-		{"VulnerabilityID":"CVE-2026-1","VendorIDs":["GHSA-1"],"PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Severity":"HIGH"},
-		{"VulnerabilityID":"CVE-2026-2","PkgName":"right-pad","InstalledVersion":"2.0.0","Severity":"LOW"}]}]}`
-	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "trivy.json": report, "old.json": `{"SchemaVersion":1}`})
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "trivy.json": trivyReport, "old.json": `{"SchemaVersion":1}`})
 
 	var stdout, stderr bytes.Buffer
 	newApp(t, &stdout, &stderr).Run(context.Background(), []string{"check", dir, "--format", "json", "--trivy-report", filepath.Join(dir, "trivy.json")})
