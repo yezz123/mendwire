@@ -36,7 +36,7 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 
 ## The code
 
-All packages are in `internal`. A package uses only its own layer and the ones below it.
+All packages are in `internal`. A package uses only its own layer and the ones below it, and a test makes sure of that.
 
 | Layer | Package | Does |
 | --- | --- | --- |
