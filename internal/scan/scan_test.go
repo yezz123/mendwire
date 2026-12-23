@@ -127,6 +127,25 @@ func TestReportOnlyFindingsTakeTheFeedsText(t *testing.T) {
 	}
 }
 
+// The severity decides whether a check passes, so it must not change by chance.
+func TestReportOnlyFindingsAreTheSameOnEveryRun(t *testing.T) {
+	t.Parallel()
+	report := match(pkg("left-pad", "0.9.0"), "CVE-2026-1", model.SeverityLow, "0.9.1")
+	report.Report = true
+	matches := []source.Match{
+		match(pkg("left-pad", "1.0.0"), "GHSA-1", model.SeverityMedium, "1.0.1", "CVE-2026-1"),
+		match(pkg("left-pad", "2.0.0"), "PYSEC-1", model.SeverityHigh, "2.0.1", "CVE-2026-1"),
+		report,
+	}
+	for run := range 100 {
+		findings := Merge(matches, nil)
+		index := slices.IndexFunc(findings, func(finding model.Finding) bool { return finding.Component.Version == "0.9.0" })
+		if got := findings[index].Advisory; got.Summary != "PYSEC-1" || got.Severity != model.SeverityHigh {
+			t.Fatalf("run %d: want the text and severity of the most pressing finding: %+v", run, got)
+		}
+	}
+}
+
 func TestReportsNeverJoinThroughBulletins(t *testing.T) {
 	t.Parallel()
 	component := pkg("openssl", "3.0.11")

@@ -22,8 +22,7 @@ func Merge(matches []source.Match, briefings map[string]string) []model.Finding 
 		at := place{component.Key(), component.Path, component.Line}
 		byPlace[at] = append(byPlace[at], match)
 	}
-	var findings []model.Finding
-	var unconfirmed []int // findings that only a report from another tool knows
+	var confirmed, reported []model.Finding // only a report from another tool knows the reported ones
 	for _, group := range byPlace {
 		for _, same := range groupReports(group) {
 			finding := combine(same)
@@ -32,13 +31,16 @@ func Merge(matches []source.Match, briefings map[string]string) []model.Finding 
 					finding.Advisory.Briefing = url
 				}
 			}
-			if !slices.ContainsFunc(same, func(match source.Match) bool { return !match.Report }) {
-				unconfirmed = append(unconfirmed, len(findings))
+			if slices.ContainsFunc(same, func(match source.Match) bool { return !match.Report }) {
+				confirmed = append(confirmed, finding)
+			} else {
+				reported = append(reported, finding)
 			}
-			findings = append(findings, finding)
 		}
 	}
-	describeFromFeeds(findings, unconfirmed)
+	slices.SortFunc(confirmed, model.CompareFindings)
+	describeFromFeeds(reported, confirmed)
+	findings := slices.Concat(confirmed, reported)
 	slices.SortFunc(findings, model.CompareFindings)
 	return findings
 }
@@ -97,16 +99,17 @@ func groupByID(matches []source.Match) [][]source.Match {
 
 // describeFromFeeds gives a finding that only a report knows the summary and
 // link that a feed gave the same vulnerability elsewhere, so a report cannot
-// rewrite them. Its own IDs stay, and its severity never drops.
-func describeFromFeeds(findings []model.Finding, unconfirmed []int) {
+// rewrite them. The first confirmed finding counts. The reported one keeps its
+// own IDs, and its severity never drops.
+func describeFromFeeds(reported, confirmed []model.Finding) {
 	trusted := map[string]model.Advisory{}
-	for i, finding := range findings {
-		if !slices.Contains(unconfirmed, i) {
+	for _, finding := range confirmed {
+		if _, known := trusted[finding.Advisory.ID]; !known {
 			trusted[finding.Advisory.ID] = finding.Advisory
 		}
 	}
-	for _, i := range unconfirmed {
-		advisory := &findings[i].Advisory
+	for i := range reported {
+		advisory := &reported[i].Advisory
 		if feed, ok := trusted[advisory.ID]; ok {
 			advisory.Summary, advisory.URL = feed.Summary, feed.URL
 			advisory.Severity = max(advisory.Severity, feed.Severity)
