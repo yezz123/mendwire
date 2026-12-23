@@ -108,6 +108,9 @@ func SARIF(w io.Writer, report Report) error {
 		if finding.FixedVersion != "" {
 			message += fmt.Sprintf(" Update to %s or later.", finding.FixedVersion)
 		}
+		if known := threat(advisory); known != "" {
+			message += fmt.Sprintf(" Known about attacks: %s.", known)
+		}
 		run.Results = append(run.Results, sarifResult{
 			RuleID: advisory.ID, Level: level.level, Message: sarifText{Plain(message)},
 			Locations: []sarifLocation{{sarifPhysical{

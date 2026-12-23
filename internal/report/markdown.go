@@ -94,7 +94,11 @@ func advisoryLinks(findings []model.Finding, limit int) string {
 			links = append(links, fmt.Sprintf("and %d more", len(findings)-i))
 			break
 		}
-		links = append(links, Link(finding.Advisory.ID, finding.Advisory.URL))
+		link := Link(finding.Advisory.ID, finding.Advisory.URL)
+		if known := threat(finding.Advisory); known != "" {
+			link += " (" + Escape(known) + ")"
+		}
+		links = append(links, link)
 	}
 	return strings.Join(links, ", ")
 }

@@ -122,6 +122,7 @@ func TestAttackData(t *testing.T) {
 		t.Error("an advisory in two places is listed twice")
 	}
 	requireContains(t, render(t, "markdown", report),
+		"| [CVE-2026-1](https://osv.dev/1) (exploited, EPSS 74%), CVE-2026-2 (EPSS &lt;0.1%) |",
 		"### Used by attackers, according to CISA\n\n- [CVE-2026-1](https://osv.dev/1) in `next@16.0.1`: ",
 		"(listed 2026-09-02, EPSS 74%)",
 		"### Not added\n\n- epss: GET https://epss.test: 503",
@@ -133,6 +134,16 @@ func TestAttackData(t *testing.T) {
 	for _, rule := range log.Runs[0].Tool.Driver.Rules {
 		if exploited := slices.Contains(rule.Properties.Tags, "known-exploited"); exploited != (rule.ID == "CVE-2026-1") {
 			t.Errorf("rule %s has tags %v", rule.ID, rule.Properties.Tags)
+		}
+	}
+	for i, want := range []string{
+		"node@26.14.0 is affected by CVE-2026-3. Update to 26.15.1 or later.",
+		"next@16.0.1 is affected by CVE-2026-1. Update to 16.0.9 or later. Known about attacks: exploited, EPSS 74%.",
+		"next@16.0.1 is affected by CVE-2026-1. Update to 16.0.9 or later. Known about attacks: exploited, EPSS 74%.",
+		"next@16.0.1 is affected by CVE-2026-2. Update to 16.1.0 or later. Known about attacks: EPSS <0.1%.",
+	} {
+		if got := log.Runs[0].Results[i].Message.Text; got != want {
+			t.Errorf("result %d says %q, want %q", i, got, want)
 		}
 	}
 	if text := render(t, "table", sample()); strings.Contains(text, "EPSS") || strings.Contains(text, "exploited") {
