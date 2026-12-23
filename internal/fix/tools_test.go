@@ -84,6 +84,19 @@ func TestCommands(t *testing.T) {
 			"pnpm update --recursive --lockfile-only --ignore-scripts ui",
 			"pnpm update --recursive --lockfile-only --ignore-scripts ui@1.1.0",
 		}, nil},
+		{"pnpm, two major versions", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.0: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+		}, nil},
+		{"pnpm, a newer major version without the vulnerability", "pnpm-lock.yaml", pnpmLock + "  ui@2.0.4: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+		}, nil},
+		{"pnpm, a newer version without the vulnerability", "pnpm-lock.yaml", pnpmLock + "  ui@1.1.3: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.3",
+		}, nil},
+		{"pnpm, two release lines below 1.0", "pnpm-lock.yaml", "lockfileVersion: '9.0'\npackages:\n  ui@0.2.0: {}\n  ui@0.21.0: {}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+		}, nil},
 		{"uv", "uv.lock", tomlLock, nil, []string{"uv lock --upgrade-package ui"}, nil},
 		{"Poetry", "poetry.lock", tomlLock, nil, []string{"poetry update --no-interaction --lock ui"}, nil},
 		{"PDM", "pdm.lock", tomlLock, nil, []string{"pdm update --no-sync ui"}, nil},
@@ -128,11 +141,11 @@ func TestCommands(t *testing.T) {
 						t.Errorf("%s runs in %s", command, command.Dir)
 					}
 					if helps {
-						write(t, dir, "app/"+tt.file, strings.NewReplacer("1.0.0", "1.1.0", "2.0.0", "2.0.4").Replace(tt.text))
+						write(t, dir, "app/"+tt.file, strings.NewReplacer("0.2.0", "0.2.5", "1.0.0", "1.1.0", "2.0.0", "2.0.4").Replace(tt.text))
 					}
 					return "", nil
 				}}
-				fixes := map[string]string{"ui": "1.1.0 2.0.4", "example.com/ui": "1.1.0", "acme/ui": "1.1.0", "go": "1.1.0"}
+				fixes := map[string]string{"ui": "0.2.5 1.1.0 2.0.4", "example.com/ui": "1.1.0", "acme/ui": "1.1.0", "go": "1.1.0"}
 				apply(t, &Fixer{Runner: tools, Scan: vulnerable(fixes)}, dir)
 				if !slices.Equal(ran, want) {
 					t.Errorf("helps %v: ran\n\t%s\nwant\n\t%s", helps, strings.Join(ran, "\n\t"), strings.Join(want, "\n\t"))

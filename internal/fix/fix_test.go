@@ -42,7 +42,7 @@ func (f fakeImages) Digest(_ context.Context, image, tag string) (string, bool, 
 func vulnerable(fixes map[string]string) func(context.Context, string) (scan.Result, error) {
 	return func(_ context.Context, dir string) (scan.Result, error) {
 		found, err := inventory.Project(dir, inventory.Options{})
-		result := scan.Result{Files: found.Files, Problems: found.Problems}
+		result := scan.Result{Files: found.Files, Problems: found.Problems, Found: found.Components}
 		for _, component := range found.Components {
 			versions := strings.Fields(fixes[component.Name])
 			for _, fixed := range versions {

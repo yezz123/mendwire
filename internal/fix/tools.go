@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -23,6 +24,7 @@ type request struct {
 	file    string // relative to root
 	name    string
 	changes []change
+	inUse   []string // every version of the package in the file
 }
 
 // change is a vulnerable version in a file, and the lowest one that fixes it.
@@ -35,7 +37,7 @@ type change struct {
 
 // newRequest asks for the changes that a scan still calls for.
 func newRequest(dir string, plan Plan, file string, now scan.Result) request {
-	wanted := request{root: dir, file: file, name: plan.Name}
+	wanted := request{root: dir, file: file, name: plan.Name, inUse: plan.inUse(now, file)}
 	for _, finding := range stillThere(plan, now) {
 		if finding.Component.Path != file || finding.FixedVersion == "" {
 			continue
@@ -105,7 +107,11 @@ var tools = map[string]tool{
 	"pnpm-lock.yaml": {
 		program: "pnpm",
 		update: func(r request) [][]string {
-			return [][]string{pnpmUpdate(r, r.name), pnpmUpdate(r, r.name+"@"+highest(r.changes))}
+			steps := [][]string{pnpmUpdate(r, r.name)}
+			if to := pnpmVersion(r); to != "" {
+				steps = append(steps, pnpmUpdate(r, r.name+"@"+to))
+			}
+			return steps
 		},
 		sync: [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
 	},
@@ -172,6 +178,29 @@ func pnpmUpdate(r request, what string) []string {
 		args = append(args, "--recursive")
 	}
 	return append(args, "--lockfile-only", "--ignore-scripts", what)
+}
+
+// pnpmVersion returns the version to ask for by name, or "" for none. Every
+// package of a workspace that names this one gets it. So it has to be new enough
+// for all of them, and no version is right for several release lines.
+func pnpmVersion(r request) string {
+	var wanted []string
+	for _, used := range r.inUse {
+		wanted = append(wanted, cmp.Or(r.fix(used), used))
+	}
+	if len(wanted) == 0 || slices.ContainsFunc(wanted, func(other string) bool { return !compatible(other, wanted[0]) }) {
+		return ""
+	}
+	return slices.MaxFunc(wanted, version.Compare)
+}
+
+// compatible reports whether a range such as ^1.0.0 can allow both versions.
+// Below 1.0, every minor version is a release line of its own.
+func compatible(a, b string) bool {
+	if version.Major(a) == "0" {
+		return version.SameLine(a, b, 2)
+	}
+	return version.Major(a) == version.Major(b)
 }
 
 var npm = tool{
