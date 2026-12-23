@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +138,40 @@ func TestADigestOfManyProjectsFits(t *testing.T) {
 	requireText(t, text, "-009](https://github.com/acme/", ", and 80 more |\n", " more in the open issues.\n")
 	if strings.Contains(text, "-010](") || strings.Count(text, " more in the open issues.\n") != 2 {
 		t.Errorf("digest:\n%s", text)
+	}
+}
+
+func TestAReplyAboutManyProjectsFits(t *testing.T) {
+	t.Parallel()
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	found := answered(high, triage.Affected, triage.Proof{File: "src/a.py", Line: 7})
+	found.Reason = strings.Repeat("The server passes the text of a visitor to it. ", 14)
+	failed := spread(700, high)
+	for i := range failed.Repositories {
+		failed.Repositories[i].Error = strings.Repeat("the project could not be fetched ", 5)
+	}
+	failed.Repositories[0].Error = strings.Repeat("one long problem ", 5_000)
+	for name, tt := range map[string]struct {
+		run  bundle.Bundle
+		want []string
+	}{
+		"with answers":      {spread(200, high, found), []string{"### acme/project-000: affected", "This comment has no room for ", " more answers. To see more, name one project.\n"}},
+		"with problems":     {failed, []string{"**Problem with acme/project-000:** one long problem", "**Problem with acme/project-001:** the project", "This comment has no room for ", " more problems.\n"}},
+		"without a finding": {spread(4_000, model.Finding{}), []string{"I looked in acme/project-000, ", "acme/project-009, and 3990 more and found no"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, _ := newTracker(t)
+			issue := &githubtest.Issue{Number: 1, Title: "Is ui safe?", Names: []string{TriageLabel}}
+			server.Issues = []*githubtest.Issue{issue}
+			if err := tracker.Reply(t.Context(), Request{Number: 1}, tt.run.Repositories); err != nil {
+				t.Fatal(err)
+			}
+			if len(issue.Comments) != 1 || slices.Contains(issue.Names, TriageLabel) {
+				t.Fatalf("%d comments, labels %v", len(issue.Comments), issue.Names)
+			}
+			requireText(t, issue.Comments[0].Body, tt.want...)
+		})
 	}
 }
 

@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	maxPart   = 8_000  // of the issue, or of one comment
-	maxReport = 20_000 // of everything together
+	maxPart    = 8_000  // of the issue, or of one comment
+	maxReport  = 20_000 // of everything together
+	maxProblem = 1_000  // of one problem in a reply
 )
 
 // Request is an issue in which a person asks the agent to look at something.
@@ -153,34 +154,38 @@ func mentions(text, name string) bool {
 // Reply writes the answers under the issue, in one comment that later requests
 // update, and takes the label off so that it can be added again.
 func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.Repository) error {
-	var out strings.Builder
-	answered, waiting := 0, 0
+	var names, answers, problems []string
+	waiting := 0
 	for _, repository := range results {
+		names = append(names, report.Escape(repository.Name))
 		for _, item := range triage.Decisions(repository.Scan.Findings, repository.Triage.Answers) {
-			if answered++; answered > 1 {
-				out.WriteString("\n")
-			}
 			advisory := item.Finding.Advisory
-			fmt.Fprintf(&out, "## %s in %s: priority %s\n\nBecause %s.\n\n%s", report.Link(advisory.ID, advisory.URL), report.Code(item.Package), item.Priority,
-				report.Escape(item.Why), describe(answer{repository.Name, repository.Commit, item.Answer}))
+			answers = append(answers, fmt.Sprintf("## %s in %s: priority %s\n\nBecause %s.\n\n%s\n", report.Link(advisory.ID, advisory.URL), report.Code(item.Package), item.Priority,
+				report.Escape(item.Why), describe(answer{repository.Name, repository.Commit, item.Answer})))
 		}
 		waiting += repository.Triage.Waiting
 		for _, problem := range slices.Concat(optional(repository.Error), repository.Scan.Problems, repository.Triage.Problems) {
-			fmt.Fprintf(&out, "\n**Problem with %s:** %s\n", report.Escape(repository.Name), report.Escape(problem))
+			problems = append(problems, fmt.Sprintf("**Problem with %s:** %s\n\n", report.Escape(repository.Name), report.Escape(report.Shorten(problem, maxProblem))))
 		}
+	}
+
+	text, left := fit(answers, maxList)
+	if left > 0 {
+		text += fmt.Sprintf("This comment has no room for %s. To see more, name one project.\n\n", report.Count(left, "more answer"))
+	}
+	shown, left := fit(problems, maxList/3)
+	text += shown
+	if left > 0 {
+		text += fmt.Sprintf("This comment has no room for %s.\n\n", report.Count(left, "more problem"))
 	}
 	switch {
 	case waiting > 0:
-		fmt.Fprintf(&out, "\n%d more vulnerabilities got no answer within the cost limit.\n", waiting)
-	case answered == 0 && out.Len() == 0:
-		names := make([]string, len(results))
-		for i, repository := range results {
-			names[i] = report.Escape(repository.Name)
-		}
-		fmt.Fprintf(&out, "I looked in %s and found no known vulnerability that this issue names. "+
-			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", strings.Join(names, ", "))
+		text += fmt.Sprintf("%d more vulnerabilities got no answer within the cost limit.\n", waiting)
+	case text == "":
+		text = fmt.Sprintf("I looked in %s and found no known vulnerability that this issue names. "+
+			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", some(names))
 	}
-	return t.Answer(ctx, request, out.String())
+	return t.Answer(ctx, request, text)
 }
 
 func optional(text string) []string {
