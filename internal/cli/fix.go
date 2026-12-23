@@ -29,8 +29,8 @@ func (a *App) fixCommand() *cobra.Command {
 		Use:   "fix [DIR]",
 		Short: "Update vulnerable dependencies and runtimes in a project",
 		Long: "Fix updates what `mendwire check` would fail on, using the project's own package\n" +
-			"manager, and scans again to confirm the result. It changes files in DIR and nothing\n" +
-			"else: review the difference and run your tests before you commit it.\n\n" +
+			"manager, and scans again to confirm the result. It only changes files. Review the\n" +
+			"difference and run your tests before you commit it.\n\n" +
 			"Exit codes: 0 when nothing is left to update, 1 when some vulnerabilities are left,\n" +
 			"and 2 when fix could not finish.",
 		Args: cobra.MaximumNArgs(1),
