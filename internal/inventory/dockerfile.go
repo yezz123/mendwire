@@ -173,7 +173,7 @@ func (i instruction) assignments() []assignment {
 // heredocs lists the heredocs that start in an instruction. As in Docker, only a
 // whole word starts one, so "<<<" does not, and neither does "<<" inside quotes.
 func (i instruction) heredocs() []heredoc {
-	if i.name != "RUN" && i.name != "COPY" && i.name != "ADD" {
+	if i.name != "RUN" && i.name != "COPY" && i.name != "ADD" || !strings.Contains(i.args, "<<") {
 		return nil
 	}
 	if strings.TrimSpace(shellWord.ReplaceAllString(i.args, "")) != "" {
