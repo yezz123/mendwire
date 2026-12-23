@@ -54,9 +54,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 			return result, err
 		}
 	}
-	if result.Agent != nil {
-		w.pipeline.Memory.giveUp(w.memoryKey(plan)) // an open pull request is found before this counts
-	}
+	w.tried(w.memoryKey(plan), result.Agent) // an open pull request is found before this counts
 	if result.Patch != "" {
 		w.places--
 	}

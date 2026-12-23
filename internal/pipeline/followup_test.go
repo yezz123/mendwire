@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"cmp"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,44 +37,47 @@ func pullRequest(t *testing.T, plan fix.Plan, record proposal.Record) *github.Pu
 	return pull
 }
 
-// runOpen runs with an open pull request that updates ui to 2.0.0. Its CI ends
-// as given.
-func runOpen(t *testing.T, fake *tools, conclusion string, change func(*config.Config), record func(*proposal.Record)) (bundle.Repository, string) {
+// openPull opens a pull request that updates ui to 2.0.0. Its CI ends as given.
+func openPull(t *testing.T, p *Pipeline, conclusion string, record func(*proposal.Record)) {
 	t.Helper()
 	server := githubtest.New(t)
-	return runWith(t, fake, change, func(p *Pipeline) {
-		p.GitHub = server.Client()
-		p.Memory = LoadMemory(filepath.Join(t.TempDir(), "none"))
-		origin := p.CloneURL("acme/web")
-		git := func(args ...string) string {
-			command := exec.Command("git", args...)
-			command.Dir = origin
-			output, err := command.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %v\n%s", args, err, output)
-			}
-			return strings.TrimSpace(string(output))
+	p.GitHub = server.Client()
+	p.Memory = LoadMemory("")
+	origin := p.CloneURL("acme/web")
+	git := func(args ...string) string {
+		command := exec.Command("git", args...)
+		command.Dir = origin
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, output)
 		}
-		base := git("rev-parse", "HEAD")
-		git("switch", "--quiet", "--create", "mendwire/npm/ui")
-		put(t, origin, "package-lock.json", lock("2.0.0"))
-		commit(t, origin)
-		head := git("rev-parse", "HEAD")
-		git("switch", "--quiet", "main")
+		return strings.TrimSpace(string(output))
+	}
+	base := git("rev-parse", "HEAD")
+	git("switch", "--quiet", "--create", "mendwire/npm/ui")
+	put(t, origin, "package-lock.json", lock("2.0.0"))
+	commit(t, origin)
+	head := git("rev-parse", "HEAD")
+	git("switch", "--quiet", "main")
 
-		finding := model.Finding{
-			Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: "1.0.0", Path: "package-lock.json"},
-			FixedVersion: "2.0.0", Advisory: model.Advisory{ID: "CVE-ui", Severity: model.SeverityHigh},
-		}
-		saved := proposal.Record{Head: head, Base: base}
-		if record != nil {
-			record(&saved)
-		}
-		server.Pulls = append(server.Pulls, pullRequest(t, fix.Plans([]model.Finding{finding})[0], saved))
-		server.Runs[head] = []github.WorkflowRun{{ID: 1, Path: "ci.yml", Status: "completed", Conclusion: conclusion}}
-		server.Jobs[1] = []github.Job{{ID: 2, Name: "types", Conclusion: conclusion, URL: "https://github.test/job/2"}}
-		server.Logs[2] = "ui 2 has no type Foo\n##[error]Process completed with exit code 1.\n"
-	})
+	finding := model.Finding{
+		Component:    model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: "1.0.0", Path: "package-lock.json"},
+		FixedVersion: "2.0.0", Advisory: model.Advisory{ID: "CVE-ui", Severity: model.SeverityHigh},
+	}
+	saved := proposal.Record{Head: head, Base: base}
+	if record != nil {
+		record(&saved)
+	}
+	server.Pulls = append(server.Pulls, pullRequest(t, fix.Plans([]model.Finding{finding})[0], saved))
+	server.Runs[head] = []github.WorkflowRun{{ID: 1, Path: "ci.yml", Status: "completed", Conclusion: conclusion}}
+	server.Jobs[1] = []github.Job{{ID: 2, Name: "types", Conclusion: conclusion, URL: "https://github.test/job/2"}}
+	server.Logs[2] = "ui 2 has no type Foo\n##[error]Process completed with exit code 1.\n"
+}
+
+// runOpen runs with such a pull request.
+func runOpen(t *testing.T, fake *tools, conclusion string, change func(*config.Config), record func(*proposal.Record)) (bundle.Repository, string) {
+	t.Helper()
+	return runWith(t, fake, change, func(p *Pipeline) { openPull(t, p, conclusion, record) })
 }
 
 func TestTheAgentRepairsWhatTheProjectsCIFinds(t *testing.T) {
@@ -139,6 +143,49 @@ func TestFailingChecksWithoutARepair(t *testing.T) {
 			}
 			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
 				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
+// The agent gets one attempt for each commit. A run that could not ask it does
+// not use that up, and neither does one that was stopped.
+func TestOneAttemptForEachCommit(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		offline, stopped bool // the first run
+		asked            [2]int
+	}{
+		"nothing helps": {asked: [2]int{1, 0}},
+		"no network":    {offline: true, asked: [2]int{0, 1}},
+		"a stopped run": {stopped: true, asked: [2]int{1, 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			first := true
+			fake := &tools{
+				claude: func(string) (string, error) {
+					if first && tt.stopped {
+						stop()
+					}
+					return `{"subtype":"success","result":"I found nothing.","total_cost_usd":0.1}`, nil
+				},
+				fails: func(git []string) bool {
+					return first && tt.offline && strings.Contains(strings.Join(git, " "), "mendwire/npm/ui")
+				},
+			}
+			var asked [2]int
+			got, _ := runWith(t, fake, nil, func(p *Pipeline) {
+				openPull(t, p, "failure", nil)
+				if _, err := p.Run(ctx, t.TempDir()); (err != nil) != tt.stopped {
+					t.Errorf("the first run ends with %v", err)
+				}
+				asked[0], first = len(fake.prompts), false
+			})
+			if asked[1] = len(fake.prompts) - asked[0]; asked != tt.asked {
+				t.Errorf("the runs asked the agent %v times, want %v; the last result is %+v", asked, tt.asked, got.Fixes)
 			}
 		})
 	}

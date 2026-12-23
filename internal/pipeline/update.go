@@ -152,8 +152,8 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 			return result, err
 		}
 	}
-	if result.Agent != nil && (result.Agent.Error != "" || w.unsolved(result)) {
-		w.pipeline.Memory.giveUp(w.memoryKey(plan))
+	if w.unsolved(result) {
+		w.tried(w.memoryKey(plan), result.Agent)
 	}
 	return result, nil
 }
@@ -161,6 +161,14 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 // memoryKey names a plan for the memory.
 func (w *worker) memoryKey(plan fix.Plan) string {
 	return w.repository.Name + " " + proposal.ID(plan)
+}
+
+// tried remembers that the agent had its chance. A run that never asked it uses
+// nothing up.
+func (w *worker) tried(key string, record *bundle.Agent) {
+	if record != nil && record.Attempts > 0 {
+		w.pipeline.Memory.giveUp(key)
+	}
 }
 
 // record saves the current change as a patch and then tests it. The order

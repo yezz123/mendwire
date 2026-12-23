@@ -41,12 +41,12 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) 
 	if !w.canRepair(plan, record, checks.Log) {
 		return result, nil
 	}
-	w.pipeline.Memory.giveUp(w.repairKey(record)) // one attempt for each commit
 	repaired, err := w.repair(ctx, plan, record, checks.Log)
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
 	result.Agent = repaired.Agent
+	w.tried(w.repairKey(record), repaired.Agent) // one attempt for each commit
 	if err != nil {
 		w.pipeline.Log.Warn("the agent could not repair a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
 		return result, w.discard(plan)
