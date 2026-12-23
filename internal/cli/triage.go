@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -188,27 +189,29 @@ func (o triageOptions) wants(finding model.Finding) bool {
 	return id && name
 }
 
-func writeJSON(w io.Writer, report triageReport) error {
+func writeJSON(w io.Writer, answered triageReport) error {
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
-	return encoder.Encode(report)
+	return encoder.Encode(answered)
 }
 
-func writeDecisions(w io.Writer, report triageReport) error {
+func writeDecisions(w io.Writer, answered triageReport) error {
 	var out strings.Builder
-	for _, item := range report.Findings {
-		fmt.Fprintf(&out, "%s  %s in %s %s\n", strings.ToUpper(item.Priority.String()), item.Vulnerability, item.Package, strings.Join(item.Versions, ", "))
-		fmt.Fprintf(&out, "  %s: %s\n  %s\n", item.Verdict, item.Why, item.Reason)
+	line := func(start, text string) { out.WriteString(start + report.Plain(text) + "\n") }
+	for _, item := range answered.Findings {
+		line(strings.ToUpper(item.Priority.String())+"  ", fmt.Sprintf("%s in %s %s", item.Vulnerability, item.Package, strings.Join(item.Versions, ", ")))
+		line("  ", fmt.Sprintf("%s: %s", item.Verdict, item.Why))
+		line("  ", item.Reason)
 		for _, proof := range item.Proof {
-			fmt.Fprintf(&out, "  proof: %s\n", proof)
+			line("  proof: ", proof.String())
 		}
 		out.WriteString("\n")
 	}
-	for _, problem := range report.Problems {
-		fmt.Fprintf(&out, "problem: %s\n", problem)
+	for _, problem := range answered.Problems {
+		line("problem: ", problem)
 	}
-	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(report.Findings), report.Waiting, report.CostUSD)
+	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings), answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())
 	return err
 }

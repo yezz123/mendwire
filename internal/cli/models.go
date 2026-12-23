@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/trial"
 )
 
@@ -87,8 +88,9 @@ func (a *App) listModels(ctx context.Context, configPath, only, search string) e
 			if price := item.Price(); price != nil {
 				offer.Input, offer.Output = price.Input, price.Output
 			}
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item, dollars(offer.Input), dollars(offer.Output), tokens(offer.Context))
-			example = cmp.Or(example, item.String())
+			name := report.Plain(item.String())
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", name, dollars(offer.Input), dollars(offer.Output), tokens(offer.Context))
+			example = cmp.Or(example, name)
 			count++
 		}
 	}
@@ -160,7 +162,7 @@ func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64)
 		return err
 	}
 	results, err := trial.Run(ctx, host, maxCost, func(result trial.Result) {
-		fmt.Fprintf(a.Stdout, "%-6s  %s: %s (%s, $%.3f)\n", result.Grade, result.Name, result.Detail, result.Took.Round(time.Second), result.CostUSD)
+		fmt.Fprintf(a.Stdout, "%-6s  %s: %s (%s, $%.3f)\n", result.Grade, result.Name, report.Plain(result.Detail), result.Took.Round(time.Second), result.CostUSD)
 	})
 	if err != nil {
 		return err

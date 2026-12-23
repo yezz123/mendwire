@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/report"
 )
 
 func (a *App) publishCommand() *cobra.Command {
@@ -74,7 +74,7 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 		problems = append(problems, err) // the issues are still worth updating
 	}
 	for _, result := range published {
-		fmt.Fprintf(a.Stdout, "%s %s: %s\n", result.Repository, result.Package, strings.TrimSpace(strings.Join([]string{string(result.Status), result.URL, result.Reason}, " ")))
+		fmt.Fprintln(a.Stdout, report.Plain(fmt.Sprintf("%s %s: %s %s %s", result.Repository, result.Package, result.Status, result.URL, result.Reason)))
 		if result.Status == publish.StatusFailed {
 			problems = append(problems, fmt.Errorf("%s %s: %s", result.Repository, result.Package, result.Reason))
 		}

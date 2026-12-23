@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/registry"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -134,13 +135,13 @@ func untried(plans []fix.Plan, tried map[string]bool) (fix.Plan, bool) {
 }
 
 func (a *App) announce(plan fix.Plan) {
-	fmt.Fprintf(a.Stdout, "%s: %s, needs %s or later\n", plan.Name, strings.Join(plan.From(), ", "), plan.To())
+	fmt.Fprintln(a.Stdout, report.Plain(fmt.Sprintf("%s: %s, needs %s or later", plan.Name, strings.Join(plan.From(), ", "), plan.To())))
 }
 
 func (a *App) describe(plan fix.Plan, outcome fix.Outcome) {
 	fmt.Fprintf(a.Stdout, "  %s, now %s: %d resolved, %d left, %d new\n",
-		outcome.Status, outcome.Version(plan), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
+		outcome.Status, report.Plain(outcome.Version(plan)), len(outcome.Resolved), len(outcome.Remaining), len(outcome.Introduced))
 	if outcome.Detail != "" {
-		fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(outcome.Detail, "\n", "\n  "))
+		fmt.Fprintf(a.Stdout, "  %s\n", strings.ReplaceAll(report.Printable(outcome.Detail), "\n", "\n  "))
 	}
 }

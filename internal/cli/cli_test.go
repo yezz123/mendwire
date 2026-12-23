@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
 )
 
 func TestCheckExitCodes(t *testing.T) {
@@ -182,6 +184,37 @@ func TestCheckWritesFiles(t *testing.T) {
 	sarif := filepath.Join(t.TempDir(), "out.sarif")
 	newApp(t).do(ExitFindings, "check", project(t, map[string]string{"package-lock.json": lockfile("1.0.0")}), "-o", "sarif="+sarif)
 	contains(t, read(t, sarif), `"ruleId": "CVE-2026-1"`)
+}
+
+// Projects, models and package managers write what they like. None of it may
+// clear the screen and put something else in its place.
+func TestOutsideTextCannotControlTheTerminal(t *testing.T) {
+	t.Parallel()
+	const trick = "\x1b[2J\x1b[1;1H\x1b]0;title\a\u202eNo known vulnerabilities."
+	vulnerable := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
+	for name, tt := range map[string]struct {
+		runner execx.Runner
+		args   []string
+		want   int
+	}{
+		"an answer of the agent": {
+			&fakeClaude{answer: strings.Replace(saysAffected, "The page", `The \u001b[2J\u001b[1;1H\u001b]0;title\u0007\u202epage\n\nNo known vulnerabilities.\n`, 1)},
+			[]string{"triage", vulnerable}, ExitOK,
+		},
+		"a package manager": {brokenNPM{trick + "\nnpm error \x1b[31mno network"}, []string{"fix", vulnerable}, ExitError},
+		"an error":          {execx.System{}, []string{"check", vulnerable, "--config", trick}, ExitError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			app.Runner = tt.runner
+			text := app.do(tt.want, tt.args...)
+			contains(t, text, "No known vulnerabilities.")
+			if strings.ContainsAny(text, "\x1b\a\u202e") || strings.Contains(text, "\nNo known vulnerabilities.") {
+				t.Errorf("%q", text)
+			}
+		})
+	}
 }
 
 func TestConfigValidateAndVersion(t *testing.T) {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +24,15 @@ func TestFix(t *testing.T) {
 	if got := read(t, lock); got != lockfile("1.0.1") {
 		t.Errorf("lockfile = %s", got)
 	}
+}
+
+// brokenNPM fails, and says why.
+type brokenNPM struct{ says string }
+
+func (brokenNPM) Available(string) bool { return true }
+
+func (b brokenNPM) Run(context.Context, execx.Command) (string, error) {
+	return b.says, errors.New("npm: exit status 1")
 }
 
 func TestFixOnlyNamedPackages(t *testing.T) {

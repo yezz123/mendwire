@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/report"
 )
 
 // Exit codes. A script can tell a vulnerable project from a check that could
@@ -82,7 +83,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	case errors.Is(err, errShown):
 		return ExitError
 	default:
-		fmt.Fprintf(a.Stderr, "mendwire: %v\n", err)
+		fmt.Fprintf(a.Stderr, "mendwire: %s\n", report.Printable(err.Error()))
 		return ExitError
 	}
 }

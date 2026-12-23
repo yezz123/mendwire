@@ -11,19 +11,24 @@ import (
 // Names, summaries and answers come from outside. These functions make such a
 // text safe to print or to place in Markdown.
 
-// Plain drops control and invisible formatting characters and joins the text
-// into one line, so that outside text cannot take over a terminal.
-func Plain(text string) string {
-	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+// Printable drops control and invisible formatting characters, so that outside
+// text cannot take over a terminal. It keeps the lines.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n', r == '\t', r == '\r':
+		case r == '\n', r == '\t':
+			return r
+		case r == '\r': // programs that show their progress write over a line with it
 			return ' '
 		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
 			return -1
 		}
 		return r
-	}, text)), " ")
+	}, text)
 }
+
+// Plain is Printable for a text that has to stay in one line.
+func Plain(text string) string { return strings.Join(strings.Fields(Printable(text)), " ") }
 
 // Shorten cuts a text to a number of characters, and shows that it did.
 func Shorten(text string, limit int) string {
