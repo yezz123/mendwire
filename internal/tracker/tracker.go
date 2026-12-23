@@ -92,59 +92,76 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	if err != nil {
 		return summary, err
 	}
-	known := map[string]github.Issue{}
+	known := map[string]*github.Issue{}
 	records := map[string]*record{}
 	for _, item := range issues {
 		if id := item.state.ID; records[id] == nil {
-			known[id], records[id] = item.issue, &item.state
+			known[id], records[id] = &item.issue, &item.state
 		}
 	}
 
 	now := t.Now().UTC().Truncate(time.Second)
-	order := t.merge(records, results, published, now)
 	var problems []error
-	for _, id := range order {
-		state := records[id]
-		issue, exists := known[id]
+	for _, id := range t.merge(records, results, published, now) {
+		state, issue := records[id], known[id]
 		text, err := render(*state)
 		if err != nil {
 			return summary, err
 		}
 		change := github.IssueChange{Title: issueTitle(*state), Body: text}
 		switch {
-		case !exists && !state.open():
+		case issue == nil && !state.open():
 			continue
-		case !exists && state.onlyInTools():
+		case issue == nil && state.onlyInTools():
 			summary.OnlyInTools++
 			continue
-		case !exists && summary.Created >= t.Config.Tracker.NewIssues:
+		case issue == nil && summary.Created >= t.Config.Tracker.NewIssues:
 			summary.Waiting++
 			continue
-		case !exists:
-			issue, err = t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{issueLabel})
+		case issue == nil:
 			summary.Created++
 		case issue.State == "open" && !state.open():
 			change.State, change.StateReason = "closed", "completed"
-			err = t.GitHub.UpdateIssue(ctx, name, issue.Number, change)
-			summary.Closed++
-		case issue.State != "open" && state.open() && t.reappeared(*state, issue):
+		case issue.State != "open" && state.open() && t.reappeared(*state, *issue):
 			change.State = "open"
-			err = t.GitHub.UpdateIssue(ctx, name, issue.Number, change)
-			summary.Updated++
-		case strings.TrimSpace(strings.ReplaceAll(issue.Body, "\r\n", "\n")) != strings.TrimSpace(text):
-			err = t.GitHub.UpdateIssue(ctx, name, issue.Number, change)
-			summary.Updated++
 		}
+		number, err := t.save(ctx, issue, change, issueLabel, &summary)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", id, err))
 			continue
 		}
-		t.assign(ctx, issue.Number, t.newOwners(*state, exists, now))
+		t.assign(ctx, number, t.newOwners(*state, issue != nil, now))
 	}
 	if err := t.syncWeaknesses(ctx, results, now, &summary); err != nil {
 		problems = append(problems, err)
 	}
 	return summary, errors.Join(problems...)
+}
+
+// save creates or changes an issue, and returns its number. It writes nothing
+// when nothing has changed. The caller counts new issues, because only some of
+// them have a limit.
+func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.IssueChange, label string, summary *Summary) (int, error) {
+	name := t.Config.Tracker.Repository
+	if issue == nil {
+		created, err := t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{label})
+		return created.Number, err
+	}
+	switch {
+	case change.State == "closed":
+		summary.Closed++
+	case change.State == "" && sameText(issue.Body, change.Body):
+		return issue.Number, nil
+	default:
+		summary.Updated++
+	}
+	return issue.Number, t.GitHub.UpdateIssue(ctx, name, issue.Number, change)
+}
+
+// sameText compares without what GitHub changes: the line ends, and the spaces
+// around the text.
+func sameText(onGitHub, text string) bool {
+	return strings.TrimSpace(strings.ReplaceAll(onGitHub, "\r\n", "\n")) == strings.TrimSpace(text)
 }
 
 // newOwners returns who has to know about an issue: everyone for a new issue,

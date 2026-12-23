@@ -91,7 +91,6 @@ func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now
 }
 
 func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, now time.Time, summary *Summary) error {
-	name := t.Config.Tracker.Repository
 	needed := next.Project.Priority >= t.Config.Threshold()
 	change := github.IssueChange{}
 	switch {
@@ -129,28 +128,22 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 		return err
 	}
 	change.Title, change.Body = next.title(), text
-	switch {
-	case earlier == nil:
-		if err := t.GitHub.EnsureLabel(ctx, name, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
-			return err
-		}
-		created, err := t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{weaknessLabel})
-		if err != nil {
-			return err
-		}
-		summary.Created++
-		if owner := t.Config.Owner(next.Project.Repository); owner != "" {
-			t.assign(ctx, created.Number, []string{owner})
-		}
-		return nil
-	case change.State == "closed":
-		summary.Closed++
-	case change.State == "" && strings.TrimSpace(strings.ReplaceAll(earlier.issue.Body, "\r\n", "\n")) == strings.TrimSpace(text):
-		return nil
-	default:
-		summary.Updated++
+	if earlier != nil {
+		_, err := t.save(ctx, &earlier.issue, change, weaknessLabel, summary)
+		return err
 	}
-	return t.GitHub.UpdateIssue(ctx, name, earlier.issue.Number, change)
+	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
+		return err
+	}
+	number, err := t.save(ctx, nil, change, weaknessLabel, summary)
+	if err != nil {
+		return err
+	}
+	summary.Created++
+	if owner := t.Config.Owner(next.Project.Repository); owner != "" {
+		t.assign(ctx, number, []string{owner})
+	}
+	return nil
 }
 
 // has compares without the line, which changes with every edit above it.
