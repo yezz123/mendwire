@@ -80,8 +80,10 @@ type Watch struct {
 type Ignore struct {
 	ID      string `yaml:"id"`
 	Package string `yaml:"package"`
-	Reason  string `yaml:"reason"`
-	Until   Date   `yaml:"until"`
+	// Repository limits the entry to one of the configured repositories.
+	Repository string `yaml:"repository"`
+	Reason     string `yaml:"reason"`
+	Until      Date   `yaml:"until"`
 }
 
 // Matches reports whether the entry covers a finding on the given day. The
@@ -99,6 +101,18 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// IgnoredIn returns the entries that apply to a repository. Without a name, it
+// returns those that apply everywhere.
+func (c Config) IgnoredIn(repository string) []Ignore {
+	var entries []Ignore
+	for _, entry := range c.Ignore {
+		if entry.Repository == "" || entry.Repository == repository {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 // Repository is one project that `mendwire run` looks after.
@@ -280,6 +294,7 @@ func (c Config) Validate() error {
 	for i, ignore := range c.Ignore {
 		check(ignore.ID != "", "ignore[%d]: id is required", i)
 		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
 	seen := map[string]bool{}
 	for i, repository := range c.Repositories {
