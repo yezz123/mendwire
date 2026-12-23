@@ -202,7 +202,7 @@ func (r *Result) finish() {
 	r.Components = kept
 	unpinned := map[string]int{}
 	for _, component := range r.Components {
-		if component.Floating && component.Kind == model.KindPackage {
+		if component.Floating && path.Base(component.Path) != "go.mod" { // the go line there is only a minimum
 			unpinned[component.Path]++
 		}
 	}

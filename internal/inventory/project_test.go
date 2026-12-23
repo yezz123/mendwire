@@ -119,8 +119,8 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		{"composer", "composer.lock", `{"packages":[{"name":"a/b","version":"v1.2.0"}],"packages-dev":[{"name":"c/d","version":"dev-main"}]}`, []string{"a/b@1.2.0"}},
 		{"nvmrc", ".nvmrc", "v26.14.0\n", []string{"node@26.14.0:01"}},
 		{"nvmrc major", ".nvmrc", "26\n", []string{"~node@26:01"}},
-		{"nvmrc alias", ".nvmrc", "lts/*\n", nil},
-		{"tool versions", ".tool-versions", "nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\n", []string{"node@26.14.0:01", "python@3.13.1:03"}},
+		{"nvmrc alias", ".nvmrc", "# Iron\n\nlts/iron\n", []string{"~node:03"}},
+		{"tool versions", ".tool-versions", "nodejs 26.14.0\nterraform 1.0.0\npython 3.13.1 # main\nruby latest\nphp\n", []string{"node@26.14.0:01", "python@3.13.1:03", "~ruby:04"}},
 		{
 			"compose", "compose.yaml",
 			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  app:\n    build: .\n",
@@ -500,6 +500,9 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	writeFile(t, dir, "mono/pnpm-lock.yaml", "packages: {}\n")
 	writeFile(t, dir, "mono/apps/site/package.json", "{}")
 	writeFile(t, dir, "requirements.txt", "requests\nflask>=3\n")
+	writeFile(t, dir, "Dockerfile", "FROM node:26\nFROM python:3.14.1\nFROM redis\nFROM nginx:alpine\n")
+	writeFile(t, dir, ".nvmrc", "lts/iron\n")
+	writeFile(t, dir, "go.mod", "module example.test/x\n\ngo 1.27.0\n")
 	writeFile(t, dir, "node_modules/x/package-lock.json", "{ ignored")
 	writeFile(t, dir, "examples/uv.lock", "not toml [")
 
@@ -510,12 +513,18 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "web/package-lock.json:") {
 		t.Errorf("problems = %v", result.Problems)
 	}
-	var paths []string
+	var details []string
 	for _, notice := range result.Notices {
-		paths = append(paths, notice.Path)
+		details = append(details, notice.Detail)
 	}
-	if want := []string{"tool/package.json", "requirements.txt"}; !slices.Equal(paths, want) {
-		t.Errorf("notices for %v, want %v", paths, want)
+	want := []string{
+		"tool/package.json has no lockfile, so its dependencies were not checked.",
+		".nvmrc leaves 1 without an exact version, so they were not checked.",
+		"Dockerfile leaves 3 without an exact version, so they were not checked.",
+		"requirements.txt leaves 2 without an exact version, so they were not checked.",
+	}
+	if !slices.Equal(details, want) {
+		t.Errorf("got  %q\nwant %q", details, want)
 	}
 }
 

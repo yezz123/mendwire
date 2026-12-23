@@ -16,14 +16,14 @@ var toolNames = map[string]string{
 var toolVersion = regexp.MustCompile(`\d+(\.\d+)*[0-9A-Za-z.]*`)
 
 // versionFile returns a parser for files such as .nvmrc that hold one version
-// per line.
+// per line. An alias, such as lts/iron, gives a runtime without a version.
 func versionFile(name string) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		var components []model.Component
 		for number, line := range strings.Split(string(data), "\n") {
 			line, _, _ = strings.Cut(line, "#")
-			if value := toolVersion.FindString(line); value != "" {
-				components = append(components, runtime(name, value, file, number+1, 3))
+			if strings.TrimSpace(line) != "" {
+				components = append(components, runtime(name, toolVersion.FindString(line), file, number+1, 3))
 			}
 		}
 		return components, nil
@@ -39,9 +39,8 @@ func parseToolVersions(file string, data []byte) ([]model.Component, error) {
 		if len(fields) < 2 {
 			continue
 		}
-		name, known := toolNames[fields[0]]
-		if value := toolVersion.FindString(fields[1]); known && value != "" {
-			components = append(components, runtime(name, value, file, number+1, 3))
+		if name, ok := toolNames[fields[0]]; ok {
+			components = append(components, runtime(name, toolVersion.FindString(fields[1]), file, number+1, 3))
 		}
 	}
 	return components, nil
