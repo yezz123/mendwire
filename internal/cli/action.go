@@ -185,6 +185,9 @@ func (a *App) beforeChange(ctx context.Context, options checkOptions, tree strin
 		a.workflow().annotate("notice", "only-new has no effect here, because this run tests no pull request. Everything counts.")
 		return "", func() {}, nil
 	}
+	if _, err := os.Stat(options.dir); err != nil { // in a missing folder, git looks missing itself
+		return "", nil, err
+	}
 	repository := gitx.Open(a.Runner, options.dir)
 	dir, err = repository.Before(ctx, a.Getenv("GITHUB_SHA"), older, tree)
 	switch {

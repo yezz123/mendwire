@@ -311,6 +311,7 @@ func TestActionReportsOnlyWhatAChangeAdds(t *testing.T) {
 		// Its last commit is a merge too, but the commit before that has the vulnerability already.
 		"a change that merged main": {pull, filepath.Join(clone("2", "--branch", "current"), "new"), "error", "leave ref out of actions/checkout"},
 		"no repository":             {pull, t.TempDir(), "error", "not a git repository"},
+		"no such folder":            {pull, filepath.Join(merged, "misspelled"), "error", "misspelled: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := useActionFor(t, tt.event, map[string]string{"directory": tt.dir, "only-new": "true"})
