@@ -20,6 +20,28 @@ func (w *worker) agentReady() bool {
 	return !w.agentWaits && w.pipeline.Agent != nil && w.pipeline.Agent.Ready() == nil
 }
 
+// improve asks the agent to work on an update, until that solves it or no attempt
+// is left.
+func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, error) {
+	key := w.memoryKey(result.Plan)
+	if w.pipeline.Memory.gaveUp(key) {
+		return result, nil
+	}
+	alone, err := w.savedPatch(result.Plan)
+	if err != nil {
+		return result, err
+	}
+	for w.needsAgent(result) {
+		if result, err = w.askAgent(ctx, result, alone); err != nil {
+			return result, err
+		}
+	}
+	if w.unsolved(result) {
+		w.tried(key, result.Agent)
+	}
+	return result, nil
+}
+
 // needsAgent reports whether the agent could improve the result and may still
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {

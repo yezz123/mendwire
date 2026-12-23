@@ -166,23 +166,7 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 	if err := w.record(ctx, &result); err != nil {
 		return result, err
 	}
-
-	if w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
-		return result, nil
-	}
-	alone, err := w.savedPatch(plan)
-	if err != nil {
-		return result, err
-	}
-	for w.needsAgent(result) {
-		if result, err = w.askAgent(ctx, result, alone); err != nil {
-			return result, err
-		}
-	}
-	if w.unsolved(result) {
-		w.tried(w.memoryKey(plan), result.Agent)
-	}
-	return result, nil
+	return w.improve(ctx, result)
 }
 
 // memoryKey names a plan for the memory.
