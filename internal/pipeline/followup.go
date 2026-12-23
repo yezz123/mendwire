@@ -50,7 +50,7 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) 
 	result.Agent = repaired.Agent
 	if err != nil {
 		w.pipeline.Log.Warn("the agent could not repair a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)
-		return result, w.discard(repaired)
+		return result, w.discard(plan)
 	}
 	repaired.Checks = result.Checks
 	return repaired, nil

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -41,7 +42,6 @@ func (*worker) unsolved(result bundle.Fix) bool {
 // askAgent lets the agent edit the update once, then locks, scans and tests
 // again. The earlier result stands when the agent makes things worse.
 func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
-	w.agentRuns++
 	patch, err := w.restore(ctx, earlier)
 	if err != nil {
 		return earlier, err
@@ -50,41 +50,26 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	if earlier.Agent != nil {
 		record = *earlier.Agent
 	}
+	earlier.Agent = &record
+	w.agentRuns++
 	record.Attempts++
-	keep := func(problem error) (bundle.Fix, error) {
-		record.Error = problem.Error()
-		earlier.Agent = &record
-		return earlier, ctx.Err()
-	}
 
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
 		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
 	})
 	record.CostUSD += answer.CostUSD
-	if err != nil {
-		return keep(err)
+	var improved bundle.Fix
+	if err == nil {
+		record.Summary = answer.Summary
+		improved, err = w.checkAgent(ctx, earlier)
 	}
-	record.Summary = answer.Summary
-	files, err := w.repo.Changed(ctx)
-	if err != nil {
-		return earlier, err
+	if err != nil { // a problem of the agent's work, so the update without it stays
+		record.Error = err.Error()
 	}
-	improved, err := w.checkAgent(ctx, earlier, files)
-	if err != nil {
-		return keep(err)
+	if err != nil || improved.Patch == "" || score(improved) < score(earlier) {
+		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, patch))
 	}
-	improved.Agent = &record
-	if err := w.record(ctx, &improved); err != nil {
-		return earlier, err
-	}
-	if improved.Patch != "" && score(improved) >= score(earlier) {
-		return improved, nil
-	}
-	if err := w.putBack(earlier, patch); err != nil {
-		return earlier, err
-	}
-	earlier.Agent = &record
-	return earlier, nil
+	return improved, nil
 }
 
 // restore puts a recorded change back into a clean checkout, because tests may
@@ -100,27 +85,33 @@ func (w *worker) restore(ctx context.Context, item bundle.Fix) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// checkAgent makes a result of the files that the agent changed. They have to
-// keep to the rules, and the update is then locked and scanned like every other.
-func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, files []string) (bundle.Fix, error) {
-	if touched := bundle.Protected(files); len(touched) > 0 {
-		return bundle.Fix{}, fmt.Errorf("the agent changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
-	}
-	if err := w.fixer.Sync(ctx, w.repo.Dir, earlier.Plan); err != nil {
-		return bundle.Fix{}, err
-	}
-	outcome, err := w.fixer.Verify(ctx, w.repo.Dir, earlier.Plan, w.before)
+// checkAgent makes a result of what the agent left in the checkout. It has to
+// keep to the rules, and is then locked, scanned and tested like every update.
+func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, error) {
+	result := bundle.Fix{Plan: earlier.Plan, Tests: earlier.Tests, Agent: earlier.Agent}
+	files, err := w.repo.Changed(ctx)
 	if err != nil {
-		return bundle.Fix{}, err
+		return result, err
 	}
-	outcome.Commands = earlier.Outcome.Commands
-	return bundle.Fix{Plan: earlier.Plan, Outcome: outcome, Tests: earlier.Tests}, nil
+	if touched := bundle.Protected(files); len(touched) > 0 {
+		return result, fmt.Errorf("the agent changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
+	}
+	if err := w.fixer.Sync(ctx, w.repo.Dir, result.Plan); err != nil {
+		return result, err
+	}
+	if result.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, result.Plan, w.before); err != nil {
+		return result, err
+	}
+	result.Outcome.Commands = earlier.Outcome.Commands
+	err = w.record(ctx, &result)
+	return result, err
 }
 
-// putBack writes the patch of a result again, after a worse one replaced it.
+// putBack makes the patch of a result the saved one again, after the agent's
+// work took its place.
 func (w *worker) putBack(item bundle.Fix, patch []byte) error {
 	if item.Patch == "" {
-		return nil
+		return w.discard(item.Plan)
 	}
 	return os.WriteFile(w.patchFile(item.Plan), patch, 0o600)
 }

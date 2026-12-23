@@ -131,6 +131,42 @@ func TestWorkaroundsFollowTheRules(t *testing.T) {
 	}
 }
 
+// What is wrong with a change is the reason to propose none. It is no error of
+// the project.
+func TestAWorkaroundThatCannotBeSaved(t *testing.T) {
+	t.Parallel()
+	repository := &tools{claude: func(dir string) (string, error) {
+		command(t, dir, "init", "--quiet", "fixture")
+		return `{"subtype":"success","result":"Added a check.","total_cost_usd":0.25}`, nil
+	}}
+	full := claudeWrites(t, "code.txt", goodWorkaround)
+	full.fails = func(git []string) bool {
+		return slices.ContainsFunc(git, func(argument string) bool { return strings.HasPrefix(argument, "--output=") })
+	}
+	for name, tt := range map[string]struct {
+		fake    *tools
+		problem string
+	}{
+		"a repository without a commit": {repository, "does not have a commit checked out"},
+		"a full disk":                   {full, "out of luck"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, dir := runWorkaround(t, tt.fake, unfixed{"CVE-1"}, LoadMemory(""), nil, nil)
+			if got.Error != "" || len(got.Fixes) != 1 {
+				t.Fatalf("error = %q, fixes = %+v", got.Error, got.Fixes)
+			}
+			made := got.Fixes[0]
+			if made.Patch != "" || made.Outcome.Status != fix.StatusFailed || !strings.Contains(made.Outcome.Detail, tt.problem) || made.Agent.CostUSD != 0.25 {
+				t.Errorf("workaround = %+v, agent = %+v", made, made.Agent)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
+				t.Errorf("a refused patch was kept: %v", left)
+			}
+		})
+	}
+}
+
 func TestNoWorkaround(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*config.Config){

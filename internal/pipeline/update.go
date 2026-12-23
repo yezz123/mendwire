@@ -2,7 +2,9 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,7 +62,7 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 	}
 	result, err := w.prepare(ctx, plan)
 	if err != nil {
-		return w.drop(ctx, bundle.Fix{Plan: plan}, err)
+		return w.drop(ctx, result, err)
 	}
 	if result.Patch != "" {
 		w.places--
@@ -73,7 +75,7 @@ func (w *worker) drop(ctx context.Context, result bundle.Fix, reason error) (bun
 	if ctx.Err() != nil { // somebody stopped the run
 		return result, ctx.Err()
 	}
-	if err := w.discard(result); err != nil {
+	if err := w.discard(result.Plan); err != nil {
 		return result, err
 	}
 	result.Patch = ""
@@ -142,11 +144,9 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 		return result, nil
 	}
 	for w.needsAgent(result) {
-		again, err := w.askAgent(ctx, result)
-		if err != nil {
+		if result, err = w.askAgent(ctx, result); err != nil {
 			return result, err
 		}
-		result = again
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || w.unsolved(result)) {
 		w.pipeline.Memory.giveUp(w.memoryKey(plan))
@@ -171,13 +171,14 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	result.Patch = bundle.PatchName(w.repository.Name, result.Plan)
 	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
 		return err
 	}
-	if err := bundle.CheckPatch(w.bundleDir, result.Patch); err != nil {
+	name := bundle.PatchName(w.repository.Name, result.Plan)
+	if err := bundle.CheckPatch(w.bundleDir, name); err != nil {
 		return err
 	}
+	result.Patch = name
 	run := w.test(ctx)
 	result.Tests.After = run.status
 	if run.status == bundle.TestsFailed {
@@ -191,12 +192,13 @@ func (w *worker) patchFile(plan fix.Plan) string {
 	return filepath.Join(w.bundleDir, bundle.PatchName(w.repository.Name, plan))
 }
 
-// discard deletes a patch that was refused, so nobody applies it by mistake.
-func (w *worker) discard(result bundle.Fix) error {
-	if result.Patch == "" {
-		return nil
+// discard deletes the patch of a plan, if there is one, so nobody applies it by
+// mistake.
+func (w *worker) discard(plan fix.Plan) error {
+	if err := os.Remove(w.patchFile(plan)); !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return os.Remove(w.patchFile(result.Plan))
+	return nil
 }
 
 type testRun struct {

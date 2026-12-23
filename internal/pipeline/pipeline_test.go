@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -42,6 +43,7 @@ func (fakeSource) Find(_ context.Context, components []model.Component) (source.
 // tools runs git and sh for real, and replaces npm and claude.
 type tools struct {
 	npm, claude func(dir string) (string, error)
+	fails       func(git []string) bool // which commands of git end with an error
 	mu          sync.Mutex
 	prompts     []string
 }
@@ -60,6 +62,9 @@ func (f *tools) Run(ctx context.Context, command execx.Command) (string, error) 
 		_, _ = io.WriteString(command.Stdout, reply)
 		return "", err
 	default:
+		if command.Name == "git" && f.fails != nil && f.fails(command.Args) {
+			return "out of luck", errors.New("exit status 128")
+		}
 		return execx.System{}.Run(ctx, command)
 	}
 }
@@ -219,6 +224,8 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 	}{
 		{"touches CI", func(t *testing.T, dir string) { put(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files", 1},
 		{"writes Git settings with Windows line ends", func(t *testing.T, dir string) { put(t, dir, ".gitattributes", "* text=auto\r\n*.js -diff\r\n") }, "protected files", 1},
+		{"leaves a repository without a commit", func(t *testing.T, dir string) { command(t, dir, "init", "--quiet", "fixture") }, "does not have a commit checked out", 1},
+		{"adds a large file", func(t *testing.T, dir string) { put(t, dir, "data.txt", strings.Repeat("a", 33<<20)) }, "larger than 32 MB", 1},
 		{"undoes the update", func(t *testing.T, dir string) { put(t, dir, "package-lock.json", lock("1.0.0")) }, "", 2},
 	}
 	for _, tt := range tests {
@@ -238,11 +245,66 @@ func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
 			}
 			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
 			fixed := got.Fixes[0]
-			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs {
-				t.Errorf("fix = %+v, agent = %+v", fixed, fixed.Agent)
+			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || fixed.Agent == nil {
+				t.Fatalf("fix = %+v", fixed)
+			}
+			if !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs || fixed.Agent.CostUSD != 0.1*float64(tt.runs) {
+				t.Errorf("agent = %+v", fixed.Agent)
 			}
 			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".git") {
 				t.Errorf("patch:\n%s", text)
+			}
+		})
+	}
+}
+
+// An update that proposes nothing leaves no patch in the bundle, and what the
+// agent cost still counts.
+func TestNoPatchIsLeftBehind(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range map[string]func(t *testing.T, fake *tools){
+		"git fails before the second attempt": func(t *testing.T, fake *tools) {
+			fake.claude = func(dir string) (string, error) {
+				put(t, dir, "code.txt", "still uses ui 1\n")
+				return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
+			}
+			applied := 0
+			fake.fails = func(git []string) bool {
+				if git[0] == "apply" {
+					applied++
+				}
+				return applied == 2
+			}
+		},
+		"the repair of a failed update is too large": func(t *testing.T, fake *tools) {
+			asked := false
+			fake.claude = func(dir string) (string, error) {
+				asked = true
+				put(t, dir, "data.txt", strings.Repeat("a", 33<<20))
+				return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
+			}
+			fake.npm = func(dir string) (string, error) {
+				if !asked {
+					return "", errors.New("no such version")
+				}
+				put(t, dir, "package-lock.json", lock("2.0.0"))
+				return "", nil
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := &tools{}
+			prepare(t, fake)
+			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
+			if got.Error != "" || len(got.Fixes) != 1 {
+				t.Fatalf("result = %+v", got)
+			}
+			if made := got.Fixes[0]; made.Patch != "" || made.Outcome.Status != fix.StatusFailed || made.Agent == nil || made.Agent.CostUSD != 0.1 {
+				t.Errorf("fix = %+v, agent = %+v", made, made.Agent)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
 			}
 		})
 	}
