@@ -6,39 +6,37 @@ All numbers are from 23 December 2026. They change when new vulnerabilities are 
 
 ## Where we are
 
-Y1 to Y6 and A1 to A3 are built, except for the open boxes below. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
+Everything that needs code is built: Y1 to Y9 and A1 to A5. What is left needs a person. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
 
 | Step | State |
 | --- | --- |
-| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, Trivy in the timed run, secrets and workflows |
-| Triage | works, with [any model](../agent.md). Missing: a test set with real answers |
-| Update | works: tested pull requests, repairs, workarounds. Missing: a reaction when the project's own CI fails |
-| Manage | works: issues, weekly summary, `ignore`. Missing: an owner and a deadline for each issue |
+| Find | works: packages, runtimes, images, whether attackers use a vulnerability, Trivy as a second opinion, leaked secrets and unsafe workflows |
+| Triage | works, with [any model](../agent.md) and with notes from the team. Missing: a test set with real answers |
+| Update | works: tested pull requests, repairs, workarounds, and a reaction when the project's own CI fails. Not tried on a real pull request yet |
+| Manage | works: issues with an owner and a deadline, weekly summary with costs, `ignore` |
 
 ## What is left
 
-In this order. The first two need no code.
+In this order.
 
-| | What | Who | Needs |
-| --- | --- | --- | --- |
-| 1 | [Y1](#y1-go-live), [Y4](#y4-connect-it): add a key and a token, turn on `watch` | Yasser | |
-| 2 | Answer questions 1 to 3 below | both | |
-| 3 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali | |
-| 4 | [Y7](#y7-react-to-the-projects-own-ci): react when CI fails on our pull request | Yasser | 1 |
-| 5 | [Y8](#y8-owner-and-deadline): owner and deadline | Yasser | 2 |
-| 6 | [A2](#a2-production-or-development): npm; [A1](#a1-trivy): Trivy in the timed run | Ali | |
-| 7 | [Y9](#y9-let-the-agent-learn-from-the-team): notes from the team | Yasser | 3 |
-| 8 | [A5](#a5-secrets-and-workflows): secrets and workflows | Ali | A1 |
+| | What | Who |
+| --- | --- | --- |
+| 1 | [Y1](#y1-go-live): create the tokens, set `mode: pull-request` | Yasser |
+| 2 | [Y4](#y4-connect-it): add an API key, set `triage.mode` to `watch` | Yasser |
+| 3 | Review the parts of A1, A2 and A5 that Yasser added: `internal/scanner`, `internal/inventory/scope.go` | Ali |
+| 4 | Agree on question 1 below | both |
+| 5 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali |
+| 6 | [Y6](#y6-any-model): one test through the real LLM Gateway, if we want to use it | Yasser |
 
 ## Decide together
 
 1. **Who may confirm the answer "not affected"?** Our proposal, and how it is built: whoever approves the pull request that adds the `ignore` entry. Git then keeps who, when and why.
-2. **How fast do we fix critical and high findings?** Open.
-3. **Which model, and how much may it cost each month?** With `claude-sonnet-5-6`, triage cost 4 to 5 cents for each vulnerability in authx, so we expect about $3 a month. In a small test, `claude-haiku-5-5` cost less than a tenth of that. The test set from A4 tells us whether one is good enough. The limit is $2 in each run, and there are two runs a day.
+2. **How fast do we fix critical and high findings?** Yasser chose 3 days if attackers already use it, 7 days for critical and 30 days for high. The numbers are in `mendwire.yml`.
+3. **Which model, and how much may it cost each month?** We start with `claude-sonnet-5-6`. Triage with it cost 4 to 5 cents for each vulnerability in authx, so we expect about $3 a month. In a small test, `claude-haiku-5-5` cost less than a tenth of that. The test set from A4 tells us whether that is good enough. The limit is $2 in each run, and there are two runs a day.
 
 One question from Ali is answered: a finding that attackers are known to use now fails a check, whatever its rating.
 
-Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `skills`, `internal/agent`, `internal/llm`, `internal/trial`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There is one exception to review: `internal/source/details.go` is new and gives the agent the full text of an advisory.
+Only Ali changes `internal/model`, `internal/inventory` and `internal/source`. Only Yasser changes `skills`, `internal/agent`, `internal/llm`, `internal/trial`, `internal/triage`, `internal/pipeline`, `internal/publish` and `internal/tracker`. This way we do not edit the same files. There are exceptions for Ali to review: `internal/source/details.go`, which gives the agent the full text of an advisory, and the parts of A1, A2 and A5 that Yasser added.
 
 ## Yasser: the agent
 
@@ -50,6 +48,7 @@ We need no GitHub App. Issues and the weekly summary use the token that GitHub g
 - [x] Check twice a day, because GitHub can delay or drop a timed run.
 - [x] Review and merge Ali's three pull requests and the triage agent.
 - [ ] Create the token `MENDWIRE_WRITE_TOKEN`. [docs/setup.md](../setup.md#3-pull-requests) has a link that fills in the form.
+- [ ] Create the token `MENDWIRE_READ_TOKEN`, which can only read. authx is public, so only Y7 needs it: without it, the agent cannot read the log when CI fails.
 - [ ] Set `mode: pull-request` in `mendwire.yml`.
 - [ ] Check that a timed run starts by itself. The first one after the merge is due on 23 December at 14:23 UTC.
 
@@ -119,29 +118,29 @@ There is no field `confirmed_by`: a person confirms with an `ignore` entry in a 
 
 ### Y7. React to the project's own CI
 
-Mendwire runs the test commands from `mendwire.yml`. The project's CI often checks more, and today nobody notices when it fails on our pull request.
+Mendwire runs the test commands from `mendwire.yml`. The project's CI often checks more, and Mendwire [reacts](../how-it-works.md#when-the-projects-ci-fails) when it fails on our pull request.
 
-- [ ] Read the result of the checks on every open Mendwire pull request.
-- [ ] If they fail only with our change, give the end of the log to the agent, as after a failed test, and update the pull request.
-- [ ] If that does not help, turn it into a draft, and say why in the pull request and the issue.
+- [x] Read the result of the checks on every open Mendwire pull request.
+- [x] If they fail only with our change, give the end of the log to the agent, as after a failed test, and update the pull request.
+- [x] If that does not help, turn it into a draft, and say why in the pull request and the issue.
 
-**Done when:** a pull request with a failing check gets a second commit or a clear comment, without help.
+**Done when:** a pull request with a failing check gets a second commit or a clear comment, without help. This works in tests with a copy of GitHub's API, not on a real pull request yet.
 
 ### Y8. Owner and deadline
 
-- [ ] Give each repository an owner in `mendwire.yml`, and assign new issues to that person.
-- [ ] Give each issue a deadline from its priority, with the days from question 2.
-- [ ] List what is late first in the weekly summary.
+- [x] Give each repository an owner in `mendwire.yml`, and assign new issues to that person.
+- [x] Give each issue a deadline from its priority, with the days from question 2. The issue about leaked secrets or unsafe workflows gets both too.
+- [x] List what is late first in the weekly summary.
 
-**Done when:** nobody has to ask who looks after an issue, or until when.
+**Done when:** nobody has to ask who looks after an issue, or until when. New authx issues go to yezz123.
 
 ### Y9. Let the agent learn from the team
 
-- [ ] Read a short file with facts about each project, for example "only reachable inside our VPN". It belongs next to `mendwire.yml`, not into the project, where a stranger could change it.
-- [ ] Show the agent the `ignore` entries that people wrote about the same package, with their reasons.
-- [ ] Show the total cost of the month in the weekly summary.
+- [x] Read a short file with facts about each project, for example "only reachable inside our VPN". It belongs next to `mendwire.yml`, not into the project, where a stranger could change it. [How to write one](../configuration.md#notes-about-a-project).
+- [x] Show the agent the `ignore` entries that people wrote about the same package, with their reasons.
+- [x] Show the cost of the last 30 days in the weekly summary.
 
-**Done when:** a fact that somebody wrote down once changes the next answer, and the proof is still checked.
+**Done when:** a fact that somebody wrote down once changes the next answer, and the proof is still checked. This works. authx has no notes yet.
 
 ## Ali: tools and facts
 
@@ -157,17 +156,17 @@ Mendwire runs the test commands from `mendwire.yml`. The project's CI often chec
 | `Target` | `component.path` |
 
 - [x] Merge findings that share the file, the package, the version and any ID. Trivy may use a CVE ID where we use a GHSA ID.
-- [ ] Run Trivy in a container, with the exact version below, before each timed run. Today only `mendwire check --trivy-report` reads a report, and `mendwire run` does not.
-- [ ] If Trivy fails, report the scan as incomplete. Never report "nothing found".
+- [x] Run Trivy in a container, with the exact version below, in each timed run.
+- [x] If Trivy fails, report the scan as incomplete. Never report "nothing found".
 
-**Done when:** all 44 Trivy findings for authx merge with ours (271 with development packages), and none appears twice.
+**Done when:** all 44 Trivy findings for authx merge with ours (271 with development packages), and none appears twice. This works: 291 findings, 44 of them also from Trivy.
 
 ### A2. Production or development
 
 - [x] Mark each package as production or development. In `uv.lock`, start from the project's `dependencies` and follow them. Trivy's report has the same answer in the field `Dev`, so you can compare.
-- [ ] Do the same for npm.
+- [x] Do the same for npm, pnpm and Bun. We locked the same small project with all three: each one gave the same 73 packages for production and 200 for development. `yarn.lock` does not tell, so its packages count as production.
 - [x] If we cannot tell, count it as production.
-- [ ] Decide what to do with uv dependency groups. They always count as development. A project that deploys one of its groups would get no issue for new vulnerabilities in it.
+- [x] Decide what to do with uv dependency groups. They count as development, unless `production_groups` in `mendwire.yml` names them.
 
 **Done when:** authx shows 59 findings to check and 232 with low priority.
 
@@ -201,15 +200,15 @@ mendwire triage path/to/authx --expect answers.json --model llmgateway/glm-5.4
 
 ### A5. Secrets and workflows
 
-- [ ] Add Gitleaks (passwords and keys in the code) and zizmor (unsafe GitHub workflows).
-- [ ] Give them their own kind of finding, because they have no CVE and no version to update.
-- [ ] Never print a secret: not in logs, not in issues, and not to the agent.
+- [x] Add Gitleaks (passwords and keys in the code) and zizmor (unsafe GitHub workflows).
+- [x] Give them their own kind of finding, because they have no CVE and no version to update. There is one issue for each project and tool.
+- [x] Never print a secret: not in logs, not in issues, and not to the agent. While the agent works, files with a secret are closed. [The limits](../how-it-works.md#other-tools).
 
-**Needs:** A1. **Done when:** authx shows its 32 workflow findings, and a test proves that a secret is never printed.
+**Done when:** authx shows its 32 workflow findings, and a test proves that a secret is never printed. This works.
 
 ## Tool examples
 
-In March 2026, attackers published hacked versions of Trivy and moved almost all version tags of `trivy-action` ([advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). So every tool here has a fixed checksum, and can only read the project. The scans run without a network.
+In March 2026, attackers published hacked versions of Trivy and moved almost all version tags of `trivy-action` ([advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). So every tool here has a fixed checksum, and can only read the project. The scans run without a network. `mendwire run` starts the first three by itself, with the versions in [one file](../../internal/scanner/Dockerfile). These commands are for trying them by hand.
 
 Run these in the project you want to check. Start with the settings that all of them share:
 
