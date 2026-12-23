@@ -20,13 +20,6 @@ import (
 	"github.com/yezz123/mendwire/internal/report"
 )
 
-// Values of the output "result".
-const (
-	resultPassed = "passed"
-	resultFailed = "failed" // something counts against the project
-	resultError  = "error"  // the check could not finish, so nobody knows
-)
-
 // actionInputs are the inputs of action.yml. GitHub hands them over as text, and
 // an input without a value and a default is empty.
 type actionInputs struct {
@@ -61,12 +54,8 @@ func (a *App) actionCommand() *cobra.Command {
 // cannot finish.
 func (a *App) action(ctx context.Context) error {
 	outputs, err := a.actionCheck(ctx)
-	result := resultPassed
-	switch {
-	case errors.Is(err, errFindings):
-		result = resultFailed
-	case err != nil:
-		result = resultError
+	result := outcome(err)
+	if result == resultError {
 		a.workflow().annotate("error", err.Error())
 		err = errShown
 	}

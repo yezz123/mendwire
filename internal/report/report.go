@@ -30,6 +30,9 @@ type Report struct {
 	IgnoreUnfixed bool `json:"ignore_unfixed"`
 	// Failing counts the findings that fail the check.
 	Failing int `json:"failing"`
+	// Outcome says how the check ended: "passed", "failed", or "error" when nobody
+	// can tell, and then Failing can be too low.
+	Outcome string `json:"result"`
 	// Tool is the Mendwire version.
 	Tool string `json:"tool_version"`
 }

@@ -47,6 +47,29 @@ func TestCheckExitCodes(t *testing.T) {
 	}
 }
 
+// A script that reads the JSON report must not take 0 findings for a pass.
+func TestJSONReportSaysHowTheCheckEnded(t *testing.T) {
+	t.Parallel()
+	broken := project(t, map[string]string{"package-lock.json": "{"})
+	for name, tt := range map[string]struct {
+		args   []string
+		code   int
+		result string
+	}{
+		"passed":               {[]string{project(t, map[string]string{"package-lock.json": lockfile("1.0.1")})}, ExitOK, "passed"},
+		"failed":               {[]string{project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})}, ExitFindings, "failed"},
+		"incomplete":           {[]string{broken}, ExitError, "error"},
+		"incomplete, but fine": {[]string{broken, "--allow-partial"}, ExitOK, "passed"},
+	} {
+		app := newApp(t)
+		app.do(tt.code, append([]string{"check", "--format", "json"}, tt.args...)...)
+		var checked struct{ Result string }
+		if err := json.Unmarshal(app.stdout.Bytes(), &checked); err != nil || checked.Result != tt.result {
+			t.Errorf("%s: result = %q, %v", name, checked.Result, err)
+		}
+	}
+}
+
 func TestCheckWritesReportFiles(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "taken": ""})

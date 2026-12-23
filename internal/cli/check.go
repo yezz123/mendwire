@@ -122,6 +122,25 @@ func verdict(checked report.Report, allowPartial bool) error {
 	}
 }
 
+// How a check ended, in the JSON report and in the output "result" of the action.
+const (
+	resultPassed = "passed"
+	resultFailed = "failed" // something counts against the project
+	resultError  = "error"  // the check could not finish, so nobody knows
+)
+
+// outcome names what verdict or another step of a check returned.
+func outcome(err error) string {
+	switch {
+	case err == nil:
+		return resultPassed
+	case errors.Is(err, errFindings):
+		return resultFailed
+	default:
+		return resultError
+	}
+}
+
 // incomplete names the first reasons why nobody can tell.
 func incomplete(reasons []string) error {
 	const most = 3
@@ -175,11 +194,12 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err := ctx.Err(); err != nil {
 		return report.Report{}, err
 	}
-	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	return report.Report{
+	checked := report.Report{
 		Result: result, Target: target, Folder: folder, Tool: Version(),
-		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
-	}, nil
+		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)),
+	}
+	checked.Outcome = outcome(verdict(checked, options.allowPartial))
+	return checked, nil
 }
 
 // checkConfig loads the configuration. The options win over it.
