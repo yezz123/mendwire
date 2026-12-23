@@ -28,6 +28,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // Pipeline runs the whole read-only part of Mendwire.
@@ -37,6 +38,8 @@ type Pipeline struct {
 	Tools  execx.Runner
 	Images fix.Images
 	Agent  *agent.Agent
+	// Triager finds out which findings matter. It may be nil.
+	Triager *triage.Triager
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
 	// ReadToken may be empty when every repository is public.
@@ -99,28 +102,16 @@ func removeAll(dir string) error {
 }
 
 func (p *Pipeline) repository(ctx context.Context, repository config.Repository, checkout, bundleDir string) (bundle.Repository, error) {
-	var outcome bundle.Repository
-	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, checkout)
+	check := p.checker(repository)
+	repo, outcome, err := p.checkout(ctx, repository, checkout, check)
 	if err != nil {
 		return outcome, err
 	}
-	if outcome.Commit, err = repo.Head(ctx); err != nil {
-		return outcome, err
-	}
-	if outcome.Branch, err = repo.Branch(ctx); err != nil {
-		return outcome, err
-	}
-
-	excluded := slices.Concat(p.Config.ExcludePaths, repository.ExcludePaths)
-	check := func(ctx context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, excluded)
-		if err != nil {
-			return scan.Result{}, err
+	if p.Triager != nil && outcome.Scan.Complete() {
+		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings})
+		if err != nil { // the findings are still good without answers
+			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
 		}
-		return p.Engine.Scan(ctx, found), nil
-	}
-	if outcome.Scan, err = check(ctx, checkout); err != nil {
-		return outcome, err
 	}
 	if p.Config.Mode == config.ModeReport {
 		return outcome, nil
@@ -129,7 +120,11 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		return outcome, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(outcome.Scan.Problems, "; "))
 	}
 
-	plans := fix.Plans(outcome.Scan.Failing(p.Config.Threshold(), true))
+	var answers []triage.Answer
+	if p.Config.Triage.Mode.Leads() {
+		answers = outcome.Triage.Answers
+	}
+	plans := fix.Plans(triage.Urgent(outcome.Scan, answers, p.Config.Threshold(), true))
 	worker := &worker{
 		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir,
 		fixer: &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
@@ -163,6 +158,66 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		outcome.Fixes = append(outcome.Fixes, prepared)
 	}
 	return outcome, nil
+}
+
+// Look checks some repositories and asks the agent about the findings that a
+// person's report covers. It changes nothing.
+func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, text string, covers func(model.Finding) bool) ([]bundle.Repository, error) {
+	work, err := os.MkdirTemp("", "mendwire-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	results := make([]bundle.Repository, 0, len(repositories))
+	for i, repository := range repositories {
+		dir := filepath.Join(work, strconv.Itoa(i))
+		_, outcome, err := p.checkout(ctx, repository, dir, p.checker(repository))
+		if err == nil {
+			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
+			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: dir, Findings: covered, Report: text})
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			outcome.Error = err.Error()
+		}
+		results = append(results, outcome)
+	}
+	return results, nil
+}
+
+type checker func(ctx context.Context, dir string) (scan.Result, error)
+
+// checker returns how to scan a repository, with the settings that apply to it.
+func (p *Pipeline) checker(repository config.Repository) checker {
+	engine := *p.Engine
+	engine.Ignore = p.Config.IgnoredIn(repository.Name)
+	excluded := slices.Concat(p.Config.ExcludePaths, repository.ExcludePaths)
+	return func(ctx context.Context, dir string) (scan.Result, error) {
+		found, err := inventory.Project(dir, excluded)
+		if err != nil {
+			return scan.Result{}, err
+		}
+		return engine.Scan(ctx, found), nil
+	}
+}
+
+// checkout clones a repository and scans it.
+func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string, check checker) (*gitx.Repo, bundle.Repository, error) {
+	outcome := bundle.Repository{Name: repository.Name}
+	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
+	if err != nil {
+		return nil, outcome, err
+	}
+	if outcome.Commit, err = repo.Head(ctx); err != nil {
+		return nil, outcome, err
+	}
+	if outcome.Branch, err = repo.Branch(ctx); err != nil {
+		return nil, outcome, err
+	}
+	outcome.Scan, err = check(ctx, dir)
+	return repo, outcome, err
 }
 
 // worker prepares updates in one checkout, one after the other.
