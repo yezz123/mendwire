@@ -14,9 +14,12 @@ var toolNames = map[string]string{
 }
 
 var (
-	// sameNumbers matches the name of a build that counts like the runtime itself.
-	sameNumbers = regexp.MustCompile(`^(node|c?python|ruby|php|go|((adopt)?openjdk|corretto|liberica|microsoft|oracle|temurin)(64)?)[-@]?`)
-	toolNumber  = regexp.MustCompile(`^v?\d[0-9A-Za-z.]*(-(alpha|beta|dev|ea|nightly|preview|rc)[0-9A-Za-z.]*)?`)
+	// sameNumbers matches the name of a build that counts like the runtime itself,
+	// with what the build contains, as in temurin-jre-21.0.5.
+	sameNumbers = regexp.MustCompile(`(?i)^(node(js)?|c?python|ruby|php|go(lang)?|java|jdk|` +
+		`((adopt)?openjdk|corretto|dragonwell|graalvm-community|liberica|microsoft|oracle(-graalvm)?|sapmachine|semeru|temurin)(64)?` +
+		`(-(crac|javafx|jre|lite|musl|openj9))*)[-@ ]?`)
+	toolNumber = regexp.MustCompile(`^v?\d[0-9A-Za-z.]*(-(alpha|beta|dev|ea|nightly|preview|rc)[0-9A-Za-z.]*)?`)
 )
 
 // toolVersion returns the version in a text such as 3.4.1 or ruby-3.4.1. There is

@@ -176,12 +176,13 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"ruby version", ".ruby-version", "ruby-3.4.1@app\njruby-9.4.5.0\n3.5.0-preview1\n3.5.0-dev\n",
 			[]string{"ruby@3.4.1:01", "ruby@3.5.0-dev:04", "ruby@3.5.0-preview1:03", "~ruby:02"},
 		},
-		{"java version", ".java-version", "17.0.7\nopenjdk64-17.0.2\ngraalvm64-22.3.0\n", []string{"java@17.0.2:02", "java@17.0.7:01", "~java:03"}},
+		{"names that people write", ".ruby-version", "Ruby-3.4.1\nruby 3.4.2\n", []string{"ruby@3.4.1:01", "ruby@3.4.2:02"}},
+		{"java version", ".java-version", "17.0.7\nopenjdk64-17.0.2\ngraalvm64-22.3.0\nsapmachine-jre-17.0.3\n", []string{"java@17.0.2:02", "java@17.0.3:04", "java@17.0.7:01", "~java:03"}},
 		{"go version", ".go-version", "go1.27.1\n", []string{"go@1.27.1:01"}},
 		{
 			"tool versions", ".tool-versions",
-			"nodejs 26.14.0\nterraform 1.0.0\npython\t3.13.1 3.12.5 system # main\nruby latest\nphp\njava temurin-21.0.5+11.0.LTS\njava zulu-21.38.21\n",
-			[]string{"java@21.0.5:06", "node@26.14.0:01", "python@3.12.5:03", "python@3.13.1:03", "~java:07", "~python:03", "~ruby:04"},
+			"nodejs 26.14.0\nterraform 1.0.0\npython\t3.13.1 3.12.5 system # main\nruby latest\nphp\njava temurin-21.0.5+11.0.LTS\njava zulu-21.38.21\njava temurin-jre-21.0.4+7.0.LTS\n",
+			[]string{"java@21.0.4:08", "java@21.0.5:06", "node@26.14.0:01", "python@3.12.5:03", "python@3.13.1:03", "~java:07", "~python:03", "~ruby:04"},
 		},
 		{
 			"compose", "compose.yaml",
