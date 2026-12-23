@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -97,6 +100,51 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 		if !strings.Contains(runner.got.Stdin, want) {
 			t.Errorf("missing %q in:\n%s", want, runner.got.Stdin)
 		}
+	}
+}
+
+// Claude Code reads the paths in its rules like the patterns of a .gitignore
+// file, so git can tell what the rules mean.
+func TestClaudeCodeKeepsOutOfPrivateFiles(t *testing.T) {
+	t.Parallel()
+	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	if _, err := (&Agent{host(runner, "k")}).Run(t.Context(), task(t)); err != nil {
+		t.Fatal(err)
+	}
+	var patterns, names, want []string
+	for _, rule := range runner.got.Args[slices.Index(runner.got.Args, "--disallowedTools")+1:] {
+		pattern, found := strings.CutPrefix(rule, "Read(")
+		if !found {
+			break
+		}
+		patterns = append(patterns, strings.TrimSuffix(pattern, ")"))
+	}
+	for name, private := range map[string]bool{
+		".env": true, "web/.env": true, "web/.ENV": true, ".env.local": true, "a/b/.Env.Local": true, ".env.d/keys": true,
+		"Server.PEM": true, "keys/server.key": true, "a.p12": true, "a.PFX": true, "home/id_rsa": true, "ID_ED25519": true,
+		".netrc": true, "web/.npmrc": true, ".pypirc": true, ".git/config": true, "sub/.git/hooks/x": true,
+		".env.example": false, "web/.ENV.Sample": false, ".env.template": false, ".env.dist": false,
+		"app.py": false, "env.py": false, "web/key.js": false, "id_rsa.pub": false, ".gitignore": false, ".github/workflows/ci.yml": false,
+	} {
+		if hidden(name) != private {
+			t.Errorf("Mendwire's own tools: %s is private: %t", name, !private)
+		}
+		if names = append(names, name); private {
+			want = append(want, name)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(strings.Join(patterns, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	check := exec.Command("git", "-C", dir, "-c", "core.ignoreCase=false", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--stdin")
+	check.Stdin = strings.NewReader(strings.Join(names, "\n"))
+	output, err := check.Output()
+	if got := strings.Fields(string(output)); err != nil || !slices.Equal(got, want) {
+		t.Errorf("the rules close %q, want %q, %v", got, want, err)
 	}
 }
 

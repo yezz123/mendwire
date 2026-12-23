@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,29 @@ type claudeReply struct {
 	Cost       float64         `json:"total_cost_usd"`
 }
 
+// closedRules keep Claude Code out of the files that Mendwire's own tools do not
+// open either. A rule about Read also covers its other tools for files. The paths
+// work like the patterns of a .gitignore file, where "!" makes an exception from
+// the rules before it. Each pattern comes twice, because nothing promises that
+// the rules ignore upper and lower case.
+func closedRules() []string {
+	var rules []string
+	for _, pattern := range private {
+		rules = append(rules, "Read("+pattern+")", "Read("+anyCase(pattern)+")")
+	}
+	for _, pattern := range harmless {
+		rules = append(rules, "Read(!"+pattern+")", "Read(!"+anyCase(pattern)+")")
+	}
+	return rules
+}
+
+var letter = regexp.MustCompile("[a-z]")
+
+// anyCase turns ".env" into ".[eE][nN][vV]".
+func anyCase(pattern string) string {
+	return letter.ReplaceAllStringFunc(pattern, func(l string) string { return "[" + l + strings.ToUpper(l) + "]" })
+}
+
 // runClaude starts Claude Code once.
 func (h Host) runClaude(ctx context.Context, model string, work job) (result, error) {
 	tools, permissions := "Read,Glob,Grep", "dontAsk"
@@ -43,6 +67,7 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		"--tools", tools,
 		"--permission-mode", permissions, "--permission-prompts", "none",
 	}
+	args = append(append(args, "--disallowedTools"), closedRules()...)
 	if work.schema != "" {
 		args = append(args, "--json-schema", work.schema)
 	}
