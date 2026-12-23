@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -214,6 +215,41 @@ func TestQuestionsAreGroupedAndDevelopmentIsLeftOut(t *testing.T) {
 	}
 }
 
+func TestAQuestionHoldsWhatIsKnown(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	target.Details = func(_ context.Context, advisory model.Advisory) (string, error) {
+		return "More about " + advisory.ID, nil
+	}
+	request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1"), finding("pillow", "CVE-2")}}
+	if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != 2 {
+		t.Fatalf("%d questions, %v", len(asker.asked), err)
+	}
+
+	next := finding("starlette", "CVE-3")
+	next.Advisory.Exploited, next.FixedVersion = &model.Exploited{}, "1.2"
+	example := next
+	example.Component.Version, example.Component.Path, example.Component.Scope = "0.9", "examples/uv.lock", model.ScopeDevelopment
+	request.Findings = append(request.Findings, finding("starlette", "CVE-4"), next, example)
+	if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != 3 {
+		t.Fatalf("%d questions, %v", len(asker.asked), err)
+	}
+	want := Question{
+		Repository: "acme/web", Package: "starlette", Ecosystem: "PyPI",
+		Uses: []Use{{Version: "1.0", File: "uv.lock"}, {Version: "0.9", File: "examples/uv.lock", Scope: model.ScopeDevelopment}},
+		Vulnerabilities: []Vulnerability{
+			{ID: "CVE-3", Summary: next.Advisory.Summary, Details: "More about CVE-3", OfficialRating: "high", FixedIn: "1.2", UsedByAttackers: true},
+			{ID: "CVE-4", Summary: next.Advisory.Summary, Details: "More about CVE-4", OfficialRating: "high"},
+		},
+		Earlier: []Earlier{{"CVE-1", string(NotAffected), "The project never uses StaticFiles."}},
+	}
+	if got := asker.asked[2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %+v, want %+v", got, want)
+	}
+}
+
 func TestBudgetIsForTheWholeRun(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -288,7 +324,8 @@ func (f askerFunc) Ask(_ context.Context, _ string, question Question, budget fl
 func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	t.Parallel()
 	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
-	limit, outage := fmt.Errorf("%w: it ran out\nof time with %s", ErrUnfinished, key), errors.New("overloaded")
+	limit := fmt.Errorf("%w: it ran out\nof time with %s%s", ErrUnfinished, key, strings.Repeat(" and more", maxReason))
+	outage := errors.New("overloaded")
 	for name, tt := range map[string]struct {
 		budget, cost  float64 // of a run, and of an attempt
 		packages      int
