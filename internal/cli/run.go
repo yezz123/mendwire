@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/tracker"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
@@ -65,7 +66,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	flags.StringVarP(&output, "output", "o", "mendwire-results", "folder for the results")
 	flags.StringVar(&summary, "summary", "", "also write a Markdown summary to this file")
-	flags.StringVar(&memory, "memory", "", "file that remembers which updates the agent could not solve, so that it waits a week before trying again")
+	flags.StringVar(&memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice")
 	flags.StringArrayVar(&only, "repository", nil, "only handle this configured repository (repeatable)")
 	return command
 }
@@ -101,8 +102,17 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
 	}
+	var answers triage.Memory // stays nil without a file
 	if memory != "" {
 		runner.Memory = pipeline.LoadMemory(memory)
+		answers = runner.Memory
+	}
+	if cfg.Triage.Mode.Asks() {
+		reader := &agent.Reader{Runner: a.Runner, Config: cfg.Triage, Key: a.Getenv(agent.KeyVariable)}
+		if err := reader.Ready(); err != nil {
+			return fmt.Errorf("triage is on but cannot run: %w", err)
+		}
+		runner.Triager = a.triager(cfg, runner.Engine, reader, answers)
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {
@@ -219,6 +229,9 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	summary, err := issues.Sync(ctx, results, published)
 	fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
 		summary.Created, summary.Updated, summary.Closed, summary.Waiting)
+	if summary.OnlyInTools > 0 {
+		fmt.Fprintf(a.Stdout, "%d more vulnerabilities get no issue, because only development tools have them.\n", summary.OnlyInTools)
+	}
 	return err
 }
 
