@@ -287,7 +287,8 @@ func TestYarnScopes(t *testing.T) {
 				"yarn.lock":    "left@^1.0.0:\n  version \"1.0.0\"\n\ntool@^3.0.0:\n  version \"3.0.0\"\n  dependencies:\n    missing \"^1.0.0\"\n",
 				"package.json": `{"dependencies":{"left":"^1.0.0"},"devDependencies":{"tool":"^3.0.0"}}`,
 			},
-			[]string{"devDependencies"}, "left@1.0.0 tool@3.0.0",
+			[]string{"devDependencies"},
+			"left@1.0.0 tool@3.0.0",
 		},
 		{
 			"a dependency of the project is missing",

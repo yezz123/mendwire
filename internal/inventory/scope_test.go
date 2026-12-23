@@ -163,7 +163,8 @@ func TestScopes(t *testing.T) {
 		},
 		{
 			"pnpm, all in production, a tool lacks a dependency", "pnpm-lock.yaml", strings.Replace(pnpmLock9, "{chai: 5.0.0, shared: 1.0.0}", "{chai: 5.0.0, gone: 1.0.0}", 1),
-			[]string{"devDependencies"}, "@s/color@1.0.0 chai@5.0.0 next@16.0.1 react@19.0.0 real@1.0.0 shared@1.0.0 vitest@3.0.0",
+			[]string{"devDependencies"},
+			"@s/color@1.0.0 chai@5.0.0 next@16.0.1 react@19.0.0 real@1.0.0 shared@1.0.0 vitest@3.0.0",
 		},
 		{
 			"pnpm, two documents", "pnpm-lock.yaml", pnpmOwn + pnpmLock9, nil, // chai is in both, so it is not known as development
@@ -183,7 +184,8 @@ func TestScopes(t *testing.T) {
 		},
 		{
 			"bun, all in production, a tool lacks a dependency", "bun.lock", strings.Replace(bunLockText, `"shared": "^1.0.0", "@v/run"`, `"gone": "^1.0.0", "@v/run"`, 1),
-			[]string{"devDependencies"}, "@v/run@3.0.0 color@1.0.0 color@2.0.0 deep@1.0.0 next@16.0.1 shared@1.0.0 vitest@3.0.0",
+			[]string{"devDependencies"},
+			"@v/run@3.0.0 color@1.0.0 color@2.0.0 deep@1.0.0 next@16.0.1 shared@1.0.0 vitest@3.0.0",
 		},
 		{"yarn without a package.json", "yarn.lock", "a@^1.0.0:\n  version \"1.0.0\"\n", nil, "a@1.0.0(?)"},
 		{"uv", "uv.lock", uvLockText, nil, "celery@5.0(dev) pytest@8.0(dev) web@1.0"},

@@ -72,7 +72,8 @@ func TestRootFSFindsRuntimes(t *testing.T) {
 	}{
 		{
 			"node header", "usr/local/include/node/node_version.h",
-			"#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 14\n#define NODE_PATCH_VERSION 0\n", []string{"node@26.14.0"},
+			"#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 14\n#define NODE_PATCH_VERSION 0\n",
+			[]string{"node@26.14.0"},
 		},
 		{"node header without a patch version", "usr/include/node/node_version.h", "#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 14\n", nil},
 		{"node binary", "usr/bin/node", "\x7fELF\x00https://nodejs.org/download/release/v26.14.0/node-v26.14.0-headers.tar.gz\x00", []string{"node@26.14.0"}},
