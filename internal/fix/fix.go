@@ -96,20 +96,18 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target
 		return nil, fmt.Errorf("%s: %w: %s is not installed", target.Path, errUnsupported, manager.program)
 	}
 
-	wanted := request{root: dir, dir: target.dir(), name: plan.Name, to: target.To}
+	wanted := request{root: dir, file: target.Path, name: plan.Name, to: target.To}
 	for _, place := range target.Places {
 		wanted.from = append(wanted.from, place.Version)
 	}
 	var ran []string
 	var last error
-	for _, command := range manager.commands(dir, target, manager.update(wanted)) {
-		ran = append(ran, describe(target, command))
-		output, err := f.Runner.Run(ctx, command)
+	for _, args := range manager.update(wanted) {
+		line, err := f.run(ctx, manager, wanted, args)
+		ran, last = append(ran, line), err
 		if err != nil {
-			last = fmt.Errorf("%s: %w\n%s", describe(target, command), err, tail(output, 30))
 			continue
 		}
-		last = nil
 		left, err := f.remaining(ctx, dir, plan, target.Path)
 		if err != nil {
 			return ran, err
@@ -119,13 +117,25 @@ func (f *Fixer) update(ctx context.Context, dir string, plan Plan, target Target
 		}
 	}
 	if last == nil && path.Base(target.Path) == "go.mod" {
-		tidy := manager.commands(dir, target, manager.sync)[0]
-		ran = append(ran, describe(target, tidy))
-		if output, err := f.Runner.Run(ctx, tidy); err != nil {
-			last = fmt.Errorf("%s: %w\n%s", describe(target, tidy), err, tail(output, 30))
-		}
+		line, err := f.run(ctx, manager, wanted, manager.sync[0])
+		ran, last = append(ran, line), err
 	}
 	return ran, last
+}
+
+// run gives a package manager one command. It returns the command as text, and
+// what the package manager says when it fails.
+func (f *Fixer) run(ctx context.Context, manager tool, wanted request, args []string) (string, error) {
+	command := execx.Command{Dir: wanted.folder(), Name: manager.program, Args: args, Env: manager.env}
+	line := command.String()
+	if folder := path.Dir(wanted.file); folder != "." {
+		line = folder + "$ " + line
+	}
+	output, err := f.Runner.Run(ctx, command)
+	if err != nil {
+		return line, fmt.Errorf("%s: %w\n%s", line, err, tail(output, 30))
+	}
+	return line, nil
 }
 
 func (f *Fixer) remaining(ctx context.Context, dir string, plan Plan, file string) ([]model.Finding, error) {
@@ -159,9 +169,9 @@ func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
 		if !known {
 			continue
 		}
-		for _, command := range manager.commands(dir, target, manager.sync) {
-			if output, err := f.Runner.Run(ctx, command); err != nil {
-				return fmt.Errorf("%s: %w\n%s", describe(target, command), err, tail(output, 30))
+		for _, args := range manager.sync {
+			if _, err := f.run(ctx, manager, request{root: dir, file: target.Path, name: plan.Name}, args); err != nil {
+				return err
 			}
 		}
 	}
@@ -243,13 +253,6 @@ func stillThere(plan Plan, after scan.Result) []model.Finding {
 func identity(finding model.Finding) string {
 	component := finding.Component
 	return strings.Join([]string{component.Ecosystem, component.Name, component.Path, finding.Advisory.ID}, "\x00")
-}
-
-func describe(target Target, command execx.Command) string {
-	if target.dir() == "." {
-		return command.String()
-	}
-	return target.dir() + "$ " + command.String()
 }
 
 // tail keeps the last lines of a tool's output.

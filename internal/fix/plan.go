@@ -3,7 +3,6 @@
 package fix
 
 import (
-	"path"
 	"slices"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -31,8 +30,6 @@ type Target struct {
 	// Places lists the vulnerable declarations in the file.
 	Places []model.Component `json:"places"`
 }
-
-func (t Target) dir() string { return path.Dir(t.Path) }
 
 // To returns the version that resolves every finding of the plan.
 func (p Plan) To() string { return scan.RequiredVersion(p.Findings) }

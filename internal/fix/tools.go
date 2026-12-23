@@ -6,22 +6,25 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-
-	"github.com/yezz123/mendwire/internal/execx"
 )
 
 // request is what a package manager needs to know about one update.
 type request struct {
 	root string // the project on disk
-	dir  string // the directory of the lockfile, relative to root
+	file string // the lockfile, relative to root
 	name string
 	to   string
 	from []string // the vulnerable versions
 }
 
+// folder returns where the lockfile is on disk.
+func (r request) folder() string {
+	return filepath.Join(r.root, filepath.FromSlash(path.Dir(r.file)))
+}
+
 // has reports whether a file exists next to the lockfile.
 func (r request) has(file string) bool {
-	_, err := os.Stat(filepath.Join(r.root, filepath.FromSlash(r.dir), file))
+	_, err := os.Stat(filepath.Join(r.folder(), file))
 	return err == nil
 }
 
@@ -116,7 +119,7 @@ var npm = tool{
 	update: func(r request) [][]string {
 		quiet := []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
 		steps := [][]string{append([]string{"update", r.name}, quiet...)}
-		if requirement, direct := npmRequirement(filepath.Join(r.root, r.dir, "package.json"), r.name); direct {
+		if requirement, direct := npmRequirement(filepath.Join(r.folder(), "package.json"), r.name); direct {
 			install := append([]string{"install", r.name + "@" + r.to}, quiet...)
 			if exactVersion.MatchString(requirement) {
 				install = append(install, "--save-exact")
@@ -149,17 +152,6 @@ func npmRequirement(file, name string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// commands turns argument lists into commands that run in the target's folder.
-func (t tool) commands(root string, target Target, arguments [][]string) []execx.Command {
-	var commands []execx.Command
-	for _, args := range arguments {
-		commands = append(commands, execx.Command{
-			Dir: filepath.Join(root, filepath.FromSlash(target.dir())), Name: t.program, Args: args, Env: t.env,
-		})
-	}
-	return commands
 }
 
 func toolFor(file string) (tool, bool) {
