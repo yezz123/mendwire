@@ -145,3 +145,22 @@ func TestDigestNumbers(t *testing.T) {
 		t.Errorf("a closed issue is listed:\n%s", text)
 	}
 }
+
+// A person has decided about a closed issue. One pull request can resolve
+// several vulnerabilities, and one vulnerability can be in several files.
+func TestDigestCountsWhatIsLeftToDo(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	waiting := place{Repository: "acme/web", Fixed: "1.0.1", PullRequest: "https://github.test/pull/7"}
+	other := place{Repository: "acme/api", Fixed: "1.0.1", PullRequest: "https://github.test/pull/8"}
+	never := place{Repository: "acme/web"}
+	keep(t, server, "closed", record{ID: "CVE-2026-1", Places: []place{never, {Fixed: "1.0.1", PullRequest: "https://github.test/pull/6"}}})
+	keep(t, server, "open", record{ID: "CVE-2026-2", Places: []place{never, never}})
+	keep(t, server, "open", record{ID: "CVE-2026-3", Places: []place{waiting, waiting, other}})
+	keep(t, server, "open", record{ID: "CVE-2026-4", Places: []place{waiting}})
+	_, text, err := tracker.Digest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, text, "| Open vulnerabilities | 3 |", "| Waiting for a review | 2 |", "| Without a published fix | 1 |")
+}

@@ -81,36 +81,24 @@ type openItem struct {
 
 // numbers is what the digest says about all projects together.
 type numbers struct {
-	open              []openItem // the most urgent first
-	late, unconfirmed int        // of the open ones
+	open                          []openItem      // the most urgent first
+	late, withoutFix, unconfirmed int             // of the open ones
+	reviews                       map[string]bool // the pull requests that wait for one
 
 	// These count places, also in issues that are closed.
-	found, resolved              int // in the past week
-	waitingForReview, withoutFix int
-	ages                         []time.Duration // from publication to resolution, over a month
+	found, resolved int             // in the past week
+	ages            []time.Duration // from publication to resolution, over a month
 }
 
 // countIssues goes through all issues, and sorts the open ones.
 func countIssues(issues []tracked, now time.Time) numbers {
-	var sum numbers
+	sum := numbers{reviews: map[string]bool{}}
 	for _, known := range issues {
-		item := openItem{tracked: known}
 		for _, p := range known.state.Places {
-			sum.add(p, known.state.Published, now)
-			if p.open() {
-				item.places = append(item.places, p)
-				item.late = max(item.late, p.late(now))
-			}
+			sum.addHistory(p, known.state.Published, now)
 		}
-		if known.issue.State != "open" || len(item.places) == 0 {
-			continue
-		}
-		sum.open = append(sum.open, item)
-		if item.late > 0 {
-			sum.late++
-		}
-		if known.state.unconfirmed() {
-			sum.unconfirmed++
+		if known.issue.State == "open" && known.state.open() {
+			sum.addOpen(known, now)
 		}
 	}
 	slices.SortStableFunc(sum.open, compareItems)
@@ -118,16 +106,11 @@ func countIssues(issues []tracked, now time.Time) numbers {
 	return sum
 }
 
-// add counts one place of a vulnerability that was published at some time.
-func (n *numbers) add(p place, published, now time.Time) {
+// addHistory counts one place of a vulnerability that was published at some
+// time.
+func (n *numbers) addHistory(p place, published, now time.Time) {
 	if now.Sub(p.FirstSeen) <= week {
 		n.found++
-	}
-	switch {
-	case p.open() && p.Fixed == "":
-		n.withoutFix++
-	case p.open() && p.PullRequest != "":
-		n.waitingForReview++
 	}
 	if p.open() || p.Accepted != "" {
 		return // nobody has resolved it
@@ -137,6 +120,31 @@ func (n *numbers) add(p place, published, now time.Time) {
 	}
 	if now.Sub(p.ResolvedAt) <= month && !published.IsZero() {
 		n.ages = append(n.ages, p.ResolvedAt.Sub(published))
+	}
+}
+
+// addOpen counts one issue that is not done.
+func (n *numbers) addOpen(known tracked, now time.Time) {
+	item := openItem{tracked: known}
+	for _, p := range known.state.Places {
+		if !p.open() {
+			continue
+		}
+		item.places = append(item.places, p)
+		item.late = max(item.late, p.late(now))
+		if p.PullRequest != "" {
+			n.reviews[p.PullRequest] = true // one can resolve many vulnerabilities
+		}
+	}
+	n.open = append(n.open, item)
+	if item.late > 0 {
+		n.late++
+	}
+	if slices.ContainsFunc(item.places, func(p place) bool { return p.Fixed == "" }) {
+		n.withoutFix++
+	}
+	if known.state.unconfirmed() {
+		n.unconfirmed++
 	}
 }
 
@@ -166,7 +174,7 @@ func (n numbers) table(cost float64) string {
 	}
 	fmt.Fprintf(&out, "| Found in a project this week | %d |\n", n.found)
 	fmt.Fprintf(&out, "| Resolved in a project this week | %d |\n", n.resolved)
-	fmt.Fprintf(&out, "| Waiting for a review | %d |\n", n.waitingForReview)
+	fmt.Fprintf(&out, "| Waiting for a review | %d |\n", len(n.reviews))
 	fmt.Fprintf(&out, "| Without a published fix | %d |\n", n.withoutFix)
 	if n.unconfirmed > 0 {
 		fmt.Fprintf(&out, "| The agent says \"not affected\", and a person has to confirm it | %d |\n", n.unconfirmed)
