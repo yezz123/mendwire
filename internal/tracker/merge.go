@@ -10,6 +10,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -40,6 +41,7 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		if !decided(repository) {
 			continue
 		}
+		repository.Scan.Findings = attacked(records, repository.Scan)
 		resolve(records, repository, now)
 		found = append(found, t.findings(records, repository)...)
 	}
@@ -70,6 +72,22 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 	}
 	return order
+}
+
+// attacked returns the findings of a scan. When it could not read the list of
+// vulnerabilities that attackers use, what the issues say about that still counts.
+func attacked(records map[string]*record, found scan.Result) []model.Finding {
+	if len(found.Undecided) == 0 {
+		return found.Findings
+	}
+	findings := slices.Clone(found.Findings)
+	for i := range findings {
+		advisory := &findings[i].Advisory
+		if known := records[advisory.ID]; advisory.Exploited == nil && known != nil && known.Exploited != "" {
+			advisory.Exploited = &model.Exploited{Added: known.Exploited}
+		}
+	}
+	return findings
 }
 
 // decided reports whether a run knows everything that a project has.

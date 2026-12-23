@@ -130,6 +130,33 @@ func TestRowsFollowTheirComponents(t *testing.T) {
 	}
 }
 
+// Without CISA's list, a run does not know that attackers use a vulnerability.
+// Its issue must not become less urgent then, and no deadline may move.
+func TestADayWithoutTheListOfAttacksChangesNothing(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	low, other := finding("CVE-2026-1", model.SeverityLow), finding("CVE-2026-2", model.SeverityHigh)
+	low.Advisory.Exploited = &model.Exploited{Added: "2026-11-30"}
+	sync(t, tracker, results(map[string][]model.Finding{"acme/web": {low, other}}))
+	before := server.Issues[0].Body
+	requireText(t, before, "**Urgent:** attackers use it. CISA listed it on 2026-11-30.", "**Priority: critical**", "2026-12-04")
+
+	low.Advisory.Exploited = nil
+	for i, want := range []Summary{{}, {Updated: 1}} { // on the second day, CISA has taken it off the list
+		at.now = at.now.AddDate(0, 0, 1)
+		run := results(map[string][]model.Finding{"acme/web": {low, other}})
+		if i == 0 {
+			run.Repositories[0].Scan.Undecided = []string{"cisa-kev: 503 Service Unavailable"}
+		}
+		if got := sync(t, tracker, run); got != want || (server.Issues[0].Body == before) != (i == 0) || strings.Contains(server.Issues[1].Body, "Urgent") {
+			t.Errorf("day %d: %+v\n%s", i, got, server.Issues[0].Body)
+		}
+		if run.Repositories[0].Scan.Findings[0].Advisory.Exploited != nil {
+			t.Error("the results of the run are different now")
+		}
+	}
+}
+
 func TestAResolvedPlaceNoLongerCounts(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
