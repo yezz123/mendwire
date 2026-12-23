@@ -156,7 +156,10 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		return report.Report{}, err
 	}
 	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	return report.Report{Result: result, Target: target, Threshold: cfg.Threshold(), Failing: len(failing), Tool: Version()}, nil
+	return report.Report{
+		Result: result, Target: target, Tool: Version(),
+		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
+	}, nil
 }
 
 // checkConfig loads the configuration. The options win over it.

@@ -66,7 +66,11 @@ func TestIgnoreUnfixed(t *testing.T) {
 			app := newApp(t)
 			app.Endpoints.OSV = osv(t, flaw{id: "GHSA-9", alias: "CVE-2026-9", ecosystem: "npm", name: "left-pad", version: "1.0.0"})
 			dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": tt.config})
-			contains(t, app.do(tt.want, append([]string{"check", dir}, tt.args...)...), "CVE-2026-9")
+			text := app.do(tt.want, append([]string{"check", dir}, tt.args...)...)
+			contains(t, text, "CVE-2026-9")
+			if says := strings.Contains(text, "only with a fix"); says != (tt.want == ExitOK) {
+				t.Error(text)
+			}
 		})
 	}
 }
