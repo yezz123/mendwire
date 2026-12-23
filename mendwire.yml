@@ -19,6 +19,14 @@ repositories:
 trivy:
   enabled: true
 
+# Gitleaks looks for passwords and keys in the files, and zizmor for unsafe
+# GitHub workflows. They need Docker too. The run only counts what they find,
+# and never shows a secret.
+gitleaks:
+  enabled: false
+zizmor:
+  enabled: false
+
 # One issue for each vulnerability, and a weekly summary. This repository must
 # stay private, because the issues show which projects are vulnerable.
 tracker:

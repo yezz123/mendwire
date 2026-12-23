@@ -48,3 +48,18 @@ type Reporter interface {
 	// finish, never that it found nothing.
 	Report(ctx context.Context, dir string) (Source, error)
 }
+
+// Inspector runs another tool that looks for something other than vulnerable
+// versions, such as secrets in the code.
+type Inspector interface {
+	Name() string
+	// Inspect checks the project in dir. An error means that the tool did not
+	// finish, never that it found nothing.
+	Inspect(ctx context.Context, dir string) (Inspection, error)
+}
+
+// Inspection is what an Inspector found. Paths are relative to the project.
+type Inspection struct {
+	Secrets   []model.Secret
+	Workflows []model.Workflow
+}

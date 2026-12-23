@@ -82,6 +82,27 @@ func TestTrivyImageIsPinned(t *testing.T) {
 	}
 }
 
+func TestGitleaksAndZizmorAreOffAndPinned(t *testing.T) {
+	t.Parallel()
+	got, err := Parse("mendwire.yml", []byte("version: 1\n"))
+	if err != nil || got.Gitleaks != (Scanner{Image: DefaultGitleaksImage}) || got.Zizmor != (Scanner{Image: DefaultZizmorImage}) ||
+		!PinnedImage(DefaultGitleaksImage) || !PinnedImage(DefaultZizmorImage) {
+		t.Errorf("default = %+v and %+v, error %v; want both off, with the pinned images", got.Gitleaks, got.Zizmor, err)
+	}
+	got, err = Parse("mendwire.yml", []byte("version: 1\ngitleaks: {enabled: true}\nzizmor: {enabled: true}\n"))
+	if err != nil || got.Gitleaks != (Scanner{Enabled: true, Image: DefaultGitleaksImage}) || got.Zizmor != (Scanner{Enabled: true, Image: DefaultZizmorImage}) {
+		t.Errorf("turned on = %+v and %+v, error %v", got.Gitleaks, got.Zizmor, err)
+	}
+	for name, text := range map[string]string{
+		"gitleaks": "version: 1\ngitleaks: {image: \"ghcr.io/gitleaks/gitleaks:v8.30.1\"}\n",
+		"zizmor":   "version: 1\nzizmor: {enabled: true, image: \"\"}\n",
+	} {
+		if _, err := Parse("mendwire.yml", []byte(text)); err == nil || !strings.Contains(err.Error(), name+".image must end with @sha256:") {
+			t.Errorf("%s by tag: error = %v", name, err)
+		}
+	}
+}
+
 func TestDiscover(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

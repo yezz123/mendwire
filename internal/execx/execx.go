@@ -79,6 +79,16 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	return output.String(), nil
 }
 
+// ExitCode returns the code a command ended with, or -1 when the error does
+// not come from a command that ran and ended.
+func ExitCode(err error) int {
+	var ended interface{ ExitCode() int }
+	if errors.As(err, &ended) {
+		return ended.ExitCode()
+	}
+	return -1
+}
+
 // safeVariables lists what a build tool needs. Everything else is dropped,
 // because package managers and test suites run third-party code that must not
 // see tokens. This is an allow list so that new secrets are safe by default.

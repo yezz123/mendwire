@@ -220,6 +220,86 @@ func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	requireContains(t, render(t, "table", Report{}), "Nothing to check")
 }
 
+func TestSecretsAndWorkflows(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Inspected = []string{"gitleaks", "zizmor"}
+	report.Secrets = []model.Secret{{Rule: "aws-access-token", Path: "web/settings.py", Line: 3}, {Rule: hostile, Path: "a|b.env"}}
+	report.Workflows = []model.Workflow{
+		{Rule: "unpinned-uses", Description: "unpinned action reference", Severity: model.SeverityHigh, Confidence: "high", URL: "https://docs.zizmor.sh/audits/#unpinned-uses", Path: ".github/workflows/ci.yml", Line: 18},
+		{Rule: "artipacked", Description: hostile, Severity: model.SeverityLow, URL: "javascript:alert(1)", Path: ".github/workflows/ci.yml", Line: 18},
+	}
+	report.FailingWorkflows = 1
+
+	table := render(t, "table", report)
+	requireContains(t, table,
+		"Secrets in the code, found by Gitleaks. The secrets themselves are not shown:\n  web/settings.py:3  aws-access-token\n",
+		"Unsafe GitHub workflows, found by zizmor:\n  high  unpinned-uses  .github/workflows/ci.yml:18  unpinned action reference\n",
+		"Found 4 vulnerabilities in 9 components in 2 files: 1 critical, 2 high, 1 low.",
+		"Found 2 secrets in the code. Every secret counts against this check.",
+		"Found 2 unsafe places in the GitHub workflows: 1 high, 1 low. 1 of them count against this check (high or worse, or unrated).",
+	)
+	if strings.ContainsAny(table, "\x1b\u202e") {
+		t.Error("control characters reached the terminal")
+	}
+
+	markdown := render(t, "markdown", report)
+	requireContains(t, markdown,
+		"### Secrets in the code\n\nGitleaks found them. The secrets themselves are not shown.\n\n| Rule | Where |\n| --- | --- |\n| aws-access-token | `web/settings.py:3` |\n",
+		"| `a/b.env` |",
+		"| high | [unpinned-uses](https://docs.zizmor.sh/audits/#unpinned-uses) | `.github/workflows/ci.yml:18` | unpinned action reference |",
+		"| low | artipacked | `.github/workflows/ci.yml:18` |",
+	)
+	for _, bad := range []string{"<img", "@octocat", "[click](", " #1", "\x1b"} {
+		if strings.Contains(markdown, bad) {
+			t.Errorf("%q survived in:\n%s", bad, markdown)
+		}
+	}
+
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	run := log.Runs[0]
+	if len(run.Tool.Driver.Rules) != 7 || len(run.Results) != 8 {
+		t.Fatalf("got %d rules and %d results, want 4 more of each", len(run.Tool.Driver.Rules), len(run.Results))
+	}
+	secret, workflow := run.Results[4], run.Results[6]
+	if secret.RuleID != "gitleaks/aws-access-token" || secret.Level != "error" || secret.Locations[0].Physical != (sarifPhysical{sarifArtifact{"web/settings.py"}, sarifRegion{3}}) ||
+		secret.Message.Text != "Gitleaks found a secret here. The secret itself is not shown." {
+		t.Errorf("secret = %+v", secret)
+	}
+	if workflow.RuleID != "zizmor/unpinned-uses" || workflow.Level != "error" || workflow.Message.Text != "zizmor: unpinned action reference." ||
+		run.Tool.Driver.Rules[5].HelpURI != "https://docs.zizmor.sh/audits/#unpinned-uses" || run.Results[5].Locations[0].Physical.Region.StartLine != 1 {
+		t.Errorf("workflow = %+v, rule %+v", workflow, run.Tool.Driver.Rules[5])
+	}
+
+	var decoded struct {
+		Secrets   []model.Secret   `json:"secrets"`
+		Workflows []model.Workflow `json:"workflows"`
+		Inspected []string         `json:"inspected"`
+		Failing   int              `json:"failing_workflows"`
+	}
+	if err := json.Unmarshal([]byte(render(t, "json", report)), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(decoded.Secrets, report.Secrets) || !slices.Equal(decoded.Workflows, report.Workflows) || len(decoded.Inspected) != 2 || decoded.Failing != 1 {
+		t.Errorf("decoded = %+v", decoded)
+	}
+
+	// A tool that ran and found nothing says so. One that did not run says
+	// nothing, and the reports of today stay as they are.
+	clean := Report{Result: scan.Result{Components: 1, Files: []string{"a"}, Inspected: []string{"gitleaks", "zizmor"}}}
+	for _, format := range []string{"table", "markdown"} {
+		requireContains(t, render(t, format, clean), "No known vulnerabilities in 1 component in 1 file.\nGitleaks found no secrets in the code.\nzizmor found nothing unsafe in the GitHub workflows.\n")
+	}
+	for _, format := range Formats() {
+		if text := render(t, format, sample()); strings.Contains(text, "ecret") || strings.Contains(text, "izmor") || strings.Contains(text, "inspected") {
+			t.Errorf("%s names secrets or workflows although nothing looked for them:\n%s", format, text)
+		}
+	}
+}
+
 func TestUnknownFormat(t *testing.T) {
 	t.Parallel()
 	if _, err := For("xml"); err == nil {

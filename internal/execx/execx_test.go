@@ -44,6 +44,21 @@ func TestRunReportsFailureWithOutput(t *testing.T) {
 	}
 }
 
+func TestExitCode(t *testing.T) {
+	t.Parallel()
+	_, ended := System{}.Run(t.Context(), Command{Name: "sh", Args: []string{"-c", "exit 3"}})
+	_, missing := System{}.Run(t.Context(), Command{Name: "mendwire-no-such-tool"})
+	_, late := System{}.Run(t.Context(), Command{Name: "sleep", Args: []string{"30"}, Timeout: 100 * time.Millisecond})
+	if got := ExitCode(ended); got != 3 {
+		t.Errorf("exit code = %d, want 3 (%v)", got, ended)
+	}
+	for _, err := range []error{nil, missing, late} {
+		if got := ExitCode(err); got != -1 {
+			t.Errorf("exit code = %d for %v, want -1", got, err)
+		}
+	}
+}
+
 func TestTailKeepsTheEnd(t *testing.T) {
 	t.Parallel()
 	buffer := &tail{limit: 8}

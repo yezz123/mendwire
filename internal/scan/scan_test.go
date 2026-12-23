@@ -334,3 +334,72 @@ func TestScanRunsReporters(t *testing.T) {
 		t.Errorf("a reporter that cannot run must be a problem: %v, checked %v", result.Problems, reporter.dirs)
 	}
 }
+
+type fakeInspector struct {
+	name  string
+	found source.Inspection
+	err   error
+	dirs  []string
+}
+
+func (f *fakeInspector) Name() string { return f.name }
+
+func (f *fakeInspector) Inspect(_ context.Context, dir string) (source.Inspection, error) {
+	f.dirs = append(f.dirs, dir)
+	return f.found, f.err
+}
+
+func TestScanRunsInspectors(t *testing.T) {
+	t.Parallel()
+	next := pkg("next", "16.0.1")
+	feed := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(next, "GHSA-1", model.SeverityHigh, "16.0.9")}}}
+	gitleaks := &fakeInspector{name: "gitleaks", found: source.Inspection{Secrets: []model.Secret{
+		{Rule: "aws-access-token", Path: "web/settings.py", Line: 3},
+		{Rule: "aws-access-token", Path: "examples/old/settings.py", Line: 3},
+		{Rule: "private-key", Path: "web/node_modules/x/key.pem", Line: 1},
+		{Rule: "private-key", Path: "deploy/key.pem", Line: 1},
+	}}}
+	workflow := func(rule, path string, severity model.Severity) model.Workflow {
+		return model.Workflow{Rule: rule, Severity: severity, Path: path, Line: 2}
+	}
+	zizmor := &fakeInspector{name: "zizmor", found: source.Inspection{Workflows: []model.Workflow{
+		workflow("artipacked", ".github/workflows/ci.yml", model.SeverityLow),
+		workflow("unpinned-uses", ".github/workflows/ci.yml", model.SeverityHigh),
+		workflow("new-rule", ".github/workflows/ci.yml", model.SeverityUnknown),
+		workflow("unpinned-uses", "examples/action.yml", model.SeverityHigh),
+	}}}
+	engine := Engine{Sources: []source.Source{feed}, Inspectors: []source.Inspector{gitleaks, zizmor}}
+	found := inventory.Result{Dir: "/work/web", Exclude: []string{"examples/**"}, Components: []model.Component{next}}
+
+	result := engine.Scan(context.Background(), found)
+	if !result.Complete() || !slices.Equal(gitleaks.dirs, []string{"/work/web"}) || !slices.Equal(result.Inspected, []string{"gitleaks", "zizmor"}) {
+		t.Fatalf("problems = %v, checked %v, inspected %v", result.Problems, gitleaks.dirs, result.Inspected)
+	}
+	if len(result.Findings) != 1 || result.Findings[0].Advisory.ID != "GHSA-1" {
+		t.Errorf("secrets and workflows must stay out of the vulnerabilities: %+v", result.Findings)
+	}
+	if want := []model.Secret{{Rule: "private-key", Path: "deploy/key.pem", Line: 1}, {Rule: "aws-access-token", Path: "web/settings.py", Line: 3}}; !slices.Equal(result.Secrets, want) {
+		t.Errorf("secrets = %+v, want %+v: none from files that the inventory leaves out", result.Secrets, want)
+	}
+	if len(result.Workflows) != 3 || result.Workflows[0].Rule != "unpinned-uses" {
+		t.Errorf("workflows = %+v, want 3 with the most severe first", result.Workflows)
+	}
+	for threshold, want := range map[model.Severity]int{model.SeverityLow: 3, model.SeverityHigh: 2, model.SeverityCritical: 1} {
+		if got := len(result.FailingWorkflows(threshold)); got != want {
+			t.Errorf("%d workflow findings fail at %s, want %d: those at or above it, and the unrated one", got, threshold, want)
+		}
+	}
+
+	gitleaks.err = errors.New("the scan failed (docker: exit status 1)")
+	result = engine.Scan(context.Background(), found)
+	if result.Complete() || !slices.Equal(result.Problems, []string{"gitleaks: the scan failed (docker: exit status 1)"}) ||
+		!slices.Equal(result.Inspected, []string{"zizmor"}) || len(result.Secrets) != 0 || len(result.Workflows) != 3 || len(result.Findings) != 1 {
+		t.Errorf("an inspector that fails must leave the scan incomplete and the rest in place: %+v", result)
+	}
+
+	gitleaks.err = nil
+	result = engine.Scan(context.Background(), inventory.Result{Components: []model.Component{next}}) // a container filesystem
+	if len(result.Problems) != 2 || len(result.Inspected) != 0 || len(gitleaks.dirs) != 2 {
+		t.Errorf("inspectors that cannot run must be problems: %v, inspected %v", result.Problems, result.Inspected)
+	}
+}

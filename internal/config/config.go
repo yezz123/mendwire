@@ -60,6 +60,8 @@ type Config struct {
 	Triage    Triage     `yaml:"triage"`
 	Tracker   Tracker    `yaml:"tracker"`
 	Trivy     Trivy      `yaml:"trivy"`
+	Gitleaks  Scanner    `yaml:"gitleaks"`
+	Zizmor    Scanner    `yaml:"zizmor"`
 }
 
 // Sources switches advisory feeds on and off.
@@ -200,6 +202,22 @@ type Trivy struct {
 	Image string `yaml:"image"`
 }
 
+// The releases of Gitleaks and zizmor that were tried with Mendwire, named by
+// their digests like Trivy.
+const (
+	DefaultGitleaksImage = "ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+	DefaultZizmorImage   = "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
+)
+
+// Scanner configures a tool that checks a project in a container: Gitleaks for
+// secrets in the code, zizmor for unsafe GitHub workflows.
+type Scanner struct {
+	Enabled bool `yaml:"enabled"`
+	// Image must name its content by digest, so that a moved tag cannot
+	// replace the tool.
+	Image string `yaml:"image"`
+}
+
 var pinnedImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
 
 // PinnedImage reports whether the reference names an image by its digest.
@@ -244,8 +262,10 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
 		},
-		Tracker: Tracker{NewIssues: 20},
-		Trivy:   Trivy{Image: DefaultTrivyImage},
+		Tracker:  Tracker{NewIssues: 20},
+		Trivy:    Trivy{Image: DefaultTrivyImage},
+		Gitleaks: Scanner{Image: DefaultGitleaksImage},
+		Zizmor:   Scanner{Image: DefaultZizmorImage},
 	}
 }
 
@@ -346,7 +366,9 @@ func (c Config) Validate() error {
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
-	check(PinnedImage(c.Trivy.Image), "trivy.image must end with @sha256: and the 64 characters of a digest, so that a moved tag cannot replace the scanner; it is %q", c.Trivy.Image)
+	for _, image := range [][2]string{{"trivy", c.Trivy.Image}, {"gitleaks", c.Gitleaks.Image}, {"zizmor", c.Zizmor.Image}} {
+		check(PinnedImage(image[1]), "%s.image must end with @sha256: and the 64 characters of a digest, so that a moved tag cannot replace the scanner; it is %q", image[0], image[1])
+	}
 	return errors.Join(problems...)
 }
 

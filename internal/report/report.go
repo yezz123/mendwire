@@ -25,6 +25,9 @@ type Report struct {
 	Threshold model.Severity `json:"fail_on"`
 	// Failing counts the findings that fail the check.
 	Failing int `json:"failing"`
+	// FailingWorkflows counts the workflow findings that fail the check. Every
+	// secret fails it.
+	FailingWorkflows int `json:"failing_workflows,omitempty"`
 	// Tool is the Mendwire version.
 	Tool string `json:"tool_version"`
 }
@@ -96,6 +99,47 @@ func count(n int, noun string) string {
 		noun = stem + "ie"
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// place renders a file and, when it is known, the line in it.
+func place(path string, line int) string {
+	if line > 0 {
+		return fmt.Sprintf("%s:%d", path, line)
+	}
+	return path
+}
+
+// inspected reports whether the tool finished its check.
+func inspected(report Report, tool string) bool { return slices.Contains(report.Inspected, tool) }
+
+// others describes what Gitleaks and zizmor found, one line for each tool
+// that ran or left findings.
+func others(report Report) []string {
+	var lines []string
+	switch {
+	case len(report.Secrets) > 0:
+		lines = append(lines, fmt.Sprintf("Found %s in the code. Every secret counts against this check.", count(len(report.Secrets), "secret")))
+	case inspected(report, "gitleaks"):
+		lines = append(lines, "Gitleaks found no secrets in the code.")
+	}
+	switch {
+	case len(report.Workflows) > 0:
+		counts := map[model.Severity]int{}
+		for _, workflow := range report.Workflows {
+			counts[workflow.Severity]++
+		}
+		var parts []string
+		for _, severity := range []model.Severity{model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown} {
+			if counts[severity] > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
+			}
+		}
+		lines = append(lines, fmt.Sprintf("Found %s in the GitHub workflows: %s. %d of them count against this check (%s or worse, or unrated).",
+			count(len(report.Workflows), "unsafe place"), strings.Join(parts, ", "), report.FailingWorkflows, report.Threshold))
+	case inspected(report, "zizmor"):
+		lines = append(lines, "zizmor found nothing unsafe in the GitHub workflows.")
+	}
+	return lines
 }
 
 // location renders where a component is declared.

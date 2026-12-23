@@ -57,6 +57,25 @@ func Table(w io.Writer, report Report) error {
 		}
 		out.WriteString("\n")
 	}
+	if len(report.Secrets) > 0 {
+		out.WriteString("Secrets in the code, found by Gitleaks. The secrets themselves are not shown:\n")
+		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
+		for _, secret := range report.Secrets {
+			fmt.Fprintf(table, "  %s\t%s\n", plain(place(secret.Path, secret.Line)), plain(secret.Rule))
+		}
+		_ = table.Flush() // writes to memory
+		out.WriteString("\n")
+	}
+	if len(report.Workflows) > 0 {
+		out.WriteString("Unsafe GitHub workflows, found by zizmor:\n")
+		table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
+		for _, workflow := range report.Workflows {
+			fmt.Fprintf(table, "  %s\t%s\t%s\t%s\n", workflow.Severity, plain(workflow.Rule),
+				plain(place(workflow.Path, workflow.Line)), shorten(plain(workflow.Description), maxSummary))
+		}
+		_ = table.Flush() // writes to memory
+		out.WriteString("\n")
+	}
 	for _, notice := range report.Notices {
 		fmt.Fprintf(&out, "note: %s\n  %s\n", plain(joinNonEmpty(": ", notice.Path, notice.Title)), plain(joinNonEmpty(" ", notice.Detail, notice.URL)))
 	}
@@ -85,6 +104,7 @@ func footnotes(report Report) []string {
 	if line := scopes(report.Findings); line != "" {
 		lines = append(lines, line)
 	}
+	lines = append(lines, others(report)...)
 	if len(report.Ignored) > 0 {
 		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", count(len(report.Ignored), "finding")))
 	}

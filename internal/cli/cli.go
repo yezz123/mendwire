@@ -148,14 +148,39 @@ func (a *App) centralEngine(cfg config.Config) *scan.Engine {
 	return engine
 }
 
+// runEngine builds the engine for `run`. The central file may also turn on
+// Gitleaks and zizmor there. They say nothing about a vulnerability, so
+// `triage --issue` does not wait for them.
+func (a *App) runEngine(cfg config.Config) *scan.Engine {
+	engine := a.centralEngine(cfg)
+	if cfg.Gitleaks.Enabled {
+		engine.Inspectors = append(engine.Inspectors, a.gitleaks(cfg.Gitleaks.Image))
+	}
+	if cfg.Zizmor.Enabled {
+		engine.Inspectors = append(engine.Inspectors, a.zizmor(cfg.Zizmor.Image))
+	}
+	return engine
+}
+
 // dockerVariables say which Docker to talk to. Tools get a short list of
 // variables, and these are not on it.
 var dockerVariables = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
 
+// dockerEnv returns the variables that lead to the user's Docker.
+func (a *App) dockerEnv() []string {
+	var env []string
+	for _, name := range dockerVariables {
+		if value := a.Getenv(name); value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
 // trivy returns what runs Trivy in a container. One of them serves a whole
 // run, so the database is downloaded once.
 func (a *App) trivy(image string) *source.TrivyScanner {
-	scanner := &source.TrivyScanner{Runner: a.Runner, Image: image, Log: a.logger()}
+	scanner := &source.TrivyScanner{Runner: a.Runner, Image: image, Env: a.dockerEnv(), Log: a.logger()}
 	cache := a.CacheDir
 	if cache == "" {
 		cache, _ = os.UserCacheDir() // without one, the scan says so
@@ -163,19 +188,25 @@ func (a *App) trivy(image string) *source.TrivyScanner {
 	if cache != "" {
 		scanner.CacheDir = filepath.Join(cache, "mendwire", "trivy")
 	}
-	for _, name := range dockerVariables {
-		if value := a.Getenv(name); value != "" {
-			scanner.Env = append(scanner.Env, name+"="+value)
-		}
-	}
 	return scanner
 }
 
-// safeTrivy refuses a Trivy image that comes from a file in a checked project.
-// Whoever wrote that file would choose a program that runs on this machine.
-func safeTrivy(cfg config.Config, path string) error {
-	if cfg.Trivy.Image != config.DefaultTrivyImage {
-		return fmt.Errorf("%s names another Trivy image, %s; if you trust that file, add --config %s", path, cfg.Trivy.Image, path)
+// gitleaks returns what runs Gitleaks in a container, to find secrets.
+func (a *App) gitleaks(image string) *source.Gitleaks {
+	return &source.Gitleaks{Runner: a.Runner, Image: image, Env: a.dockerEnv(), Log: a.logger()}
+}
+
+// zizmor returns what runs zizmor in a container, to find unsafe workflows.
+func (a *App) zizmor(image string) *source.Zizmor {
+	return &source.Zizmor{Runner: a.Runner, Image: image, Env: a.dockerEnv(), Log: a.logger()}
+}
+
+// safeImage refuses the image of a tool when it comes from a file in a checked
+// project. Whoever wrote that file would choose a program that runs on this
+// machine.
+func safeImage(tool, image, standard, path string) error {
+	if image != standard {
+		return fmt.Errorf("%s names another %s image, %s; if you trust that file, add --config %s", path, tool, image, path)
 	}
 	return nil
 }

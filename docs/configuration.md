@@ -29,6 +29,16 @@ trivy:
   # Must end with @sha256: and a digest. A tag alone is refused.
   image: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
+# Also look for passwords and keys in the files of every repository, with
+# Gitleaks, and for unsafe GitHub workflows, with zizmor. Both run in a
+# container and need Docker. See how-it-works.md#secrets-and-workflows.
+gitleaks:
+  enabled: false
+  image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+zizmor:
+  enabled: false
+  image: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+
 # More repositories whose own advisories to read. Mendwire already follows
 # several popular ones, such as Next.js, React, Django and FastAPI.
 watch:
@@ -89,7 +99,9 @@ tracker:
 
 `trivy.enabled` counts for the repositories of the central file: in `run` and `triage --issue`. A `mendwire.yml` inside a project does not turn Trivy on for `check`, `fix` or `triage`; use `check --trivy` there. `check --trivy` uses `trivy.image`, but refuses another image from a file that it found inside the checked project; pass that file with `--config` if you trust it. Trivy's database, about 2 GB, is kept in the cache folder of the user: `~/.cache/mendwire/trivy` on Linux, `~/Library/Caches/mendwire/trivy` on macOS.
 
-A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
+`gitleaks.enabled` and `zizmor.enabled` count in `run` only, and `check --gitleaks` and `check --zizmor` turn the tools on for one project. Their images must end with a digest too, and `check` refuses another image from a file inside the checked project. They keep nothing in the cache folder.
+
+A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it. Every secret that Gitleaks finds counts, and a workflow finding of zizmor counts at or above `fail_on`.
 
 ## Triage
 

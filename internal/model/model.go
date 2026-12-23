@@ -176,3 +176,46 @@ func boolRank(value bool) int {
 	}
 	return 0
 }
+
+// Secret is a password or a key that Gitleaks found in a file. It says where
+// the secret is and which rule found it, and never the secret itself.
+type Secret struct {
+	Rule string `json:"rule"`
+	// Path is the file, relative to the scan root.
+	Path string `json:"path"`
+	// Line is the 1-based line, or 0 when unknown.
+	Line int `json:"line,omitempty"`
+}
+
+// CompareSecrets orders secrets by path, line and rule.
+func CompareSecrets(a, b Secret) int {
+	return cmp.Or(strings.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), strings.Compare(a.Rule, b.Rule))
+}
+
+// Workflow is something unsafe that zizmor found in a GitHub workflow, an
+// action or a Dependabot file. There is no version to update: a person has to
+// change the file.
+type Workflow struct {
+	Rule        string   `json:"rule"`
+	Description string   `json:"description"`
+	Severity    Severity `json:"severity"`
+	// Confidence says how sure zizmor is: low, medium or high, or empty when it
+	// does not say.
+	Confidence string `json:"confidence,omitempty"`
+	// URL explains the rule. It is empty unless it is an HTTPS address.
+	URL string `json:"url,omitempty"`
+	// Path is the file, relative to the scan root.
+	Path string `json:"path"`
+	// Line is the 1-based line, or 0 when unknown.
+	Line int `json:"line,omitempty"`
+}
+
+// CompareWorkflows puts the most severe workflow findings first.
+func CompareWorkflows(a, b Workflow) int {
+	return cmp.Or(
+		cmp.Compare(b.Severity, a.Severity),
+		strings.Compare(a.Path, b.Path),
+		cmp.Compare(a.Line, b.Line),
+		strings.Compare(a.Rule, b.Rule),
+	)
+}

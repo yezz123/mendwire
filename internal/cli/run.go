@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/registry"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -100,7 +102,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	}
 	readToken := a.Getenv(readTokenVariable)
 	runner := &pipeline.Pipeline{
-		Config: cfg, Engine: a.centralEngine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
+		Config: cfg, Engine: a.runEngine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
@@ -131,12 +133,18 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 			return err
 		}
 	}
+	summarise := func(w io.Writer) error {
+		if err := pipeline.Summary(w, cfg, results); err != nil {
+			return err
+		}
+		return inspections(w, cfg, results)
+	}
 	if summary != "" {
-		if err := writeFile(summary, func(w io.Writer) error { return pipeline.Summary(w, cfg, results) }); err != nil {
+		if err := writeFile(summary, summarise); err != nil {
 			return err
 		}
 	}
-	if err := pipeline.Summary(a.Stdout, cfg, results); err != nil {
+	if err := summarise(a.Stdout); err != nil {
 		return err
 	}
 	var failed []string
@@ -149,6 +157,35 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 		return fmt.Errorf("could not fully check: %s", strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// inspections adds to the summary of a run how much Gitleaks and zizmor found
+// in each repository. The files and lines are in the results of the run, and a
+// secret itself is nowhere.
+func inspections(w io.Writer, cfg config.Config, results bundle.Bundle) error {
+	var out strings.Builder
+	for _, repository := range results.Repositories {
+		found := repository.Scan
+		if len(found.Inspected) == 0 {
+			continue
+		}
+		if out.Len() == 0 {
+			fmt.Fprintf(&out, "\n### Secrets and workflows\n\n| Repository | Secrets in the code | Unsafe places in workflows | Of them %s or worse |\n| --- | ---: | ---: | ---: |\n", cfg.Threshold())
+		}
+		secrets, workflows, failing := "not checked", "not checked", ""
+		if slices.Contains(found.Inspected, "gitleaks") {
+			secrets = strconv.Itoa(len(found.Secrets))
+		}
+		if slices.Contains(found.Inspected, "zizmor") {
+			workflows, failing = strconv.Itoa(len(found.Workflows)), strconv.Itoa(len(found.FailingWorkflows(cfg.Threshold())))
+		}
+		fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", report.Escape(repository.Name), secrets, workflows, failing)
+	}
+	if out.Len() > 0 {
+		out.WriteString("\nThe results of the run list the files and lines. They never hold a secret itself.\n")
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
 }
 
 func (a *App) publishCommand() *cobra.Command {

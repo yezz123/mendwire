@@ -29,6 +29,8 @@ type checkOptions struct {
 	allowPartial  bool
 	trivyReport   string
 	trivy         bool
+	gitleaks      bool
+	zizmor        bool
 }
 
 func (a *App) checkCommand() *cobra.Command {
@@ -38,12 +40,15 @@ func (a *App) checkCommand() *cobra.Command {
 		Short: "Check a project or a container filesystem for known vulnerabilities",
 		Long: "Check reads lockfiles, Dockerfiles and runtime version files in DIR, or with --rootfs\n" +
 			"what is installed in a container filesystem.\n\n" +
+			"With --gitleaks it also looks for passwords and keys in the files, and with --zizmor\n" +
+			"for unsafe GitHub workflows. It shows where a secret is, and never the secret.\n\n" +
 			"Exit codes: 0 when nothing at or above --fail-on was found, 1 when something was,\n" +
-			"and 2 when the check could not finish.",
+			"and 2 when the check could not finish. Every secret counts as found, whatever --fail-on is.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
 			"  mendwire check --trivy           # also run Trivy in a container\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
+			"  mendwire check --gitleaks --zizmor  # also look for secrets and unsafe workflows\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -57,6 +62,8 @@ func (a *App) checkCommand() *cobra.Command {
 			switch {
 			case options.trivy && options.rootFS != "":
 				return errors.New("--trivy checks a project, so it cannot be used with --rootfs")
+			case (options.gitleaks || options.zizmor) && options.rootFS != "":
+				return errors.New("--gitleaks and --zizmor check a project, so they cannot be used with --rootfs")
 			case options.trivy && options.trivyReport != "":
 				return errors.New("use either --trivy or --trivy-report, not both")
 			}
@@ -72,6 +79,8 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file or a source could not be read")
 	flags.BoolVar(&options.trivy, "trivy", false, "also run Trivy in a container and add its findings (needs Docker)")
+	flags.BoolVar(&options.gitleaks, "gitleaks", false, "also run Gitleaks in a container to find passwords and keys in the files (needs Docker)")
+	flags.BoolVar(&options.zizmor, "zizmor", false, "also run zizmor in a container to find unsafe GitHub workflows (needs Docker)")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	return command
 }
@@ -101,9 +110,20 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	} else if cfg, path, err = loadConfig(options.config, options.dir); err != nil {
 		return err
 	}
-	if options.trivy && options.config == "" {
-		if err := safeTrivy(cfg, path); err != nil {
-			return err
+	if options.config == "" {
+		for _, tool := range []struct {
+			on                    bool
+			name, image, standard string
+		}{
+			{options.trivy, "Trivy", cfg.Trivy.Image, config.DefaultTrivyImage},
+			{options.gitleaks, "Gitleaks", cfg.Gitleaks.Image, config.DefaultGitleaksImage},
+			{options.zizmor, "zizmor", cfg.Zizmor.Image, config.DefaultZizmorImage},
+		} {
+			if tool.on {
+				if err := safeImage(tool.name, tool.image, tool.standard, path); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if options.failOn != "" {
@@ -130,6 +150,12 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	if options.trivy {
 		engine.Reporters = append(engine.Reporters, a.trivy(cfg.Trivy.Image))
 	}
+	if options.gitleaks {
+		engine.Inspectors = append(engine.Inspectors, a.gitleaks(cfg.Gitleaks.Image))
+	}
+	if options.zizmor {
+		engine.Inspectors = append(engine.Inspectors, a.zizmor(cfg.Zizmor.Image))
+	}
 	if options.trivyReport != "" {
 		trivy, err := readTrivyReport(options.trivyReport)
 		if err != nil {
@@ -143,7 +169,10 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	}
 
 	failing := result.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	full := report.Report{Result: result, Target: target, Threshold: cfg.Threshold(), Failing: len(failing), Tool: Version()}
+	workflows := result.FailingWorkflows(cfg.Threshold())
+	full := report.Report{
+		Result: result, Target: target, Threshold: cfg.Threshold(), Failing: len(failing), FailingWorkflows: len(workflows), Tool: Version(),
+	}
 	for _, output := range outputs {
 		if err := writeFile(output.path, func(w io.Writer) error { return output.write(w, full) }); err != nil {
 			return err
@@ -155,7 +184,7 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	switch {
 	case !result.Complete() && !options.allowPartial:
 		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
-	case len(failing) > 0:
+	case len(failing)+len(result.Secrets)+len(workflows) > 0:
 		return errFindings
 	default:
 		return nil

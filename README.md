@@ -31,7 +31,7 @@ bin/mendwire check path/to/project
 
 | Command | What it does |
 | --- | --- |
-| `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container. With `--trivy` it also runs [Trivy](docs/how-it-works.md#trivy) in a container, and with `--trivy-report` it reads a report from Trivy |
+| `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container. With `--trivy` it also runs [Trivy](docs/how-it-works.md#trivy) in a container, and with `--trivy-report` it reads a report from Trivy. With `--gitleaks` and `--zizmor` it also looks for [secrets and unsafe GitHub workflows](docs/how-it-works.md#secrets-and-workflows) |
 | `mendwire fix [DIR]` | Updates what is vulnerable, with the project's own package manager |
 | `mendwire triage [DIR]` | Lets an agent read the code to find out which vulnerabilities affect the project, with proof |
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices. `mendwire models test MODEL` tries one on small jobs with known results |

@@ -57,6 +57,27 @@ func Markdown(w io.Writer, report Report) error {
 				Escape(finding.Advisory.Summary), Escape(joinNonEmpty(", ", joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added), threatScore(finding.Advisory))))
 		}
 	}
+	if len(report.Secrets) > 0 {
+		out.WriteString("\n### Secrets in the code\n\nGitleaks found them. The secrets themselves are not shown.\n\n| Rule | Where |\n| --- | --- |\n")
+		for i, secret := range report.Secrets {
+			if i == maxMarkdownRows {
+				fmt.Fprintf(&out, "\n%d more secrets are left out here.\n", len(report.Secrets)-i)
+				break
+			}
+			fmt.Fprintf(&out, "| %s | %s |\n", Escape(secret.Rule), Code(place(secret.Path, secret.Line)))
+		}
+	}
+	if len(report.Workflows) > 0 {
+		out.WriteString("\n### Unsafe GitHub workflows\n\n| Severity | Rule | Where | What zizmor found |\n| --- | --- | --- | --- |\n")
+		for i, workflow := range report.Workflows {
+			if i == maxMarkdownRows {
+				fmt.Fprintf(&out, "\n%d more places are left out here.\n", len(report.Workflows)-i)
+				break
+			}
+			fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", workflow.Severity, Link(workflow.Rule, workflow.URL),
+				Code(place(workflow.Path, workflow.Line)), Escape(workflow.Description))
+		}
+	}
 	if len(report.Notices) > 0 {
 		out.WriteString("\n### Check by hand\n\n")
 		for _, notice := range report.Notices {

@@ -116,6 +116,30 @@ func SARIF(w io.Writer, report Report) error {
 			Fingerprints: map[string]string{"mendwire/v1": advisory.ID + ":" + component.Key() + ":" + component.Path},
 		})
 	}
+	add := func(id, about, url, tag string, severity model.Severity, message, path string, line int) {
+		level := sarifLevels[severity]
+		if !known[id] {
+			known[id] = true
+			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRule{
+				ID: id, HelpURI: url, ShortDescription: sarifText{cmp.Or(plain(about), id)},
+				Properties: sarifProperties{SecuritySeverity: level.score, Tags: []string{"security", tag}},
+			})
+		}
+		run.Results = append(run.Results, sarifResult{
+			RuleID: id, Level: level.level, Message: sarifText{plain(message)},
+			Locations:    []sarifLocation{{sarifPhysical{Artifact: sarifArtifact{path}, Region: sarifRegion{max(line, 1)}}}},
+			Fingerprints: map[string]string{"mendwire/v1": fmt.Sprintf("%s:%s:%d", id, path, line)},
+		})
+	}
+	// A secret has no rating. It counts as high, because every one fails a check.
+	for _, secret := range report.Secrets {
+		add("gitleaks/"+plain(secret.Rule), "A secret in the code, found by the Gitleaks rule "+secret.Rule, "", "secret", model.SeverityHigh,
+			"Gitleaks found a secret here. The secret itself is not shown.", secret.Path, secret.Line)
+	}
+	for _, workflow := range report.Workflows {
+		add("zizmor/"+plain(workflow.Rule), workflow.Description, workflow.URL, "workflow", workflow.Severity,
+			fmt.Sprintf("zizmor: %s.", cmp.Or(workflow.Description, workflow.Rule)), workflow.Path, workflow.Line)
+	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(sarifLog{

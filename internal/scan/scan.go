@@ -27,6 +27,10 @@ type Engine struct {
 	// Reporters run other tools on the project and add their reports. One
 	// that fails is recorded as a problem.
 	Reporters []source.Reporter
+	// Inspectors run tools that look for something other than vulnerable
+	// versions: secrets and unsafe workflows. One that fails is recorded as a
+	// problem.
+	Inspectors []source.Inspector
 	// PrivatePackages are left out before any request is made.
 	PrivatePackages []string
 	Ignore          []config.Ignore
@@ -43,6 +47,14 @@ type Result struct {
 	Findings   []model.Finding `json:"findings"`
 	Ignored    []Ignored       `json:"ignored,omitempty"`
 	Notices    []model.Notice  `json:"notices,omitempty"`
+	// Secrets lists where passwords and keys are in the code, never the
+	// secrets themselves.
+	Secrets []model.Secret `json:"secrets,omitempty"`
+	// Workflows lists what is unsafe in the GitHub workflows.
+	Workflows []model.Workflow `json:"workflows,omitempty"`
+	// Inspected names the tools behind Secrets and Workflows that finished,
+	// such as gitleaks. Only for them does an empty list mean "nothing found".
+	Inspected []string `json:"inspected,omitempty"`
 	// Problems lists what could not be read or answered. A result with
 	// problems is incomplete, and having no findings does not make it clean.
 	Problems []string `json:"problems,omitempty"`
@@ -75,6 +87,19 @@ func (r Result) Failing(threshold model.Severity, ignoreUnfixed bool) []model.Fi
 		urgent := advisory.Severity >= threshold || advisory.Severity == model.SeverityUnknown || advisory.Briefing != "" || advisory.Exploited != nil
 		if urgent && (finding.FixedVersion != "" || !ignoreUnfixed) {
 			failing = append(failing, finding)
+		}
+	}
+	return failing
+}
+
+// FailingWorkflows returns the workflow findings that count against a check:
+// those at or above the threshold, and those without a rating. Every secret
+// counts, so Secrets has no such filter.
+func (r Result) FailingWorkflows(threshold model.Severity) []model.Workflow {
+	var failing []model.Workflow
+	for _, workflow := range r.Workflows {
+		if workflow.Severity >= threshold || workflow.Severity == model.SeverityUnknown {
+			failing = append(failing, workflow)
 		}
 	}
 	return failing
@@ -116,6 +141,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		}
 		reports = append(reports, report)
 	}
+	e.inspect(ctx, found, &result)
 	feeds := slices.Clone(reports)
 	if len(components) > 0 {
 		feeds = slices.Concat(e.Sources, reports)
@@ -169,6 +195,36 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		result.Findings = append(result.Findings, finding)
 	}
 	return result
+}
+
+// inspect runs the tools that look for secrets and unsafe workflows. What they
+// find in files that the inventory leaves out is dropped, as for the reports
+// of other tools.
+func (e *Engine) inspect(ctx context.Context, found inventory.Result, result *Result) {
+	for _, inspector := range e.Inspectors {
+		if found.Dir == "" {
+			result.Problems = append(result.Problems, inspector.Name()+": did not run, because it only checks a project folder")
+			continue
+		}
+		inspection, err := inspector.Inspect(ctx, found.Dir)
+		if err != nil {
+			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", inspector.Name(), err))
+			continue
+		}
+		result.Inspected = append(result.Inspected, inspector.Name())
+		for _, secret := range inspection.Secrets {
+			if !found.Skips(secret.Path) {
+				result.Secrets = append(result.Secrets, secret)
+			}
+		}
+		for _, workflow := range inspection.Workflows {
+			if !found.Skips(workflow.Path) {
+				result.Workflows = append(result.Workflows, workflow)
+			}
+		}
+	}
+	slices.SortFunc(result.Secrets, model.CompareSecrets)
+	slices.SortFunc(result.Workflows, model.CompareWorkflows)
 }
 
 // openNotices drops duplicates and notices about advisories that a feed

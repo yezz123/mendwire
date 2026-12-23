@@ -6,11 +6,11 @@ All numbers are from 23 December 2026. They change when new vulnerabilities are 
 
 ## Where we are
 
-Y1 to Y6 and A1 to A3 are built, except for the open boxes below. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
+Y1 to Y6, A1 to A3 and A5 are built, except for the open boxes below. Nothing has worked on a real vulnerability in GitHub yet, because no key and no token is set.
 
 | Step | State |
 | --- | --- |
-| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, secrets and workflows |
+| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, issues for secrets and workflows |
 | Triage | works, with [any model](../agent.md). Missing: a test set with real answers |
 | Update | works: tested pull requests, repairs, workarounds. Missing: a reaction when the project's own CI fails |
 | Manage | works: issues, weekly summary, `ignore`. Missing: an owner and a deadline for each issue |
@@ -28,7 +28,6 @@ In this order. The first two need no code.
 | 5 | [Y8](#y8-owner-and-deadline): owner and deadline | Yasser | 2 |
 | 6 | [A2](#a2-production-or-development): npm | Ali | |
 | 7 | [Y9](#y9-let-the-agent-learn-from-the-team): notes from the team | Yasser | 3 |
-| 8 | [A5](#a5-secrets-and-workflows): secrets and workflows | Ali | A1 |
 
 ## Decide together
 
@@ -201,9 +200,10 @@ mendwire triage path/to/authx --expect answers.json --model llmgateway/glm-5.4
 
 ### A5. Secrets and workflows
 
-- [ ] Add Gitleaks (passwords and keys in the code) and zizmor (unsafe GitHub workflows).
-- [ ] Give them their own kind of finding, because they have no CVE and no version to update.
-- [ ] Never print a secret: not in logs, not in issues, and not to the agent.
+- [x] Add Gitleaks (passwords and keys in the code) and zizmor (unsafe GitHub workflows). `gitleaks.enabled` and `zizmor.enabled` turn them on for `mendwire run`, and `mendwire check --gitleaks --zizmor` for one project. [How it works](../how-it-works.md#secrets-and-workflows) has the details.
+- [x] Give them their own kind of finding, because they have no CVE and no version to update. They are in `secrets` and `workflows` of every report and of `result.json`, apart from the vulnerabilities.
+- [x] Never print a secret: not in logs, not in issues, and not to the agent. Mendwire reads only the rule, the file and the line from Gitleaks' report.
+- [ ] Open issues for them. Today they are in the reports and in the summary of a run, and the tracker does not read them yet.
 
 **Needs:** A1. **Done when:** authx shows its 32 workflow findings, and a test proves that a secret is never printed.
 
@@ -267,7 +267,7 @@ $RUN --network none -v trivy-cache:/cache -v "$PWD:/src:ro" $TRIVY image --cache
 $RUN --network none -v "$PWD:/src:ro" $GITLEAKS dir /src --redact=100
 ```
 
-**zizmor: check GitHub workflows.** It ends with an error code when it finds something.
+**zizmor: check GitHub workflows.** It ends with an error code when it finds something: 11 to 14, by the worst severity. 3 means that there was no workflow to read, and 1 or 2 that it failed.
 
 ```bash
 $RUN --network none -v "$PWD:/src:ro" $ZIZMOR --offline /src
