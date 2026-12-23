@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# GitHub starts a run for each new label, and a waiting run gives way to the next
+# one of its group. So another label must not be in the same group.
 concurrency:
-  group: triage-${{ github.event.issue.number }}
+  group: triage-${{ github.event.issue.number }}-${{ github.event.label.name }}
 
 jobs:
   # Reads the issue and the projects, and asks the agent. It shares a cache with

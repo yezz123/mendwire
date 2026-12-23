@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A waiting run gives way to the next one of its group, and the digest must not.
 concurrency:
-  group: mendwire
+  group: mendwire-${{ github.event.schedule == '41 6 * * 1' && 'digest' || 'run' }}
 
 jobs:
   # Runs the projects' own code: installs and tests. So it only gets tokens that
