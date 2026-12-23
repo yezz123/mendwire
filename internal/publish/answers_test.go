@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -15,18 +16,20 @@ import (
 func TestAnswersOnlyAppearInPrivateRepositories(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
-		private bool
-		mode    config.TriageMode
-		want    bool
+		private, unknown bool
+		mode             config.TriageMode
+		want             bool
 	}{
-		"private":             {true, config.TriageSuggest, true},
-		"public":              {false, config.TriageLead, false},
-		"private, watch only": {true, config.TriageWatch, false},
+		"private":              {true, false, config.TriageSuggest, true},
+		"public":               {false, false, config.TriageLead, false},
+		"private, watch only":  {true, false, config.TriageWatch, false},
+		"GitHub does not tell": {true, true, config.TriageSuggest, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newScenario(t)
 			s.server.Private, s.publisher.Config.Triage.Mode = tt.private, tt.mode
+			s.server.Refuse = func(r *http.Request) bool { return tt.unknown && r.URL.Path == "/repos/acme/web" }
 			item := s.update("2.0.0")
 			finding := &item.Outcome.Resolved[0]
 			finding.Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
