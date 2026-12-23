@@ -189,6 +189,9 @@ func (w *worker) tried(key string, record *bundle.Agent) {
 func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 	result.Patch = ""
 	result.Tests.After, result.Tests.Output = bundle.TestsSkipped, ""
+	if err := w.discard(result.Plan); err != nil { // the folder can hold one of an earlier run
+		return err
+	}
 	if !slices.Contains([]fix.Status{fix.StatusFixed, fix.StatusPartial, fix.StatusWorkaround}, result.Outcome.Status) {
 		return nil
 	}

@@ -421,6 +421,30 @@ func TestIgnoredFilesDoNotCount(t *testing.T) {
 	}
 }
 
+// Two runs can use the same folder.
+func TestAnOlderPatchIsNotTheUpdate(t *testing.T) {
+	t.Parallel()
+	fake := &tools{
+		npm: func(string) (string, error) { return "", nil }, // it cannot do it alone
+		claude: func(dir string) (string, error) {
+			put(t, dir, "package-lock.json", lock("2.0.0"))
+			return `{"subtype":"success","result":"Uses version 2.","total_cost_usd":0.1}`, nil
+		},
+	}
+	var again *Pipeline
+	runWith(t, fake, nil, func(p *Pipeline) { again = p })
+	out := t.TempDir()
+	for range 2 {
+		results, err := again.Run(context.Background(), out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record := results.Repositories[0].Fixes[0].Agent; !record.Changed || record.Summary != "Uses version 2." {
+			t.Errorf("the patch holds work of the agent, but the result says %+v", record)
+		}
+	}
+}
+
 // Everybody can read the page of a public repository, and a provider may repeat
 // the key that it refuses.
 func TestPeopleLearnWhyTheAgentStopped(t *testing.T) {
