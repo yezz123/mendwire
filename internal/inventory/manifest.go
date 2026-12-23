@@ -16,9 +16,9 @@ import (
 
 // manifest describes a file in which people ask for packages.
 type manifest struct {
-	lockfiles []string // each of them pins the packages
-	tables    []string // paths of what lists the packages, with "*" for any name
-	language  string   // stands among the packages, but is none
+	lockfiles []string       // each of them pins the packages
+	tables    []string       // paths of what lists the packages, with "*" for any name
+	platform  *regexp.Regexp // stands among the packages, but is none
 }
 
 var manifests = map[string]manifest{
@@ -32,7 +32,7 @@ var manifests = map[string]manifest{
 			"project.dependencies", "project.optional-dependencies.*", "dependency-groups.*", "tool.uv.dev-dependencies", "tool.pdm.dev-dependencies.*",
 			"tool.poetry.dependencies", "tool.poetry.dev-dependencies", "tool.poetry.group.*.dependencies",
 		},
-		language: "python",
+		platform: regexp.MustCompile(`^python$`),
 	},
 	"Cargo.toml": {
 		lockfiles: []string{"Cargo.lock"},
@@ -41,9 +41,13 @@ var manifests = map[string]manifest{
 			"target.*.dependencies", "target.*.dev-dependencies", "target.*.build-dependencies",
 		},
 	},
-	"composer.json": {lockfiles: []string{"composer.lock"}, tables: []string{"require", "require-dev"}, language: "php"},
-	"Gemfile":       {lockfiles: []string{"Gemfile.lock"}},
-	"Pipfile":       {lockfiles: []string{"Pipfile.lock"}},
+	"composer.json": {
+		lockfiles: []string{"composer.lock"},
+		tables:    []string{"require", "require-dev"},
+		platform:  regexp.MustCompile(`^[^/]+$`), // php and its extensions; the name of a package has a "/"
+	},
+	"Gemfile": {lockfiles: []string{"Gemfile.lock"}},
+	"Pipfile": {lockfiles: []string{"Pipfile.lock"}},
 }
 
 // reportUnlocked adds a notice for each manifest whose packages no other file
@@ -122,7 +126,7 @@ func (m manifest) asks(value any, table []string) bool {
 	switch value := value.(type) {
 	case map[string]any:
 		for name, inner := range value {
-			if len(table) == 0 && name != m.language ||
+			if len(table) == 0 && (m.platform == nil || !m.platform.MatchString(name)) ||
 				len(table) > 0 && (table[0] == name || table[0] == "*") && m.asks(inner, table[1:]) {
 				return true
 			}

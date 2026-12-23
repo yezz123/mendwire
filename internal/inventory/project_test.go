@@ -661,7 +661,7 @@ func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
 		{name: "cargo", manifest: "Cargo.toml", text: "[target.'cfg(windows)'.build-dependencies]\nx = \"1\"\n", want: true},
 		{name: "cargo without dependencies", manifest: "Cargo.toml", text: "[package]\nname = \"x\"\n\n[dependencies]\n"},
 		{name: "composer", manifest: "composer.json", text: `{"require": {"php": ">=8.2"}, "require-dev": {"x/y": "^1"}}`, want: true},
-		{name: "composer with only the language", manifest: "composer.json", text: `{"require": {"php": ">=8.2"}}`},
+		{name: "composer with only the language and its extensions", manifest: "composer.json", text: `{"require": {"php": ">=8.2", "ext-json": "*"}, "require-dev": {"ext-xdebug": "*"}}`},
 		{name: "bundler", manifest: "Gemfile", text: "gem \"x\"\n", want: true},
 		{name: "pipenv", manifest: "Pipfile", text: "[packages]\nx = \"*\"\n", want: true},
 	} {
