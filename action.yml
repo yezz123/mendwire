@@ -101,6 +101,7 @@ runs:
       id: job
       shell: bash
       run: |
+        echo "source=$GITHUB_ACTION_PATH" >> "$GITHUB_OUTPUT" # github.action_path is wrong in a job container
         echo "toolchain=$GOTOOLCHAIN" >> "$GITHUB_OUTPUT"
         if root=$(GOTOOLCHAIN=local go env GOROOT 2>/dev/null); then echo "go=$root/bin" >> "$GITHUB_OUTPUT"; fi
     - name: Set up Go
@@ -108,8 +109,8 @@ runs:
       env:
         GOTOOLCHAIN: "" # an earlier setup-go left "local" here, which would pick an older version from go.mod
       with:
-        go-version-file: ${{ github.action_path }}/go.mod
-        cache-dependency-path: ${{ github.action_path }}/go.sum
+        go-version-file: ${{ steps.job.outputs.source }}/go.mod
+        cache-dependency-path: ${{ steps.job.outputs.source }}/go.sum
     - name: Build Mendwire
       shell: bash
       env:
