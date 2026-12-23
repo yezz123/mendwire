@@ -2,6 +2,7 @@ package fix
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,8 +72,30 @@ func TestCommands(t *testing.T) {
 			"npm update ui" + quietNPM,
 			"npm install ui@1.1.0" + quietNPM,
 		}, nil},
-		{"npm, a workspace", "package-lock.json", `{"packages":{"":{},"packages/web":{},"node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
-			"package.json": `{"workspaces":["packages/*"]}`, "packages/web/package.json": `{"dependencies":{"ui":"1.0.0"}}`,
+		{"npm, a workspace", "package-lock.json", `{"packages":{"":{"workspaces":["packages/*"]},"packages/web":{},"node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
+			"package.json": `{"workspaces":["packages/*"]}`, "packages/web/package.json": `{"name":"@acme/web","dependencies":{"ui":"1.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM + " --workspace=@acme/web --save-exact",
+		}, nil},
+		{"npm, workspaces with versions of their own", "package-lock.json", `{"packages":{
+			"":{"workspaces":{"packages":["packages/**"]}},"node_modules/ui":{"version":"1.0.0"},"node_modules/api":{"resolved":"packages/api","link":true},"node_modules/other":{"version":"1.0.0"},
+			"packages/api":{},"packages/api/example":{},"packages/api/node_modules/ui":{"version":"2.0.0"},"packages/docs":{},"packages/docs/node_modules/ui":{"version":"2.0.4"},"packages/web":{}}}`, map[string]string{
+			"package.json":                      `{"dependencies":{"other":"1.0.0","ui":"^1.0.0"}}`,
+			"node_modules/other/package.json":   `{"name":"other","dependencies":{"ui":"1.0.0"}}`,
+			"packages/api/package.json":         `{"name":"api","devDependencies":{"ui":"~2.0.0"}}`,
+			"packages/api/example/package.json": `{"name":"example","dependencies":{"ui":"2.0.0"}}`,
+			"packages/docs/package.json":        `{"name":"docs","dependencies":{"ui":"2.0.4"}}`,
+			"packages/web/package.json":         `{"dependencies":{"ui":"1.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM + "\n" +
+				"npm install ui@2.0.4" + quietNPM + " --workspace=api --save-prefix=~\n" +
+				"npm install ui@2.0.4" + quietNPM + " --workspace=example --save-exact\n" +
+				"npm install ui@1.1.0" + quietNPM + " --workspace=packages/web --save-exact",
+		}, nil},
+		{"npm, a linked folder that is no workspace", "package-lock.json", `{"packages":{"":{},"lib/local":{},"node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
+			"package.json": `{"dependencies":{"local":"file:lib/local"}}`, "lib/local/package.json": `{"name":"local","dependencies":{"ui":"1.0.0"}}`,
 		}, []string{
 			"npm update ui" + quietNPM,
 		}, nil},
@@ -197,4 +220,23 @@ func TestSync(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzNpmLockfile(f *testing.F) {
+	f.Add([]byte(`{"packages":{"":{"workspaces":["a/*"]},"a/b":{},"a/b/node_modules/ui":{"version":"1.0.0"},"node_modules/ui":{"version":"2.0.0"}}}`))
+	f.Add([]byte(`{"packages":{"":{"workspaces":{}},"/":{},"/a/b":{},"../x":{},"a//":{},".":{}}}`))
+	f.Add([]byte(`{"dependencies":{"ui":{"version":"1.0.0"}}}`))
+	f.Fuzz(func(t *testing.T, text []byte) {
+		var lock npmLockfile
+		if json.Unmarshal(text, &lock) != nil {
+			return
+		}
+		folders := lock.manifests()
+		if folders[0] != "" {
+			t.Errorf("folders = %q", folders)
+		}
+		for _, folder := range folders {
+			lock.version(folder, "ui") // comes to an end
+		}
+	})
 }
