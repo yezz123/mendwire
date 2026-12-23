@@ -187,6 +187,16 @@ func TestMarkdownDefusesOutsideText(t *testing.T) {
 	}
 }
 
+func TestMarkdownRowShowsTheHighestSeverity(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings[0].Advisory.Severity = model.SeverityMedium // still first, because Zero Wire calls it urgent
+	worse := report.Findings[0]
+	worse.Advisory = model.Advisory{ID: "CVE-2026-4", Severity: model.SeverityCritical}
+	report.Findings = append(report.Findings, worse)
+	requireContains(t, render(t, "markdown", report), "| critical | `node@26.14.0` | `26.15.1` | CVE-2026-3, CVE-2026-4 |")
+}
+
 func TestJSONRoundTrips(t *testing.T) {
 	t.Parallel()
 	var decoded struct {

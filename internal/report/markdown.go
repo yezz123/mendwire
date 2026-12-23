@@ -37,7 +37,7 @@ func Markdown(w io.Writer, report Report) error {
 			where += " (development only)"
 		}
 		fmt.Fprintf(&out, "| %s | %s | %s | %s | %s |\n",
-			row.findings[0].Advisory.Severity, Code(row.component.String()), target,
+			row.severity(), Code(row.component.String()), target,
 			advisoryLinks(row.findings, 5), where)
 	}
 	if urgent := briefings(report.Findings); len(urgent) > 0 {

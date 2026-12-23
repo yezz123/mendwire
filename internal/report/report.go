@@ -170,6 +170,16 @@ type row struct {
 	development bool
 }
 
+// severity returns the highest severity of the row. The first finding can have
+// a lower one, because what Zero Wire calls urgent comes first.
+func (r *row) severity() model.Severity {
+	highest := model.SeverityUnknown
+	for _, finding := range r.findings {
+		highest = max(highest, finding.Advisory.Severity)
+	}
+	return highest
+}
+
 // rows groups findings by component, most pressing first.
 func rows(findings []model.Finding) []*row {
 	var ordered []*row
