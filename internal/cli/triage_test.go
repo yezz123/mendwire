@@ -163,6 +163,24 @@ func TestTheCostLimit(t *testing.T) {
 	}
 }
 
+func TestTriageRefusesOptionsWithoutEffect(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		args []string
+		text string
+	}{
+		"a memory without an issue": {[]string{"--memory", "memory.json"}, "--memory works only with --issue"},
+		"a folder without an issue": {[]string{"--output", "found"}, "--output works only with --issue"},
+		"a format for an issue":     {[]string{"--issue", "1", "--format", "json"}, "[format issue] were all set"},
+		"a project for an issue":    {[]string{"--issue", "1", "project"}, "--issue takes no folder"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			contains(t, newApp(t).do(ExitError, append([]string{"triage"}, tt.args...)...), tt.text)
+		})
+	}
+}
+
 // A person asks under an issue. The next run knows the answer and does not pay
 // for it again.
 func TestTriageAnswersAnIssue(t *testing.T) {

@@ -63,7 +63,15 @@ func (a *App) triageCommand() *cobra.Command {
 				options.maxCost = &maxCost
 			}
 			if options.issue != 0 {
+				if len(args) > 0 {
+					return errors.New("--issue takes no folder: it looks at the configured repositories")
+				}
 				return a.triageIssue(command.Context(), options)
+			}
+			for _, name := range []string{"memory", "output"} {
+				if command.Flags().Changed(name) {
+					return fmt.Errorf("--%s works only with --issue", name)
+				}
 			}
 			return a.triage(command.Context(), options)
 		},
@@ -79,10 +87,9 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.IntVar(&options.issue, "issue", 0, "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
-	command.MarkFlagsMutuallyExclusive("issue", "repository")
-	command.MarkFlagsMutuallyExclusive("issue", "expect")
-	command.MarkFlagsMutuallyExclusive("issue", "package")
-	command.MarkFlagsMutuallyExclusive("issue", "id")
+	for _, name := range []string{"repository", "expect", "package", "id", "format"} {
+		command.MarkFlagsMutuallyExclusive("issue", name)
+	}
 	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
 	return command
 }
