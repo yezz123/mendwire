@@ -171,17 +171,31 @@ func (w *workspace) list(pattern string) (string, error) {
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
+// matcher finds the lines that contain a text, or match it as an expression. Code
+// can look like either: "items[0]" is an expression that does not match itself,
+// and "yaml.load(" is none. One that matches even an empty line, such as
+// "(a || b)", is useless.
+func matcher(text string) (lines *regexp.Regexp, useless bool) {
+	literal := "(?i)" + regexp.QuoteMeta(text)
+	lines, err := regexp.Compile(literal + "|" + text)
+	if err == nil && !lines.MatchString("") {
+		return lines, false
+	}
+	return regexp.MustCompile(literal), err == nil
+}
+
 func (w *workspace) search(text, pattern string) (string, error) {
-	if strings.TrimSpace(text) == "" {
+	text = strings.Trim(text, "\r\n")
+	switch {
+	case strings.TrimSpace(text) == "":
 		return "", errors.New("text is empty")
+	case strings.Contains(text, "\n"):
+		return "", errors.New("text has several lines; search for one of them")
 	}
-	expression, err := regexp.Compile("(?i)" + text)
-	if err != nil { // "yaml.load(" is a text, not an expression
-		expression = regexp.MustCompile("(?i)" + regexp.QuoteMeta(text))
-	}
+	expression, useless := matcher(text)
 	var out strings.Builder
 	found, files := 0, 0
-	err = w.each(pattern, func(name string) error {
+	err := w.each(pattern, func(name string) error {
 		if triage.Lockfile(name) && !strings.Contains(pattern, path.Base(name)) {
 			return nil
 		}
@@ -206,7 +220,10 @@ func (w *workspace) search(text, pattern string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if found == 0 {
+	switch {
+	case found == 0 && useless:
+		return "", fmt.Errorf("no line contains %q, and as an expression it matches even an empty line; search for something more specific", text)
+	case found == 0:
 		return "nothing found", nil
 	}
 	if shown := strings.Count(out.String(), "\n"); shown < found {

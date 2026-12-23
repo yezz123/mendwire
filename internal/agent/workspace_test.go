@@ -32,6 +32,7 @@ func space(t *testing.T, edit bool) (*workspace, string) {
 		".git/hooks/sample":        "yaml.load(",
 		".github/workflows/ci.yml": "on: push",
 		"long.txt":                 strings.Repeat("line\n", 1000),
+		"web/shop.js":              "first = items[0]\n\nsum += $total\nif (a || b) {\n",
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -76,6 +77,13 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 		{searchTool, in{"text": `load\(d`, "files": "app.py"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
 		{searchTool, in{"text": "yaml.load(", "files": "package-lock.json"}, `package-lock.json:1: {"yaml.load(": 1}`},
 		{searchTool, in{"text": "unsafe_load"}, "nothing found"},
+		{searchTool, in{"text": "Yaml.load(data)"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
+		{searchTool, in{"text": "items[0]"}, "web/shop.js:1: first = items[0]"},
+		{searchTool, in{"text": "$total\n"}, "web/shop.js:3: sum += $total"},
+		{searchTool, in{"text": "(a || b)"}, "web/shop.js:4: if (a || b) {"},
+		{searchTool, in{"text": `ITEMS\[\d|= \$T`}, "web/shop.js:1: first = items[0]\nweb/shop.js:3: sum += $total"},
+		{searchTool, in{"text": "(b || c)"}, `error: no line contains "(b || c)", and as an expression it matches even an empty line; search for something more specific`},
+		{searchTool, in{"text": "import yaml\nyaml.load(data)"}, "error: text has several lines; search for one of them"},
 		{readTool, in{"path": "app.py", "from": 2}, "2\tyaml.load(data)\n3\tyaml.load(data)\n4\tTOKEN = \"[removed]\"\n[lines 2 to 4 of 4]"},
 		{readTool, in{"path": ".env.example"}, "1\tPASSWORD=\n"},
 		{readTool, in{"path": "keys/old.txt", "from": 5}, "5\t\n6\tb\n[lines 5 to 6 of 6]"},
