@@ -12,9 +12,23 @@ import (
 // give it control over CI, git or later agent runs. They are in lower case, the
 // way glob.FoldCase writes a name.
 var protected = append([]string{
-	".git", ".github/**", ".gitlab-ci.yml", ".circleci/**", "**/.gitattributes", "**/.gitmodules", ".husky/**",
-	"**/.agents/**", "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.gemini/**", "**/.opencode/**", "**/.mcp.json", "**/.cursorrules",
-	"**/agents.md", "**/claude.md", "**/gemini.md", "**/skill.md", "**/codeowners",
+	".git", "**/.gitattributes", "**/.gitmodules", ".lfsconfig", "**/codeowners",
+
+	// A CI service runs these for a new branch before anybody has looked at it.
+	// Those without "**/" count only at the top: "go mod vendor" copies such
+	// files of a module into the vendor folder, where nothing reads them.
+	".github/**", ".gitlab-ci.yml", ".gitlab/**", ".gitea/**", ".forgejo/**", ".circleci/**", ".buildkite/**", ".semaphore/**", ".teamcity/**",
+	".travis.yml", ".cirrus.*", ".drone.*", ".woodpecker*", "appveyor.yml", ".appveyor.yml", "azure-pipelines*", ".azure-pipelines/**",
+	"bitbucket-pipelines.yml", "buildspec.yml", "cloudbuild.yaml", "cloudbuild.yml", "cloudbuild.json", "**/jenkinsfile",
+
+	// Git hooks and editors run these for whoever tries out the change.
+	"**/.husky/**", ".githooks/**", "lefthook.*", "lefthook-local.*", ".lefthook*", ".config/lefthook*", ".pre-commit-config.yaml",
+	"**/.vscode/**", "**/*.code-workspace", "**/.idea/**", "**/.zed/**", "**/devcontainer.json", "**/.devcontainer.json",
+
+	// Agents take orders from these.
+	"**/.agents/**", "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.gemini/**", "**/.opencode/**", "**/.windsurf/**", "**/.roo/**",
+	"**/.kiro/**", "**/.junie/**", "**/.amazonq/**", "**/.continue/**", "**/.clinerules", "**/.cursorrules", "**/.windsurfrules", "**/.aider*",
+	"**/.mcp.json", "**/opencode.json*", "**/agents.md", "**/claude.md", "**/claude.local.md", "**/gemini.md", "**/skill.md",
 }, config.FileNames...)
 
 // Protected returns the files a proposed change must not touch.

@@ -146,8 +146,17 @@ func TestProtected(t *testing.T) {
 		".github/workflows/a\nb.yml", "a\nb/CLAUDE.md",
 		".GitHub/workflows/ci.yml", ".Claude/commands/x.md", "docs/claude.md", ".Husky/pre-commit", "Mendwire.yml",
 		"AGENT\u017f.md", "S\u212aILL.md", // macOS opens AGENTS.md and SKILL.md for these
+		".buildkite/hooks/pre-command", ".travis.yml", "azure-pipelines-nightly.yml", "services/api/Jenkinsfile", ".woodpecker/test.yaml",
+		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", ".lefthook/pre-push/check.sh", ".pre-commit-config.yaml",
+		".vscode/tasks.json", "web/.idea/runConfigurations/all.xml", "app.code-workspace", ".devcontainer/devcontainer.json", ".devcontainer.json",
+		"CLAUDE.local.md", ".windsurf/hooks.json", ".windsurfrules", "docs/.clinerules", ".clinerules/hooks/TaskStart", "opencode.json",
 	}
-	good := []string{"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", ".gitignore", "Dockerfile", "examples/mendwire.yml"}
+	good := []string{
+		"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", ".gitignore", "Dockerfile", "examples/mendwire.yml",
+		".devcontainer/Dockerfile", ".devcontainer/compose.yml", // Mendwire updates the images in these
+		"vendor/example.test/x/.travis.yml", "vendor/example.test/x/.pre-commit-config.yaml", // from "go mod vendor", and nothing reads them there
+		"src/husky/index.js", "docs/jenkinsfile.md", "src/lefthook.go",
+	}
 	if got := Protected(slices.Concat(bad, good)); !slices.Equal(got, bad) {
 		t.Errorf("got  %q\nwant %q", got, bad)
 	}
