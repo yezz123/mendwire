@@ -33,6 +33,11 @@ const (
 	EcosystemRuntime   = "runtime"
 )
 
+// PackageEcosystems lists the registries that packages come from.
+var PackageEcosystems = []string{
+	EcosystemNPM, EcosystemPyPI, EcosystemGo, EcosystemCrates, EcosystemRubyGems, EcosystemPackagist,
+}
+
 var pythonSeparators = regexp.MustCompile(`[-_.]+`)
 
 // PackageName writes the name of a package the way its registry compares it. On

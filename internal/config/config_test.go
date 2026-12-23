@@ -69,8 +69,9 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
 		"watch repository":   {"version: 1\nwatch: [{repository: sdk, ecosystem: npm, packages: [ui]}]\n", "watch[0]: repository must look like owner/name"},
-		"watch ecosystem":    {"version: 1\nwatch: [{repository: a/b, packages: [ui]}]\n", "watch[0]: ecosystem"},
-		"watch packages":     {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages"},
+		"watch ecosystem":    {"version: 1\nwatch: [{repository: a/b, ecosystem: pypi, packages: [ui]}]\n", `watch[0]: ecosystem must be one of npm, PyPI, Go, crates.io, RubyGems, Packagist, not "pypi"`},
+		"watch packages":     {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages is required"},
+		"watch package name": {"version: 1\nwatch: [{repository: a/b, ecosystem: npm, packages: [ui, ' ']}]\n", "watch[0]: packages has an empty name"},
 		"agent model":        {"version: 1\nagent: {enabled: true, model: acme/m}\n", `agent.model: "acme/m" has the unknown provider`},
 		"agent attempts":     {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
 		"agent budget":       {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
@@ -125,7 +126,7 @@ mode must be "report" or "pull-request", not "merge"
 fail_on must be low, medium, high or critical, not "urgent"
 sources: at least one must be enabled
 watch[0]: repository must look like owner/name, not "sdk"
-watch[0]: ecosystem is required
+watch[0]: ecosystem must be one of npm, PyPI, Go, crates.io, RubyGems, Packagist, not ""
 watch[0]: packages is required
 ignore[0]: id is required
 ignore[0]: reason is required, so the decision can be reviewed later

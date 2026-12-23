@@ -28,6 +28,9 @@ func (p *problems) check(ok bool, format string, args ...any) {
 	}
 }
 
+// blank reports whether a text has nothing but spaces.
+func blank(text string) bool { return strings.TrimSpace(text) == "" }
+
 // Validate reports every problem at once, so one edit can fix them all.
 func (c Config) Validate() error {
 	var found problems
@@ -50,8 +53,9 @@ func (c Config) Validate() error {
 func (c Config) checkWatch(p *problems) {
 	for i, watch := range c.Watch {
 		p.check(ValidRepository(watch.Repository), "watch[%d]: repository must look like owner/name, not %q", i, watch.Repository)
-		p.check(watch.Ecosystem != "", "watch[%d]: ecosystem is required", i)
+		p.check(slices.Contains(model.PackageEcosystems, watch.Ecosystem), "watch[%d]: ecosystem must be one of %s, not %q", i, strings.Join(model.PackageEcosystems, ", "), watch.Ecosystem)
 		p.check(len(watch.Packages) > 0, "watch[%d]: packages is required", i)
+		p.check(!slices.ContainsFunc(watch.Packages, blank), "watch[%d]: packages has an empty name", i)
 	}
 }
 
