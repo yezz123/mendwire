@@ -209,15 +209,20 @@ func TestNoticesKeepTheirOrder(t *testing.T) {
 	var items, titles, details []string
 	var watch []config.Watch
 	for i := range 8 {
-		titles = append(titles, fmt.Sprintf("Node.js flaw %d", i))
-		items = append(items, `{"title":"`+titles[i]+`","tags":["Node.js"]}`)
+		title := fmt.Sprintf("Flaw %d", i)
+		titles = append(titles, title+" node@26.1.0", title+" php@8.4.1", title+" ruby@3.4.1")
+		items = append(items, `{"title":"`+title+`","tags":["Node.js","PHP","Ruby"],"_zero_wire":{"cves":["CVE-1"]}}`)
 		watch = append(watch, config.Watch{Repository: fmt.Sprintf("acme/moved-%d", i), Ecosystem: model.EcosystemNPM, Packages: []string{"ui"}})
 		details = append(details, watch[i].Repository+" may have moved, so its own advisories were not read.")
 	}
-	url := serve(t, map[string]string{"/feed": `{"items":[` + strings.Join(items, ",") + `]}`})
+	url := serve(t, map[string]string{
+		"/feed":  `{"items":[` + strings.Join(items, ",") + `]}`,
+		"/CVE-1": `{"cveMetadata":{"cveId":"CVE-1","state":"PUBLISHED"}}`,
+	})
 	client := httpx.New("test")
 
-	zeroWire, err := NewZeroWire(client, url+"/feed", "").Find(t.Context(), []model.Component{runtime("node", "26.1.0", false)})
+	runtimes := []model.Component{runtime("ruby", "3.4.1", false), runtime("php", "8.4.1", false), runtime("node", "26.1.0", false)}
+	zeroWire, err := NewZeroWire(client, url+"/feed", url+"/").Find(t.Context(), runtimes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +232,7 @@ func TestNoticesKeepTheirOrder(t *testing.T) {
 	}
 	var gotTitles, gotDetails []string
 	for _, notice := range zeroWire.Notices {
-		gotTitles = append(gotTitles, notice.Title)
+		gotTitles = append(gotTitles, notice.Title+" "+strings.Fields(notice.Detail)[1])
 	}
 	for _, notice := range vendor.Notices {
 		gotDetails = append(gotDetails, notice.Detail)
