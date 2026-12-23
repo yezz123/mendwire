@@ -206,7 +206,8 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			"a list that names safe versions too", "node",
 			[]string{`{"product":"node","versions":[
 				{"version":"24.0.0","status":"unaffected"},{"version":"26.0.0","status":"affected","lessThan":"26.15.1"}]}`},
-			map[string]string{"24.0.0": "safe", "26.1.0": "affected, 26.15.1"}, nil,
+			map[string]string{"24.0.0": "safe", "26.1.0": "affected, 26.15.1"},
+			nil,
 		},
 		{
 			"old lines that nobody checked", "apache",
@@ -245,7 +246,8 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 				`{"product":"memcached","versions":[{"version":"1.6.0","status":"affected","lessThan":"1.6.22"}]}`,
 				`{"product":"memcached","versions":[{"version":"n/a","status":"affected"}]}`,
 			},
-			map[string]string{"1.6.1": "affected, 1.6.22 and by hand", "1.6.22": "by hand"}, nil,
+			map[string]string{"1.6.1": "affected, 1.6.22 and by hand", "1.6.22": "by hand"},
+			nil,
 		},
 		{
 			"only exact versions, as Oracle writes them", "java",
