@@ -145,6 +145,7 @@ jobs:
           brew style mendwire/test/mendwire
       - name: Install with install.ps1
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           Get-Content -Raw install.ps1 | Invoke-Expression
           if ((mendwire --version) -notlike "mendwire $env:MENDWIRE_VERSION *") { throw 'the wrong version is installed' }
@@ -158,6 +159,7 @@ jobs:
           & "$env:MENDWIRE_INSTALL_DIR\mendwire.exe" --version
       - name: Install with Chocolatey
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           choco pack packages/chocolatey/mendwire.nuspec --output-directory packages
           choco install mendwire --yes --no-progress --prerelease --source packages
@@ -165,9 +167,11 @@ jobs:
           choco uninstall mendwire --yes
       - name: Check a project on Windows
         if: runner.os == 'Windows'
+        shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mendwire check --ignore-unfixed
+        # Steps do not see the PATH that install.ps1 saved for new windows.
+        run: '& "$env:LOCALAPPDATA\Programs\mendwire\mendwire.exe" check --ignore-unfixed'
 
   # Mendwire checks itself. New advisories should not block unrelated changes,
   # so this job informs and is not meant to be a required check.
