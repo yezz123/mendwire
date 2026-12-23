@@ -22,7 +22,7 @@ func answered(finding model.Finding, verdict triage.Verdict, proof ...triage.Pro
 	return triage.Answer{
 		Vulnerability: finding.Advisory.ID, Ecosystem: finding.Component.Ecosystem, Package: finding.Component.Name, Versions: []string{finding.Component.Version},
 		Verdict: verdict, Reach: triage.ReachEasy, Reason: "It uses `ui` \"here\" | <b>@everyone</b>.", Proof: proof,
-		Asked: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), Basis: "x",
+		Asked: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), Basis: "x", Model: "llmgateway/m`1",
 	}
 }
 
@@ -57,7 +57,7 @@ func TestIssuesShowTheAnswer(t *testing.T) {
 		t.Errorf("title = %q", issue.Title)
 	}
 	requireText(t, issue.Body, "**Priority: high**, because it affects the project", "Official rating: medium",
-		"### acme/web: affected", "(https://github.com/acme/web/blob/"+commit+"/src/a%20%28b%29.py#L12)", "add the label `triage`")
+		"### acme/web: affected", "on 2026-12-01 with the model `llmgateway/m'1`, and", "(https://github.com/acme/web/blob/"+commit+"/src/a%20%28b%29.py#L12)", "add the label `triage`")
 	for _, unwanted := range []string{"hunter2", "<b>", "@everyone"} {
 		if strings.Contains(issue.Body, unwanted) {
 			t.Errorf("the issue contains %q:\n%s", unwanted, issue.Body)

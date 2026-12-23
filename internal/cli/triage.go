@@ -28,6 +28,7 @@ import (
 type triageOptions struct {
 	dir        string
 	configPath string
+	model      string
 	packages   []string
 	ids        []string
 	format     string
@@ -43,13 +44,16 @@ func (a *App) triageCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "triage [DIR]",
 		Short: "Ask an agent which vulnerabilities really affect a project",
-		Long: "Triage checks a project and lets Claude Code read its code, to find out whether each\n" +
-			"vulnerability affects it. The agent can only read. Mendwire looks up every proof the\n" +
-			"agent gives, and works out the priority with fixed rules.\n\n" +
-			"It uses " + agent.KeyVariable + " when that is set, and the login of the claude command otherwise.\n" +
+		Long: "Triage checks a project and lets an AI model read its code, to find out whether each\n" +
+			"vulnerability affects it. The model can only read. Mendwire looks up every proof the\n" +
+			"model gives, and works out the priority with fixed rules.\n\n" +
+			"`mendwire models` lists the models. Those from Anthropic run in Claude Code, with\n" +
+			agent.KeyVariable + " or the login of the claude command. All others need the key of\n" +
+			"their provider, for example LLM_GATEWAY_API_KEY.\n" +
 			"What only development tools use is left out, unless attackers use the vulnerability.",
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
+			"  mendwire triage --model llmgateway/glm-5.4\n" +
 			"  mendwire triage --expect answers.json      # compare with answers a person wrote\n" +
 			"  mendwire triage --issue 12                 # then: mendwire publish --issue 12",
 		Args: cobra.MaximumNArgs(1),
@@ -66,6 +70,7 @@ func (a *App) triageCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
+	flags.StringVarP(&options.model, "model", "m", "", "the model to ask (default: triage.model)")
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
@@ -91,9 +96,15 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if options.format != "text" && options.format != "json" {
 		return fmt.Errorf("unknown format %q (use text or json)", options.format)
 	}
-	cfg, _, err := loadConfig(options.configPath, options.dir)
+	cfg, path, err := loadConfig(options.configPath, options.dir)
 	if err != nil {
 		return err
+	}
+	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
+	if options.configPath == "" {
+		if err := safeProvider(cfg, path, cfg.Triage.Model); err != nil {
+			return err
+		}
 	}
 	var expected []triage.Answer
 	if options.expect != "" {
@@ -108,8 +119,8 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if options.maxCost > 0 {
 		cfg.Triage.MaxBudgetUSD = options.maxCost
 	}
-	reader := &agent.Reader{Runner: a.Runner, Config: cfg.Triage, Key: a.Getenv(agent.KeyVariable)}
-	if err := reader.Installed(); err != nil {
+	reader := &agent.Reader{Host: a.host(cfg)}
+	if err := reader.ReadyHere(); err != nil {
 		return err
 	}
 	found, err := inventory.Project(options.dir, cfg.ExcludePaths)
@@ -161,6 +172,7 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if cfg.Tracker.Repository == "" {
 		return errors.New("--issue needs tracker.repository in the configuration")
 	}
+	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
 	if options.maxCost > 0 {
 		cfg.Triage.MaxBudgetUSD = options.maxCost
 	}
@@ -196,7 +208,7 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 }
 
 func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory string) ([]bundle.Repository, error) {
-	reader := &agent.Reader{Runner: a.Runner, Config: cfg.Triage, Key: a.Getenv(agent.KeyVariable)}
+	reader := &agent.Reader{Host: a.host(cfg)}
 	if err := reader.Ready(); err != nil {
 		return nil, fmt.Errorf("the agent cannot run: %w", err)
 	}
@@ -217,7 +229,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 // triager connects the agent to the advisories and to the answers of earlier
 // runs.
 func (a *App) triager(cfg config.Config, engine *scan.Engine, asker triage.Asker, memory triage.Memory) *triage.Triager {
-	triager := &triage.Triager{Asker: asker, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD), Memory: memory, Now: time.Now}
+	triager := &triage.Triager{Asker: asker, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD), Memory: memory, Now: time.Now}
 	for _, feed := range engine.Sources {
 		if osv, ok := feed.(interface {
 			Details(context.Context, model.Advisory) (string, error)

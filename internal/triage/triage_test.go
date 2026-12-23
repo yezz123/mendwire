@@ -103,6 +103,9 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	step("a report", 5)
 	request.Report = ""
 	step("after the report", 5)
+	target.Model = "llmgateway/other"
+	step("another model", 6)
+	step("the same model", 6)
 
 	// Now the project starts to use it: the proof breaks, so the agent has to
 	// look again, and its old answer no longer passes.
@@ -110,10 +113,10 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := target.Run(context.Background(), request)
-	if err != nil || len(asker.asked) != 7 || result.Answers[0].Verdict != NotSure || !strings.Contains(result.Answers[0].Reason, "does find something, in app/files.py") {
+	if err != nil || len(asker.asked) != 8 || result.Answers[0].Model != "llmgateway/other" || result.Answers[0].Verdict != NotSure || !strings.Contains(result.Answers[0].Reason, "does find something, in app/files.py") {
 		t.Fatalf("after the code changed: %d questions, %+v, %v", len(asker.asked), result, err)
 	}
-	if got := asker.asked[6].Refused; len(got) != 1 || !strings.Contains(got[0], "CVE-1: the search") {
+	if got := asker.asked[7].Refused; len(got) != 1 || !strings.Contains(got[0], "CVE-1: the search") {
 		t.Errorf("the second attempt did not say what was wrong: %q", got)
 	}
 }

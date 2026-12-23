@@ -1,0 +1,170 @@
+package agent
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/llm"
+)
+
+const token = "ghp_0123456789abcdefghij"
+
+func space(t *testing.T, edit bool) (*workspace, string) {
+	t.Helper()
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "project")
+	for name, text := range map[string]string{
+		"../outside.txt":           "outside",
+		"app.py":                   "import yaml\nyaml.load(data)\nyaml.load(data)\nTOKEN = \"" + token + "\"\n",
+		"src/deep/b.py":            "YAML.Load(x)\r\n" + strings.Repeat("x", 5000) + "\n",
+		"node_modules/a/index.js":  "yaml.load(",
+		"package-lock.json":        `{"yaml.load(": 1}`,
+		"package.json":             "{}",
+		".env":                     "PASSWORD=hunter2",
+		".env.example":             "PASSWORD=",
+		"keys/Server.PEM":          "key",
+		"keys/old.txt":             "a\n-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\nb\n",
+		"picture.png":              "\x89PNG\x00\x00yaml.load(",
+		".git/hooks/sample":        "yaml.load(",
+		".github/workflows/ci.yml": "on: push",
+		"long.txt":                 strings.Repeat("line\n", 1000),
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"out": "../outside.txt", "hooks": ".git/hooks", "settings.txt": ".env"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return &workspace{root: root, edit: edit}, dir
+}
+
+func use(w *workspace, tool string, input map[string]any) string {
+	arguments, _ := json.Marshal(input)
+	return w.do(llm.Call{Name: tool, Arguments: string(arguments)})
+}
+
+type in = map[string]any
+
+func TestWorkspaceShowsTheProject(t *testing.T) {
+	t.Parallel()
+	w, _ := space(t, false)
+	for _, tt := range []struct {
+		tool  string
+		input in
+		want  string
+	}{
+		{listTool, in{"files": "*.py"}, "app.py\nsrc/deep/b.py"},
+		{listTool, in{"files": "./src/**"}, "src/deep/b.py"},
+		{listTool, in{"files": "*.rb"}, "no files"},
+		{searchTool, in{"text": "yaml.load("}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)\nsrc/deep/b.py:1: YAML.Load(x)"},
+		{searchTool, in{"text": `load\(d`, "files": "app.py"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
+		{searchTool, in{"text": "yaml.load(", "files": "package-lock.json"}, `package-lock.json:1: {"yaml.load(": 1}`},
+		{searchTool, in{"text": "unsafe_load"}, "nothing found"},
+		{readTool, in{"path": "app.py", "from": 2}, "2\tyaml.load(data)\n3\tyaml.load(data)\n4\tTOKEN = \"[removed]\"\n[lines 2 to 4 of 4]"},
+		{readTool, in{"path": ".env.example"}, "1\tPASSWORD=\n"},
+		{readTool, in{"path": "keys/old.txt", "from": 5}, "5\t\n6\tb\n[lines 5 to 6 of 6]"},
+	} {
+		if got := use(w, tt.tool, tt.input); got != tt.want {
+			t.Errorf("%s %v:\n%s\nwant:\n%s", tt.tool, tt.input, got, tt.want)
+		}
+	}
+	if got := use(w, readTool, in{"path": "long.txt"}); !strings.HasSuffix(got, "[lines 1 to 400 of 1000]") {
+		t.Errorf("a long file ends with %q", got[len(got)-40:])
+	}
+	if got := use(w, searchTool, in{"text": "line"}); !strings.HasSuffix(got, "[100 of 1000 lines in 1 files; search for something more specific, or in fewer files]") {
+		t.Errorf("many lines end with %q", got[len(got)-90:])
+	}
+	if got := use(w, readTool, in{"path": "src/deep/b.py"}); len(got) > 600 {
+		t.Errorf("a long line is not cut: %d characters", len(got))
+	}
+}
+
+// Whatever a model asks for, it sees no secrets and nothing outside.
+func TestWorkspaceKeepsSecrets(t *testing.T) {
+	t.Parallel()
+	w, dir := space(t, true)
+	for path, want := range map[string]string{
+		"../outside.txt": "not a file of the project", "/etc/passwd": "not a file of the project", dir + "/app.py": "not a file of the project",
+		"": "not a file of the project", "out": "is a link", "settings.txt": "is a link", "hooks/sample": "is a link",
+		".env": "stays closed", "src/../.ENV": "stays closed", "keys/Server.PEM": "stays closed", ".git/hooks/sample": "stays closed", ".GIT/config": "stays closed",
+		"src": "is a folder", "picture.png": "not a text", "no.py": "there is no file",
+	} {
+		for tool, input := range map[string]in{
+			readTool: {"path": path}, editTool: {"path": path, "old": "a", "new": "b"},
+		} {
+			if got := use(w, tool, input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, want) {
+				t.Errorf("%s %q: %s, want %q", tool, path, got, want)
+			}
+		}
+	}
+	everything := use(w, listTool, nil) + use(w, searchTool, in{"text": "."})
+	for _, secret := range []string{token, "hunter2", "abc", ".env\n", "Server.PEM", ".git/", "node_modules", "outside"} {
+		if strings.Contains(everything, secret) {
+			t.Errorf("the model sees %q", secret)
+		}
+	}
+}
+
+func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
+	t.Parallel()
+	w, dir := space(t, true)
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		return string(data)
+	}
+	for _, tt := range []struct {
+		tool  string
+		input in
+		want  string
+	}{
+		{editTool, in{"path": "app.py", "old": "yaml.load(data)", "new": "x"}, "2 times"},
+		{editTool, in{"path": "app.py", "old": "yaml.dump", "new": "x"}, "does not contain"},
+		{editTool, in{"path": "app.py", "old": "", "new": "x"}, "old is empty"},
+		{editTool, in{"path": "app.py", "old": "import", "new": "import"}, "the same"},
+		{editTool, in{"path": "package-lock.json", "old": "1", "new": "2"}, "made by a program"},
+		{writeTool, in{"path": "app.py", "content": "TOKEN = \"[removed]\""}, "would delete the key"},
+		{writeTool, in{"path": ".github/workflows/ci.yml", "content": "x"}, "is protected"},
+		{writeTool, in{"path": ".cursor/rules/a.md", "content": "x"}, "is protected"},
+		{writeTool, in{"path": "sub/AGENTS.md", "content": "x"}, "is protected"},
+		{writeTool, in{"path": "hooks/pre-commit", "content": "x"}, "is a link"},
+		{writeTool, in{"path": ".git/hooks/pre-commit", "content": "x"}, "stays closed"},
+		{writeTool, in{"path": "../new.txt", "content": "x"}, "not a file of the project"},
+		{writeTool, in{"path": "app.py/x", "content": "x"}, "cannot be"},
+		{"run_command", in{"command": "id"}, "there is no tool"},
+	} {
+		if got := use(w, tt.tool, tt.input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s %v: %s, want %q", tt.tool, tt.input, got, tt.want)
+		}
+	}
+	if got := w.do(llm.Call{Name: readTool, Arguments: "app.py"}); !strings.Contains(got, "not the expected JSON") {
+		t.Errorf("broken arguments: %s", got)
+	}
+	if got := use(w, editTool, in{"path": "app.py", "old": "import yaml\nyaml.load(data)", "new": "import yaml\nyaml.safe_load(data)"}); got != "saved app.py" {
+		t.Error(got)
+	}
+	if got := read("app.py"); got != "import yaml\nyaml.safe_load(data)\nyaml.load(data)\nTOKEN = \""+token+"\"\n" {
+		t.Errorf("app.py = %q", got)
+	}
+	if got := use(w, writeTool, in{"path": "tests/new/test_a.py", "content": "ok\n"}); got != "saved tests/new/test_a.py" || read("tests/new/test_a.py") != "ok\n" {
+		t.Error(got)
+	}
+	reader, _ := space(t, false)
+	if got := use(reader, writeTool, in{"path": "a.txt", "content": "x"}); !strings.Contains(got, "there is no tool") || strings.Contains(names(reader.tools()), "write") {
+		t.Errorf("a reader may write: %s", got)
+	}
+}

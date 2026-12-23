@@ -50,8 +50,9 @@ type Answer struct {
 	Reach         Reach    `json:"reach,omitempty"`
 	Reason        string   `json:"reason"`
 	Proof         []Proof  `json:"proof,omitempty"`
-	// Asked is when the agent answered.
+	// Asked is when the agent answered, and Model is who it was.
 	Asked time.Time `json:"asked,omitzero"`
+	Model string    `json:"model,omitempty"`
 	// Basis identifies the versions and the advisory text the answer is about.
 	Basis string `json:"basis,omitempty"`
 }
@@ -88,7 +89,16 @@ var secret = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:---
 	`\b(?:sk-ant-|sk_live_|gh[pousr]_|github_pat_|AKIA|xox[abpr]-)[A-Za-z0-9_-]{10,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
 
 // Redact hides well-known kinds of credentials in a text, such as a log.
-func Redact(text string) string { return secret.ReplaceAllString(text, "[removed]") }
+//
+// The number of lines stays the same.
+func Redact(text string) string {
+	return secret.ReplaceAllStringFunc(text, func(found string) string {
+		return Removed + strings.Repeat("\n", strings.Count(found, "\n"))
+	})
+}
+
+// Removed stands in the place of a credential.
+const Removed = "[removed]"
 
 // Validate checks the form of an answer. It is also used on answers that were
 // saved, because the file could have been changed.

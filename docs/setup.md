@@ -43,10 +43,16 @@ If your tests need more than Node.js, uv and Go, install it in the `run` job of 
 
 ## 4. The agent, if you want it
 
-The agent has two jobs. They share one API key, and you can turn on either one alone. Create a key with a low spending limit, only for this, and save it as a secret:
+The agent has two jobs, and you can turn on either one alone. First [choose a model](agent.md#choose-a-model). Then create an API key with a low spending limit, only for this, and save it as a secret. For a model from Anthropic:
 
 ```bash
 gh secret set ANTHROPIC_API_KEY --repo yezz123/mendwire
+```
+
+For a model through LLM Gateway:
+
+```bash
+gh secret set LLM_GATEWAY_API_KEY --repo yezz123/mendwire
 ```
 
 **Triage** finds out which vulnerabilities affect your projects. Turn it on in three steps, and go on when you trust the answers:
@@ -58,7 +64,7 @@ triage:
 
 [Configuration](configuration.md#triage) says what each mode does. All repositories together cost at most $2 in a run. The label `triage` works on issues as soon as the key is there, also with `mode: "off"`. Each use has its own limit of $2.
 
-**Fixing** helps when an update breaks the tests or cannot be made. Claude Code edits the project, and the tests run again:
+**Fixing** helps when an update breaks the tests or cannot be made. The model edits the project, and the tests run again:
 
 ```yaml
 agent:
@@ -67,7 +73,7 @@ agent:
 
 By default one repository can cost at most $6 in a run: 3 attempts of $2. An update that the agent could not solve is left alone for a week.
 
-To try triage on your own computer first, run it in a checkout. It uses the login of the `claude` command if there is no key:
+To try triage on your own computer first, run it in a checkout. Models from Anthropic use the login of the `claude` command if there is no key:
 
 ```bash
 mendwire triage --max-cost 1

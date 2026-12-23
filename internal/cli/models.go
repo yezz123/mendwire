@@ -1,0 +1,189 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/trial"
+)
+
+func (a *App) modelsCommand() *cobra.Command {
+	var configPath, provider string
+	command := &cobra.Command{
+		Use:   "models [SEARCH]",
+		Short: "List the AI models that can do the agent's work, and what they cost",
+		Long: "Models lists what LLM Gateway and your own providers offer, as far as it can use tools,\n" +
+			"which the agent needs. Copy a name from the list into mendwire.yml. The list of LLM\n" +
+			"Gateway needs no key.\n\n" +
+			"Models from Anthropic also run without a gateway: write only their name, for example\n" +
+			config.Default().Triage.Model + ".",
+		Example: "  mendwire models\n" +
+			"  mendwire models glm\n" +
+			"  mendwire models test llmgateway/glm-5.4",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			return a.listModels(command.Context(), configPath, provider, strings.Join(args, ""))
+		},
+	}
+	flags := command.PersistentFlags()
+	flags.StringVarP(&configPath, "config", "c", "", "configuration file with your own providers (default: only the built-in ones)")
+	command.Flags().StringVar(&provider, "provider", "", "only this provider")
+	command.AddCommand(a.testModelCommand(&configPath))
+	return command
+}
+
+// ownProviders loads a configuration that was named, and nothing else. A file
+// that only lies in the current folder may belong to somebody else.
+func ownProviders(path string) (config.Config, error) {
+	if path == "" {
+		return config.Default(), nil
+	}
+	return config.Load(path)
+}
+
+func (a *App) listModels(ctx context.Context, configPath, only, search string) error {
+	cfg, err := ownProviders(configPath)
+	if err != nil {
+		return err
+	}
+	providers := cfg.AllProviders()
+	if only != "" {
+		providers = slices.DeleteFunc(providers, func(p config.Provider) bool { return p.Name != only })
+		if len(providers) == 0 {
+			return fmt.Errorf("there is no provider %q", only)
+		}
+	}
+	table := tabwriter.NewWriter(a.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "MODEL\tINPUT\tOUTPUT\tCONTEXT")
+	count, example := 0, ""
+	var problems []error
+	for _, provider := range providers {
+		key := ""
+		if provider.Key != "" {
+			key = a.Getenv(provider.Key)
+		}
+		offers, err := llm.New(a.http(), provider, key).Offers(ctx, time.Now())
+		if err != nil {
+			problems = append(problems, fmt.Errorf("list the models of %s: %w", provider.Name, err))
+			continue
+		}
+		for _, offer := range offers {
+			item := config.Model{Provider: provider, ID: offer.ID}
+			if !strings.Contains(strings.ToLower(item.String()), strings.ToLower(search)) {
+				continue
+			}
+			if price := item.Price(); price != nil {
+				offer.Input, offer.Output = price.Input, price.Output
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item, dollars(offer.Input), dollars(offer.Output), tokens(offer.Context))
+			example = cmp.Or(example, item.String())
+			count++
+		}
+	}
+	if count > 0 {
+		if err := table.Flush(); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.Stdout, "\n%d models. Prices are for a million tokens.\n\n"+
+			"To use one, first let it do a few small jobs with known results:\n  mendwire models test %s\n"+
+			"Then put its name into mendwire.yml, under triage: or agent: or both:\n  model: %s\n", count, example, example)
+	} else if len(problems) == 0 {
+		problems = append(problems, fmt.Errorf("no model has %q in its name", search))
+	}
+	return errors.Join(problems...)
+}
+
+func dollars(price float64) string {
+	if price < 0 {
+		return "?"
+	}
+	return "$" + strconv.FormatFloat(price, 'f', max(2, len(decimals(price))), 64)
+}
+
+// decimals returns the digits after the point, at most four.
+func decimals(price float64) string {
+	_, digits, _ := strings.Cut(strings.TrimRight(strconv.FormatFloat(price, 'f', 4, 64), "0"), ".")
+	return digits
+}
+
+func tokens(count int) string {
+	switch {
+	case count <= 0:
+		return "?"
+	case count >= 1_000_000:
+		return strconv.FormatFloat(float64(count/100_000)/10, 'f', -1, 64) + "M"
+	default:
+		return strconv.Itoa(count/1000) + "k"
+	}
+}
+
+func (a *App) testModelCommand(configPath *string) *cobra.Command {
+	var maxCost float64
+	command := &cobra.Command{
+		Use:   "test MODEL",
+		Short: "Let a model do a few small jobs with known results",
+		Long: "Test gives a model six triage questions and one broken update, on small made-up\n" +
+			"projects. It fails when the model calls a vulnerable project safe, gives no usable\n" +
+			"answer, or cannot repair the update. This costs a few cents to a dollar.\n\n" +
+			"Passing means that the model can do the work, not that it never makes mistakes.",
+		Example: "  mendwire models test llmgateway/glm-5.4\n" +
+			"  mendwire models test local/my-model --config mendwire.yml",
+		Args: cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			cfg, err := ownProviders(*configPath)
+			if err != nil {
+				return err
+			}
+			cfg.Triage.Model, cfg.Agent.Model, cfg.Agent.Enabled = args[0], args[0], true
+			return a.testModel(command.Context(), cfg, maxCost)
+		},
+	}
+	command.Flags().Float64Var(&maxCost, "max-cost", 3, "most dollars to spend")
+	return command
+}
+
+func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64) error {
+	host := a.host(cfg)
+	if err := (&agent.Reader{Host: host}).ReadyHere(); err != nil {
+		return err
+	}
+	results, err := trial.Run(ctx, host, maxCost, func(result trial.Result) {
+		fmt.Fprintf(a.Stdout, "%-6s  %s: %s (%s, $%.3f)\n", result.Grade, result.Name, result.Detail, result.Took.Round(time.Second), result.CostUSD)
+	})
+	if err != nil {
+		return err
+	}
+	verdict := trial.Judge(results)
+	fmt.Fprintf(a.Stdout, "\nTriage:        %s, %d of %d right, %d wrongly \"not affected\"\nChanging code: %s\nCost:          $%.2f\n",
+		passed(verdict.Triage), verdict.Right, verdict.Total, verdict.Dangers, passed(verdict.Changes), verdict.CostUSD)
+	var bad []string
+	if !verdict.Triage {
+		bad = append(bad, "triage")
+	}
+	if !verdict.Changes {
+		bad = append(bad, "changing code")
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("do not use %s for %s", cfg.Triage.Model, strings.Join(bad, " or "))
+	}
+	return nil
+}
+
+func passed(ok bool) string {
+	if ok {
+		return "passed"
+	}
+	return "failed"
+}

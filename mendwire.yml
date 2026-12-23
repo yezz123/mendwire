@@ -19,7 +19,8 @@ repositories:
 tracker:
   repository: yezz123/mendwire
 
-# Both need the secret ANTHROPIC_API_KEY.
+# Both need an API key. `mendwire models` lists models for model:, and
+# docs/agent.md explains how to choose one.
 agent:
   enabled: false
 triage:

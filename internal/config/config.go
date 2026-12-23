@@ -54,9 +54,11 @@ type Config struct {
 
 	Repositories []Repository `yaml:"repositories"`
 	Limits       Limits       `yaml:"limits"`
-	Agent        Agent        `yaml:"agent"`
-	Triage       Triage       `yaml:"triage"`
-	Tracker      Tracker      `yaml:"tracker"`
+	// Providers run models that are not from Anthropic.
+	Providers []Provider `yaml:"providers"`
+	Agent     Agent      `yaml:"agent"`
+	Triage    Triage     `yaml:"triage"`
+	Tracker   Tracker    `yaml:"tracker"`
 }
 
 // Sources switches advisory feeds on and off.
@@ -306,8 +308,10 @@ func (c Config) Validate() error {
 	check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
 	check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
 	check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
+	c.checkProviders(check)
 	if c.Agent.Enabled {
-		check(c.Agent.Model != "", "agent.model is required")
+		_, err := c.FindModel(c.Agent.Model)
+		check(err == nil, "agent.model: %v", err)
 		check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
 		check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
 		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
@@ -315,7 +319,8 @@ func (c Config) Validate() error {
 	check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
 		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
 	if c.Triage.Mode.Asks() {
-		check(c.Triage.Model != "", "triage.model is required")
+		_, err := c.FindModel(c.Triage.Model)
+		check(err == nil, "triage.model: %v", err)
 		check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
 		check(c.Triage.Timeout > 0, "triage.timeout must be positive")
 	}

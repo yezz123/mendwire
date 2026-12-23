@@ -19,7 +19,7 @@ func (s *scenario) workaround() bundle.Bundle {
 	findings[0].FixedVersion = ""
 	item.Plan = fix.Plan{Kind: item.Plan.Kind, Ecosystem: item.Plan.Ecosystem, Name: item.Plan.Name, Findings: findings, Workaround: true}
 	item.Outcome = fix.Outcome{Status: fix.StatusWorkaround, Remaining: findings}
-	item.Agent = &bundle.Agent{Attempts: 1, Summary: "Added a check."}
+	item.Agent = &bundle.Agent{Model: "llmgateway/m", Attempts: 1, Summary: "Added a check."}
 	return bundle.Bundle{Repositories: []bundle.Repository{{
 		Name: "acme/web", Fixes: []bundle.Fix{item},
 		Triage: triage.Result{Answers: []triage.Answer{{Vulnerability: "CVE-2026-1", Ecosystem: "npm", Package: "@acme/next", Verdict: triage.Affected, Reason: "The login page is open."}}},
@@ -44,7 +44,7 @@ func TestWorkaroundPullRequest(t *testing.T) {
 	if pull.Title != "[mendwire] Temporary workaround for CVE-2026-1 in @acme/next" || !pull.Draft || pull.Head.Ref != "mendwire/workaround/acme-next/cve-2026-1" || result.Workaround != "CVE-2026-1" {
 		t.Errorf("pull request = %+v, result = %+v", pull, result)
 	}
-	for _, want := range []string{"temporary workaround, not a fix", "issue stays open until the real update", "Tests pass", "The login page is open.", "Added a check."} {
+	for _, want := range []string{"temporary workaround, not a fix", "issue stays open until the real update", "Tests pass", "written by the AI model `llmgateway/m`", "The login page is open.", "Added a check."} {
 		if !strings.Contains(pull.Body, want) {
 			t.Errorf("missing %q in:\n%s", want, pull.Body)
 		}
