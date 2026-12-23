@@ -9,7 +9,7 @@ import (
 
 // Reasons why there is no state before a merge.
 var (
-	ErrNoMerge = errors.New("the current commit is not a merge")
+	ErrNoMerge = errors.New("the current commit is not the merge")
 	ErrShallow = errors.New("the commit before the merge was not fetched")
 )
 
@@ -17,16 +17,21 @@ var (
 // belong to another user, and git refuses to work there otherwise.
 var anyOwner = environment("", [2]string{"safe.directory", "*"})
 
-// BeforeMerge checks out what the current commit was merged into, its first
-// parent, as a second working tree in the folder tree. It returns the folder in
-// it that matches Dir, which can be missing. RemoveTree deletes it again.
-func (r *Repo) BeforeMerge(ctx context.Context, tree string) (string, error) {
+// BeforeMerge checks out what a merge was made into, its first parent, as a
+// second working tree in the folder tree. The merge has to be the current commit,
+// or the two versions would not belong together. BeforeMerge returns the folder in
+// the tree that matches Dir, which can be missing. RemoveTree deletes the tree.
+func (r *Repo) BeforeMerge(ctx context.Context, merge, tree string) (string, error) {
+	head, err := r.gitWith(ctx, anyOwner, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
 	commit, err := r.gitWith(ctx, anyOwner, "cat-file", "commit", "HEAD")
 	if err != nil {
 		return "", err
 	}
 	header, _, _ := strings.Cut(commit, "\n\n") // the message can say anything
-	if strings.Count(header, "\nparent ") < 2 {
+	if strings.TrimSpace(head) != merge || strings.Count(header, "\nparent ") < 2 {
 		return "", ErrNoMerge
 	}
 	if _, err := r.gitWith(ctx, anyOwner, "rev-parse", "--quiet", "--verify", "HEAD^1^{tree}"); err != nil {

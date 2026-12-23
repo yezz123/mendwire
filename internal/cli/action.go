@@ -167,19 +167,20 @@ func isTrue(name, value string) (bool, error) {
 
 // beforePullRequest checks out the project as it is without the pull request, in
 // the folder tree. GitHub merges a pull request into its branch to test it, so
-// that is the commit before the merge. It returns "" for a project that the pull
-// request adds.
+// that is the commit before the merge. No other merge will do: in the branch of the
+// pull request, the commit before a merge has a part of the change already. It
+// returns "" for a project that the pull request adds.
 func (a *App) beforePullRequest(ctx context.Context, options checkOptions, tree string) (dir string, remove func(), err error) {
 	if options.rootFS != "" {
 		return "", nil, errors.New("this compares two versions of a project, so it does not work with rootfs")
 	}
 	repository := gitx.Open(a.Runner, options.dir)
-	dir, err = repository.BeforeMerge(ctx, tree)
+	dir, err = repository.BeforeMerge(ctx, a.Getenv("GITHUB_SHA"), tree)
 	switch {
 	case errors.Is(err, gitx.ErrShallow):
 		return "", nil, errors.New("set fetch-depth: 2 in actions/checkout, so that it also gets the branch without the pull request")
 	case errors.Is(err, gitx.ErrNoMerge):
-		return "", nil, errors.New("leave ref out of actions/checkout, so that it gets the pull request merged into its branch")
+		return "", nil, errors.New("leave ref out of actions/checkout, so that it gets this pull request merged into its branch")
 	case err != nil:
 		return "", nil, err
 	}

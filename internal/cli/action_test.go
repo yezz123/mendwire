@@ -24,6 +24,12 @@ type actionRun struct {
 // default from action.yml.
 func useAction(t *testing.T, event string, with map[string]string) actionRun {
 	t.Helper()
+	return useActionAt(t, event, "", with)
+}
+
+// useActionAt runs the action for the commit that an event is about.
+func useActionAt(t *testing.T, event, commit string, with map[string]string) actionRun {
+	t.Helper()
 	inputs := map[string]string{}
 	for name, input := range actionFile(t, "../../action.yml").Inputs {
 		inputs[name] = input.Default
@@ -36,7 +42,7 @@ func useAction(t *testing.T, event string, with map[string]string) actionRun {
 	}
 	temp := t.TempDir()
 	variables := map[string]string{
-		"INPUTS": string(encoded), "RUNNER_TEMP": temp, "GITHUB_EVENT_NAME": event,
+		"INPUTS": string(encoded), "RUNNER_TEMP": temp, "GITHUB_EVENT_NAME": event, "GITHUB_SHA": commit,
 		"GITHUB_OUTPUT": filepath.Join(temp, "output"), "GITHUB_STEP_SUMMARY": filepath.Join(temp, "summary"),
 	}
 	app := newApp(t)
@@ -204,13 +210,15 @@ func TestActionWritesReports(t *testing.T) {
 func TestActionReportsOnlyWhatAPullRequestAdds(t *testing.T) {
 	t.Parallel()
 	origin := t.TempDir()
-	git := func(dir string, args ...string) {
+	git := func(dir string, args ...string) string {
 		t.Helper()
 		command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"}, args...)...)
 		command.Dir = dir
-		if output, err := command.CombinedOutput(); err != nil {
+		output, err := command.CombinedOutput()
+		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, output)
 		}
+		return strings.TrimSpace(string(output))
 	}
 	commit := func(files map[string]string) {
 		t.Helper()
@@ -224,7 +232,11 @@ func TestActionReportsOnlyWhatAPullRequestAdds(t *testing.T) {
 	commit(map[string]string{"new/package-lock.json": lockfile("1.0.0"), "old/notes": "text"})
 	git(origin, "switch", "--quiet", "main")
 	commit(map[string]string{"other": "text"})
-	git(origin, "merge", "--quiet", "--no-ff", "--message", "merge", "change")
+	git(origin, "switch", "--quiet", "--create", "current", "change")
+	git(origin, "merge", "--quiet", "--no-ff", "--message", "bring the change up to date", "main")
+	git(origin, "switch", "--quiet", "main")
+	git(origin, "merge", "--quiet", "--no-ff", "--message", "merge", "current")
+	tested := git(origin, "rev-parse", "HEAD")
 	clone := func(depth string, args ...string) string {
 		t.Helper()
 		dir := filepath.Join(t.TempDir(), "clone")
@@ -244,17 +256,19 @@ func TestActionReportsOnlyWhatAPullRequestAdds(t *testing.T) {
 		"another event":                   {"push", filepath.Join(merged, "old"), "failed", "Found 1 vulnerability"},
 		"too little history":              {"pull_request", clone("1"), "error", "set fetch-depth: 2 in actions/checkout"},
 		"not the merged state":            {"pull_request", clone("2", "--branch", "change"), "error", "leave ref out of actions/checkout"},
-		"no repository":                   {"pull_request", t.TempDir(), "error", "not a git repository"},
+		// Its last commit is a merge too, but the commit before that has the vulnerability already.
+		"a change that merged main": {"pull_request", filepath.Join(clone("2", "--branch", "current"), "new"), "error", "leave ref out of actions/checkout"},
+		"no repository":             {"pull_request", t.TempDir(), "error", "not a git repository"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := useAction(t, tt.event, map[string]string{"directory": tt.dir, "only-new": "true"})
+			got := useActionAt(t, tt.event, tested, map[string]string{"directory": tt.dir, "only-new": "true"})
 			if got.outputs["result"] != tt.result || !strings.Contains(got.log, tt.log) {
 				t.Errorf("result = %q, want %q with %q in:\n%s", got.outputs["result"], tt.result, tt.log, got.log)
 			}
 		})
 	}
 	report := filepath.Join(project(t, map[string]string{"trivy.json": trivyReport}), "trivy.json")
-	if got := useAction(t, "pull_request", map[string]string{"directory": filepath.Join(merged, "old"), "only-new": "true", "trivy-report": report}); got.outputs["findings"] != "1" || got.outputs["low"] != "1" {
+	if got := useActionAt(t, "pull_request", tested, map[string]string{"directory": filepath.Join(merged, "old"), "only-new": "true", "trivy-report": report}); got.outputs["findings"] != "1" || got.outputs["low"] != "1" {
 		t.Errorf("only right-pad is new, because nothing else says that the older version had it: %v\n%s", got.outputs, got.log)
 	}
 	if got := useAction(t, "pull_request", map[string]string{"rootfs": merged, "only-new": "true"}); !strings.Contains(got.log, "does not work with rootfs") {

@@ -46,10 +46,20 @@ func TestBeforeMerge(t *testing.T) {
 		return Open(execx.System{}, dir)
 	}
 
+	head := func(repo *Repo) string {
+		t.Helper()
+		commit, err := repo.Head(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return commit
+	}
+
 	merged := at("trunk", "2")
+	merge := head(merged)
 	inside := Open(execx.System{}, filepath.Join(merged.Dir, "web"))
 	tree := filepath.Join(t.TempDir(), "before")
-	dir, err := inside.BeforeMerge(ctx, tree)
+	dir, err := inside.BeforeMerge(ctx, merge, tree)
 	if err != nil || dir != filepath.Join(tree, "web") {
 		t.Fatalf("folder = %q, %v", dir, err)
 	}
@@ -66,18 +76,21 @@ func TestBeforeMerge(t *testing.T) {
 		t.Errorf("the second tree is still there: %v", err)
 	}
 
+	change := at("change", "3")
 	for name, tt := range map[string]struct {
-		repo *Repo
-		want error
+		repo  *Repo
+		merge string
+		want  error
 	}{
-		"one parent":          {at("change", "3"), ErrNoMerge},
-		"parents not fetched": {at("trunk", "1"), ErrShallow},
+		"one parent":          {change, head(change), ErrNoMerge},
+		"another commit":      {merged, head(change), ErrNoMerge},
+		"parents not fetched": {at("trunk", "1"), merge, ErrShallow},
 	} {
-		if _, err := tt.repo.BeforeMerge(ctx, filepath.Join(t.TempDir(), "before")); !errors.Is(err, tt.want) {
+		if _, err := tt.repo.BeforeMerge(ctx, tt.merge, filepath.Join(t.TempDir(), "before")); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", name, err, tt.want)
 		}
 	}
-	if _, err := Open(execx.System{}, t.TempDir()).BeforeMerge(ctx, tree); err == nil || !strings.Contains(err.Error(), "not a git repository") {
+	if _, err := Open(execx.System{}, t.TempDir()).BeforeMerge(ctx, merge, tree); err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("no repository: %v", err)
 	}
 }
