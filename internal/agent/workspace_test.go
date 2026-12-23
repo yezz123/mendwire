@@ -259,3 +259,42 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		t.Errorf("a reader may write: %s", got)
 	}
 }
+
+// read_file does not show how a line ends, so a model cannot copy it.
+func TestWorkspaceKeepsLineEnds(t *testing.T) {
+	t.Parallel()
+	const windows = "first()\r\nsecond()\r\nthird()\r\n"
+	w, dir := space(t, true)
+	for i, tt := range []struct {
+		before, tool string
+		input        in
+		after        string
+	}{
+		{windows, editTool, in{"old": "first()\nsecond()", "new": "first()\nnew()\nsecond()"}, "first()\r\nnew()\r\nsecond()\r\nthird()\r\n"},
+		{windows, editTool, in{"old": "third()", "new": "third()\nfourth()"}, windows + "fourth()\r\n"},
+		{windows, editTool, in{"old": "\nsecond()\n", "new": "\n"}, "first()\r\nthird()\r\n"},
+		{windows, editTool, in{"old": "second()\r\nthird()\r\n", "new": "\r\n"}, "first()\r\n\r\n"},
+		{windows, writeTool, in{"content": "first()\nlast()\n"}, "first()\r\nlast()\r\n"},
+		{"a\nb\n", editTool, in{"old": "a\r\nb", "new": "a\r\nc"}, "a\nc\n"},
+		{"a\nb\n", writeTool, in{"content": "a\r\nc\r\n"}, "a\nc\n"},
+		{"", writeTool, in{"content": "a\r\nc\r\n"}, "a\r\nc\r\n"},
+		{"a\r\nb\nc\nd\n", editTool, in{"old": "a\nb\nc", "new": "a\nc"}, "a\nc\nd\n"},
+		{"a\r\nb\nc\nd\n", editTool, in{"old": "d", "new": "e"}, "a\r\nb\nc\ne\n"},
+	} {
+		name := "ends" + strconv.Itoa(i) + ".py"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(tt.before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tt.input["path"] = name
+		said := use(w, tt.tool, tt.input)
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != tt.after {
+			t.Errorf("%s %q in %q: %s\n%q, want\n%q, %v", tt.tool, tt.input, tt.before, said, data, tt.after, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "twice.py"), []byte("a\r\nb\r\na\nb\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := use(w, editTool, in{"path": "twice.py", "old": "a\nb", "new": "c"}); !strings.Contains(got, "2 times") {
+		t.Errorf("a text that is there twice: %s", got)
+	}
+}

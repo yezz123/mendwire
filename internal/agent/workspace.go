@@ -309,17 +309,44 @@ func (w *workspace) replace(name, old, replacement string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	switch count := strings.Count(data, old); {
+	text, old := unixLines(data), unixLines(old) // read_file does not show how a line ends
+	switch count := strings.Count(text, old); {
 	case old == "":
 		return "", errors.New("old is empty")
-	case old == replacement:
+	case old == unixLines(replacement):
 		return "", errors.New("old and new are the same")
 	case count == 0:
 		return "", fmt.Errorf("%s does not contain the old text; read the file and copy the text exactly", name)
 	case count > 1:
 		return "", fmt.Errorf("%s contains the old text %d times; add lines around it until it is unique", name, count)
 	}
-	return w.save(name, data, strings.Replace(data, old, replacement, 1))
+	start := strings.Index(text, old)
+	before, after := data[:place(data, start)], data[place(data, start+len(old)):]
+	return w.save(name, data, before+linesLike(data, replacement)+after)
+}
+
+// unixLines ends every line of a text in \n.
+func unixLines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
+
+// linesLike ends the lines of a text in the same way as most lines of a file.
+func linesLike(file, text string) string {
+	text = unixLines(text)
+	if windows := strings.Count(file, "\r\n"); 2*windows > strings.Count(file, "\n") {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	return text
+}
+
+// place returns where the byte n of unixLines(data) is in data.
+func place(data string, n int) int {
+	at := 0
+	for range n {
+		if strings.HasPrefix(data[at:], "\r\n") {
+			at++
+		}
+		at++
+	}
+	return at
 }
 
 func (w *workspace) write(name, content string) (string, error) {
@@ -330,6 +357,9 @@ func (w *workspace) write(name, content string) (string, error) {
 	before, err := w.load(name)
 	if _, missing := w.root.Lstat(name); err != nil && !errors.Is(missing, fs.ErrNotExist) {
 		return "", err // a model must not replace what it cannot read
+	}
+	if before != "" {
+		content = linesLike(before, content)
 	}
 	if err := w.root.MkdirAll(path.Dir(name), 0o750); err != nil {
 		return "", fmt.Errorf("the folder of %s cannot be created", name)
