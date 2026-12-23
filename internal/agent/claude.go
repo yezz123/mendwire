@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,16 +32,27 @@ type claudeReply struct {
 	Cost       float64         `json:"total_cost_usd"`
 }
 
+// crashed reports whether Claude Code broke down and lost count of the cost.
+func (r claudeReply) crashed() bool { return r.Subtype == "error_during_execution" && r.Cost == 0 }
+
 // problem says why Claude Code stopped before it was done, or returns nil.
 func (r claudeReply) problem() error {
 	if !r.IsError && r.Subtype == "success" {
 		return nil
 	}
-	why := redact.LastLine(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype, "it did not say why"))
-	if strings.HasPrefix(r.Subtype, "error_max_") { // for example its money, or its tries to keep to the form
+	why := redact.LastLine(cmp.Or(strings.TrimSpace(r.Result), strings.Join(r.Errors, "; "), r.Subtype))
+	limit := strings.HasPrefix(r.Subtype, "error_max_") // for example its money, or its tries to keep to the form
+	if limit || r.crashed() {
 		return fmt.Errorf("%w: %s", triage.ErrUnfinished, why)
 	}
 	return fmt.Errorf("the agent stopped early: %s", why)
+}
+
+// killed reports whether the system ended a program, for example because the
+// memory was full. A shell reports that as 128 plus the number of the signal.
+func killed(err error) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	return ok && (exit.ExitCode() < 0 || exit.ExitCode() > 128)
 }
 
 // closedRules keep Claude Code out of the files that Mendwire's own tools do not
@@ -94,13 +106,13 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
 	})
 	switch {
-	case errors.Is(err, execx.ErrTimeout):
+	case errors.Is(err, execx.ErrTimeout) || killed(err):
 		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 	case err != nil:
 		err = fmt.Errorf("run the agent: %w", err)
 	}
 	var reply claudeReply
-	if json.Unmarshal(printed.Bytes(), &reply) != nil {
+	if json.Unmarshal(printed.Bytes(), &reply) != nil || reply.Subtype == "" {
 		err = cmp.Or(err, fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished))
 		var done result
 		if errors.Is(err, triage.ErrUnfinished) {
@@ -112,6 +124,9 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 		return done, err
 	}
 	done := result{strings.TrimSpace(reply.Result), reply.Cost}
+	if reply.crashed() {
+		done.costUSD = work.budgetUSD
+	}
 	err = cmp.Or(reply.problem(), err)
 	switch {
 	case err != nil:

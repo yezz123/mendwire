@@ -100,6 +100,22 @@ func TestReaderFailuresKeepTheCost(t *testing.T) {
 	}
 }
 
+// Nobody knows what a run cost that broke down in the middle.
+func TestACrashCostsTheWholeLimit(t *testing.T) {
+	t.Parallel()
+	for name, code := range map[string]script{
+		"with a result":     `echo '{"is_error":true,"subtype":"error_during_execution","total_cost_usd":0}'; exit 1`,
+		"with another form": `echo '{"type":"summary","cost":0.2}'`,
+		"without a result":  `kill -9 $$`,
+		"behind a shell":    `sh -c 'kill -9 $$'; exit $?`,
+	} {
+		reply, err := (&Reader{host(code, "")}).Ask(t.Context(), t.TempDir(), question(), 0.75)
+		if !errors.Is(err, triage.ErrUnfinished) || reply.CostUSD != 0.75 {
+			t.Errorf("%s: $%v, %v", name, reply.CostUSD, err)
+		}
+	}
+}
+
 func TestWorkaroundPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{output: `{"subtype":"success","result":" Added a check. ","total_cost_usd":0.5}`}
