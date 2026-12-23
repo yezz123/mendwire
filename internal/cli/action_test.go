@@ -191,12 +191,12 @@ func TestActionIgnoresWhatHasNoFix(t *testing.T) {
 	t.Parallel()
 	// The configuration leaves such a vulnerability out, and the input decides again.
 	files := map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nignore_unfixed: true\n"}
-	for value, want := range map[string]string{"": "true", "true": "true", "false": "false"} {
-		options, err := actionInputs{Directory: project(t, files), IgnoreUnfixed: value}.options()
+	for value, want := range map[string]string{"": "true", "true": "true", "TRUE": "true", "false": "false", "False": "false"} {
+		settings, err := actionInputs{Directory: project(t, files), IgnoreUnfixed: value}.settings()
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := checkConfig(options)
+		cfg, err := checkConfig(settings.checkOptions)
 		if err != nil || (want == "true") != cfg.IgnoreUnfixed {
 			t.Errorf("ignore-unfixed %q: %v, %v", value, cfg.IgnoreUnfixed, err)
 		}

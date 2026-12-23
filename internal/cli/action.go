@@ -39,6 +39,14 @@ type actionInputs struct {
 	GitHubToken   string `json:"github-token"` // arrives as GITHUB_TOKEN too, where githubToken finds it
 }
 
+// actionSettings are the inputs in the form that a check takes, with what only
+// the action has.
+type actionSettings struct {
+	checkOptions
+	onlyNew bool
+	summary bool
+}
+
 // actionCommand is all that action.yml runs. It is not a script in that file, so
 // that tests cover it.
 func (a *App) actionCommand() *cobra.Command {
@@ -69,15 +77,7 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 	if err != nil {
 		return nil, err
 	}
-	options, err := inputs.options()
-	if err != nil {
-		return nil, err
-	}
-	onlyNew, err := isTrue("only-new", inputs.OnlyNew)
-	if err != nil {
-		return nil, err
-	}
-	summary, err := isTrue("summary", inputs.Summary)
+	settings, err := inputs.settings()
 	if err != nil {
 		return nil, err
 	}
@@ -86,27 +86,27 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 	if err != nil {
 		return nil, err
 	}
-	if onlyNew {
-		before, remove, err := a.beforeChange(ctx, options, filepath.Join(folder, "before"))
+	if settings.onlyNew {
+		before, remove, err := a.beforeChange(ctx, settings.checkOptions, filepath.Join(folder, "before"))
 		if err != nil {
 			return nil, fmt.Errorf("only-new: %w", err)
 		}
 		defer remove()
-		options.baseline = before
+		settings.baseline = before
 	}
-	checked, err := a.examine(ctx, options)
+	checked, err := a.examine(ctx, settings.checkOptions)
 	if err != nil {
 		return nil, err
 	}
-	outputs, err := a.publishReport(checked, inputs, folder, summary)
+	outputs, err := a.publishReport(checked, inputs, folder, settings.summary)
 	if err != nil {
 		return outputs, err
 	}
-	partial := options.allowPartial && !checked.Decided()
+	partial := settings.allowPartial && !checked.Decided()
 	if partial {
 		a.workflow().annotate("warning", incomplete(slices.Concat(checked.Problems, checked.Undecided)).Error())
 	}
-	err = verdict(checked, options.allowPartial)
+	err = verdict(checked, settings.allowPartial)
 	switch {
 	case errors.Is(err, errFindings):
 		a.workflow().annotate("error", report.Verdict(checked))
@@ -135,38 +135,37 @@ func parseInputs(text string) (actionInputs, error) {
 	return inputs, nil
 }
 
-// options translates the inputs that `mendwire check` has as well.
-func (i actionInputs) options() (checkOptions, error) {
-	options := checkOptions{
+// settings translates the inputs. A value such as "yes" is an error, because it
+// would otherwise mean false.
+func (i actionInputs) settings() (actionSettings, error) {
+	settings := actionSettings{
 		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, configPath: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
 	}
-	if options.rootFS != "" && options.dir != "." {
-		return options, errors.New("use either directory or rootfs, not both")
+	if settings.rootFS != "" && settings.dir != "." {
+		return settings, errors.New("use either directory or rootfs, not both")
 	}
-	var err error
-	if options.allowPartial, err = isTrue("allow-partial", i.AllowPartial); err != nil {
-		return options, err
-	}
-	if i.IgnoreUnfixed != "" {
-		ignore, err := isTrue("ignore-unfixed", i.IgnoreUnfixed)
-		if err != nil {
-			return options, err
+	ignoreUnfixed := false
+	for _, input := range []struct {
+		name, value string
+		on          *bool
+	}{
+		{"ignore-unfixed", i.IgnoreUnfixed, &ignoreUnfixed},
+		{"only-new", i.OnlyNew, &settings.onlyNew},
+		{"allow-partial", i.AllowPartial, &settings.allowPartial},
+		{"summary", i.Summary, &settings.summary},
+	} {
+		switch strings.ToLower(input.value) {
+		case "true":
+			*input.on = true
+		case "false", "":
+		default:
+			return settings, fmt.Errorf("the input %s is %q: use true or false", input.name, input.value)
 		}
-		options.ignoreUnfixed = &ignore
 	}
-	return options, nil
-}
-
-// isTrue reads an input that turns something on. A value such as "yes" is an
-// error, because it would otherwise mean false.
-func isTrue(name, value string) (bool, error) {
-	switch strings.ToLower(value) {
-	case "true":
-		return true, nil
-	case "false", "":
-		return false, nil
+	if i.IgnoreUnfixed != "" { // otherwise the configuration decides
+		settings.ignoreUnfixed = &ignoreUnfixed
 	}
-	return false, fmt.Errorf("the input %s is %q: use true or false", name, value)
+	return settings, nil
 }
 
 // withoutChange names the commit without the change that this run tests, or
