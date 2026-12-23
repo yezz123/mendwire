@@ -123,6 +123,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  app:\n    build: .\n",
 			[]string{"postgresql@17.2:03", "~redis@7:05"},
 		},
+		{
+			"compose names the line of each service", "compose.yaml",
+			"# we moved off redis:8.2.0\nservices:\n  a:\n    image: redis:8.2.0-alpine\n  b:\n    image: redis:8.2.0\n  c:\n    image: &cache redis:8.2.0\n  d:\n    image: *cache\n",
+			[]string{"redis@8.2.0:04", "redis@8.2.0:06", "redis@8.2.0:08", "redis@8.2.0:08"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

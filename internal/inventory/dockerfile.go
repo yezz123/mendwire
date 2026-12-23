@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -251,10 +252,22 @@ func expand(text string, arguments map[string]argument) (expanded string, used [
 	return strings.Trim(expanded, `"'`), used
 }
 
+// composeImage is the image of a service, and the line that names it.
+type composeImage struct {
+	reference string
+	line      int
+}
+
+// UnmarshalYAML implements yaml.NodeUnmarshaler.
+func (i *composeImage) UnmarshalYAML(node ast.Node) error {
+	i.line = node.GetToken().Position.Line
+	return yaml.NodeToValue(node, &i.reference)
+}
+
 func parseCompose(file string, data []byte) ([]model.Component, error) {
 	var compose struct {
 		Services map[string]struct {
-			Image string `yaml:"image"`
+			Image composeImage `yaml:"image"`
 		} `yaml:"services"`
 	}
 	if err := yaml.Unmarshal(data, &compose); err != nil {
@@ -262,18 +275,10 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 	}
 	var components []model.Component
 	for _, service := range compose.Services {
-		reference, _ := expand(service.Image, nil)
-		if component, ok := imageComponent(reference, file, lineContaining(data, service.Image)); ok {
+		reference, _ := expand(service.Image.reference, nil)
+		if component, ok := imageComponent(reference, file, service.Image.line); ok {
 			components = append(components, component)
 		}
 	}
 	return components, nil
-}
-
-func lineContaining(data []byte, text string) int {
-	before, _, found := strings.Cut(string(data), text)
-	if !found || text == "" {
-		return 0
-	}
-	return strings.Count(before, "\n") + 1
 }
