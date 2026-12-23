@@ -20,139 +20,21 @@ import (
 )
 
 const (
-	// perQuestion is how many vulnerabilities of one package share a question,
-	// so that the agent reads the same code only once.
-	perQuestion = 6
 	// atOnce is how many questions about one project run at the same time.
 	atOnce = 3
 	// attempts is how often the agent may answer. The second time it sees why
 	// Mendwire refused the first answer.
 	attempts = 2
-	// questionBudget is the most that a question may cost, in dollars, with all
-	// its attempts.
-	questionBudget = 1.0
-	// LeastBudget is what a question usually needs, in dollars. With less, it
-	// would only cost money and end without an answer.
-	LeastBudget = 0.3
 
 	// MaxAge is how long an answer holds at most.
 	MaxAge        = 30 * 24 * time.Hour
 	maxAgeNotSure = 7 * 24 * time.Hour
-	maxDetails    = 6000
-	maxEarlier    = 5
-
-	// onlySummary marks the basis of an answer that had to do without the full
-	// text of the advisory, because it could not be loaded.
-	onlySummary = "-summary"
 )
-
-// Question asks about vulnerabilities of one package in one project.
-type Question struct {
-	Repository      string
-	Package         string
-	Ecosystem       string
-	Uses            []Use
-	Vulnerabilities []Vulnerability
-	// Notes are facts that the project's team wrote down.
-	Notes string `json:",omitempty"`
-	// Accepted holds vulnerabilities of the package that the team decided to
-	// live with.
-	Accepted []Accepted `json:",omitempty"`
-	// Earlier holds answers about the same package.
-	Earlier []Earlier `json:",omitempty"`
-	// Report is what a person wrote in an issue, with any logs.
-	Report string `json:",omitempty"`
-	// Refused says what was wrong with the agent's last answers.
-	Refused []string `json:",omitempty"`
-}
-
-// Use is one place that declares the package.
-type Use struct {
-	Version, File string
-	Scope         model.Scope `json:",omitempty"`
-}
-
-// Vulnerability is what is known about one vulnerability.
-type Vulnerability struct {
-	ID, Summary, Details string
-	OfficialRating       string
-	FixedIn              string `json:",omitempty"`
-	UsedByAttackers      bool
-}
-
-// Earlier is an answer about the same package.
-type Earlier struct{ Vulnerability, Answer, Reason string }
-
-// Accepted is a decision of the team.
-type Accepted struct{ Vulnerability, Reason string }
-
-// Reply is what the agent answers.
-type Reply struct {
-	Answers []Answer
-	CostUSD float64
-}
-
-// ErrUnfinished says that the agent used up its money, its time or its tries
-// without an answer.
-var ErrUnfinished = errors.New("the agent did not finish")
-
-// Asker asks the agent a question about the checkout in dir. It returns the cost
-// also when it fails, and ErrUnfinished when more of the same would not help.
-type Asker interface {
-	Ask(ctx context.Context, dir string, question Question, budgetUSD float64) (Reply, error)
-}
 
 // Memory keeps answers between runs.
 type Memory interface {
 	Answer(key string) (Answer, bool)
 	SaveAnswer(key string, answer Answer)
-}
-
-// Budget is what all questions of a run may cost together. The agent notices its
-// limit only after a step, so a run can cost a few cents more.
-type Budget struct {
-	limit float64
-
-	mu       sync.Mutex
-	returned *sync.Cond
-	left     float64
-	running  int
-}
-
-// NewBudget returns a budget in dollars.
-func NewBudget(dollars float64) *Budget {
-	budget := &Budget{limit: dollars, left: dollars}
-	budget.returned = sync.NewCond(&budget.mu)
-	return budget
-}
-
-// most is what a question gets when no other one has spent anything.
-func (b *Budget) most() float64 { return min(questionBudget, b.limit) }
-
-// take reserves money for one question, or returns 0 when too little is left.
-// While other questions run, it waits for what they do not spend.
-func (b *Budget) take() float64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for b.left < questionBudget && b.running > 0 {
-		b.returned.Wait()
-	}
-	amount := min(questionBudget, b.left)
-	if amount < LeastBudget {
-		return 0
-	}
-	b.left -= amount
-	b.running++
-	return amount
-}
-
-// settle ends a question and gives back what it did not spend.
-func (b *Budget) settle(reserved, spent float64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.left += reserved - spent
-	b.running--
-	b.returned.Broadcast()
 }
 
 // Triager asks the agent about findings, checks its answers and remembers them.
@@ -196,32 +78,6 @@ type Result struct {
 	Waiting int `json:"waiting,omitempty"`
 	// Problems says why, when it is not only the cost limit.
 	Problems []string `json:"problems,omitempty"`
-}
-
-// topic is one vulnerability in one package, wherever the project declares it.
-type topic struct {
-	finding  model.Finding
-	versions []string
-	uses     []Use
-	details  string
-	short    bool // whether the full text of the advisory could not be loaded
-	basis    string
-	answer   *Answer
-}
-
-func (t *topic) key(repository string) string {
-	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")
-}
-
-// text is everything the advisory says.
-func (t *topic) text() string { return t.finding.Advisory.Summary + "\n" + t.details }
-
-func (t *topic) files() []string {
-	files := make([]string, len(t.uses))
-	for i, use := range t.uses {
-		files[i] = use.File
-	}
-	return files
 }
 
 // Run answers what it can within the budget, the most urgent first. Findings in
@@ -319,51 +175,6 @@ func few(packages []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(packages[:most], ", "), len(packages)-most)
 }
 
-// topicsOf groups the findings by package and vulnerability, most urgent first.
-func topicsOf(request Request) []*topic {
-	findings := slices.Clone(request.Findings)
-	Sort(findings, nil)
-	var topics []*topic
-	index := map[string]*topic{}
-	for _, finding := range findings {
-		component := finding.Component
-		if OnlyInTools(finding) && !request.Asked {
-			continue
-		}
-		item := &topic{finding: finding}
-		if known := index[item.key("")]; known != nil {
-			item = known
-		} else {
-			index[item.key("")] = item
-			topics = append(topics, item)
-		}
-		if !slices.Contains(item.versions, component.Version) {
-			item.versions = append(item.versions, component.Version)
-			slices.Sort(item.versions)
-		}
-		item.uses = append(item.uses, Use{component.Version, component.Path, component.Scope})
-	}
-	return topics
-}
-
-// grouped splits topics into questions about one package each.
-func grouped(topics []*topic) [][]*topic {
-	var order []string
-	byPackage := map[string][]*topic{}
-	for _, item := range topics {
-		name := item.finding.Component.Ecosystem + "\x00" + item.finding.Component.Name
-		if byPackage[name] == nil {
-			order = append(order, name)
-		}
-		byPackage[name] = append(byPackage[name], item)
-	}
-	var questions [][]*topic
-	for _, name := range order {
-		questions = slices.AppendSeq(questions, slices.Chunk(byPackage[name], perQuestion))
-	}
-	return questions
-}
-
 // recall returns the saved answer when it still holds: the same versions, the
 // same advisory, and proofs that are still true of today's code. An answer that
 // had the full text stays when only that text cannot be loaded today.
@@ -459,49 +270,6 @@ func (t *Triager) giveUp(request Request, open []*topic, why func(*topic) string
 		item.answer = &Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(reason, maxReason)}
 		t.complete(item.answer, item)
 		t.save(request.Repository, item)
-	}
-}
-
-func questionAbout(request Request, open, all []*topic) Question {
-	component := open[0].finding.Component
-	question := Question{
-		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
-		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
-	}
-	for _, item := range open {
-		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
-		for _, use := range item.uses {
-			if !slices.Contains(question.Uses, use) {
-				question.Uses = append(question.Uses, use)
-			}
-		}
-	}
-	for _, item := range all {
-		if item.answer != nil && item.finding.Component.Name == component.Name && item.finding.Component.Ecosystem == component.Ecosystem && len(question.Earlier) < maxEarlier {
-			question.Earlier = append(question.Earlier, Earlier{item.finding.Advisory.ID, string(item.answer.Verdict), item.answer.Reason})
-		}
-	}
-	return question
-}
-
-// acceptedIn returns the decisions about a package.
-func (r Request) acceptedIn(component model.Component) []Accepted {
-	var accepted []Accepted
-	for _, ignored := range r.Accepted {
-		decision := Accepted{ignored.Advisory.ID, redact.Text(ignored.Reason)}
-		if ignored.Component.Name == component.Name && ignored.Component.Ecosystem == component.Ecosystem &&
-			!slices.Contains(accepted, decision) && len(accepted) < maxEarlier {
-			accepted = append(accepted, decision)
-		}
-	}
-	return accepted
-}
-
-func describe(item *topic) Vulnerability {
-	advisory := item.finding.Advisory
-	return Vulnerability{
-		ID: advisory.ID, Summary: advisory.Summary, Details: shorten(item.details, maxDetails), OfficialRating: advisory.Severity.String(),
-		FixedIn: item.finding.FixedVersion, UsedByAttackers: advisory.Exploited != nil || advisory.Briefing != "",
 	}
 }
 
