@@ -97,27 +97,39 @@ func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Heade
 		}
 		payload = encoded
 	}
+	header, body, err := c.do(ctx, request, payload)
+	if err != nil || out == nil || len(body) == 0 {
+		return header, err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return header, fmt.Errorf("decode response from %s: %w", redact(request.URL), err)
+	}
+	return header, nil
+}
+
+// Bytes sends the request and returns the body of a successful response, for
+// downloads that are not JSON.
+func (c *Client) Bytes(ctx context.Context, request Request) ([]byte, error) {
+	_, body, err := c.do(ctx, request, nil)
+	return body, err
+}
+
+// do sends the request, and repeats it when the failure is worth repeating.
+func (c *Client) do(ctx context.Context, request Request, payload []byte) (http.Header, []byte, error) {
 	if request.Method == "" {
 		request.Method = http.MethodGet
 	}
-
 	for attempt := 1; ; attempt++ {
 		header, body, err := c.send(ctx, request, payload)
 		if err == nil {
-			if out == nil || len(body) == 0 {
-				return header, nil
-			}
-			if err := json.Unmarshal(body, out); err != nil {
-				return header, fmt.Errorf("decode response from %s: %w", redact(request.URL), err)
-			}
-			return header, nil
+			return header, body, nil
 		}
 		delay, retry := retryDelay(request, header, err, attempt)
 		if !retry || attempt >= c.attempts || ctx.Err() != nil {
-			return header, err
+			return header, nil, err
 		}
 		if err := c.wait(ctx, delay); err != nil {
-			return header, err
+			return header, nil, err
 		}
 	}
 }

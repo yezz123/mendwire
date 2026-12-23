@@ -63,12 +63,15 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		return
 	}
 	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems) == 0 {
+	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps) == 0 {
 		return
 	}
 	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))
 	for _, problem := range repository.Scan.Problems {
 		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
+	}
+	for _, gap := range repository.Scan.Gaps {
+		fmt.Fprintf(out, "- **Not added:** %s\n", report.Escape(gap))
 	}
 	if len(repository.Fixes) > 0 {
 		out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")

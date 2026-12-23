@@ -124,6 +124,45 @@ func scopes(findings []model.Finding) string {
 	return line + "."
 }
 
+// threat describes what is known about attacks on an advisory, or returns ""
+// when nothing is.
+func threat(advisory model.Advisory) string {
+	var parts []string
+	if advisory.Exploited != nil {
+		parts = append(parts, "exploited")
+	}
+	if advisory.EPSS != nil {
+		parts = append(parts, "EPSS "+percent(advisory.EPSS.Score))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// percent formats a share from 0 to 1.
+func percent(share float64) string {
+	switch {
+	case share >= 0.095:
+		return fmt.Sprintf("%.0f%%", share*100)
+	case share >= 0.001:
+		return fmt.Sprintf("%.1f%%", share*100)
+	default:
+		return "<0.1%"
+	}
+}
+
+// exploited returns one finding for each advisory that attackers are known to
+// use.
+func exploited(findings []model.Finding) []model.Finding {
+	var listed []model.Finding
+	seen := map[string]bool{}
+	for _, finding := range findings {
+		if finding.Advisory.Exploited != nil && !seen[finding.Advisory.ID] {
+			seen[finding.Advisory.ID] = true
+			listed = append(listed, finding)
+		}
+	}
+	return listed
+}
+
 // row gathers the findings one upgrade would resolve.
 type row struct {
 	component model.Component

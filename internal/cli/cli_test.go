@@ -27,10 +27,12 @@ func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
 			}
 			_, _ = w.Write([]byte(`{"results":[` + answer + `]}`))
 		case "/v1/vulns/GHSA-1":
-			_, _ = w.Write([]byte(`{"id":"GHSA-1","summary":"Pads the wrong side","database_specific":{"severity":"HIGH"},
+			_, _ = w.Write([]byte(`{"id":"GHSA-1","aliases":["CVE-2026-1"],"summary":"Pads the wrong side","database_specific":{"severity":"HIGH"},
 				"affected":[{"package":{"ecosystem":"npm","name":"left-pad"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.1"}]}]}]}`))
 		case "/feed":
 			_, _ = w.Write([]byte(`{"items":[{"url":"https://zw.test","title":"x","tags":[]}]}`))
+		case "/kev":
+			_, _ = w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2026-1","dateAdded":"2026-09-02"}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -38,7 +40,10 @@ func newApp(t *testing.T, stdout, stderr *bytes.Buffer) *App {
 	t.Cleanup(server.Close)
 	return &App{
 		Stdout: stdout, Stderr: stderr, Getenv: func(string) string { return "" }, Runner: execx.System{},
-		Endpoints: Endpoints{OSV: server.URL, ZeroWire: server.URL + "/feed", CVE: server.URL + "/cve/", GitHub: server.URL},
+		Endpoints: Endpoints{
+			OSV: server.URL, ZeroWire: server.URL + "/feed", CVE: server.URL + "/cve/", GitHub: server.URL,
+			KEV: server.URL + "/kev", EPSS: server.URL + "/epss",
+		},
 	}
 }
 
@@ -69,6 +74,8 @@ func TestCheckExitCodes(t *testing.T) {
 	}{
 		{"clean", map[string]string{"package-lock.json": lockfile("1.0.1")}, nil, ExitOK, "No known vulnerabilities"},
 		{"vulnerable", vulnerable, nil, ExitFindings, "fixed in 1.0.1"},
+		{"exploited", vulnerable, nil, ExitFindings, "(exploited) Pads the wrong side"},
+		{"without scores", vulnerable, nil, ExitFindings, "not added: epss: "},
 		{"below the threshold", vulnerable, []string{"--fail-on", "critical"}, ExitOK, "0 of them count"},
 		{"unreadable lockfile", map[string]string{"package-lock.json": "{"}, nil, ExitError, "incomplete"},
 		{"unreadable but allowed", map[string]string{"package-lock.json": "{"}, []string{"--allow-partial"}, ExitOK, "incomplete"},
@@ -109,7 +116,7 @@ func TestCheckWritesFiles(t *testing.T) {
 	sarif := filepath.Join(t.TempDir(), "out.sarif")
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
 	newApp(t, &stdout, &stderr).Run(context.Background(), []string{"check", dir, "-o", "sarif=" + sarif})
-	if data, err := os.ReadFile(sarif); err != nil || !strings.Contains(string(data), `"ruleId": "GHSA-1"`) {
+	if data, err := os.ReadFile(sarif); err != nil || !strings.Contains(string(data), `"ruleId": "CVE-2026-1"`) {
 		t.Errorf("sarif file: %v\n%s", err, data)
 	}
 }

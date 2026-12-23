@@ -33,8 +33,12 @@ func Table(w io.Writer, report Report) error {
 			if finding.Advisory.Briefing != "" {
 				mark = "!"
 			}
+			text := plain(finding.Advisory.Summary)
+			if known := threat(finding.Advisory); known != "" {
+				text = "(" + known + ") " + text
+			}
 			fmt.Fprintf(table, "%s %s\t%s\t%s\t%s\n", mark, finding.Advisory.Severity,
-				plain(finding.Advisory.ID), plain(fixed), shorten(plain(finding.Advisory.Summary), maxSummary))
+				plain(finding.Advisory.ID), plain(fixed), shorten(text, maxSummary))
 		}
 		_ = table.Flush() // writes to memory
 		out.WriteString("\n")
@@ -46,13 +50,23 @@ func Table(w io.Writer, report Report) error {
 		}
 		out.WriteString("\n")
 	}
+	if used := exploited(report.Findings); len(used) > 0 {
+		out.WriteString("Attackers already use these, according to CISA:\n")
+		for _, finding := range used {
+			fmt.Fprintf(&out, "  %s  %s\n", plain(finding.Advisory.ID), plain(joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added)))
+		}
+		out.WriteString("\n")
+	}
 	for _, notice := range report.Notices {
 		fmt.Fprintf(&out, "note: %s\n  %s\n", plain(joinNonEmpty(": ", notice.Path, notice.Title)), plain(joinNonEmpty(" ", notice.Detail, notice.URL)))
 	}
 	for _, problem := range report.Problems {
 		fmt.Fprintf(&out, "problem: %s\n", plain(problem))
 	}
-	if len(report.Notices)+len(report.Problems) > 0 {
+	for _, gap := range report.Gaps {
+		fmt.Fprintf(&out, "not added: %s\n", plain(gap))
+	}
+	if len(report.Notices)+len(report.Problems)+len(report.Gaps) > 0 {
 		out.WriteString("\n")
 	}
 	fmt.Fprintln(&out, summary(report))
@@ -79,6 +93,9 @@ func footnotes(report Report) []string {
 	}
 	if !report.Complete() {
 		lines = append(lines, "The check is incomplete because of the problems listed above.")
+	}
+	if len(report.Gaps) > 0 && len(report.Findings) > 0 {
+		lines = append(lines, "Some findings may lack what is known about attacks on them, as listed above.")
 	}
 	return lines
 }

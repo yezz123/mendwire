@@ -50,6 +50,13 @@ func Markdown(w io.Writer, report Report) error {
 			}
 		}
 	}
+	if used := exploited(report.Findings); len(used) > 0 {
+		out.WriteString("\n### Used by attackers, according to CISA\n\n")
+		for _, finding := range used {
+			fmt.Fprintf(&out, "- %s in %s: %s (%s)\n", Link(finding.Advisory.ID, finding.Advisory.URL), Code(finding.Component.String()),
+				Escape(finding.Advisory.Summary), Escape(joinNonEmpty(", ", joinNonEmpty(" ", "listed", finding.Advisory.Exploited.Added), threatScore(finding.Advisory))))
+		}
+	}
 	if len(report.Notices) > 0 {
 		out.WriteString("\n### Check by hand\n\n")
 		for _, notice := range report.Notices {
@@ -62,8 +69,22 @@ func Markdown(w io.Writer, report Report) error {
 			fmt.Fprintf(&out, "- %s\n", Escape(problem))
 		}
 	}
+	if len(report.Gaps) > 0 {
+		out.WriteString("\n### Not added\n\n")
+		for _, gap := range report.Gaps {
+			fmt.Fprintf(&out, "- %s\n", Escape(gap))
+		}
+	}
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// threatScore formats the EPSS score of an advisory, or returns "".
+func threatScore(advisory model.Advisory) string {
+	if advisory.EPSS == nil {
+		return ""
+	}
+	return "EPSS " + percent(advisory.EPSS.Score)
 }
 
 // RequiredVersion returns the version that resolves every finding that has a

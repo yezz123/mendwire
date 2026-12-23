@@ -94,6 +94,31 @@ type Advisory struct {
 	// Briefing links to a Zero Wire briefing. Its presence marks a threat
 	// that needs attention first.
 	Briefing string `json:"briefing,omitempty"`
+	// Exploited is CISA's entry when attackers are known to use the
+	// vulnerability.
+	Exploited *Exploited `json:"exploited,omitempty"`
+	// EPSS estimates how likely attacks are in the next 30 days.
+	EPSS *EPSS `json:"epss,omitempty"`
+}
+
+// Exploited is an entry in CISA's catalog of known exploited vulnerabilities.
+type Exploited struct {
+	// Added is the day CISA listed the vulnerability, as YYYY-MM-DD.
+	Added string `json:"added,omitempty"`
+	// Ransomware marks a vulnerability known to be used in ransomware
+	// campaigns.
+	Ransomware bool `json:"ransomware,omitempty"`
+}
+
+// EPSS is a score from FIRST's Exploit Prediction Scoring System. It changes
+// every day.
+type EPSS struct {
+	// Score is the chance of attacks in the next 30 days, from 0 to 1.
+	Score float64 `json:"score"`
+	// Percentile is the share of scored vulnerabilities with a lower score.
+	Percentile float64 `json:"percentile"`
+	// Date is the day of the score, as YYYY-MM-DD.
+	Date string `json:"date,omitempty"`
 }
 
 // IDs returns the advisory's ID and aliases without duplicates.

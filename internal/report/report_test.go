@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,6 +100,55 @@ func TestScopes(t *testing.T) {
 	requireContains(t, render(t, "markdown", report), "| uv.lock (development only) |")
 	if text := render(t, "table", sample()); strings.Contains(text, "in what the project runs") {
 		t.Errorf("files that say nothing about use produce no count:\n%s", text)
+	}
+}
+
+func TestAttackData(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings[1].Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
+	report.Findings[1].Advisory.EPSS = &model.EPSS{Score: 0.74037}
+	report.Findings[2].Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
+	report.Findings[2].Advisory.EPSS = &model.EPSS{Score: 0.74037}
+	report.Findings[3].Advisory.EPSS = &model.EPSS{Score: 0.0004}
+	report.Gaps = []string{"epss: GET https://epss.test: 503"}
+
+	table := render(t, "table", report)
+	requireContains(t, table,
+		"(exploited, EPSS 74%) ",
+		"(EPSS <0.1%) Second",
+		"Attackers already use these, according to CISA:\n  CVE-2026-1  listed 2026-09-02\n",
+		"not added: epss: GET https://epss.test: 503",
+		"Some findings may lack what is known about attacks on them",
+	)
+	if strings.Count(table, "listed 2026-09-02") != 1 {
+		t.Error("an advisory in two places is listed twice")
+	}
+	requireContains(t, render(t, "markdown", report),
+		"### Used by attackers, according to CISA\n\n- [CVE-2026-1](https://osv.dev/1) in `next@16.0.1`: ",
+		"(listed 2026-09-02, EPSS 74%)",
+		"### Not added\n\n- epss: GET https://epss.test: 503",
+	)
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range log.Runs[0].Tool.Driver.Rules {
+		if exploited := slices.Contains(rule.Properties.Tags, "known-exploited"); exploited != (rule.ID == "CVE-2026-1") {
+			t.Errorf("rule %s has tags %v", rule.ID, rule.Properties.Tags)
+		}
+	}
+	if text := render(t, "table", sample()); strings.Contains(text, "EPSS") || strings.Contains(text, "exploited") {
+		t.Errorf("attack data appeared without any:\n%s", text)
+	}
+}
+
+func TestPercent(t *testing.T) {
+	t.Parallel()
+	for share, want := range map[float64]string{0.74037: "74%", 0.1: "10%", 0.095: "10%", 0.0941: "9.4%", 0.0012: "0.1%", 0.0004: "<0.1%", 0: "<0.1%", 1: "100%"} {
+		if got := percent(share); got != want {
+			t.Errorf("percent(%v) = %q, want %q", share, got, want)
+		}
 	}
 }
 

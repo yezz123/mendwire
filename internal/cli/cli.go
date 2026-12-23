@@ -42,7 +42,7 @@ type App struct {
 // Endpoints overrides the addresses of outside services. Empty fields mean the
 // public ones.
 type Endpoints struct {
-	OSV, ZeroWire, CVE, GitHub, Hub, Clone string
+	OSV, ZeroWire, CVE, KEV, EPSS, GitHub, Hub, Clone string
 }
 
 // New returns an App connected to the real process.
@@ -117,6 +117,12 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 	if cfg.Sources.Vendor {
 		watch := append(append([]config.Watch{}, source.DefaultWatch...), cfg.Watch...)
 		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.readToken()), watch))
+	}
+	if cfg.Sources.KEV {
+		engine.Enrichers = append(engine.Enrichers, source.NewKEV(client, a.Endpoints.KEV))
+	}
+	if cfg.Sources.EPSS {
+		engine.Enrichers = append(engine.Enrichers, source.NewEPSS(client, a.Endpoints.EPSS))
 	}
 	return engine
 }

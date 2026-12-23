@@ -62,6 +62,9 @@ type Sources struct {
 	OSV      bool `yaml:"osv"`
 	ZeroWire bool `yaml:"zero_wire"`
 	Vendor   bool `yaml:"vendor"`
+	// KEV and EPSS add what is known about attacks to the findings.
+	KEV  bool `yaml:"kev"`
+	EPSS bool `yaml:"epss"`
 }
 
 // Watch names a repository that publishes advisories for some packages.
@@ -156,7 +159,7 @@ func Default() Config {
 		Version: 1,
 		Mode:    ModeReport,
 		FailOn:  model.SeverityHigh.String(),
-		Sources: Sources{OSV: true, ZeroWire: true, Vendor: true},
+		Sources: Sources{OSV: true, ZeroWire: true, Vendor: true, KEV: true, EPSS: true},
 		Limits: Limits{
 			PullRequests: 5,
 			AgentRuns:    3,

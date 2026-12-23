@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +73,30 @@ func TestJSONRecoversAfterFailure(t *testing.T) {
 	}
 	if out.Name != "ok" {
 		t.Errorf("decoded %+v", out)
+	}
+}
+
+func TestBytes(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte{0x1f, 0x8b})
+	}))
+	defer server.Close()
+	body, err := newTestClient().Bytes(t.Context(), Request{URL: server.URL})
+	if err != nil || !bytes.Equal(body, []byte{0x1f, 0x8b}) {
+		t.Errorf("body %v, err %v", body, err)
+	}
+	if _, err := newTestClient().Bytes(t.Context(), Request{URL: server.URL + "/missing"}); err == nil {
+		t.Error("a failed download returned no error")
 	}
 }
 
