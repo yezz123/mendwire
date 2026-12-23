@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -237,10 +238,16 @@ type dockerfile struct {
 	stages map[string]bool
 	// started says that the first FROM came.
 	started    bool
+	images     []expanded
 	components []model.Component
 }
 
 func parseDockerfile(file string, data []byte) ([]model.Component, error) {
+	d, err := readDockerfile(file, data)
+	return d.components, err
+}
+
+func readDockerfile(file string, data []byte) (dockerfile, error) {
 	d := dockerfile{path: file, arguments: map[string]expanded{}, stages: map[string]bool{}}
 	d.variables = d.arguments
 	for _, step := range dockerInstructions(string(data)) {
@@ -249,7 +256,7 @@ func parseDockerfile(file string, data []byte) ([]model.Component, error) {
 			d.addVariables(step)
 		case "FROM":
 			if err := d.addStage(step); err != nil {
-				return nil, err
+				return dockerfile{}, err
 			}
 		case "COPY", "ADD":
 			d.addImages(step, fromFlag)
@@ -257,7 +264,7 @@ func parseDockerfile(file string, data []byte) ([]model.Component, error) {
 			d.addImages(step, mountFromFlag)
 		}
 	}
-	return d.components, nil
+	return d, nil
 }
 
 // addVariables remembers the variables of an ARG or ENV, and adds the runtimes
@@ -314,6 +321,7 @@ func (d *dockerfile) addImage(reference string, line int) {
 	if d.stages[strings.ToLower(image.text)] {
 		return
 	}
+	d.images = append(d.images, image)
 	if component, ok := imageComponent(image.text, d.path, line); ok {
 		d.add(component, image)
 	}
@@ -375,6 +383,9 @@ func dockerInstructions(text string) []instruction {
 type expanded struct {
 	text  string
 	parts []part
+	// open says that a variable in it has no value here, so that only the build
+	// knows the whole text.
+	open bool
 }
 
 type part struct {
@@ -389,26 +400,54 @@ const maxExpanded = 1 << 10
 // expand fills in the variables that a text names.
 func expand(text string, line int, variables map[string]expanded) expanded {
 	if len(text) > maxExpanded {
-		return expanded{}
+		return expanded{open: true}
 	}
 	var result expanded
 	for _, match := range variable.FindAllStringSubmatch(text, -1) {
-		parts := []part{{match[0], line}}
+		value := expanded{parts: []part{{match[0], line}}}
 		if name := match[1] + match[3]; name != "" {
-			parts = variables[name].parts
+			var known bool
+			if value, known = variables[name]; !known {
+				value.open = true
+			}
+			if inline := match[2]; inline != "" && len(value.parts) == 0 {
+				value = expand(inline, line, variables)
+			}
 		}
-		if len(parts) == 0 {
-			parts = expand(match[2], line, variables).parts // the inline default, or nothing
-		}
-		for _, part := range parts {
+		for _, part := range value.parts {
 			result.text += part.text
 			result.parts = append(result.parts, part)
 		}
 		if len(result.text) > maxExpanded {
-			return expanded{}
+			return expanded{open: true}
 		}
+		result.open = result.open || value.open
 	}
 	return result
+}
+
+// ImagesIn lists the images that a Dockerfile or a Compose file names, with the
+// values of variables. An image that only the build knows is left out.
+func ImagesIn(file string, data []byte) []string {
+	data = plainText(data)
+	var images []expanded
+	switch name := path.Base(file); {
+	case dockerfileName.MatchString(name):
+		d, _ := readDockerfile(file, data) // the scan reports what is wrong
+		images = d.images
+	case composeName.MatchString(name):
+		services, _ := composeImages(data)
+		for _, image := range services {
+			images = append(images, image.expand())
+		}
+	}
+	var names []string
+	for _, image := range images {
+		if !image.open && image.text != "" {
+			names = append(names, image.text)
+		}
+	}
+	return names
 }
 
 // composeImage is the image of a service, and the line that names it.
@@ -423,7 +462,24 @@ func (i *composeImage) UnmarshalYAML(node ast.Node) error {
 	return yaml.NodeToValue(node, &i.reference)
 }
 
+func (i *composeImage) expand() expanded { return expand(i.reference, i.line, nil) }
+
 func parseCompose(file string, data []byte) ([]model.Component, error) {
+	services, err := composeImages(data)
+	if err != nil {
+		return nil, err
+	}
+	var components []model.Component
+	for _, image := range services {
+		if component, ok := imageComponent(image.expand().text, file, image.line); ok {
+			components = append(components, component)
+		}
+	}
+	return components, nil
+}
+
+// composeImages returns the images of the services in a Compose file.
+func composeImages(data []byte) ([]composeImage, error) {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
 	var compose struct {
 		Services map[string]struct {
@@ -433,12 +489,9 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 	if err := yaml.Unmarshal(data, &compose); err != nil {
 		return nil, fmt.Errorf("invalid YAML: %w", err)
 	}
-	var components []model.Component
+	var images []composeImage
 	for _, service := range compose.Services {
-		reference := expand(service.Image.reference, service.Image.line, nil)
-		if component, ok := imageComponent(reference.text, file, service.Image.line); ok {
-			components = append(components, component)
-		}
+		images = append(images, service.Image)
 	}
-	return components, nil
+	return images, nil
 }
