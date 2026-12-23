@@ -394,7 +394,11 @@ func write(state record) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s\n\n", report.Escape(state.Summary))
 	most := state.urgent()
-	fmt.Fprintf(&out, "**Priority: %s**, because %s. Official rating: %s. Details: %s.\n", most.Priority, report.Escape(most.Why), state.Severity, report.Link(state.ID, state.URL))
+	fmt.Fprintf(&out, "**Priority: %s**, because %s.", most.Priority, report.Escape(most.Why))
+	if most.Priority != state.Severity {
+		fmt.Fprintf(&out, " Official rating: %s.", state.Severity)
+	}
+	fmt.Fprintf(&out, " Details: %s.\n", report.Link(state.ID, state.URL))
 	if state.Exploited != "" {
 		fmt.Fprintf(&out, "\n**Urgent:** attackers use it. CISA listed it on %s.\n", report.Escape(state.Exploited))
 	}

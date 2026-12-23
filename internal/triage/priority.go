@@ -58,7 +58,7 @@ func Decide(finding model.Finding, answer *Answer) Decision {
 	case rating == model.SeverityUnknown:
 		return Decision{model.SeverityHigh, "nobody has rated it yet"}
 	case answer != nil && answer.Verdict == Affected:
-		return Decision{rating, "it affects the project; this is the official rating"}
+		return Decision{rating, "it affects the project, and this is the official rating"}
 	default:
 		return Decision{rating, "this is the official rating"}
 	}
