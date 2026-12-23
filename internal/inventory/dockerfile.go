@@ -142,6 +142,26 @@ func cutSpace(text string) (before, after string) {
 	return text, ""
 }
 
+// assignment is one variable of an ARG or ENV.
+type assignment struct {
+	name, value string
+}
+
+// assignments lists the variables that an ARG or ENV sets. ENV has an older form,
+// "NAME value", where the value is the rest of the line.
+func (i instruction) assignments() []assignment {
+	if name, value := cutSpace(i.args); i.name == "ENV" && !strings.Contains(name, "=") {
+		return []assignment{{name, quotes.Replace(value)}}
+	}
+	var found []assignment
+	for _, word := range shellWord.FindAllString(i.args, -1) {
+		if name, value, set := strings.Cut(word, "="); set {
+			found = append(found, assignment{name, quotes.Replace(value)})
+		}
+	}
+	return found
+}
+
 // heredocs lists the heredocs that start in an instruction. As in Docker, only a
 // whole word starts one, so "<<<" does not, and neither does "<<" inside quotes.
 func (i instruction) heredocs() []heredoc {
@@ -238,13 +258,13 @@ func parseDockerfile(file string, data []byte) ([]model.Component, error) {
 // addVariables remembers an ARG that a FROM can use, and adds the runtimes that
 // the variables of a stage pin.
 func (d *dockerfile) addVariables(step instruction) {
-	for name, value := range assignments(step.args) {
+	for _, set := range step.assignments() {
 		if step.name == "ARG" && !d.started {
-			d.arguments[name] = argument{value, step.line}
+			d.arguments[set.name] = argument{set.value, step.line}
 			continue
 		}
-		if known, ok := versionVariables[name]; ok && tagVersion.MatchString(value) {
-			d.components = append(d.components, runtime(known, value, d.path, step.line, 3))
+		if known, ok := versionVariables[set.name]; ok && tagVersion.MatchString(set.value) {
+			d.components = append(d.components, runtime(known, set.value, d.path, step.line, 3))
 		}
 	}
 }
@@ -333,23 +353,6 @@ func dockerInstructions(text string) []instruction {
 		steps = append(steps, newInstruction(current.String(), start))
 	}
 	return steps
-}
-
-// assignments reads NAME=value pairs, and the older "NAME value" form.
-func assignments(args string) map[string]string {
-	values := map[string]string{}
-	if !strings.Contains(args, "=") {
-		if name, value := cutSpace(args); value != "" {
-			values[name] = strings.Trim(value, `"'`)
-		}
-		return values
-	}
-	for field := range strings.FieldsSeq(args) {
-		if name, value, found := strings.Cut(field, "="); found {
-			values[name] = strings.Trim(value, `"'`)
-		}
-	}
-	return values
 }
 
 // expand substitutes build arguments and returns the ones it used.

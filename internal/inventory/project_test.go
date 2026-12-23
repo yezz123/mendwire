@@ -341,6 +341,11 @@ FROM registry.example.test:5000/node:20.0.0
 		{"tabs between the words", "FROM\tnode:20.0.0\tAS\tbuild\nENV\tPHP_VERSION\t8.4.20\nFROM\tbuild\n", []string{"node@20.0.0:01", "php@8.4.20:02"}},
 		{"a last line that promises another one", "FROM node:20.0.0 \\", []string{"node@20.0.0:01"}},
 		{"a last line that promises another one, with a line break", "FROM \\\n  node:20.0.0 \\\n\n", []string{"node@20.0.0:01"}},
+		{
+			"a value that looks like another variable",
+			"FROM debian:12\nENV A=\"was NODE_VERSION=1.0.0\" PHP_VERSION=\"8.4.20\"\nENV B NODE_VERSION=2.0.0\nENV NGINX_VERSION 1.30.0\n",
+			[]string{"nginx@1.30.0:04", "php@8.4.20:02"},
+		},
 		{"a word over two lines", "FROM node:20.\\\n0.0\n", []string{"node@20.0.0:01"}},
 		{"a doubled backslash ends its line", "FROM node:20.0.0\nCOPY app C:\\\\app\\\\\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03", "node@20.0.0:01"}},
 		{
