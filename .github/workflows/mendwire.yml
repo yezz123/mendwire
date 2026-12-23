@@ -48,8 +48,8 @@ jobs:
       - name: Install Claude Code for the agent
         if: env.HAS_AGENT == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
-      # Remembers which updates the agent could not solve, so that it does not
-      # try the same ones every day.
+      # Remembers what the agent answered and which updates it could not solve,
+      # so that it does not pay for the same work every day.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: env.HAS_AGENT == 'true'
         with:
