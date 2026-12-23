@@ -41,10 +41,10 @@ jobs:
         if: env.HAS_CLAUDE == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # The same file as in mendwire.yml, so the next run knows the answers.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/memory.json
-          key: mendwire-memory-${{ github.run_id }}
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
       - uses: yezz123/mendwire/setup@v0.2.0
       - name: Look into the issue
@@ -54,9 +54,17 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
           ISSUE: ${{ github.event.issue.number }}
+        # With exec, Mendwire hears when GitHub stops the job, and can still save
+        # the memory.
         run: >-
-          mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
+          exec mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json"
+      # Also after a failure or a timeout: the answers are paid for.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
       - id: results
         if: ${{ !cancelled() }}
         run: if [ -f "$RUNNER_TEMP/results/result.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi

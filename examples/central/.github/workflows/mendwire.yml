@@ -28,7 +28,6 @@ jobs:
     outputs:
       saved: ${{ steps.results.outputs.saved }}
     env:
-      HAS_AGENT: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.LLM_GATEWAY_API_KEY != '' }}
       HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,11 +47,10 @@ jobs:
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # Remembers what the agent answered and which updates it could not solve,
       # so that it does not pay for the same work every day.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.HAS_AGENT == 'true'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/memory.json
-          key: mendwire-memory-${{ github.run_id }}
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
       - uses: yezz123/mendwire/setup@v0.2.0
       - name: Check the repositories and prepare updates
@@ -62,9 +60,17 @@ jobs:
           # One of these is enough. Add the key of your own provider here.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+        # With exec, Mendwire hears when GitHub stops the job, and can still save
+        # the memory.
         run: >-
-          mendwire run --output "$RUNNER_TEMP/results"
+          exec mendwire run --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+      # Also after a failure or a timeout: the answers are paid for.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
       # One unreachable repository fails the step above, but the results of the
       # others are still good.
       - id: results
