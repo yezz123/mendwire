@@ -109,9 +109,9 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 
 // updates handles one repository, up to the limit of pull requests.
 func (p *Publisher) updates(ctx context.Context, dir string, configured config.Repository, found bundle.Repository) ([]Result, error) {
-	private := p.private(ctx, found)
+	mayExplain := p.mayExplain(ctx, found)
 	var answers []triage.Answer
-	if private && p.Config.Triage.Mode.Shows() {
+	if mayExplain && p.Config.Triage.Mode.Shows() {
 		answers = found.Triage.Answers
 	}
 	var made []Result
@@ -128,7 +128,7 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		switch {
 		case ready > p.Config.Limits.PullRequests:
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
-		case item.Plan.Workaround && item.Patch != "" && !private:
+		case item.Plan.Workaround && item.Patch != "" && !mayExplain:
 			err = p.hide(dir, item.Patch, &result)
 		default:
 			err = p.publish(ctx, dir, configured, item, answers, &result)
@@ -146,10 +146,10 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 	return made, nil
 }
 
-// private reports whether pull requests may show how a vulnerability affects the
-// project. In a public repository that would tell attackers how to get in, so
-// there the answers and workarounds only appear in the tracking issues.
-func (p *Publisher) private(ctx context.Context, repository bundle.Repository) bool {
+// mayExplain reports whether pull requests may show how a vulnerability affects
+// the project. In a public repository that would tell attackers how to get in,
+// so there the answers and workarounds only appear in the tracking issues.
+func (p *Publisher) mayExplain(ctx context.Context, repository bundle.Repository) bool {
 	if len(repository.Triage.Answers) == 0 {
 		return false // there is nothing to show
 	}
