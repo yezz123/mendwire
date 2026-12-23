@@ -23,7 +23,7 @@ import (
 type checkOptions struct {
 	dir         string
 	rootFS      string // checked instead of dir, when it is set
-	config      string
+	configPath  string
 	trivyReport string
 	baseline    string
 	failOn      string
@@ -70,7 +70,7 @@ func (a *App) checkCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&options.rootFS, "rootfs", "", "check the software installed in this filesystem instead of a project")
-	flags.StringVarP(&options.config, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
+	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
 	flags.StringVarP(&format, "format", "f", "table", "output format: "+strings.Join(report.Formats(), ", "))
 	flags.StringArrayVarP(&outputs, "output", "o", nil, "also write a report to a file, as FORMAT=PATH (repeatable)")
 	flags.StringVar(&options.failOn, "fail-on", "", "lowest severity that fails the check: low, medium, high or critical")
@@ -162,9 +162,9 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 // checkConfig loads the configuration. The options win over it.
 func checkConfig(options checkOptions) (config.Config, error) {
 	cfg := config.Default()
-	if options.rootFS == "" || options.config != "" { // a file inside an image must not decide
+	if options.rootFS == "" || options.configPath != "" { // a file inside an image must not decide
 		var err error
-		if cfg, _, err = loadConfig(options.config, options.dir); err != nil {
+		if cfg, _, err = loadConfig(options.configPath, options.dir); err != nil {
 			return cfg, err
 		}
 	}

@@ -137,7 +137,7 @@ func parseInputs(text string) (actionInputs, error) {
 // options translates the inputs that `mendwire check` has as well.
 func (i actionInputs) options() (checkOptions, error) {
 	options := checkOptions{
-		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, config: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
+		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, configPath: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
 	}
 	var err error
 	if options.allowPartial, err = isTrue("allow-partial", i.AllowPartial); err != nil {
