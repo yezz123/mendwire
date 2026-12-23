@@ -327,7 +327,10 @@ func (w *workspace) write(name, content string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	before, _ := w.load(name) // empty for a new file
+	before, err := w.load(name)
+	if _, missing := w.root.Lstat(name); err != nil && !errors.Is(missing, fs.ErrNotExist) {
+		return "", err // a model must not replace what it cannot read
+	}
 	if err := w.root.MkdirAll(path.Dir(name), 0o750); err != nil {
 		return "", fmt.Errorf("the folder of %s cannot be created", name)
 	}

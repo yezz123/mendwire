@@ -212,6 +212,9 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(dir, name))
 		return string(data)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "data.csv"), make([]byte, maxFile+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		tool  string
 		input in
@@ -230,6 +233,9 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		{writeTool, in{"path": ".git/hooks/pre-commit", "content": "x"}, "stays closed"},
 		{writeTool, in{"path": "../new.txt", "content": "x"}, "not a file of the project"},
 		{writeTool, in{"path": "app.py/x", "content": "x"}, "cannot be"},
+		{writeTool, in{"path": "picture.png", "content": "x"}, "picture.png is not a text"},
+		{writeTool, in{"path": "data.csv", "content": "x"}, "data.csv is too large"},
+		{writeTool, in{"path": "src", "content": "x"}, "src is a folder"},
 		{"run_command", in{"command": "id"}, "there is no tool"},
 	} {
 		if got := use(w, tt.tool, tt.input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, tt.want) {
