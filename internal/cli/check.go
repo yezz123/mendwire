@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/source"
 )
 
 type checkOptions struct {
@@ -26,6 +27,7 @@ type checkOptions struct {
 	failOn        string
 	ignoreUnfixed bool
 	allowPartial  bool
+	trivyReport   string
 }
 
 func (a *App) checkCommand() *cobra.Command {
@@ -39,6 +41,7 @@ func (a *App) checkCommand() *cobra.Command {
 			"and 2 when the check could not finish.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
+			"  mendwire check --trivy-report trivy.json\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -60,6 +63,7 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.StringVar(&options.failOn, "fail-on", "", "lowest severity that fails the check: low, medium, high or critical")
 	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file or a source could not be read")
+	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	return command
 }
 
@@ -107,7 +111,15 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 	if err != nil {
 		return err
 	}
-	result := a.engine(cfg).Scan(ctx, found)
+	engine := a.engine(cfg)
+	if options.trivyReport != "" {
+		trivy, err := readTrivyReport(options.trivyReport)
+		if err != nil {
+			return err
+		}
+		engine.Reports = append(engine.Reports, trivy)
+	}
+	result := engine.Scan(ctx, found)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -160,4 +172,28 @@ func writeFile(path string, write func(io.Writer) error) (err error) {
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	return write(file)
+}
+
+// maxReportSize bounds a report from another tool.
+const maxReportSize = 64 << 20
+
+// readTrivyReport reads a report that Trivy wrote, as untrusted input.
+func readTrivyReport(path string) (*source.Trivy, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxReportSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(data) > maxReportSize {
+		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxReportSize)
+	}
+	trivy, err := source.NewTrivy(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return trivy, nil
 }

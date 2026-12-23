@@ -31,7 +31,7 @@ bin/mendwire check path/to/project
 
 | Command | What it does |
 | --- | --- |
-| `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container |
+| `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container. With `--trivy-report` it also reads a report from Trivy |
 | `mendwire fix [DIR]` | Updates what is vulnerable, with the project's own package manager |
 | `mendwire run` | Checks every repository in `mendwire.yml` and prepares updates |
 | `mendwire publish` | Opens the pull requests and updates the tracking issues |

@@ -28,6 +28,9 @@ type Match struct {
 	Component model.Component
 	Advisory  model.Advisory
 	Fixed     string
+	// Report marks a match read from another tool's report. When a feed
+	// reports the same vulnerability, the report only adds its name.
+	Report bool
 }
 
 // Enricher adds what another feed knows to findings after they are merged.
