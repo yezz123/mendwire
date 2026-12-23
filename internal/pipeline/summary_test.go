@@ -41,7 +41,10 @@ func TestSummary(t *testing.T) {
 	plain := updated("plain", fix.StatusFixed, passed)
 	adapted := updated("adapted", fix.StatusFixed, passed)
 	adapted.Agent = &bundle.Agent{Attempts: 1, CostUSD: 0.5, Changed: true, Summary: "Moved to the new API."}
+	vendored := updated("vendored", fix.StatusFixed, passed)
+	vendored.Outcome.Detail, vendored.Agent = "api$ go mod vendor: go: exit status 1\nand its output", &bundle.Agent{Attempts: 1, Changed: true}
 	unsolved := updated("unsolved", fix.StatusPartial, broken)
+	unsolved.Outcome.Detail = "web/go.mod: a replace line sets the version"
 	unsolved.Agent = &bundle.Agent{Attempts: 1, CostUSD: 0.25, Error: "the model is overloaded"}
 	untested := updated("untested", fix.StatusFixed, bundle.Tests{Before: bundle.TestsFailed, After: bundle.TestsFailed})
 	stuck := updated("stuck", fix.StatusFailed, bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsSkipped})
@@ -49,7 +52,7 @@ func TestSummary(t *testing.T) {
 	open := bundle.Fix{Plan: updated("open", "", passed).Plan, Skipped: "a pull request is open"}
 	avoided := updated("avoided", fix.StatusWorkaround, passed)
 	avoided.Plan.Workaround, avoided.Outcome.Installed, avoided.Agent = true, nil, &bundle.Agent{Attempts: 1, CostUSD: 0.25}
-	fixes := []bundle.Fix{plain, adapted, unsolved, untested, stuck, open, avoided}
+	fixes := []bundle.Fix{plain, adapted, vendored, unsolved, untested, stuck, open, avoided}
 
 	findings := []model.Finding{vulnerable("no-update", model.SeverityCritical, "")}
 	for _, item := range fixes {

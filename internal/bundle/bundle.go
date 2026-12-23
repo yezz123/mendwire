@@ -92,7 +92,8 @@ type Fix struct {
 	Checks *Checks `json:"checks,omitempty"`
 }
 
-// Reason says in one line why there is nothing to propose.
+// Reason says in one line why there is nothing to propose, or what a person has
+// to look at in an update that worked.
 func (f Fix) Reason() string {
 	reason, _, _ := strings.Cut(f.Outcome.Detail, "\n")
 	return cmp.Or(f.Skipped, reason, "the update did not resolve the vulnerabilities")

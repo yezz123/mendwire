@@ -151,16 +151,18 @@ func updateRow(item bundle.Fix) string {
 	return fmt.Sprintf("| %s | %s | %s |%s |\n", report.Code(item.Plan.Name), report.Code(to), updateResult(item), tests)
 }
 
-// updateResult says how an update ended, and why the agent did not get further.
+// updateResult says how an update ended, and why it or the agent did not get
+// further.
 func updateResult(item bundle.Fix) string {
 	result, record := string(item.Outcome.Status), item.Agent
+	if item.Patch != "" && record != nil && record.Changed && !item.Plan.Workaround {
+		result += ", with changes by the agent"
+	}
 	switch {
 	case item.Skipped != "":
 		result = report.Escape(item.Skipped)
-	case item.Patch == "":
+	case item.Patch == "" || item.Outcome.Detail != "": // an update can work and still leave something to do
 		result += ": " + report.Escape(item.Reason())
-	case record != nil && record.Changed && !item.Plan.Workaround:
-		result += ", with changes by the agent"
 	}
 	if record != nil && record.Error != "" {
 		problem, _, _ := strings.Cut(record.Error, "\n")

@@ -5,7 +5,7 @@ Repositories checked: 6. Time: 1m23s. Mode: pull-request.
 | Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | acme/gone | could not be checked | | | | | | |
-| acme/web | 1 | 8 | 0 | 0 | 0 | 9 | 5 |
+| acme/web | 1 | 9 | 0 | 0 | 0 | 10 | 6 |
 | acme/api | 0 | 1 | 2 | 1 | 1 | 4 | 0 |
 | acme/incomplete | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -25,7 +25,8 @@ The agent cost $1.05.
 | --- | --- | --- | --- |
 | `plain` | `2.0.0` | fixed | passed |
 | `adapted` | `2.0.0` | fixed, with changes by the agent | passed |
-| `unsolved` | `2.0.0` | partial. The agent's last attempt failed: the model is overloaded | failed |
+| `vendored` | `2.0.0` | fixed, with changes by the agent: api$ go mod vendor: go: exit status 1 | passed |
+| `unsolved` | `2.0.0` | partial: web/go.mod: a replace line sets the version. The agent's last attempt failed: the model is overloaded | failed |
 | `untested` | `2.0.0` | fixed | failed, also without the update |
 | `stuck` | `2.0.0` | failed: still vulnerable: 1.0.0 | skipped |
 | `open` | `2.0.0` | a pull request is open | |
