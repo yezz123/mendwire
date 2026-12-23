@@ -51,7 +51,11 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | `internal/proposal`, `internal/publish` | find, open and update pull requests |
 | `internal/ci` | reads what a project's own CI says |
 | `internal/tracker` | keeps the issues, the deadlines and the weekly summary |
+| `internal/config`, `internal/model` | read `mendwire.yml`, and define what a finding is |
+| `internal/github`, `internal/registry` | talk to GitHub and to Docker Hub |
 | `internal/cli` | the commands |
+
+The other packages are small helpers, for example for Git, HTTP and running programs.
 
 Outside `internal`:
 
