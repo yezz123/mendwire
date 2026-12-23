@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -13,6 +14,7 @@ import (
 var (
 	yarnVersion    = regexp.MustCompile(`^  version:?\s+"?([^"\s]+)"?\s*$`)
 	yarnResolution = regexp.MustCompile(`^  resolution:\s+"(.+)@(npm|workspace):([^"]+)"\s*$`)
+	yarnName       = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
 )
 
 // yarnLock returns a parser that takes the scopes from the package.json files
@@ -25,7 +27,9 @@ func yarnLock(files packageFiles) parser {
 		}
 		entries := make([]yarnEntry, len(blocks))
 		for i, block := range blocks {
-			entries[i] = block.read(file)
+			if entries[i], err = block.read(file); err != nil {
+				return nil, err
+			}
 		}
 		var scopes map[int]model.Scope
 		if members, ok := yarnMembers(path.Dir(file), entries, files); ok {
@@ -45,6 +49,7 @@ func yarnLock(files packageFiles) parser {
 // yarnBlock is an entry of yarn.lock as it is written: the requests in its key,
 // and the indented lines below.
 type yarnBlock struct {
+	number     int // of the line with the key
 	specifiers []string
 	lines      []yarnLine
 }
@@ -88,7 +93,7 @@ func yarnBlocks(text string) ([]yarnBlock, error) {
 		if !found || !ok {
 			return nil, fmt.Errorf("line %d: not a yarn.lock line we understand", i+1)
 		}
-		blocks = append(blocks, yarnBlock{specifiers: specifiers})
+		blocks = append(blocks, yarnBlock{number: i + 1, specifiers: specifiers})
 	}
 	return blocks, nil
 }
@@ -112,7 +117,7 @@ type yarnEntry struct {
 }
 
 // read returns what the fields of the block say.
-func (b yarnBlock) read(file string) yarnEntry {
+func (b yarnBlock) read(file string) (yarnEntry, error) {
 	entry := yarnEntry{specifiers: b.specifiers}
 	name := yarnPackageName(b.specifiers[0])
 	field := "" // the one that the deeper lines belong to
@@ -139,7 +144,11 @@ func (b yarnBlock) read(file string) yarnEntry {
 			entry.component.Name = match[1] // resolves aliases
 		}
 	}
-	return entry
+	// A broken file has other words with a colon too.
+	if entry.component == nil && slices.ContainsFunc(b.specifiers, func(s string) bool { return strings.HasSuffix(s, "@") }) {
+		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package without a range needs a version below it", b.number)
+	}
+	return entry, nil
 }
 
 // addDependency reads a line below a field. It is `name "^1.0.0"` in the
@@ -169,7 +178,12 @@ func yarnSpecifiers(key string) ([]string, bool) {
 	var specifiers []string
 	for specifier := range strings.SplitSeq(key, ",") {
 		specifier = strings.Trim(specifier, `" `)
-		if name, _, found := cutSpecifier(specifier); (!found || name == "") && specifier != "__metadata" {
+		name, _, found := cutSpecifier(specifier)
+		switch {
+		case found && name != "", specifier == "__metadata":
+		case yarnName.MatchString(specifier): // the first versions of Yarn write no range after `yarn add pad`
+			specifier += "@"
+		default:
 			return nil, false
 		}
 		specifiers = append(specifiers, specifier)

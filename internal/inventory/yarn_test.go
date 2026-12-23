@@ -655,7 +655,9 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"a colon with a value", ": pad@^2.0.0:\n", "line 4:"},
 		{"a header without a colon", "pad@^2.0.0\n", "line 4:"},
 		{"a header with a value", "pad@^2.0.0: 2.0.0\n", "line 4:"},
-		{"a header without a range", "pad:\n", "line 4:"},
+		{"a header without a range or a version", "pad:\n\npad@^2.0.0:\n", "line 4:"},
+		{"a field that lost its entry", "dependencies:\n    pad \"^2.0.0\"\n\npad@^2.0.0:\n", "line 4:"},
+		{"a header that is no name", "pad (2):\n", "line 4:"},
 		{"an empty request", "pad@^2.0.0, :\n", "line 4:"},
 		{"a document marker", "---\n", "line 4:"},
 		{"a line that starts with a tab", "\tpad@^2.0.0:\n", "line 4:"},
@@ -666,7 +668,7 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"an explicit key with an indented colon", "? pad@^2.0.0\n  :\n", "line 5:"},
 		{"an explicit key with a value", "? pad@^2.0.0\n: 2.0.0\n", "line 5:"},
 		{"an explicit key that is empty", "? \n:\n", "line 5:"},
-		{"an explicit key without a range", "? pad\n:\n", "line 5:"},
+		{"an explicit key without a range or a version", "? pad\n:\n\npad@^2.0.0:\n", "line 5:"},
 		{"a question mark alone", "?\n:\n", "line 4:"},
 		{"an explicit key in a header", "? pad@^2.0.0:\n", "line 5:"},
 	}
@@ -700,6 +702,21 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	})
+}
+
+// The first versions of Yarn wrote no range after `yarn add tool`.
+func TestYarnLockWithoutRanges(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "package.json", `{"dependencies":{"left":"","@s/right":"^2.0.0"},"devDependencies":{"tool":"^3.0.0"}}`)
+	writeFile(t, dir, "yarn.lock", "\"@s/right\":\n  version \"2.0.0\"\n\nleft:\n  version \"1.0.0\"\n\ntool, tool@^3.0.0:\n  version \"3.0.0\"\n")
+	result, err := Project(dir, Options{})
+	if err != nil || len(result.Problems) != 0 {
+		t.Fatalf("problems = %q, error = %v", result.Problems, err)
+	}
+	if got, want := scoped(result.Components), "@s/right@2.0.0 left@1.0.0 tool@3.0.0(dev)"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
 }
 
 func TestProjectReportsAYarnLockItCannotRead(t *testing.T) {
