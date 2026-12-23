@@ -20,21 +20,6 @@ import (
 // virtualDirectories hold no installed software.
 var virtualDirectories = map[string]bool{"proc": true, "sys": true, "dev": true}
 
-var (
-	installedNodeModule = regexp.MustCompile(`(^|/)node_modules/((@[^/]+/)?[^/@.][^/]*)/package\.json$`)
-	installedPython     = regexp.MustCompile(`\.dist-info/METADATA$`)
-	nodeHeader          = regexp.MustCompile(`(^|/)include/node/node_version\.h$`)
-	pythonHeader        = regexp.MustCompile(`(^|/)include/python3[^/]*/patchlevel\.h$`)
-	phpHeader           = regexp.MustCompile(`(^|/)include/php/main/php_version\.h$`)
-
-	nodeNumber    = regexp.MustCompile(`#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)`)
-	pythonNumber  = regexp.MustCompile(`#define PY_VERSION\s+"([^"+]+)\+?"`)
-	phpNumber     = regexp.MustCompile(`#define PHP_VERSION "(\d[^"]*)"`)
-	javaNumber    = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d[^"]*)"`)
-	nodeInBinary  = regexp.MustCompile(`node-v(\d+\.\d+\.\d+)-headers\.tar\.gz`)
-	debianPackage = regexp.MustCompile(`^(\S+)(?: \(([^)]+)\))?$`)
-)
-
 // RootFS reads what is installed in a container filesystem: distribution
 // packages, runtimes, Python and Node.js packages, and Go binaries.
 //
@@ -110,78 +95,81 @@ func (r *Result) readEnvironment() {
 	}
 }
 
+// installedFiles recognise installed software by one file of it. Of several rows
+// that match, the first counts.
+var installedFiles = []struct {
+	name *regexp.Regexp
+	read func(name string, data []byte) (model.Component, bool)
+}{
+	{regexp.MustCompile(`(^|/)node_modules/((@[^/]+/)?[^/@.][^/]*)/package\.json$`), installedNodeModule},
+	{regexp.MustCompile(`\.dist-info/METADATA$`), installedPythonPackage},
+	{regexp.MustCompile(`(^|/)include/node/node_version\.h$`), installedNode},
+	{regexp.MustCompile(`(^|/)include/python3[^/]*/patchlevel\.h$`), installedRuntime("python", `#define PY_VERSION\s+"([^"+]+)\+?"`)},
+	{regexp.MustCompile(`(^|/)include/php/main/php_version\.h$`), installedRuntime("php", `#define PHP_VERSION "(\d[^"]*)"`)},
+	{regexp.MustCompile(`(^|/)release$`), installedRuntime("java", `(?m)^JAVA_VERSION="(\d[^"]*)"`)},
+}
+
+func installedNodeModule(name string, data []byte) (model.Component, bool) {
+	var manifest struct{ Name, Version string }
+	if json.Unmarshal(data, &manifest) != nil { // test fixtures are often not valid
+		return model.Component{}, false
+	}
+	return pkg(model.EcosystemNPM, manifest.Name, manifest.Version, name, 0)
+}
+
+func installedPythonPackage(name string, data []byte) (model.Component, bool) {
+	fields := headerFields(data)
+	return pkg(model.EcosystemPyPI, normalizePython(fields["Name"]), fields["Version"], name, 0)
+}
+
+var nodeNumber = regexp.MustCompile(`#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)`)
+
+func installedNode(name string, data []byte) (model.Component, bool) {
+	var parts []string
+	for _, number := range nodeNumber.FindAllSubmatch(data, -1) {
+		parts = append(parts, string(number[2]))
+	}
+	return runtime("node", strings.Join(parts, "."), name, 0, 3), len(parts) == 3
+}
+
+// installedRuntime returns a reader for a file that has the version where the
+// pattern has its group.
+func installedRuntime(runtimeName, pattern string) func(string, []byte) (model.Component, bool) {
+	number := regexp.MustCompile(pattern)
+	return func(name string, data []byte) (model.Component, bool) {
+		match := number.FindSubmatch(data)
+		if match == nil {
+			return model.Component{}, false
+		}
+		return runtime(runtimeName, string(match[1]), name, 0, 3), true
+	}
+}
+
 // readInstalled recognises one installed file. Files that merely look
 // interesting are skipped without an error.
 func (r *Result) readInstalled(root *os.Root, name string, entry fs.DirEntry) error {
-	add := func(component model.Component, ok bool) {
-		if ok {
+	for _, kind := range installedFiles {
+		if !kind.name.MatchString(name) {
+			continue
+		}
+		data, err := readFile(root, name)
+		if err != nil {
+			return err
+		}
+		if component, ok := kind.read(name, data); ok {
 			r.Components = append(r.Components, component)
 			r.Files = append(r.Files, name)
 		}
+		return nil
 	}
-	match := func(pattern *regexp.Regexp, data []byte) string {
-		if found := pattern.FindSubmatch(data); found != nil {
-			return string(found[1])
-		}
-		return ""
+	info, err := entry.Info()
+	if err != nil || info.Mode().Perm()&0o111 == 0 {
+		return err
 	}
-
-	switch {
-	case installedNodeModule.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		var manifest struct{ Name, Version string }
-		if json.Unmarshal(data, &manifest) == nil { // test fixtures are often not valid
-			add(pkg(model.EcosystemNPM, manifest.Name, manifest.Version, name, 0))
-		}
-	case installedPython.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		fields := headerFields(data)
-		add(pkg(model.EcosystemPyPI, normalizePython(fields["Name"]), fields["Version"], name, 0))
-	case nodeHeader.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		var parts []string
-		for _, number := range nodeNumber.FindAllSubmatch(data, -1) {
-			parts = append(parts, string(number[2]))
-		}
-		if len(parts) == 3 {
-			add(runtime("node", strings.Join(parts, "."), name, 0, 3), true)
-		}
-	case pythonHeader.MatchString(name), phpHeader.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		if value := match(pythonNumber, data); value != "" {
-			add(runtime("python", value, name, 0, 3), true)
-		} else if value := match(phpNumber, data); value != "" {
-			add(runtime("php", value, name, 0, 3), true)
-		}
-	case path.Base(name) == "release":
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		if value := match(javaNumber, data); value != "" {
-			add(runtime("java", value, name, 0, 3), true)
-		}
-	default:
-		info, err := entry.Info()
-		if err != nil || info.Mode().Perm()&0o111 == 0 {
-			return err
-		}
-		return r.readBinary(root, name)
-	}
-	return nil
+	return r.readBinary(root, name)
 }
+
+var nodeInBinary = regexp.MustCompile(`node-v(\d+\.\d+\.\d+)-headers\.tar\.gz`)
 
 // readBinary looks for the module list Go embeds in its binaries, and for the
 // release Node.js was built from.
@@ -373,6 +361,9 @@ func parseApk(file string, data []byte) []model.Component {
 	}
 	return components
 }
+
+// debianPackage matches a source package, with a version when it has its own.
+var debianPackage = regexp.MustCompile(`^(\S+)(?: \(([^)]+)\))?$`)
 
 func parseDpkg(file string, data []byte) []model.Component {
 	var components []model.Component
