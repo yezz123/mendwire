@@ -10,8 +10,6 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
-	"github.com/yezz123/mendwire/internal/inventory"
-	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -59,15 +57,7 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	}
 	engine := a.engine(cfg)
 	check := func(ctx context.Context, dir string) (scan.Result, error) {
-		found, err := inventory.Project(dir, cfg.Reading(config.Repository{}))
-		if err != nil {
-			return scan.Result{}, err
-		}
-		result := engine.Scan(ctx, found)
-		if !result.Complete() {
-			return result, fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
-		}
-		return result, nil
+		return checkProject(ctx, engine, dir, cfg.Reading(config.Repository{}))
 	}
 	now, err := check(ctx, options.dir)
 	if err != nil {
@@ -89,38 +79,41 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	}
 
 	fixer := &fix.Fixer{Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub), Scan: check}
-	// Every update is planned from a new scan. The version that the first scan asks
-	// for can be older than the one an earlier update brought along, and asking for
-	// it would take that update back.
-	tried := map[string]bool{}
-	for plan, found := untried(plans, tried); found; plan, found = untried(plans, tried) {
-		a.announce(plan)
-		outcome, err := fixer.Apply(ctx, options.dir, plan, now)
-		if err != nil {
-			return fmt.Errorf("%s: %w", plan.Name, err)
-		}
-		a.describe(plan, outcome)
-		if now, err = check(ctx, options.dir); err != nil {
-			return err
-		}
-		plans = options.plans(cfg, now)
+	left, err := a.updateAll(ctx, fixer, options.dir, now, func(now scan.Result) []fix.Plan { return options.plans(cfg, now) })
+	if err != nil {
+		return err
 	}
-	if len(plans) > 0 {
+	if len(left) > 0 {
 		fmt.Fprintln(a.Stdout, "Some vulnerabilities are left.")
 		return errFindings
 	}
 	return nil
 }
 
-// checkNames refuses a package that the project does not have. The name is
-// probably a mistake, and "nothing found" would be a wrong answer to it.
-func checkNames(names []string, components []model.Component) error {
-	for _, name := range names {
-		if !slices.ContainsFunc(components, func(component model.Component) bool { return sameName(name, component.Name) }) {
-			return fmt.Errorf("%s is not among the packages and runtimes that were checked", name)
+// updateAll gives every package one update, and returns the plans for what is
+// left after that.
+//
+// Every update is planned from a new scan. The version that the first scan asks
+// for can be older than the one an earlier update brought along, and asking for
+// it would take that update back.
+func (a *App) updateAll(ctx context.Context, fixer *fix.Fixer, dir string, now scan.Result, plan func(scan.Result) []fix.Plan) ([]fix.Plan, error) {
+	tried := map[string]bool{}
+	for {
+		plans := plan(now)
+		next, found := untried(plans, tried)
+		if !found {
+			return plans, nil
+		}
+		a.announce(next)
+		outcome, err := fixer.Apply(ctx, dir, next, now)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", next.Name, err)
+		}
+		a.describe(next, outcome)
+		if now, err = fixer.Scan(ctx, dir); err != nil {
+			return nil, err
 		}
 	}
-	return nil
 }
 
 // plans returns the updates that a scan asks for.

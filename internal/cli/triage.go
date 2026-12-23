@@ -15,7 +15,6 @@ import (
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -110,12 +109,9 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if options.format != "text" && options.format != "json" {
 		return fmt.Errorf("unknown format %q (use text or json)", options.format)
 	}
-	cfg, repository, err := options.settings()
-	if err != nil {
-		return err
-	}
 	var expected []triage.Answer
 	if options.expect != "" {
+		var err error
 		if expected, err = readExpected(options.expect); err != nil {
 			return err
 		}
@@ -124,32 +120,10 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			options.packages = append(options.packages, answer.Package)
 		}
 	}
-	engine := a.engine(cfg)
-	engine.Ignore = cfg.IgnoredIn(options.repository)
-	triager, err := a.triager(cfg, engine, nil)
+	answered, err := a.askAgent(ctx, options)
 	if err != nil {
 		return err
 	}
-	found, err := inventory.Project(options.dir, cfg.Reading(repository))
-	if err != nil {
-		return err
-	}
-	result := engine.Scan(ctx, found)
-	if !result.Complete() {
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
-	}
-	if err := checkNames(options.packages, result.Found); err != nil {
-		return err
-	}
-	wanted := slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool { return !options.wants(finding) })
-	answers, err := triager.Run(ctx, triage.Request{
-		Repository: options.repository, Dir: options.dir, Findings: wanted, Asked: options.asks(),
-		Notes: repository.Facts, Accepted: result.Ignored,
-	})
-	if err != nil {
-		return err
-	}
-	answered := triageReport{triage.Decisions(wanted, answers.Answers), answers.CostUSD, answers.Waiting, options.note(result, wanted), answers.Problems}
 	write := writeDecisions
 	if options.format == "json" {
 		write = writeJSON
@@ -164,6 +138,39 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 		return a.compare(expected, answered)
 	}
 	return nil
+}
+
+// askAgent checks the project and asks about what the command line wants.
+func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport, error) {
+	cfg, repository, err := options.settings()
+	if err != nil {
+		return triageReport{}, err
+	}
+	engine := a.engine(cfg)
+	engine.Ignore = cfg.IgnoredIn(options.repository)
+	triager, err := a.triager(cfg, engine, nil)
+	if err != nil {
+		return triageReport{}, err
+	}
+	result, err := checkProject(ctx, engine, options.dir, cfg.Reading(repository))
+	if err != nil {
+		return triageReport{}, err
+	}
+	if err := checkNames(options.packages, result.Found); err != nil {
+		return triageReport{}, err
+	}
+	wanted := slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool { return !options.wants(finding) })
+	answers, err := triager.Run(ctx, triage.Request{
+		Repository: options.repository, Dir: options.dir, Findings: wanted, Asked: options.asks(),
+		Notes: repository.Facts, Accepted: result.Ignored,
+	})
+	if err != nil {
+		return triageReport{}, err
+	}
+	return triageReport{
+		Findings: triage.Decisions(wanted, answers.Answers), CostUSD: answers.CostUSD, Waiting: answers.Waiting,
+		Note: options.note(result, wanted), Problems: answers.Problems,
+	}, nil
 }
 
 // settings returns the configuration, and the repository that DIR is a checkout
@@ -268,17 +275,4 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings), answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())
 	return err
-}
-
-// hasID reports whether a finding goes by an ID, which may be another name for
-// the same vulnerability.
-func hasID(finding model.Finding, id string) bool {
-	return slices.ContainsFunc(finding.Advisory.IDs(), func(known string) bool { return strings.EqualFold(known, id) })
-}
-
-// sameName compares package names the way people write them: "PyYAML" and
-// "pyyaml", or "typing_extensions" and "typing-extensions".
-func sameName(a, b string) bool {
-	plain := strings.NewReplacer("_", "-", ".", "-")
-	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
 }
