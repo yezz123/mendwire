@@ -134,17 +134,18 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 		return err
 	}
 	change.Title, change.Body = next.title(), text
+	var issue *github.Issue
+	var owners []string
 	if earlier != nil {
-		_, err := t.save(ctx, &earlier.issue, change, weaknessLabel, done)
-		return err
+		issue = &earlier.issue
+	} else {
+		owners = optional(t.Config.Owner(next.Project.Repository))
 	}
-	number, err := t.save(ctx, nil, change, weaknessLabel, done)
+	number, err := t.save(ctx, issue, change, weaknessLabel, done)
 	if err != nil {
 		return err
 	}
-	if owner := t.Config.Owner(next.Project.Repository); owner != "" {
-		t.assign(ctx, number, []string{owner})
-	}
+	t.assign(ctx, number, owners)
 	return nil
 }
 
