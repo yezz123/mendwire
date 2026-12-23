@@ -41,6 +41,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"private image on the same line", "Dockerfile", "FROM alpine:3.22\nRUN --mount=from=registry.example.com/app:26.14.0,target=/a --mount=from=node:26.14.0-slim,target=/b true\n", "FROM alpine:3.22\nRUN --mount=from=registry.example.com/app:26.14.0,target=/a --mount=from=node:26.15.1-slim,target=/b true\n", ""},
 		{"version in front of the image", "compose.yml", "services:\n  web: {container_name: web-26.14.0, image: node:26.14.0-alpine}\n", "services:\n  web: {container_name: web-26.14.0, image: node:26.15.1-alpine}\n", ""},
 		{"environment variable", "Dockerfile", "FROM alpine:3.22\nENV NODE_VERSION 26.14.0\n", "FROM alpine:3.22\nENV NODE_VERSION 26.15.1\n", ""},
+		{"environment variable without an image", "Dockerfile", "FROM alpine:3.22\nENV REDIS_VERSION 8.0.1\n", "", "redis:8.2.1 does not exist yet"},
 		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
 		{"digest that is newer than its tag", "Dockerfile", "FROM node:26.14.0@" + fresh + "\n", "FROM node:26.15.1@" + fresh + "\n", ""},
 		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
@@ -76,7 +77,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "requests": "2.33.0"})}
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "redis": "8.2.1", "requests": "2.33.0"})}
 			outcome := apply(t, fixer, dir)
 			if tt.detail != "" {
 				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {

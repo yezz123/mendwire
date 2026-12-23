@@ -243,3 +243,50 @@ func TestFailedCommandsAreTold(t *testing.T) {
 		})
 	}
 }
+
+// A second attempt without a command does not hide why the first one failed.
+func TestTheOnlyCommandFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "package.json", `{"dependencies":{"other":"1.0.0"}}`)
+	write(t, dir, "package-lock.json", npmLock)
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return "no network", errors.New("exit status 1") }}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}, dir)
+	if len(tools.ran) != 1 || !strings.Contains(outcome.Detail, "no network") {
+		t.Errorf("detail %q, ran %q", outcome.Detail, tools.ran)
+	}
+}
+
+// Nobody knows the outcome of an update that was stopped.
+func TestStoppedUpdate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "uv.lock", tomlLock)
+	ctx, cancel := context.WithCancel(t.Context())
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) {
+		cancel()
+		return "", errors.New("signal: killed")
+	}}
+	fixer := &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}
+	before, err := fixer.Scan(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := fixer.Apply(ctx, dir, Plans(before.Findings)[0], before); !errors.Is(err, context.Canceled) {
+		t.Errorf("outcome %+v, error %v", outcome, err)
+	}
+}
+
+// Only the last lines are shown. They must not hold the rest of a key whose
+// first line is cut off.
+func TestLongKeyIsHidden(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "uv.lock", tomlLock)
+	output := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("c2VjcmV0\n", 40) + "-----END PRIVATE KEY-----\nno network\n"
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return output, errors.New("exit status 1") }}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}, dir)
+	if strings.Contains(outcome.Detail, "c2VjcmV0") || !strings.Contains(outcome.Detail, "no network") {
+		t.Errorf("detail = %q", outcome.Detail)
+	}
+}
