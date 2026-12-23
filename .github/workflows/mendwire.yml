@@ -55,14 +55,17 @@ jobs:
           restore-keys: mendwire-memory-
       - uses: ./setup
       - name: Check the repositories and prepare updates
+        # At this limit only the step fails, and the projects that are done by then
+        # are still published. At the limit of the job, GitHub skips the steps below.
+        timeout-minutes: 110
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
           # One of these is enough. Add the key of your own provider here.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
-        # With exec, Mendwire hears when GitHub stops the job, and can still save
-        # the memory.
+        # With exec, Mendwire hears when GitHub stops it, and can still save what it
+        # has.
         run: >-
           exec mendwire run --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
