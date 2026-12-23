@@ -65,7 +65,7 @@ func TestRootFSReadsDebian(t *testing.T) {
 func TestRootFSReportsUnsupportedSystems(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeFile(t, dir, "etc/os-release", "ID=alpine\nVERSION_ID=edge\n")
+	writeFile(t, dir, "etc/os-release", "ID=alpine\nVERSION_ID=3.26.0_alpha20260805\nPRETTY_NAME=\"Alpine Linux edge\"\n")
 	writeFile(t, dir, "lib/apk/db/installed", "P:busybox\nV:1.0-r0\n")
 	writeFile(t, dir, "var/lib/rpm/rpmdb.sqlite", "x")
 	result, err := RootFS(dir)
@@ -107,7 +107,8 @@ func TestRootFSReadsGoBinaries(t *testing.T) {
 func TestDistribution(t *testing.T) {
 	t.Parallel()
 	for release, want := range map[[2]string]string{
-		{"alpine", "3.25.1"}: "Alpine:v3.25", {"alpine", "edge"}: "", {"debian", "13"}: "Debian:13", {"debian", ""}: "",
+		{"alpine", "3.25.1"}: "Alpine:v3.25", {"alpine", "3.25.0_rc2"}: "Alpine:v3.25", {"alpine", "3.26.0_alpha20260805"}: "", {"alpine", "edge"}: "",
+		{"debian", "13"}: "Debian:13", {"debian", ""}: "",
 		{"ubuntu", "24.04"}: "Ubuntu:24.04:LTS", {"ubuntu", "25.04"}: "Ubuntu:25.04", {"ubuntu", "24.10"}: "Ubuntu:24.10",
 		{"wolfi", "2023"}: "Wolfi", {"fedora", "43"}: "",
 	} {

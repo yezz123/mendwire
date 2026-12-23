@@ -298,13 +298,17 @@ func (r *Result) addDistribution(name string, release map[string]string, compone
 	r.Components = append(r.Components, components...)
 }
 
+// alpineRelease leaves out edge, which calls itself 3.26.0_alpha20260805. There
+// is no advisory data for it.
+var alpineRelease = regexp.MustCompile(`^(\d+\.\d+)(\.\d+)?(_rc\d+)?$`)
+
 // distribution returns the OSV ecosystem for an os-release file.
 func distribution(release map[string]string) string {
 	id := release["VERSION_ID"]
 	switch release["ID"] {
 	case "alpine":
-		if parts := strings.Split(id, "."); len(parts) >= 2 {
-			return "Alpine:v" + parts[0] + "." + parts[1]
+		if match := alpineRelease.FindStringSubmatch(id); match != nil {
+			return "Alpine:v" + match[1]
 		}
 	case "debian":
 		if id != "" {
