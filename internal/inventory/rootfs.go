@@ -141,7 +141,7 @@ func installedRuntime(runtimeName, pattern string) func(string, []byte) (model.C
 		if match == nil {
 			return model.Component{}, false
 		}
-		return runtime(runtimeName, string(match[1]), name, 0, 3), true
+		return runtime(runtimeName, string(match[1]), name, 0, 1), true // Java 17 is exact here
 	}
 }
 
@@ -197,7 +197,7 @@ func (r *Result) readBinary(root *os.Root, name string) error {
 		return nil // not a Go binary
 	}
 	value, _, _ := strings.Cut(strings.TrimPrefix(info.GoVersion, "go"), " ")
-	r.Components = append(r.Components, runtime("go", value, name, 0, 3))
+	r.Components = append(r.Components, runtime("go", value, name, 0, 1)) // so is Go 1.20
 	r.Files = append(r.Files, name)
 	for _, module := range info.Deps {
 		if module.Replace != nil {

@@ -82,6 +82,7 @@ func TestRootFSFindsRuntimes(t *testing.T) {
 		{"python header after a release", "usr/include/python3.13/patchlevel.h", "#define PY_VERSION \"3.13.5+\"\n", []string{"python@3.13.5"}},
 		{"php header", "usr/local/include/php/main/php_version.h", "#define PHP_VERSION \"8.5.1\"\n#define PHP_VERSION_ID 80501\n", []string{"php@8.5.1"}},
 		{"java release", "opt/java/openjdk/release", "IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"21.0.5\"\n", []string{"java@21.0.5"}},
+		{"java release without an update", "opt/java/openjdk/release", "JAVA_VERSION=\"17\"\n", []string{"java@17"}},
 		{"another release", "opt/app/release", "2026-08-05\n", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
