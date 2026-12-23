@@ -17,7 +17,7 @@
 
 A rating says how bad a vulnerability can be, not whether it matters to your project. Triage answers that.
 
-The agent reads the advisory and the code, and answers `affected`, `not affected` or `not sure`, with a reason and a proof. A proof is a line of code, or a search that finds nothing. Mendwire looks up each proof; without a good one, the answer becomes `not sure`. Then fixed rules set the priority:
+The agent reads the advisory and the code, and answers `affected`, `not affected` or `not sure`, with a reason and a proof. A proof is a line of the project's code, or a search that finds nothing in it. Documentation, lists of packages, and folders such as `node_modules` and `target` do not count. Mendwire looks up each proof; without a good one, the answer becomes `not sure`. Then fixed rules set the priority:
 
 | Priority | When |
 | --- | --- |
@@ -31,7 +31,7 @@ If it affects the project, the official rating moves this a little: a critical o
 
 Vulnerabilities in development tools skip the agent and get no new issue, unless attackers use them. They still get updates.
 
-An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. When the limit is used up, the rest waits for the next run.
+An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. A question about one package can cost up to $1, and what the agent cannot finish with that becomes `not sure`. When the limit of a run is used up, the rest waits for the next run.
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 

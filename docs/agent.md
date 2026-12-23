@@ -4,7 +4,7 @@ The agent does three jobs: it finds out whether a vulnerability affects a projec
 
 ## Choose a model
 
-1. **Look at the list.** It shows what LLM Gateway offers now, with prices, and only models that can do this work. It needs no key.
+1. **Look at the list.** It shows what LLM Gateway offers now, with prices, and only models that can do this work: they use tools and have room for 128,000 tokens. It needs no key.
 
 ```bash
 mendwire models glm
@@ -62,7 +62,7 @@ providers:
         output: 0
 ```
 
-- **Prices** make the cost limits work. Without them, Mendwire stops.
+- **Prices** make the cost limits work. Without them, Mendwire stops, unless the provider reports the cost. A gateway that uses your own key can report $0: then add the price as well.
 - **In the workflows**, add the key next to `LLM_GATEWAY_API_KEY` in `mendwire.yml` and `triage.yml`, in `.github/workflows`.
 - **On your computer**, name the file with `--config`. `mendwire triage` refuses providers from a file that it only found in the project, because a stranger's project could send your key to its author.
 
@@ -74,6 +74,14 @@ Whoever runs the model receives the code that the agent reads.
 - the advisory, and whether attackers use the vulnerability
 - your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed
+
+## What it may cost
+
+You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what each request cost:
+
+- The last request can go a little over a limit, because its cost is only known afterwards.
+- When the agent runs out of time or breaks down, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
+- An update that the agent could not repair rests for 7 days, and so does a question that it could not finish.
 
 ## The instructions
 
