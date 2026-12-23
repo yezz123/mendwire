@@ -40,6 +40,10 @@ const (
 	maxAgeNotSure = 7 * 24 * time.Hour
 	maxDetails    = 6000
 	maxEarlier    = 5
+
+	// onlySummary marks the basis of an answer that had to do without the full
+	// text of the advisory, because it could not be loaded.
+	onlySummary = "-summary"
 )
 
 // Question asks about vulnerabilities of one package in one project.
@@ -200,6 +204,7 @@ type topic struct {
 	versions []string
 	uses     []Use
 	details  string
+	short    bool // whether the full text of the advisory could not be loaded
 	basis    string
 	answer   *Answer
 }
@@ -235,8 +240,8 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		group.SetLimit(8)
 		for _, item := range topics {
 			group.Go(func() error {
-				// Without the full text, the summary has to do.
-				item.details, _ = t.Details(ctx, item.finding.Advisory)
+				details, err := t.Details(ctx, item.finding.Advisory)
+				item.details, item.short = details, err != nil
 				return nil
 			})
 		}
@@ -253,6 +258,9 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		}
 		sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
 		item.basis = hex.EncodeToString(sum[:8])
+		if item.short {
+			item.basis += onlySummary
+		}
 		if request.Report == "" {
 			item.answer = t.recall(project, request.Repository, item)
 		}
@@ -342,14 +350,24 @@ func grouped(topics []*topic) [][]*topic {
 }
 
 // recall returns the saved answer when it still holds: the same versions, the
-// same advisory, and proofs that are still true of today's code.
+// same advisory, and proofs that are still true of today's code. An answer that
+// had the full text stays when only that text cannot be loaded today.
 func (t *Triager) recall(project *Project, repository string, item *topic) *Answer {
 	if t.Memory == nil {
 		return nil
 	}
 	saved, known := t.Memory.Answer(item.key(repository))
-	if !known || saved.Basis != item.basis || saved.Model != t.Model || !saved.Matches(item.finding) {
+	if !known || saved.Model != t.Model || !saved.Matches(item.finding) {
 		return nil
+	}
+	advisory := item.text()
+	if saved.Basis != item.basis {
+		if !item.short || strings.HasSuffix(saved.Basis, onlySummary) || !slices.Equal(saved.Versions, item.versions) {
+			return nil
+		}
+		for _, proof := range saved.Proof { // the missing text named what it searched for
+			advisory += "\n" + proof.Search
+		}
 	}
 	limit := MaxAge
 	if saved.Verdict == NotSure {
@@ -358,7 +376,7 @@ func (t *Triager) recall(project *Project, repository string, item *topic) *Answ
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
 		return nil
 	}
-	checked, err := project.verify(saved, item.text(), item.files())
+	checked, err := project.verify(saved, advisory, item.files())
 	if err != nil {
 		return nil
 	}

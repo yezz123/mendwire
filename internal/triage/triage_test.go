@@ -122,6 +122,48 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	}
 }
 
+func TestAFailedDownloadKeepsTheAnswer(t *testing.T) {
+	t.Parallel()
+	const text = "Only a mount with follow_symlink=True is affected."
+	now, dir := time.Now(), checkout(t)
+	asker := &fakeAsker{answer: func(question Question, _ string) Answer {
+		search := "StaticFiles" // from the summary
+		if question.Vulnerabilities[0].Details != "" {
+			search = "follow_symlink"
+		}
+		return Answer{Verdict: NotAffected, Reason: reason, Proof: []Proof{{Search: search}}}
+	}}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	request := Request{Repository: "acme/web", Dir: dir, Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	for _, step := range []struct {
+		name           string
+		loads          bool
+		version, notes string
+		asked          int // questions so far
+	}{
+		{"the first day", true, "1.0", "", 1},
+		{"it fails", false, "1.0", "", 1},
+		{"it loads again", true, "1.0", "", 1},
+		{"it fails, and the version is new", false, "1.1", "", 2},
+		{"it fails again", false, "1.1", "", 2},
+		{"it fails, and there are notes", false, "1.1", "Our staff only.", 3},
+		{"at last it loads", true, "1.1", "Our staff only.", 4},
+		{"and fails", false, "1.1", "Our staff only.", 4},
+	} {
+		target.Details = func(context.Context, model.Advisory) (string, error) {
+			if !step.loads {
+				return "", errors.New("rate limit")
+			}
+			return text, nil
+		}
+		request.Findings[0].Component.Version, request.Notes = step.version, step.notes
+		result, err := target.Run(t.Context(), request)
+		if err != nil || len(result.Answers) != 1 || result.Answers[0].Verdict != NotAffected || len(asker.asked) != step.asked {
+			t.Errorf("%s: %d questions so far, want %d: %+v, %v", step.name, len(asker.asked), step.asked, result, err)
+		}
+	}
+}
+
 func TestOneRetryFixesAnAnswer(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
