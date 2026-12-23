@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 const (
@@ -45,6 +46,11 @@ type Question struct {
 	Ecosystem       string
 	Uses            []Use
 	Vulnerabilities []Vulnerability
+	// Notes are facts that the project's team wrote down.
+	Notes string `json:",omitempty"`
+	// Accepted holds vulnerabilities of the package that the team decided to
+	// live with.
+	Accepted []Accepted `json:",omitempty"`
 	// Earlier holds answers about the same package.
 	Earlier []Earlier `json:",omitempty"`
 	// Report is what a person wrote in an issue, with any logs.
@@ -69,6 +75,9 @@ type Vulnerability struct {
 
 // Earlier is an answer about the same package.
 type Earlier struct{ Vulnerability, Answer, Reason string }
+
+// Accepted is a decision of the team.
+type Accepted struct{ Vulnerability, Reason string }
 
 // Reply is what the agent answers.
 type Reply struct {
@@ -148,6 +157,10 @@ type Request struct {
 	Repository string
 	Dir        string
 	Findings   []model.Finding
+	// Notes are facts from the project's team, and Accepted is what they decided
+	// to live with. When either changes, the agent looks again.
+	Notes    string
+	Accepted []scan.Ignored
 	// Report is what a person wrote about these findings. With a report, the
 	// agent looks again even when it has answered before.
 	Report string
@@ -192,6 +205,7 @@ func (t *topic) files() []string {
 // development tools are left out, because their priority is low whatever the
 // answer is, unless attackers use the vulnerability or a person asks.
 func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
+	request.Notes = Redact(request.Notes)
 	project, err := Open(request.Dir)
 	if err != nil {
 		return Result{}, err
@@ -212,7 +226,14 @@ func (t *Triager) Run(ctx context.Context, request Request) (Result, error) {
 	}
 	var open []*topic
 	for _, item := range topics {
-		sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{strings.Join(item.versions, " "), item.text()}))
+		facts := []string{strings.Join(item.versions, " "), item.text()}
+		if request.Notes != "" {
+			facts = append(facts, request.Notes)
+		}
+		for _, accepted := range request.acceptedIn(item.finding.Component) {
+			facts = append(facts, accepted.Vulnerability, accepted.Reason)
+		}
+		sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
 		item.basis = hex.EncodeToString(sum[:8])
 		if request.Report == "" {
 			item.answer = t.recall(project, request.Repository, item)
@@ -373,7 +394,10 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 
 func questionAbout(request Request, open, all []*topic) Question {
 	component := open[0].finding.Component
-	question := Question{Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem, Report: request.Report}
+	question := Question{
+		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
+		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
+	}
 	for _, item := range open {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
 		for _, use := range item.uses {
@@ -388,6 +412,19 @@ func questionAbout(request Request, open, all []*topic) Question {
 		}
 	}
 	return question
+}
+
+// acceptedIn returns the decisions about a package.
+func (r Request) acceptedIn(component model.Component) []Accepted {
+	var accepted []Accepted
+	for _, ignored := range r.Accepted {
+		decision := Accepted{ignored.Advisory.ID, Redact(ignored.Reason)}
+		if ignored.Component.Name == component.Name && ignored.Component.Ecosystem == component.Ecosystem &&
+			!slices.Contains(accepted, decision) && len(accepted) < maxEarlier {
+			accepted = append(accepted, decision)
+		}
+	}
+	return accepted
 }
 
 func describe(item *topic) Vulnerability {

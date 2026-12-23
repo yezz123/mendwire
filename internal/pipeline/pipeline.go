@@ -108,7 +108,9 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		return outcome, err
 	}
 	if p.Triager != nil && outcome.Scan.Complete() {
-		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings})
+		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
+			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored,
+		})
 		if err != nil { // the findings are still good without answers
 			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
 		}
@@ -187,7 +189,9 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 		_, outcome, err := p.checkout(ctx, repository, dir, p.checker(repository))
 		if err == nil {
 			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
-			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{Repository: repository.Name, Dir: dir, Findings: covered, Report: text})
+			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
+				Repository: repository.Name, Dir: dir, Findings: covered, Notes: repository.Facts, Accepted: outcome.Scan.Ignored, Report: text,
+			})
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
