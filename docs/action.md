@@ -83,9 +83,9 @@ permissions:
           sarif_file: ${{ steps.mendwire.outputs.sarif-file }}
 ```
 
-Code scanning is free for public repositories. A private one needs GitHub Code Security.
+A private repository needs GitHub Code Security for this, and the permission `actions: read` as well.
 
-Mendwire gives every alert its own fingerprint, so an alert stays the same when lines move. The upload warns that it calculated another fingerprint. You can ignore that.
+Mendwire gives every alert its own fingerprint, so an alert stays the same when lines move. The upload warns that it calculated another fingerprint. You can ignore that. Paths start at the top of the repository, also when `directory` names a folder in it.
 
 ### Check a merge queue
 
