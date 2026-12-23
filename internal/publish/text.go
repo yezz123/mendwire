@@ -69,6 +69,8 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 	}
 	if len(item.Outcome.Remaining) > 0 {
 		fmt.Fprintf(&out, "\n**Not everything is fixed.** Still affected: %s.\n", codes(places(item.Outcome.Remaining)))
+	} else if item.Outcome.Detail != "" {
+		fmt.Fprintf(&out, "\n**Something failed after the update:** %s.\n", report.Code(item.Reason()))
 	}
 	if len(item.Outcome.Introduced) > 0 {
 		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", some(links(item.Outcome.Introduced)))
@@ -81,12 +83,11 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n### Changes made by the agent\n\nThe update alone was not enough, so %s edited the project. Review these changes with care.\n\n> %s\n",
 			author(agent), report.Escape(agent.Summary))
 	}
-	if item.Tests.After == bundle.TestsFailed && item.Tests.Output != "" {
-		fmt.Fprintf(&out, "\n<details><summary>Test output</summary>\n\n%s\n\n</details>\n", codeBlock(item.Tests.Output))
+	if item.Tests.After == bundle.TestsFailed {
+		writeFolded(&out, "Test output", item.Tests.Output)
 	}
-	if len(item.Outcome.Commands) > 0 {
-		fmt.Fprintf(&out, "\n<details><summary>Commands</summary>\n\n%s\n\n</details>\n", codeBlock(strings.Join(item.Outcome.Commands, "\n")))
-	}
+	writeFolded(&out, "What went wrong", item.Outcome.Detail)
+	writeFolded(&out, "Commands", strings.Join(item.Outcome.Commands, "\n"))
 	out.WriteString("\nMendwire keeps this pull request up to date until someone else pushes to the branch. Close it to skip this version.\n")
 	return out.String()
 }
@@ -254,7 +255,9 @@ func some(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-// codeBlock shows the end of a tool's output.
-func codeBlock(text string) string {
-	return report.Block("text", strings.TrimSpace(text[max(0, len(text)-maxOutput):]))
+// writeFolded shows the end of a tool's output below a title that opens it.
+func writeFolded(out *strings.Builder, title, text string) {
+	if text = strings.TrimSpace(text[max(0, len(text)-maxOutput):]); text != "" {
+		fmt.Fprintf(out, "\n<details><summary>%s</summary>\n\n%s\n\n</details>\n", title, report.Block("text", text))
+	}
 }

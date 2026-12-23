@@ -34,9 +34,18 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 			"Updates `ui` from `1.0.0` to `1.0.1` to fix 1 known vulnerability.\n", "Tests pass with this update.\n",
 			"| [CVE-1](https://osv.dev/CVE-1) Bad | high | `1.0.0` | `1.0.1` |\n",
 		}, []string{"without", "major version", "Not everything", "brings in", "more.", "<details>"}},
-		{"a place is left", func(item *bundle.Fix) { item.Outcome.Remaining = []model.Finding{ui, ui} }, []string{
+		{"a place is left", func(item *bundle.Fix) {
+			item.Outcome.Remaining, item.Outcome.Detail = []model.Finding{ui, ui}, "web$ npm update ui: npm: exit status 1\nnpm error code ETARGET\n"
+		}, []string{
 			"\n**Not everything is fixed.** Still affected: `ui@1.0.0 in web/package-lock.json`.\n",
-		}, nil},
+			"\n<details><summary>What went wrong</summary>\n\n```text\nweb$ npm update ui: npm: exit status 1\nnpm error code ETARGET\n```\n",
+		}, []string{"Something failed"}},
+		{"the last command failed", func(item *bundle.Fix) {
+			item.Outcome.Detail = "go mod vendor: go: exit status 1\ngo: this is why"
+		}, []string{
+			"\n**Something failed after the update:** `go mod vendor: go: exit status 1`.\n",
+			"\n<details><summary>What went wrong</summary>\n\n```text\ngo mod vendor: go: exit status 1\ngo: this is why\n```\n",
+		}, []string{"Not everything"}},
 		{"something new", func(item *bundle.Fix) { item.Outcome.Introduced = []model.Finding{helper} }, []string{
 			"\n**The update brings in other known vulnerabilities:** [CVE-2](https://osv.dev/CVE-2) in `helper@1.0.0`.\n",
 		}, nil},
