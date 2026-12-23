@@ -364,15 +364,6 @@ func TestYarnScopesWithWorkspacePatterns(t *testing.T) {
 // development. packages/ui needs left to run.
 func TestYarnScopesWithoutAMember(t *testing.T) {
 	t.Parallel()
-	lock := func(t *testing.T, name string) {
-		if err := os.Chmod(name, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(name, 0o755) })
-		if _, err := os.ReadFile(name); err == nil {
-			t.Skip("this user reads everything")
-		}
-	}
 	tests := []struct {
 		name    string
 		exclude []string

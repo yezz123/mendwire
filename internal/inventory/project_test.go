@@ -25,6 +25,20 @@ func writeFile(t *testing.T, dir, name, text string) {
 	}
 }
 
+// lock takes away the right to read a file or a folder. It skips the test for a
+// user who can read everything.
+func lock(t *testing.T, name string) {
+	t.Helper()
+	if err := os.Chmod(name, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(name, 0o755) })
+	if file, err := os.Open(name); err == nil {
+		file.Close()
+		t.Skip("this user reads everything")
+	}
+}
+
 // describe renders components as "name@version", with "~" marking floating
 // ones and ":line" added when the line is known.
 func describe(components []model.Component) []string {
@@ -556,13 +570,19 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	writeFile(t, dir, "go.mod", "module example.test/x\n\ngo 1.27.0\n")
 	writeFile(t, dir, "node_modules/x/package-lock.json", "{ ignored")
 	writeFile(t, dir, "examples/uv.lock", "not toml [")
+	writeFile(t, dir, "api/Dockerfile", "FROM node:26.14.0\nFROM --platform=linux/amd64\n")
+	writeFile(t, dir, "data/uv.lock", "")
+	if err := os.Truncate(filepath.Join(dir, "data/uv.lock"), maxFileSize+1); err != nil {
+		t.Fatal(err)
+	}
 
 	result, err := Project(dir, Options{Exclude: []string{"examples"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "web/package-lock.json:") {
-		t.Errorf("problems = %v", result.Problems)
+	problems := []string{"api/Dockerfile: line 2: FROM names no image", "data/uv.lock: larger than 67108864 bytes", "web/package-lock.json: "}
+	if !slices.EqualFunc(result.Problems, problems, strings.HasPrefix) {
+		t.Errorf("problems = %q, want %q", result.Problems, problems)
 	}
 	var details []string
 	for _, notice := range result.Notices {
@@ -594,6 +614,7 @@ func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
 		{name: "npm, for the program that uses it", manifest: "package.json", text: `{"peerDependencies": {"x": "1"}}`, want: true},
 		{name: "npm settings", manifest: "package.json", text: `{"private": true, "type": "module", "dependencies": {}}`},
 		{name: "npm, not readable", manifest: "package.json", text: `{"private": true,`, want: true},
+		{name: "npm, in another form", manifest: "package.json", text: `{"dependencies": "x"}`, want: true},
 		{name: "python", manifest: "pyproject.toml", text: "[project]\nname = \"x\"\ndependencies = [\"django==4.2.0\"]\n", want: true},
 		{name: "python extra", manifest: "pyproject.toml", text: "[project.optional-dependencies]\nweb = [\"django\"]\n", want: true},
 		{name: "python group", manifest: "pyproject.toml", text: "[dependency-groups]\nempty = []\ndev = [\"pytest\"]\n", want: true},
