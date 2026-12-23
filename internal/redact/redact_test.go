@@ -5,26 +5,48 @@ import (
 	"testing"
 )
 
+const (
+	body = "ABCDEFGHIJ1234567890"
+	long = body + body + body
+	hex  = "0123456789abcdef0123456789abcdef"
+)
+
+// credentials has at least one of each kind. They are in parts, so that no
+// scanner takes this file for a leak.
+var credentials = []string{
+	"-----BEGIN PRIVATE " + "KEY-----\n" + body + "\n-----END PRIVATE " + "KEY-----",
+	"-----BEGIN RSA PRIVATE " + "KEY-----\r\n" + body + "\r\n" + body + "\r\n-----END RSA PRIVATE " + "KEY-----",
+	"-----BEGIN PGP PRIVATE " + "KEY BLOCK-----\n\n" + body + "\n-----END PGP PRIVATE " + "KEY BLOCK-----",
+	"ghp_" + body, "github_pat_" + body, "ghs_12345_eyJ" + body + "." + body + "." + body,
+	"glpat-" + body, "glpat-" + body + ".01." + body, "glrt-t1_" + body,
+	"npm_" + long, "pypi-" + long, "dckr_pat_" + body,
+	"sk-ant-api03-" + body, "sk-proj-" + long, "sk-or-v1-" + hex + hex, "sk-" + hex, "llmgtwy_" + long, "hf_" + long,
+	"AKIA" + body, "ASIA" + "ABCDEFGHIJ234567", "AIza" + long, "dop_v1_" + hex + hex,
+	"sk_live_" + body, "rk_live_" + body, "xoxb-" + body, "xapp-1-" + body,
+	"eyJhbGciOiJIUzI1NiJ9." + body + "." + body,
+}
+
 func TestText(t *testing.T) {
 	t.Parallel()
-	const hidden = "ABCDEFGHIJ1234567890"
-	for _, text := range []string{
-		"token ghp_" + hidden, "key=sk-ant-api03-" + hidden, "AKIA" + hidden, "github_pat_" + hidden,
-		"-----BEGIN RSA PRIVATE KEY-----\n" + hidden + "\n-----END RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\n" + hidden,
-		"Bearer eyJhbGciOiJIUzI1NiJ9." + hidden + "." + hidden,
-	} {
-		got := Text("before " + text + "\nafter")
-		if strings.Contains(got, hidden) || !strings.HasPrefix(got, "before ") {
-			t.Errorf("%q became %q", text, got)
-		}
-		// Proofs of the agent point to lines.
-		if strings.Count(got, "\n") != strings.Count(text, "\n")+1 {
-			t.Errorf("%q has another number of lines: %q", text, got)
+	for _, credential := range credentials {
+		// Proofs of the agent point to lines, so their number stays the same.
+		want := "key=" + Removed + strings.Repeat("\n", strings.Count(credential, "\n")) + ", after"
+		if got := Text("key=" + credential + ", after"); got != want {
+			t.Errorf("%q became %q", credential, got)
 		}
 	}
-	const harmless = "ghp_ and a task-list, CVE-2026-1"
-	if got := Text(harmless); got != harmless {
-		t.Errorf("%q became %q", harmless, got)
+	if got := Text("-----BEGIN PRIVATE " + "KEY-----\n" + body); got != Removed+"\n" {
+		t.Errorf("half a key became %q", got)
+	}
+	for _, harmless := range []string{
+		"ghp_ and a task-list, CVE-2026-1", "npm_config_cache", "npm_package_dependencies_react_router_dom_version",
+		"pypi-publish", "sk-container-id-1", "sk-admin-dashboard-panel", "llmgtwy_your_api_key_here", "hf_hub_download",
+		"ASIA_PACIFIC_SOUTHEAST", "asia-northeast1", "xapp-symbolic-icons", "xoxo-and-good-night",
+		"glassfish-embedded-web-container", "highp_precision_float", "-----BEGIN PUBLIC KEY-----\n" + body,
+	} {
+		if got := Text(harmless); got != harmless {
+			t.Errorf("%q became %q", harmless, got)
+		}
 	}
 }
 
