@@ -144,20 +144,25 @@ func (r *Repo) Reset(ctx context.Context) error {
 	return err
 }
 
+// diff compares the checkout with the commit, including new files.
+func (r *Repo) diff(ctx context.Context, options ...string) (string, error) {
+	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
+		return "", err
+	}
+	return r.git(ctx, slices.Concat([]string{"diff"}, options, []string{"HEAD"})...)
+}
+
 // Changed lists the files that differ from the commit, including new ones.
 func (r *Repo) Changed(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return nil, err
-	}
-	output, err := r.git(ctx, "diff", "--name-only", "-z", "--no-renames", "HEAD")
+	output, err := r.diff(ctx, "--name-only", "-z", "--no-renames")
 	if err != nil {
 		return nil, err
 	}
 	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
 }
 
-// diffArguments make a patch complete and the same on every machine.
-var diffArguments = []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
+// patchOptions make a patch complete and the same on every machine.
+var patchOptions = []string{"--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
 
 // WritePatch saves every change as a patch. Git writes the file itself, because
 // a patch can be large.
@@ -166,10 +171,7 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return err
-	}
-	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, "HEAD"})...)
+	_, err = r.diff(ctx, slices.Concat(patchOptions, []string{"--output=" + absolute})...)
 	return err
 }
 
@@ -198,7 +200,7 @@ func SavePatch(ctx context.Context, runner execx.Runner, url, branch, commit, to
 	if tip != commit {
 		return fmt.Errorf("%s is at %s, not at %s", branch, tip, commit)
 	}
-	_, err = repo.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, "HEAD^", "HEAD"})...)
+	_, err = repo.git(ctx, slices.Concat([]string{"diff"}, patchOptions, []string{"--output=" + absolute, "HEAD^", "HEAD"})...)
 	return err
 }
 
@@ -220,10 +222,7 @@ func (r *Repo) Apply(ctx context.Context, path string) error {
 // ModeChanges lists files whose type or permissions the changes would alter,
 // such as a file turned into a link.
 func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return nil, err
-	}
-	output, err := r.git(ctx, "diff", "--raw", "-z", "--no-renames", "--abbrev=40", "HEAD")
+	output, err := r.diff(ctx, "--raw", "-z", "--no-renames", "--abbrev=40")
 	if err != nil {
 		return nil, err
 	}
