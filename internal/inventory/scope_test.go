@@ -158,6 +158,14 @@ func TestScopes(t *testing.T) {
 		{"pnpm", "pnpm-lock.yaml", pnpmLock9, nil, "@s/color@1.0.0 chai@5.0.0(dev) next@16.0.1 react@19.0.0 real@1.0.0(dev) shared@1.0.0 vitest@3.0.0(dev)"},
 		{"pnpm, all in production", "pnpm-lock.yaml", pnpmLock9, []string{"devDependencies"}, "@s/color@1.0.0 chai@5.0.0 next@16.0.1 react@19.0.0 real@1.0.0 shared@1.0.0 vitest@3.0.0"},
 		{
+			"pnpm, optional dependencies and two sets of peers", "pnpm-lock.yaml",
+			"importers:\n  .:\n    optionalDependencies:\n      tar: {version: 1.0.0}\n    devDependencies:\n      jest: {version: 1.0.0}\n" +
+				"packages:\n  tar@1.0.0: {}\n  zlib@1.0.0: {}\n  peer@1.0.0: {}\n  jest@1.0.0: {}\n" +
+				"snapshots:\n  tar@1.0.0:\n    optionalDependencies: {zlib: 1.0.0, peer: 1.0.0(tar@1.0.0)}\n  jest@1.0.0:\n    dependencies: {peer: 1.0.0(jest@1.0.0)}\n" +
+				"  zlib@1.0.0: {}\n  peer@1.0.0(tar@1.0.0): {}\n  peer@1.0.0(jest@1.0.0): {}\n",
+			nil, "jest@1.0.0(dev) peer@1.0.0 tar@1.0.0 zlib@1.0.0",
+		},
+		{
 			"pnpm, a dependency is missing", "pnpm-lock.yaml", strings.Replace(pnpmLock9, "alias: shared@1.0.0", "gone: 1.0.0", 1), nil,
 			"@s/color@1.0.0(?) chai@5.0.0(?) next@16.0.1(?) react@19.0.0(?) real@1.0.0(?) shared@1.0.0(?) vitest@3.0.0(?)",
 		},
