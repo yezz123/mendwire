@@ -31,8 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod tidy -diff
-      - run: go vet ./...
-      - run: go test -race ./...
+      - run: make test
       - name: Fuzz the parsers briefly
         if: runner.os == 'Linux'
         run: make fuzz FUZZTIME=15s
@@ -49,20 +48,8 @@ jobs:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.16.0
-      - name: Lint the workflows
-        run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 examples/central/.github/workflows/*.yml
-      - name: Compare our own workflows with the examples
-        run: |
-          for name in mendwire.yml triage.yml; do
-            diff <(sed 's#yezz123/mendwire/setup@v[0-9A-Za-z.-]*#./setup#' "examples/central/.github/workflows/$name") ".github/workflows/$name"
-          done
-      - name: Lint the scripts
-        run: shellcheck install.sh scripts/*.sh
-      - name: Lint the Dockerfiles
-        run: make lint-docker
+          version: v2.16.0 # the same as in the Dockerfile
+      - run: make --keep-going lint-workflows lint-scripts lint-docker
 
   docker:
     runs-on: ubuntu-latest
@@ -74,7 +61,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: docker # so that the example below can use the image just built
-      - run: docker buildx bake mendwire runner --load
+      - run: make docker
       - name: A vulnerable image must fail its build
         env:
           GITHUB_TOKEN: ${{ github.token }}

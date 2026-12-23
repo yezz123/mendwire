@@ -5,14 +5,19 @@ FUZZTIME ?= 30s
 # inputs would leave no time to try others.
 FUZZMINIMIZETIME ?= 100x
 HADOLINT := hadolint/hadolint:v2.17.0-alpine@sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480
+# This image also holds shellcheck, which actionlint runs on the scripts in the
+# workflows.
+ACTIONLINT := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+# The same version as in ci.yml and release.yml.
 GORELEASER := goreleaser/goreleaser:v2.20.7@sha256:c489b310547c51db587a9dee3650d5129b5a63ba10c11d61b96ec30e7d1b96e6
 IMAGE := ghcr.io/yezz123/mendwire:dev
+IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test fuzz lint lint-docker check docker test-docker snapshot public-check release update clean
+.PHONY: help build test fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker snapshot public-check release update clean
 
 help: ## Show this help
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 build: ## Build bin/mendwire
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/mendwire ./cmd/mendwire
@@ -28,12 +33,24 @@ fuzz: ## Fuzz the parsers, each for FUZZTIME
 		done || exit 1; \
 	done
 
-lint: lint-docker ## Run every linter (needs Docker)
-	docker buildx bake lint
-	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+lint: lint-go lint-workflows lint-scripts lint-docker ## Run every linter (needs Docker)
 
-lint-docker: ## Lint the Dockerfiles (needs Docker)
-	docker run --rm -v "$(CURDIR):/src:ro" -w /src $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile
+lint-go: ## Lint the Go code
+	docker buildx bake lint
+
+# Users copy the example workflows, so ours are the same and try them out.
+lint-workflows: ## Lint the workflows, and compare ours with the examples
+	$(IN_DOCKER) $(ACTIONLINT) .github/workflows/*.yml examples/central/.github/workflows/*.yml
+	@for name in mendwire.yml triage.yml; do \
+		sed 's#yezz123/mendwire/setup@v[0-9A-Za-z.-]*#./setup#' "examples/central/.github/workflows/$$name" | \
+			diff - ".github/workflows/$$name" || exit 1; \
+	done
+
+lint-scripts: ## Lint the scripts
+	$(IN_DOCKER) --entrypoint shellcheck $(ACTIONLINT) install.sh scripts/*.sh
+
+lint-docker: ## Lint the Dockerfiles
+	$(IN_DOCKER) $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile
 
 check: build ## Let Mendwire check itself
 	bin/mendwire check --ignore-unfixed
