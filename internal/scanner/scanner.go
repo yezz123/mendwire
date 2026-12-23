@@ -55,7 +55,7 @@ var images = func() map[string]string {
 
 // Scanner runs the tools that the configuration turns on.
 type Scanner struct {
-	Tools  execx.Runner
+	Runner execx.Runner
 	Config config.Scanners
 
 	cacheDir string
@@ -135,7 +135,7 @@ func (s *Scanner) offline(ctx context.Context, tool, dir string, options []strin
 // run starts a container and returns what the tool writes to its standard
 // output. An error quotes the end of the tool's messages, never its report.
 func (s *Scanner) run(ctx context.Context, tool string, options []string, args ...string) ([]byte, error) {
-	if !s.Tools.Available("docker") {
+	if !s.Runner.Available("docker") {
 		return nil, fmt.Errorf("%s could not run: docker is not installed", tool)
 	}
 	name := "mendwire-" + tool + "-" + strings.ToLower(rand.Text())
@@ -144,7 +144,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 		"--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 	}
 	report := &limited{}
-	messages, err := s.Tools.Run(ctx, execx.Command{
+	messages, err := s.Runner.Run(ctx, execx.Command{
 		Name: "docker", Args: slices.Concat(command, options, []string{images[tool]}, args), Stdout: report, Timeout: timeout,
 	})
 	if err == nil && report.full {
@@ -152,7 +152,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 	}
 	if err != nil {
 		// Stopping the docker command does not stop the container.
-		_, _ = s.Tools.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
+		_, _ = s.Runner.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
 		if tool == Gitleaks { // what it says could quote a secret
 			messages = "run it by hand to see why"
 		}

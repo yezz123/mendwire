@@ -77,7 +77,7 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 // but an older pull request can still have news. The branches show which plans
 // have one: asking GitHub about every plan could use up its rate limit.
 func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (settled []bundle.Fix, waiting int, err error) {
-	branches, err := gitx.Branches(ctx, w.pipeline.Tools, w.pipeline.CloneURL(w.repository.Name), w.pipeline.ReadToken)
+	branches, err := gitx.Branches(ctx, w.pipeline.Runner, w.pipeline.CloneURL(w.repository.Name), w.pipeline.ReadToken)
 	if err != nil {
 		w.pipeline.Log.Warn("could not look for older pull requests", "repository", w.repository.Name, "error", err)
 	}
@@ -272,7 +272,7 @@ func (w *worker) test(ctx context.Context) testRun {
 		w.pipeline.Log.Warn("could not delete every ignored file before the tests", "repository", w.repository.Name, "error", err)
 	}
 	for _, line := range w.repository.Test {
-		output, err := w.pipeline.Tools.Run(ctx, execx.Command{
+		output, err := w.pipeline.Runner.Run(ctx, execx.Command{
 			Dir: w.repo.Dir, Name: "sh", Args: []string{"-c", line}, Timeout: w.pipeline.Config.Limits.TestTimeout,
 			// actions/setup-go leaves "local" here, and an update of Go itself would then
 			// be tested with the old version.

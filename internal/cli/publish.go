@@ -108,7 +108,7 @@ func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input strin
 		return nil, fmt.Errorf("no pull requests were opened, because %s is not set; docs/setup.md explains how to create it", writeTokenVariable)
 	}
 	publisher := &publish.Publisher{
-		GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Tools: a.Runner, CloneURL: a.cloneURL, Token: token, Log: a.logger(),
+		GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Runner: a.Runner, CloneURL: a.cloneURL, Token: token, Log: a.logger(),
 	}
 	return publisher.Publish(ctx, input, results)
 }

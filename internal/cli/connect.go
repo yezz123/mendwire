@@ -72,9 +72,9 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pipeline {
 	readToken := a.Getenv(readTokenVariable)
 	return &pipeline.Pipeline{
-		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
+		Config: cfg, Engine: a.engine(cfg), Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
-		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
+		Scanner:  &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners},
 		Memory:   memory,
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.githubToken())),

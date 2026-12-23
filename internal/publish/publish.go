@@ -33,7 +33,7 @@ const maxCommitSize = 32 << 20
 type Publisher struct {
 	GitHub   *github.Client
 	Config   config.Config
-	Tools    execx.Runner
+	Runner   execx.Runner
 	CloneURL func(name string) string
 	Token    string
 	Log      *slog.Logger
@@ -265,7 +265,7 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 		return github.Commit{}, "", err
 	}
 	defer os.RemoveAll(work)
-	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.Token, filepath.Join(work, "repo"))
+	repo, err := gitx.Clone(ctx, p.Runner, p.CloneURL(repository.Name), repository.Branch, p.Token, filepath.Join(work, "repo"))
 	if err != nil {
 		return github.Commit{}, "", err
 	}

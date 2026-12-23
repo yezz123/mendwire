@@ -53,7 +53,7 @@ func TestTheAgentCannotSeeFilesWithSecrets(t *testing.T) {
 				c.ExcludePaths = []string{"tests"}
 				c.Ignore = []config.Ignore{{ID: "gitleaks/generic-api-key", Path: "docs/**", Reason: "an example"}}
 			}, func(p *Pipeline) {
-				p.Scanner = &scanner.Scanner{Tools: tt.report, Config: settings}
+				p.Scanner = &scanner.Scanner{Runner: tt.report, Config: settings}
 				clone := p.CloneURL
 				p.CloneURL = func(name string) string {
 					dir := clone(name)
@@ -98,7 +98,7 @@ func TestTheAgentRepairsNothingWithoutASearchForSecrets(t *testing.T) {
 		got, _ := runWith(t, fake, func(cfg *config.Config) {
 			cfg.Scanners.Gitleaks, cfg.Repositories[0].Test = true, []string{needsNewCode}
 		}, func(p *Pipeline) {
-			p.Scanner = &scanner.Scanner{Tools: leaks(report), Config: config.Scanners{Gitleaks: true}}
+			p.Scanner = &scanner.Scanner{Runner: leaks(report), Config: config.Scanners{Gitleaks: true}}
 		})
 		if len(got.Fixes) != 1 || len(fake.prompts) != asked {
 			t.Errorf("after the report %q the agent was asked %d times, want %d; fixes = %+v", report, len(fake.prompts), asked, got.Fixes)

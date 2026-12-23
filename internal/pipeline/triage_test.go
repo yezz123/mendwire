@@ -161,7 +161,7 @@ func TestAPersonAsks(t *testing.T) {
 	gittest.Write(t, origin, "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0","dev":true},"node_modules/zip":{"version":"1.0.0"}}}`)
 	gittest.Commit(t, origin)
 	pipeline := &Pipeline{
-		Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Tools: &tools{}, Log: slog.New(slog.DiscardHandler),
+		Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Runner: &tools{}, Log: slog.New(slog.DiscardHandler),
 		Triager:  &triage.Triager{Asker: asker, Budget: triage.NewBudget(5), Now: time.Now},
 		CloneURL: func(string) string { return origin },
 	}

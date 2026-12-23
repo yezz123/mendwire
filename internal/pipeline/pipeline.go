@@ -35,7 +35,7 @@ import (
 type Pipeline struct {
 	Config config.Config
 	Engine *scan.Engine
-	Tools  execx.Runner
+	Runner execx.Runner
 	Images fix.Images
 	Agent  *agent.Agent
 	// Triager finds out which findings matter. It may be nil.
@@ -141,7 +141,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, outcome, true), inProtectedFile))
 	worker := &worker{
 		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
-		fixer:  &fix.Fixer{Runner: p.Tools, Images: p.Images, Scan: check},
+		fixer:  &fix.Fixer{Runner: p.Runner, Images: p.Images, Scan: check},
 		places: p.Config.Limits.PullRequests,
 	}
 	outcome.Fixes, outcome.Postponed, err = worker.updates(ctx, plans)
@@ -252,7 +252,7 @@ func (p *Pipeline) checker(repository config.Repository, trivy *source.Trivy) ch
 // run then. It also returns how to scan the checkout again after a change.
 func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string) (*gitx.Repo, bundle.Repository, checker, error) {
 	outcome := bundle.Repository{Name: repository.Name}
-	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
+	repo, err := gitx.Clone(ctx, p.Runner, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
 	if err != nil {
 		return nil, outcome, nil, err
 	}

@@ -44,7 +44,7 @@ func newScenario(t *testing.T) *scenario {
 	cfg.Mode = config.ModePullRequest
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
 	s.publisher = &Publisher{
-		GitHub: s.server.Client(), Config: cfg, Tools: execx.System{}, Token: githubtest.Token,
+		GitHub: s.server.Client(), Config: cfg, Runner: execx.System{}, Token: githubtest.Token,
 		CloneURL: func(string) string { return s.origin }, Log: slog.New(slog.DiscardHandler),
 	}
 	return s
