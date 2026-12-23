@@ -19,6 +19,7 @@ const (
 	requestTimeout = 11 * time.Minute
 	maxTurns       = 60
 	maxTalk        = 400_000 // characters, about 100,000 tokens
+	maxTurnOutput  = 100_000 // characters that the tools return in one turn
 	closingTurns   = 3       // how many more turns a model gets to finish
 	maxReminders   = 2
 )
@@ -30,6 +31,9 @@ const refused = failed + "the answer was not accepted: "
 
 // notLooked refuses an answer that can only be a guess.
 const notLooked = "You have not looked at the project yet. Search and read its files with your tools first."
+
+// tooMuch keeps one turn from filling the whole conversation.
+const tooMuch = failed + "this turn has returned too much already; ask again, for less at once"
 
 // toolNote tells a model how to work here. The skills leave that out, because
 // it differs between programs.
@@ -124,7 +128,8 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 		return finished, problem
 	}
 	looked := s.looked // the model sees the outputs only in its next turn
-	for _, call := range answer.Calls {
+	room := maxTurnOutput
+	for _, call := range answer.Calls { // each of them needs an output
 		submits := s.work.schema != "" && call.Name == submitTool
 		var output string
 		switch {
@@ -136,8 +141,11 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 				return true, ""
 			}
 			output = refused + err.Error()
+		case room <= 0:
+			output = tooMuch
 		default:
 			output = s.space.do(call)
+			room -= len(output)
 			looked = looked || !strings.HasPrefix(output, failed)
 		}
 		s.talk.Messages = append(s.talk.Messages, llm.Output(call, output))

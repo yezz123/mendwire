@@ -154,6 +154,32 @@ func TestLoopStops(t *testing.T) {
 	}
 }
 
+// Every turn pays again for what the earlier ones returned.
+func TestOneTurnCannotFillTheConversation(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	if err := os.WriteFile(filepath.Join(dir, "large.py"), []byte(strings.Repeat(strings.Repeat("x", 99)+"\n", 1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const reads = 20
+	read := calls(readTool, in{"path": "large.py"})
+	turn := read
+	for range reads - 1 {
+		turn = both(turn, read)
+	}
+	host, bodies := provider(t, turn, both(turn, calls(submitTool, in{"answers": []in{}})))
+	if _, err := (&Reader{host}).Ask(t.Context(), dir, question(), 5); err != nil || len(*bodies) != 2 {
+		t.Fatalf("%d requests, %v", len(*bodies), err)
+	}
+	first, second := (*bodies)[0], (*bodies)[1]
+	if grown := len(second) - len(first); grown < maxTurnOutput || grown > maxTurnOutput+2*maxOutput {
+		t.Errorf("the second request has %d characters more", grown)
+	}
+	if outputs := strings.Count(second, `"role":"tool"`); outputs != reads || !strings.Contains(second, "ask again, for less at once") {
+		t.Errorf("%d of %d calls have an output", outputs, reads)
+	}
+}
+
 func TestLoopNeedsToKnowTheCost(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
