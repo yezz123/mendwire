@@ -67,7 +67,9 @@ func (c Config) checkIgnore(p *problems) {
 	for i, ignore := range c.Ignore {
 		p.check(ignore.ID != "", "ignore[%d]: id is required", i)
 		p.check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
-		p.check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
+		rule := strings.Contains(ignore.ID, "/") // such as zizmor/artipacked
+		p.check(ignore.Path == "" || rule, "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
+		p.check(ignore.Package == "" || !rule, "ignore[%d]: package only works for a vulnerability; use path for the rule of a scanner", i)
 		p.check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
 	}
 }

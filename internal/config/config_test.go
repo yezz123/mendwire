@@ -67,6 +67,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"no short code":      {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
 		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
+		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
 		"second document":    {"version: 1\n---\nfail_on: low\n", "more than one YAML document"},
