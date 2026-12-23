@@ -28,6 +28,9 @@ func TestRoundTrip(t *testing.T) {
 	if got := Strip(text); got != "# Title\n\nText\n\n" {
 		t.Errorf("without the record = %q", got)
 	}
+	if again, err := Append(Strip(text), got); err != nil || again != text {
+		t.Errorf("written again = %q, %v", again, err)
+	}
 }
 
 func TestTheLastRecordCounts(t *testing.T) {
@@ -63,4 +66,26 @@ func TestAppendRefusesWhatJSONCannotHold(t *testing.T) {
 	if _, err := Append("", make(chan int)); err == nil {
 		t.Error("no error")
 	}
+}
+
+// Anyone may edit the text that Read looks at, and Append gets text from outside.
+func FuzzRead(f *testing.F) {
+	f.Add("Text\n\n<!-- mendwire {\"name\":\"a\",\"day\":1} -->\n", "a --> b @octocat")
+	f.Add("<!-- mendwire <!-- mendwire {} --> -->", "<!-- mendwire ")
+	f.Add("<!-- mendwire {\"name\":", "\\@\u2028\"")
+	f.Fuzz(func(t *testing.T, text, name string) {
+		Read(text, new(record)) // must not panic
+		want := record{Name: strings.ToValidUTF8(name, "?"), Day: len(text)}
+		written, err := Append(text, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got record
+		if !Read(written, &got) || got != want {
+			t.Errorf("read %+v from %q, want %+v", got, written, want)
+		}
+		if again, err := Append(Strip(written), got); err != nil || again != written {
+			t.Errorf("written again = %q, %v, want %q", again, err, written)
+		}
+	})
 }
