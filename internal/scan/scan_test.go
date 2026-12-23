@@ -161,11 +161,14 @@ func TestScanIsIncompleteWhenASourceFails(t *testing.T) {
 }
 
 type fakeEnricher struct {
-	err   error
-	calls int
+	err     error
+	decides bool
+	calls   int
 }
 
 func (*fakeEnricher) Name() string { return "kev" }
+
+func (f *fakeEnricher) Decides() bool { return f.decides }
 
 func (f *fakeEnricher) Enrich(_ context.Context, findings []model.Finding) error {
 	f.calls++
@@ -176,6 +179,27 @@ func (f *fakeEnricher) Enrich(_ context.Context, findings []model.Finding) error
 		findings[i].Advisory.Exploited = &model.Exploited{Added: "2026-09-02"}
 	}
 	return nil
+}
+
+func TestScanIsUndecidedWhenADecidingEnricherFails(t *testing.T) {
+	t.Parallel()
+	vulnerable := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(pkg("a", "1.0"), "CVE-1", model.SeverityLow, "1.1")}}}
+	engine := Engine{Sources: []source.Source{vulnerable}, Enrichers: []source.Enricher{&fakeEnricher{err: errors.New("no route"), decides: true}}}
+	found := inventory.Result{Components: []model.Component{pkg("a", "1.0")}}
+
+	result := engine.Scan(context.Background(), found)
+	if result.Decided() || !slices.Equal(result.Undecided, []string{"kev: no route"}) || !slices.Equal(result.Gaps, result.Undecided) {
+		t.Errorf("a check cannot pass without the list: %+v", result)
+	}
+	if !result.Complete() || len(result.Problems) != 0 {
+		t.Errorf("the findings are complete, so updates must go ahead: %+v", result)
+	}
+
+	engine.Ignore = []config.Ignore{{ID: "CVE-1", Reason: "not reachable"}}
+	result = engine.Scan(context.Background(), found)
+	if !result.Decided() || len(result.Gaps) != 1 || len(result.Ignored) != 1 {
+		t.Errorf("no finding is left that the list could make count: %+v", result)
+	}
 }
 
 func TestScanEnrichesFindings(t *testing.T) {
@@ -191,7 +215,7 @@ func TestScanEnrichesFindings(t *testing.T) {
 
 	result = (&Engine{Sources: []source.Source{vulnerable}, Enrichers: []source.Enricher{broken}}).
 		Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
-	if !result.Complete() || !slices.Equal(result.Gaps, []string{"kev: no route"}) {
+	if !result.Complete() || !result.Decided() || !slices.Equal(result.Gaps, []string{"kev: no route"}) {
 		t.Errorf("a missing enrichment must be a gap, not a problem that stops updates: %+v", result)
 	}
 

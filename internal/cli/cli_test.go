@@ -115,6 +115,57 @@ func TestCheckFailsWhenASourceIsDown(t *testing.T) {
 	}
 }
 
+func TestCheckIsIncompleteWithoutTheListOfExploitedVulnerabilities(t *testing.T) {
+	t.Parallel()
+	const reason = "The check is incomplete because the list of vulnerabilities that attackers use could not be read."
+	tests := []struct {
+		name    string
+		version string
+		args    []string
+		want    int
+		reason  bool
+	}{
+		{"would pass without the list", "1.0.0", []string{"--fail-on", "critical"}, ExitError, true},
+		{"fails anyway", "1.0.0", nil, ExitError, true},
+		{"allowed", "1.0.0", []string{"--fail-on", "critical", "--allow-partial"}, ExitOK, true},
+		{"allowed, and it fails anyway", "1.0.0", []string{"--allow-partial"}, ExitFindings, true},
+		{"markdown", "1.0.0", []string{"--fail-on", "critical", "--format", "markdown"}, ExitError, true},
+		{"nothing to look up", "1.0.1", nil, ExitOK, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			app := newApp(t, &stdout, &stderr)
+			app.Endpoints.KEV += "/missing"
+			dir := project(t, map[string]string{"package-lock.json": lockfile(tt.version)})
+			got := app.Run(context.Background(), append([]string{"check", dir}, tt.args...))
+			if got != tt.want || strings.Contains(stdout.String(), reason) != tt.reason {
+				t.Errorf("exit %d, want %d, with the reason: %t\n%s%s", got, tt.want, tt.reason, stdout.String(), stderr.String())
+			}
+			if failed := strings.Contains(stderr.String(), "the check is incomplete: cisa-kev: "); failed != (tt.want == ExitError) {
+				t.Errorf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
+func TestCheckIsCompleteWithoutScores(t *testing.T) {
+	t.Parallel()
+	for config, want := range map[string]int{
+		"version: 1\nfail_on: critical\n":                        ExitFindings, // the list names it
+		"version: 1\nfail_on: critical\nsources: {kev: false}\n": ExitOK,
+	} {
+		var stdout, stderr bytes.Buffer
+		app := newApp(t, &stdout, &stderr) // its /epss answers 404
+		dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": config})
+		got := app.Run(context.Background(), []string{"check", dir})
+		if text := stdout.String() + stderr.String(); got != want || !strings.Contains(text, "not added: epss: ") || strings.Contains(text, "incomplete") {
+			t.Errorf("exit %d, want %d and no word of an incomplete check:\n%s", got, want, text)
+		}
+	}
+}
+
 func TestCheckReadsATrivyReport(t *testing.T) {
 	t.Parallel()
 	report := `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
