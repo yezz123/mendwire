@@ -53,17 +53,17 @@ type session struct {
 	talk   *llm.Conversation
 	ending string // how the model ends the work
 
-	done      result
+	result    Result
 	looked    bool // whether the model has seen a part of the project
 	reminders int
 	left      int // how many turns are left, once a limit is near
 }
 
 // runLoop lets a model work with Mendwire's own tools until it is done.
-func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result, error) {
+func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result, error) {
 	root, err := os.OpenRoot(work.dir)
 	if err != nil {
-		return result{}, err
+		return Result{}, err
 	}
 	defer root.Close()
 	if work.timeout > 0 {
@@ -75,33 +75,33 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result
 	s := h.start(model, work, root)
 	for turn := 1; ctx.Err() == nil; turn++ {
 		answer, err := s.talk.Next(ctx)
-		s.done.costUSD += answer.CostUSD
+		s.result.CostUSD += answer.CostUSD
 		switch {
 		case err == nil:
 		case ctx.Err() != nil:
 			if !llm.Free(model) {
-				s.done.costUSD = work.budgetUSD // nobody knows what the last request cost
+				s.result.CostUSD = work.budgetUSD // nobody knows what the last request cost
 			}
-			return s.done, context.Cause(ctx)
+			return s.result, context.Cause(ctx)
 		case answer.Message != nil: // the model would say the same again
-			return s.done, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 		case turn == 1 && answer.CostUSD == 0:
-			return s.done, fmt.Errorf("%w: %w", ErrUnavailable, err)
+			return s.result, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		default:
-			return s.done, err
+			return s.result, err
 		}
 		finished, problem := s.take(answer)
 		if finished {
-			return s.done, nil
+			return s.result, nil
 		}
 		if err := s.remind(problem); err != nil {
-			return s.done, err
+			return s.result, err
 		}
 		if err := s.limit(turn, answer.CostUSD); err != nil {
-			return s.done, err
+			return s.result, err
 		}
 	}
-	return s.done, context.Cause(ctx)
+	return s.result, context.Cause(ctx)
 }
 
 // start prepares the tools and the first messages.
@@ -133,7 +133,7 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 		case finished && !s.looked:
 			return false, notLooked
 		case finished:
-			s.done.text = answer.Text
+			s.result.Summary = answer.Text
 		}
 		return finished, problem
 	}
@@ -181,13 +181,13 @@ func (s *session) remind(problem string) error {
 // cost more than the last.
 func (s *session) limit(turn int, lastUSD float64) error {
 	switch {
-	case s.done.costUSD >= s.work.budgetUSD:
+	case s.result.CostUSD >= s.work.budgetUSD:
 		return fmt.Errorf("%w: it reached its cost limit of $%.2f", triage.ErrUnfinished, s.work.budgetUSD)
 	case s.left > 1:
 		s.left--
 	case s.left == 1:
 		return fmt.Errorf("%w: it went on after it was told to finish", triage.ErrUnfinished)
-	case turn >= maxTurns-closingTurns || s.done.costUSD+2*lastUSD >= s.work.budgetUSD || size(s.talk.Messages) > maxTalk:
+	case turn >= maxTurns-closingTurns || s.result.CostUSD+2*lastUSD >= s.work.budgetUSD || size(s.talk.Messages) > maxTalk:
 		s.left = closingTurns
 		s.talk.Messages = append(s.talk.Messages, llm.User("You have almost reached the limit for this work. Finish now with what you know. "+s.ending))
 	}

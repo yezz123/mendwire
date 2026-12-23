@@ -85,7 +85,7 @@ func anyCase(pattern string) string {
 }
 
 // runClaude starts Claude Code once.
-func (h Host) runClaude(ctx context.Context, model string, work job) (result, error) {
+func (h Host) runClaude(ctx context.Context, model string, work job) (Result, error) {
 	tools, permissions := "Read,Glob,Grep", "dontAsk"
 	if work.edit {
 		tools, permissions = "Read,Edit,Write,Glob,Grep", "acceptEdits"
@@ -118,37 +118,37 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (result, er
 	if json.Unmarshal(printed.Bytes(), &reply) != nil || reply.Subtype == "" {
 		return work.withoutReply(err, redact.LastLine(messages))
 	}
-	done := result{strings.TrimSpace(reply.Result), reply.Cost}
+	result := Result{strings.TrimSpace(reply.Result), reply.Cost}
 	if reply.crashed() {
-		done.costUSD = work.budgetUSD
+		result.CostUSD = work.budgetUSD
 	}
 	err = cmp.Or(reply.problem(), err)
 	switch {
 	case err != nil:
-		return done, err
+		return result, err
 	case work.schema == "":
-		return done, nil
+		return result, nil
 	case len(reply.Structured) == 0:
-		return done, fmt.Errorf("%w: it gave no answer in the expected form", triage.ErrUnfinished)
+		return result, fmt.Errorf("%w: it gave no answer in the expected form", triage.ErrUnfinished)
 	}
 	if err := work.accept(reply.Structured); err != nil {
-		return done, fmt.Errorf("%w: its answer could not be read: %w", triage.ErrUnfinished, err)
+		return result, fmt.Errorf("%w: its answer could not be read: %w", triage.ErrUnfinished, err)
 	}
-	return done, nil
+	return result, nil
 }
 
 // withoutReply describes a run that left no reply. If the model did some work,
 // nobody knows what it cost, so the whole limit counts.
-func (j job) withoutReply(err error, message string) (result, error) {
-	done := result{costUSD: j.budgetUSD}
+func (j job) withoutReply(err error, message string) (Result, error) {
+	result := Result{CostUSD: j.budgetUSD}
 	switch {
 	case err == nil:
 		err = fmt.Errorf("%w: its answer could not be read", triage.ErrUnfinished)
 	case !errors.Is(err, triage.ErrUnfinished): // Claude Code did not even start
-		done.costUSD, err = 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		result.CostUSD, err = 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	if message != "" {
 		err = fmt.Errorf("%w: %s", err, message)
 	}
-	return done, err
+	return result, err
 }

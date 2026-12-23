@@ -81,16 +81,16 @@ type job struct {
 	accept func(answer json.RawMessage) error
 }
 
-// result is what came out. The cost is set also when the job fails.
-type result struct {
-	text    string
-	costUSD float64
+// Result is what came out. The cost is set also when the work fails.
+type Result struct {
+	Summary string // the model's last message
+	CostUSD float64
 }
 
-func (h Host) do(ctx context.Context, work job) (result, error) {
+func (h Host) do(ctx context.Context, work job) (Result, error) {
 	model, err := h.Config.FindModel(work.model)
 	if err != nil {
-		return result{}, fmt.Errorf("the model %w", err)
+		return Result{}, fmt.Errorf("the model %w", err)
 	}
 	if model.Provider.Name == config.Anthropic {
 		return h.runClaude(ctx, model.ID, work)
@@ -119,12 +119,6 @@ func (a *Agent) Ready() error {
 	return a.ready(a.Config.Agent.Model)
 }
 
-// Result is what the agent reports.
-type Result struct {
-	Summary string  `json:"summary"`
-	CostUSD float64 `json:"cost_usd"`
-}
-
 // change lets the agent edit a checkout once. The files in closed hold secrets,
 // so it sees a notice in their place.
 func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
@@ -133,10 +127,11 @@ func (a *Agent) change(ctx context.Context, dir string, closed []string, skill s
 		return Result{}, err
 	}
 	settings := a.Config.Agent
-	done, err := a.do(ctx, job{
+	result, err := a.do(ctx, job{
 		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
 	})
-	return Result{Summary: redact.Text(done.text), CostUSD: done.costUSD}, errors.Join(err, project.Close())
+	result.Summary = redact.Text(result.Summary)
+	return result, errors.Join(err, project.Close())
 }
 
 // Task is an update that did not work.
