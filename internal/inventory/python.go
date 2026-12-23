@@ -182,6 +182,7 @@ func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 }
 
 var (
+	requirementNote = regexp.MustCompile(`(^|\s)#.*`)
 	requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$`)
 	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*([^\s,;#*]+)\s*$`)
 )
@@ -189,7 +190,7 @@ var (
 func parseRequirements(file string, data []byte) ([]model.Component, error) {
 	var components []model.Component
 	for number, line := range strings.Split(string(data), "\n") {
-		line, _, _ = strings.Cut(line, " #")
+		line = requirementNote.ReplaceAllString(line, "")
 		line, _, _ = strings.Cut(line, ";") // environment markers
 		line, _, _ = strings.Cut(line, " --")
 		line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
