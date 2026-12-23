@@ -454,6 +454,7 @@ FROM registry.example.test:5000/node:20.0.0
 			[]string{"nginx@1.30.0:06", "node@20.0.0:03"},
 		},
 		{"a here-string", "FROM debian:12\nRUN cat <<< hello\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
+		{"another name of Docker Hub", "FROM registry.docker.com/library/ruby:3.2.2-slim\n", []string{"ruby@3.2.2:01"}},
 		{"a shift", "FROM debian:12\nRUN echo $((1 << BITS)) $((1<<2))\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a heredoc without an end", "FROM debian:12\nRUN cat <<EOF\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a heredoc without a name", "FROM debian:12\nRUN cat <<-\nFROM nginx:1.30.0\n-\n", []string{"nginx@1.30.0:03"}},

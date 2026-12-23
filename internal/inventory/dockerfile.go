@@ -70,7 +70,7 @@ var (
 	quotes      = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
 	registryPaths = []string{
-		"docker.io/library/", "index.docker.io/library/", "docker.io/", "library/",
+		"docker.io/library/", "index.docker.io/library/", "registry.docker.com/library/", "docker.io/", "library/",
 		"public.ecr.aws/docker/library/", "mirror.gcr.io/library/", "mirror.gcr.io/",
 	}
 )
