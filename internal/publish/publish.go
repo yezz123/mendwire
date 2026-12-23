@@ -377,18 +377,8 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	if err := p.GitHub.UpdatePullRequest(ctx, name, pull.Number, title(item), text); err != nil {
 		return err
 	}
-	hidden := next.Broken && !pull.Draft && p.setDraft(ctx, name, pull, true) // so that nobody merges the new version
-	if err := p.GitHub.MoveBranch(ctx, name, branch, head); err != nil {
-		if status, ok := errors.AsType[*httpx.StatusError](err); ok && status.Code < http.StatusInternalServerError {
-			p.takeBack(ctx, name, pull, hidden)
-		}
+	if err := p.move(ctx, name, pull, existing.Record, next); err != nil || item.Checks == nil {
 		return err
-	}
-	if pull.Draft && drafted(existing.Record) && !next.Broken { // the checks start again, so this is a new chance
-		p.setDraft(ctx, name, pull, false)
-	}
-	if item.Checks == nil {
-		return nil
 	}
 	_, err = p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item))
 	return err
@@ -406,6 +396,20 @@ func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Re
 	last.Plan, last.Patch, last.Broken = "", "", last.Broken || next.Broken
 	next.Last = &last
 	return next
+}
+
+// move points the branch of a pull request at the new version, which the text
+// describes already.
+func (p *Publisher) move(ctx context.Context, repository string, pull github.PullRequest, last, next proposal.Record) error {
+	hidden := next.Broken && !pull.Draft && p.setDraft(ctx, repository, pull, true) // so that nobody merges the new version
+	err := p.GitHub.MoveBranch(ctx, repository, pull.Head.Ref, next.Head)
+	if status, ok := errors.AsType[*httpx.StatusError](err); ok && status.Code < http.StatusInternalServerError {
+		p.takeBack(ctx, repository, pull, hidden)
+	}
+	if err == nil && pull.Draft && drafted(last) && !next.Broken { // the checks start again, so this is a new chance
+		p.setDraft(ctx, repository, pull, false)
+	}
+	return err
 }
 
 // takeBack makes a pull request what it was, after GitHub refused to move its
