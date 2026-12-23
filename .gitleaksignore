@@ -1,0 +1,4 @@
+# Made-up values in tests, for `make public-check`.
+fb54a2dd9000f785dfa7d133aa04926fbb6b5dd5:internal/scanner/scanner_test.go:generic-api-key:19
+13f358abba2e79a1403d7af164729f451b6aedd2:internal/agent/workspace_test.go:generic-api-key:13
+24d5bd85493ee4ff042625b6f04bd7d804504d4d:internal/triage/project_test.go:private-key:143

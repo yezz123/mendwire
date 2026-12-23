@@ -50,6 +50,8 @@ type Result struct {
 	// an unread list of the vulnerabilities that attackers use. They are in
 	// Gaps too, and they do not stop updates.
 	Undecided []string `json:"undecided,omitempty"`
+	// Known counts findings that Without left out.
+	Known int `json:"known,omitempty"`
 	// Private counts components that were not checked because they match
 	// private_packages.
 	Private int `json:"private,omitempty"`
@@ -83,6 +85,34 @@ func (r Result) Failing(threshold model.Severity, ignoreUnfixed bool) []model.Fi
 		}
 	}
 	return failing
+}
+
+// Without returns the result without the findings that an older version of the
+// project has too. A vulnerability counts as known when the same package had it,
+// whatever its version or file was: a change that only moves it adds nothing.
+// Problems with the older version are kept, because then a known vulnerability
+// could look new.
+func (r Result) Without(older Result) Result {
+	type key struct{ advisory, ecosystem, name string }
+	of := func(finding model.Finding) key {
+		return key{finding.Advisory.ID, finding.Component.Ecosystem, finding.Component.Name}
+	}
+	known := map[key]bool{}
+	for _, finding := range older.Findings {
+		known[of(finding)] = true
+	}
+	all := len(r.Findings)
+	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool { return known[of(finding)] })
+	r.Known = all - len(r.Findings)
+	if len(r.Findings) == 0 {
+		r.Undecided = nil // nothing is left that a gap could make count
+	}
+	for _, problem := range older.Problems {
+		if problem = "baseline: " + problem; !slices.Contains(r.Problems, problem) {
+			r.Problems = append(slices.Clone(r.Problems), problem)
+		}
+	}
+	return r
 }
 
 // Scan checks the inventory. A source that fails is recorded as a problem and

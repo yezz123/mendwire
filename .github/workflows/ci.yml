@@ -51,9 +51,11 @@ jobs:
         with:
           version: v2.16.0
       - name: Lint the workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 examples/central/.github/workflows/*.yml
       - name: Lint the scripts
-        run: shellcheck scripts/*.sh
+        run: shellcheck install.sh scripts/*.sh
       - name: Lint the Dockerfiles
         run: make lint-docker
 
@@ -73,6 +75,104 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-docker
 
+  # Builds everything like a release, without publishing it.
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version comes from the last tag
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.7
+          args: release --snapshot --clean --skip=sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot
+          path: |
+            dist/checksums.txt
+            dist/mendwire_*.tar.gz
+            dist/mendwire_*.zip
+          retention-days: 3
+
+  # Installs that build in every way the README names, and uses it once.
+  install:
+    needs: snapshot
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      MENDWIRE_BASE_URL: http://127.0.0.1:8791
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: dist
+      - name: Serve the files like a release
+        shell: bash
+        run: |
+          python -m http.server 8791 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          version=$(sed -n 's/.*mendwire_\(.*\)_linux_amd64.tar.gz/\1/p' dist/checksums.txt)
+          echo "MENDWIRE_VERSION=$version" >> "$GITHUB_ENV"
+          BASE_URL=$MENDWIRE_BASE_URL ./scripts/packages.sh "$version" dist/checksums.txt packages
+          curl --retry 10 --retry-connrefused --silent --fail --output /dev/null "$MENDWIRE_BASE_URL/checksums.txt"
+      - name: Install with install.sh
+        if: runner.os != 'Windows'
+        run: |
+          ./install.sh
+          ~/.local/bin/mendwire --version | grep -F "mendwire $MENDWIRE_VERSION "
+      - name: Install with Homebrew
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: |
+          brew tap-new --no-git mendwire/test
+          cp packages/homebrew/mendwire.rb "$(brew --repository mendwire/test)/Formula/"
+          brew install mendwire/test/mendwire
+          brew test mendwire/test/mendwire
+          brew style mendwire/test/mendwire
+      - name: Install with install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          if ((mendwire --version) -notlike "mendwire $env:MENDWIRE_VERSION *") { throw 'the wrong version is installed' }
+      - name: Install with install.ps1 in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          MENDWIRE_INSTALL_DIR: ${{ runner.temp }}\old-powershell
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & "$env:MENDWIRE_INSTALL_DIR\mendwire.exe" --version
+      - name: Install with Chocolatey
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco pack packages/chocolatey/mendwire.nuspec --output-directory packages
+          choco install mendwire --yes --no-progress --prerelease --source packages
+          & "$env:ChocolateyInstall\bin\mendwire.exe" --version
+          choco uninstall mendwire --yes
+      - name: Check a project on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # Steps do not see the PATH that install.ps1 saved for new windows.
+        run: '& "$env:LOCALAPPDATA\Programs\mendwire\mendwire.exe" check --ignore-unfixed'
+
   # Mendwire checks itself. New advisories should not block unrelated changes,
   # so this job informs and is not meant to be a required check.
   self-check:
@@ -82,6 +182,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # for only-new
       - uses: ./
         with:
           ignore-unfixed: "true"
+          only-new: "true"
+      - uses: ./setup
+      - run: mendwire --version && mendwire config validate examples/central/mendwire.yml

@@ -5,10 +5,11 @@ FUZZTIME ?= 30s
 # inputs would leave no time to try others.
 FUZZMINIMIZETIME ?= 100x
 HADOLINT := hadolint/hadolint:v2.17.0-alpine@sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480
+GORELEASER := goreleaser/goreleaser:v2.20.7@sha256:c489b310547c51db587a9dee3650d5129b5a63ba10c11d61b96ec30e7d1b96e6
 IMAGE := ghcr.io/yezz123/mendwire:dev
 
 .DEFAULT_GOAL := help
-.PHONY: help build test fuzz lint lint-docker check docker test-docker update clean
+.PHONY: help build test fuzz lint lint-docker check docker test-docker snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -43,6 +44,16 @@ docker: ## Build the images for this machine
 # Uses the images from `make docker`.
 test-docker: ## Test the check inside a docker build
 	./scripts/test-docker.sh $(IMAGE)
+
+snapshot: ## Build a release into dist, without publishing it (needs Docker)
+	docker run --rm -v "$(CURDIR):/src" -w /src $(GORELEASER) release --snapshot --clean --skip=sign
+	./scripts/packages.sh "$$(sed -n 's/.*mendwire_\(.*\)_linux_amd64.tar.gz/\1/p' dist/checksums.txt)" dist/checksums.txt dist/packages
+
+public-check: ## List what to do before this repository becomes public (needs Docker)
+	./scripts/public-check.sh
+
+release: ## Check, tag and push a release: make release VERSION=0.2.0
+	./scripts/release.sh $(if $(filter command,$(origin VERSION)),"$(VERSION)")
 
 update: ## Update the Go modules and the built-in root certificates
 	go get -u ./...

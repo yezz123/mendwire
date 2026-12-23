@@ -156,7 +156,7 @@ func (a *App) testModelCommand(configPath *string) *cobra.Command {
 
 func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64) error {
 	host := a.host(cfg)
-	if err := (&agent.Reader{Host: host}).ReadyHere(); err != nil {
+	if err := (&agent.Reader{Host: host}).Ready(); err != nil {
 		return err
 	}
 	results, err := trial.Run(ctx, host, maxCost, func(result trial.Result) {

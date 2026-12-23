@@ -63,3 +63,66 @@ jobs:
         if: env.SIGN == 'true'
       - name: Build and push, and sign if the repository is public
         run: ./scripts/release-images.sh "$GITHUB_REF_NAME"
+
+  # Pre-releases stop here, and so does everything while the repository is
+  # private, because nobody could download the files.
+  homebrew:
+    needs: binaries
+    if: ${{ !github.event.repository.private && !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt --dir dist
+          ./scripts/packages.sh "$GITHUB_REF_NAME" dist/checksums.txt packages
+      - name: Put it into the tap
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          FILE: repos/yezz123/homebrew-tap/contents/Formula/mendwire.rb
+        run: |
+          # GitHub wants to know which version of the file this replaces.
+          old=$(gh api "$FILE" --jq .sha 2>/dev/null) || old=
+          gh api --method PUT "$FILE" --silent --field message="mendwire $GITHUB_REF_NAME" \
+            --field content="$(base64 --wrap 0 packages/homebrew/mendwire.rb)" ${old:+--field sha="$old"}
+      - if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::Homebrew still has the old version, because the secret HOMEBREW_TAP_TOKEN is not set"
+
+  chocolatey:
+    needs: binaries
+    if: ${{ !github.event.repository.private && !contains(github.ref_name, '-') }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      HAS_KEY: ${{ secrets.CHOCOLATEY_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt --dir dist
+          ./scripts/packages.sh "$GITHUB_REF_NAME" dist/checksums.txt packages
+      - name: Build it, and try it once
+        run: |
+          choco pack packages/chocolatey/mendwire.nuspec --output-directory packages
+          choco install mendwire --yes --no-progress --source packages
+          & "$env:ChocolateyInstall\bin\mendwire.exe" --version
+      - name: Send it to Chocolatey, where a person reviews it
+        if: env.HAS_KEY == 'true'
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: choco push (Get-Item packages/*.nupkg) --source https://push.chocolatey.org/ --api-key "$env:CHOCOLATEY_API_KEY"
+      - if: env.HAS_KEY != 'true'
+        run: echo "::warning::Chocolatey still has the old version, because the secret CHOCOLATEY_API_KEY is not set"

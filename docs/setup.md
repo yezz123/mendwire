@@ -1,6 +1,8 @@
 # Setup
 
-Mendwire runs from one repository, which holds `mendwire.yml` and the workflow. Keep that repository private: its run summaries, artifacts and issues show which of your projects are vulnerable.
+Mendwire runs from one repository, which holds `mendwire.yml` and the workflows. Create it and copy [the example](../examples/central) into it, with the folder `.github`. Keep it private: its run summaries, artifacts and issues show which of your projects are vulnerable.
+
+The commands on this page call it `acme/security`. Use your own name instead.
 
 ## 1. Reports
 
@@ -23,7 +25,7 @@ Pull requests go to your other repositories, which the built-in token cannot rea
 3. Save the token as a secret of this repository. The command asks for the value, so it stays out of your shell history:
 
 ```bash
-gh secret set MENDWIRE_WRITE_TOKEN --repo yezz123/mendwire
+gh secret set MENDWIRE_WRITE_TOKEN --repo acme/security
 ```
 
 The pull requests are opened in your name, so your CI starts by itself. You can merge them, but you cannot approve your own, so a rule that asks for an approval needs a second person. One token covers the repositories of one owner. When it expires, the **publish** job fails and says so.
@@ -41,20 +43,20 @@ repositories:
 
 Without `test`, pull requests say that nothing was tested.
 
-If your tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](../.github/workflows/mendwire.yml).
+If your tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](../examples/central/.github/workflows/mendwire.yml).
 
 ## 4. The agent, if you want it
 
 The agent has two jobs, and you can turn on either one alone. First [choose a model](agent.md#choose-a-model). Then create an API key with a low spending limit, only for this, and save it as a secret. For a model from Anthropic:
 
 ```bash
-gh secret set ANTHROPIC_API_KEY --repo yezz123/mendwire
+gh secret set ANTHROPIC_API_KEY --repo acme/security
 ```
 
 For a model through LLM Gateway:
 
 ```bash
-gh secret set LLM_GATEWAY_API_KEY --repo yezz123/mendwire
+gh secret set LLM_GATEWAY_API_KEY --repo acme/security
 ```
 
 **Triage** finds out which vulnerabilities affect your projects. Turn it on in three steps, and go on when you trust the answers:

@@ -21,12 +21,13 @@ In this order.
 
 | | What | Who |
 | --- | --- | --- |
-| 1 | [Y1](#y1-go-live): create the tokens, set `mode: pull-request` | Yasser |
-| 2 | [Y4](#y4-connect-it): read the answers in the summaries, then set `triage.mode` to `suggest` | Yasser |
-| 3 | Review the parts of A1, A2 and A5 that Yasser added: `internal/scanner`, `internal/inventory/scope.go` | Ali |
-| 4 | Agree on question 1 below | both |
-| 5 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali |
-| 6 | [Y6](#y6-any-model): one test through the real LLM Gateway, if we want to use it | Yasser |
+| 1 | [Go public](../releasing.md#go-public-once): rename this repository, publish the code, then make release 0.2.0 | Yasser |
+| 2 | [Y1](#y1-go-live): create the tokens, set `mode: pull-request` | Yasser |
+| 3 | [Y4](#y4-connect-it): read the answers in the summaries, then set `triage.mode` to `suggest` | Yasser |
+| 4 | Review the parts of A1, A2 and A5 that Yasser added: `internal/scanner`, `internal/inventory/scope.go` | Ali |
+| 5 | Agree on question 1 below | both |
+| 6 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali |
+| 7 | [Y6](#y6-any-model): one test through the real LLM Gateway, if we want to use it | Yasser |
 
 ## Decide together
 

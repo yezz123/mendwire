@@ -29,6 +29,7 @@ type checkOptions struct {
 	ignoreUnfixed bool
 	allowPartial  bool
 	trivyReport   string
+	baseline      string
 }
 
 func (a *App) checkCommand() *cobra.Command {
@@ -44,6 +45,7 @@ func (a *App) checkCommand() *cobra.Command {
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
+			"  mendwire check --baseline ../before   # only what a change adds\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -53,6 +55,9 @@ func (a *App) checkCommand() *cobra.Command {
 					return errors.New("use either DIR or --rootfs, not both")
 				}
 				options.dir = args[0]
+			}
+			if options.baseline != "" && options.rootFS != "" {
+				return errors.New("--baseline compares two versions of a project, so it does not work with --rootfs")
 			}
 			return a.check(command.Context(), options, command.Flags().Changed("ignore-unfixed"))
 		},
@@ -66,6 +71,7 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file, a source or the list of exploited vulnerabilities could not be read")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
+	flags.StringVar(&options.baseline, "baseline", "", "folder with an older version of the project: leave out the vulnerabilities it has too")
 	return command
 }
 
@@ -122,6 +128,15 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 		engine.Reports = append(engine.Reports, trivy)
 	}
 	result := engine.Scan(ctx, found)
+	if options.baseline != "" {
+		// Checked now as well, so that a vulnerability published since then does not
+		// look like part of the change.
+		older, err := inventory.Project(options.baseline, cfg.Reading(config.Repository{}))
+		if err != nil {
+			return fmt.Errorf("--baseline: %w", err)
+		}
+		result = result.Without(engine.Scan(ctx, older))
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

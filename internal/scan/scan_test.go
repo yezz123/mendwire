@@ -279,6 +279,46 @@ func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 	}
 }
 
+func TestWithoutIsUndecidedOnlyWhileSomethingIsNew(t *testing.T) {
+	t.Parallel()
+	gap := []string{"cisa-kev: down"}
+	found := func(ids ...string) Result {
+		result := Result{Gaps: gap, Undecided: gap}
+		for _, id := range ids {
+			result.Findings = append(result.Findings, model.Finding{Advisory: model.Advisory{ID: id}, Component: pkg("a", "1.0")})
+		}
+		return result
+	}
+	if got := found("CVE-1").Without(found("CVE-1")); !got.Decided() || !slices.Equal(got.Gaps, gap) {
+		t.Errorf("nothing new is left that the list could make count: %+v", got)
+	}
+	if got := found("CVE-1", "CVE-2").Without(found("CVE-1")); got.Decided() {
+		t.Errorf("the new finding could be on the list: %+v", got)
+	}
+}
+
+func TestWithout(t *testing.T) {
+	t.Parallel()
+	finding := func(id, name, version, path string) model.Finding {
+		return model.Finding{Advisory: model.Advisory{ID: id}, Component: model.Component{Ecosystem: "npm", Name: name, Version: version, Path: path}}
+	}
+	older := Result{Findings: []model.Finding{finding("CVE-1", "a", "1", "package-lock.json"), finding("CVE-2", "gone", "1", "package-lock.json")}, Problems: []string{"osv: down"}}
+	now := Result{Findings: []model.Finding{
+		finding("CVE-1", "a", "2", "web/package-lock.json"), // still there, only elsewhere
+		finding("CVE-3", "a", "2", "package-lock.json"), finding("CVE-1", "b", "1", "package-lock.json"),
+	}}
+	got := now.Without(older)
+	if len(got.Findings) != 2 || got.Findings[0].Advisory.ID != "CVE-3" || got.Findings[1].Component.Name != "b" || got.Known != 1 {
+		t.Errorf("got %d known and %+v", got.Known, got.Findings)
+	}
+	if got.Complete() || got.Problems[0] != "baseline: osv: down" {
+		t.Errorf("problems of the older version are lost: %v", got.Problems)
+	}
+	if len(now.Findings) != 3 || now.Findings[0].Advisory.ID != "CVE-1" {
+		t.Error("the result itself was changed")
+	}
+}
+
 func TestFailing(t *testing.T) {
 	t.Parallel()
 	finding := func(severity model.Severity, fixed, briefing string) model.Finding {

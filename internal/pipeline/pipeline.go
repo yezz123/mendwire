@@ -491,10 +491,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix) (bundle.Fix, 
 	if err != nil {
 		return keep(err)
 	}
-	outcome.Commands, outcome.Detail = earlier.Outcome.Commands, earlier.Outcome.Detail
-	if outcome.Status == fix.StatusFixed {
-		outcome.Detail = ""
-	}
+	outcome.Commands = earlier.Outcome.Commands
 	improved := bundle.Fix{Plan: earlier.Plan, Outcome: outcome, Tests: earlier.Tests, Agent: &record}
 	if err := w.record(ctx, &improved); err != nil {
 		return earlier, err

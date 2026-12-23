@@ -105,6 +105,33 @@ func TestCheckExitCodes(t *testing.T) {
 	}
 }
 
+func TestCheckAgainstABaseline(t *testing.T) {
+	t.Parallel()
+	clean, vulnerable := project(t, map[string]string{"package-lock.json": lockfile("1.0.1")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	broken := project(t, map[string]string{"package-lock.json": "{"})
+	for name, tt := range map[string]struct {
+		args []string
+		want int
+		text string
+	}{
+		"added":           {[]string{vulnerable, "--baseline", clean}, ExitFindings, "Found 1 vulnerability"},
+		"was there":       {[]string{vulnerable, "--baseline", vulnerable}, ExitOK, "No new vulnerabilities in 1 component in 1 file.\n1 vulnerability in the baseline too"},
+		"removed":         {[]string{clean, "--baseline", vulnerable}, ExitOK, "No known vulnerabilities"},
+		"broken baseline": {[]string{clean, "--baseline", broken}, ExitError, "baseline: "},
+		"no baseline":     {[]string{clean, "--baseline", filepath.Join(clean, "missing")}, ExitError, "--baseline: "},
+		"container":       {[]string{"--rootfs", clean, "--baseline", clean}, ExitError, "does not work with --rootfs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			got := newApp(t, &stdout, &stderr).Run(context.Background(), append([]string{"check"}, tt.args...))
+			if text := stdout.String() + stderr.String(); got != tt.want || !strings.Contains(text, tt.text) {
+				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
+			}
+		})
+	}
+}
+
 func TestCheckFailsWhenASourceIsDown(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
@@ -216,8 +243,11 @@ func TestConfigValidateAndVersion(t *testing.T) {
 	if got := app.Run(context.Background(), []string{"config", "validate", filepath.Join(dir, "mendwire.yml")}); got != ExitOK || !strings.Contains(stdout.String(), "Mode: report, repositories: 1") {
 		t.Errorf("exit %d: %s%s", got, stdout.String(), stderr.String())
 	}
-	stdout.Reset()
-	if got := app.Run(context.Background(), []string{"version"}); got != ExitOK || !strings.HasPrefix(stdout.String(), "mendwire ") {
-		t.Errorf("exit %d: %s", got, stdout.String())
+	// Homebrew and Chocolatey expect --version.
+	for _, argument := range []string{"version", "--version"} {
+		stdout.Reset()
+		if got := app.Run(context.Background(), []string{argument}); got != ExitOK || !strings.HasPrefix(stdout.String(), "mendwire ") {
+			t.Errorf("%s: exit %d: %s", argument, got, stdout.String())
+		}
 	}
 }
