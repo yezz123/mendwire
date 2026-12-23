@@ -16,6 +16,9 @@ inputs:
   ignore-unfixed:
     description: Set to true to not fail on vulnerabilities that have no fix yet.
     default: "false"
+  only-new:
+    description: Set to true to fail a pull request only for vulnerabilities that it adds. Needs fetch-depth 2 in actions/checkout, and changes nothing for other events.
+    default: "false"
   sarif-file:
     description: Also write a SARIF report to this path, for github/codeql-action/upload-sarif.
     default: ""
@@ -46,6 +49,7 @@ runs:
         CONFIG: ${{ inputs.config }}
         FAIL_ON: ${{ inputs.fail-on }}
         IGNORE_UNFIXED: ${{ inputs.ignore-unfixed }}
+        ONLY_NEW: ${{ inputs.only-new }}
         SARIF: ${{ inputs.sarif-file }}
       run: |
         args=(--output "markdown=$RUNNER_TEMP/mendwire.md")
@@ -53,6 +57,14 @@ runs:
         if [ -n "$FAIL_ON" ]; then args+=(--fail-on "$FAIL_ON"); fi
         if [ "$IGNORE_UNFIXED" = true ]; then args+=(--ignore-unfixed); fi
         if [ -n "$SARIF" ]; then args+=(--output "sarif=$SARIF"); fi
+        if [ "$ONLY_NEW" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # GitHub checks out a merge of the pull request. Its first parent is the
+          # branch without the change.
+          before="$RUNNER_TEMP/mendwire-before"
+          git worktree add --quiet --detach "$before" HEAD^1 ||
+            { echo "::error::only-new needs fetch-depth: 2 in actions/checkout"; exit 2; }
+          if [ -d "$before/$DIRECTORY" ]; then args+=(--baseline "$before/$DIRECTORY"); fi
+        fi
         code=0
         "$RUNNER_TEMP/mendwire" check "${args[@]}" -- "$DIRECTORY" || code=$?
         # GitHub refuses summaries over 1 MB.
