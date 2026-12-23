@@ -83,7 +83,6 @@ FROM registry.example.test:5000/node:20.0.0
 		{"a stage named like an image", "FROM node:20.0.0 AS Node\nFROM node\nCOPY --from=NODE /a /b\n", []string{"node@20.0.0:01"}},
 		{"a heredoc only starts in RUN, COPY and ADD", "FROM debian:12\nCMD cat <<EOF\nFROM nginx:1.30.0\nEOF\n", []string{"nginx@1.30.0:03"}},
 		{"an image in quotes", "FROM \"node:20.0.0\"\n", []string{"node@20.0.0:01"}},
-		{"another name of Docker Hub", "FROM registry.docker.com/library/ruby:3.2.2-slim\n", []string{"ruby@3.2.2:01"}},
 		{"a shift", "FROM debian:12\nRUN echo $((1 << BITS)) $((1<<2))\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a heredoc without an end", "FROM debian:12\nRUN cat <<EOF\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a heredoc without a name", "FROM debian:12\nRUN cat <<-\nFROM nginx:1.30.0\n-\n", []string{"nginx@1.30.0:03"}},

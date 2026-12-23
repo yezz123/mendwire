@@ -391,6 +391,8 @@ func TestProjectFindsFilesByTheirPath(t *testing.T) {
 		"requirements.txt": true, "Requirements-dev.txt": true, "dev-requirements.txt": true, "test_requirements.txt": true,
 		"requirements3.txt": true, "dev-requirements-linux.txt": true, "api/constraints.txt": true, "requirements/base.txt": true, "api/requirements/ci/lint.txt": true,
 		"notes.txt": false, "myrequirements.txt": false, "requirements/README.md": false,
+		"compose.yaml": true, "compose.prod.yml": true, "docker-compose.yml": true, "docker-compose-dev.yaml": true, "docker-compose_ci.yml": true,
+		"composer.yaml": false, "compose.json": false, "my-compose.yaml": false,
 	} {
 		writeFile(t, dir, name, "# nothing\n")
 		if known {
