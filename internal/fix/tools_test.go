@@ -129,7 +129,7 @@ func TestCommands(t *testing.T) {
 		}, []string{goEnv + "go mod tidy"}},
 		{"Go, a vendor folder", "go.mod", goMod, map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
 			goEnv + "go get example.com/ui@v1.1.0",
-		}, []string{goEnv + "go mod tidy"}},
+		}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
 		{"Go itself", "go.mod", "module example.com/app\n\ngo 1.0\n\ntoolchain go1.0.0\n", nil, []string{
 			goEnv + "go get toolchain@go1.1.0",
 		}, []string{goEnv + "go mod tidy"}},
@@ -181,28 +181,40 @@ func TestCommands(t *testing.T) {
 
 func TestSync(t *testing.T) {
 	t.Parallel()
-	tests := map[string][]string{
-		"package-lock.json":   {"npm install" + quietNPM},
-		"npm-shrinkwrap.json": {"npm install" + quietNPM},
-		"pnpm-lock.yaml":      {"pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile"},
-		"uv.lock":             {"uv lock"},
-		"poetry.lock":         {"poetry lock --no-interaction"},
-		"pdm.lock":            {"pdm lock --update-reuse"},
-		"go.mod":              {goEnv + "go mod tidy"},
-		"Cargo.lock":          {"cargo update --workspace"},
-		"Gemfile.lock":        {"bundle lock"},
-		"composer.lock":       {"composer update --lock --no-install --no-scripts --no-plugins --no-interaction"},
-		"Dockerfile":          nil,
+	tests := []struct {
+		file string
+		more map[string]string // other files next to it
+		want []string
+	}{
+		{"package-lock.json", nil, []string{"npm install" + quietNPM}},
+		{"npm-shrinkwrap.json", nil, []string{"npm install" + quietNPM}},
+		{"pnpm-lock.yaml", nil, []string{"pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
+		{"uv.lock", nil, []string{"uv lock"}},
+		{"poetry.lock", nil, []string{"poetry lock --no-interaction"}},
+		{"pdm.lock", nil, []string{"pdm lock --update-reuse"}},
+		{"go.mod", nil, []string{goEnv + "go mod tidy"}},
+		{"go.mod", map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
+		{"Cargo.lock", nil, []string{"cargo update --workspace"}},
+		{"Gemfile.lock", nil, []string{"bundle lock"}},
+		{"composer.lock", nil, []string{"composer update --lock --no-install --no-scripts --no-plugins --no-interaction"}},
+		{"Dockerfile", nil, nil},
+	}
+	tested := map[string]bool{}
+	for _, tt := range tests {
+		tested[tt.file] = true
 	}
 	for file := range tools {
-		if tests[file] == nil {
+		if !tested[file] {
 			t.Errorf("%s has no test", file)
 		}
 	}
-	for file, want := range tests {
-		t.Run(file, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			for name, text := range tt.more {
+				write(t, dir, "app/"+name, text)
+			}
 			var ran []string
 			tools := &fakeTools{installed: everyProgram, run: func(command execx.Command) (string, error) {
 				ran = append(ran, asTyped(command))
@@ -211,12 +223,12 @@ func TestSync(t *testing.T) {
 				}
 				return "", nil
 			}}
-			plan := Plan{Name: "ui", Targets: []Target{{Path: "app/" + file, To: "1.1.0"}}}
+			plan := Plan{Name: "ui", Targets: []Target{{Path: "app/" + tt.file, To: "1.1.0"}}}
 			if err := (&Fixer{Runner: tools}).Sync(context.Background(), dir, plan); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(ran, want) {
-				t.Errorf("ran %q, want %q", ran, want)
+			if !slices.Equal(ran, tt.want) {
+				t.Errorf("ran %q, want %q", ran, tt.want)
 			}
 		})
 	}

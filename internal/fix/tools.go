@@ -139,8 +139,8 @@ var tools = map[string]tool{
 	"go.mod": {
 		program:  "go",
 		attempts: []step{goGet},
-		finish:   always("mod", "tidy"),
-		sync:     always("mod", "tidy"),
+		finish:   goTidy,
+		sync:     goTidy,
 		env:      []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
 	},
 	"Cargo.lock": {
@@ -168,6 +168,15 @@ func goGet(r request) [][]string {
 		return [][]string{{"get", "toolchain@go" + to}}
 	}
 	return [][]string{{"get", r.name + "@v" + to}}
+}
+
+// goTidy also brings a vendor folder in line, or go refuses to build.
+func goTidy(r request) [][]string {
+	commands := [][]string{{"mod", "tidy"}}
+	if r.has("vendor/modules.txt") {
+		commands = append(commands, []string{"mod", "vendor"})
+	}
+	return commands
 }
 
 // Cargo.lock can have several versions of a crate, so the old one is a part of
