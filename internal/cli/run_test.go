@@ -131,6 +131,21 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}
 }
 
+func TestAStoppedPublishFails(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	app.Endpoints.Clone = origin(t) + "/"
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if code := app.Run(stopped, []string{"publish", "-c", config, "-i", results}); code != ExitError {
+		t.Errorf("exit %d without a word about the issues", code)
+	}
+}
+
 func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "summary.md")

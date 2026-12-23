@@ -82,7 +82,7 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 			problems = append(problems, fmt.Errorf("%s %s: %s", result.Repository, result.Package, result.Reason))
 		}
 	}
-	if cfg.Tracker.Repository != "" && ctx.Err() == nil {
+	if cfg.Tracker.Repository != "" {
 		if err := a.track(ctx, cfg, results, published); err != nil {
 			problems = append(problems, fmt.Errorf("tracker: %w", err))
 		}
