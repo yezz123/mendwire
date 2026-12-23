@@ -66,6 +66,7 @@ const zeroWireFeed = `{"items":[
 	{"url":"https://zw.test/node","title":"Node.js 26 JSON.parse() memory corruption","tags":["Node.js","RCE"],"_zero_wire":{"cves":["CVE-2026-1"]}},
 	{"url":"https://zw.test/brotli","title":"node2shell","tags":["Node.js"],"_zero_wire":{"cves":["CVE-2026-2"]}},
 	{"url":"https://zw.test/wp","title":"WordPress 7.1.5: Template Part flaw","tags":["CMS","PHP"],"_zero_wire":{"cves":[]}},
+	{"url":"https://zw.test/mail","title":"Attackers go after unpatched mail servers","tags":["PHP"],"_zero_wire":{"cves":["CVE-2026-2"]}},
 	{"url":"https://zw.test/iis","title":"IIS","tags":["IIS"],"_zero_wire":{"cves":["CVE-2026-404"]}},
 	{"url":"https://zw.test/java","title":"Java4Shell","tags":["Java"],"_zero_wire":{"cves":["CVE-2026-3"]}}]}`
 
@@ -115,7 +116,7 @@ func TestZeroWireNotices(t *testing.T) {
 		{"floating tag on another line", runtime("node", "24", true), []string{"node2shell"}},
 		{"no tag at all", runtime("node", "", true), []string{"Rebuild to pick up Node.js 26.15.1", "node2shell"}},
 		{"only exact versions published", runtime("java", "21.0.5", false), []string{"Java4Shell"}},
-		{"a WordPress flaw tagged PHP", runtime("php", "8.4.29", false), nil},
+		{"a WordPress flaw tagged PHP, and the verb go", runtime("php", "8.4.29", false), []string{"Attackers go after unpatched mail servers"}},
 		{"a runtime Zero Wire has not covered", runtime("redis", "8.0.0", false), nil},
 	}
 	for _, tt := range tests {
@@ -135,6 +136,25 @@ func TestZeroWireNotices(t *testing.T) {
 				t.Errorf("unexpected matches %v", describe(result.Matches))
 			}
 		})
+	}
+}
+
+func TestTitlesNameRuntimes(t *testing.T) {
+	t.Parallel()
+	for title, want := range map[string][]string{
+		"Go net/http request smuggling":         {"go"},
+		"Attackers go after mail servers":       nil,
+		"php2shell: a flaw in php and in NGINX": {"nginx", "php"},
+		"Java4Shell":                            nil,
+	} {
+		var got []string
+		for name, runtime := range zeroWireRuntimes {
+			if (zeroWireItem{Title: title}).names(runtime) {
+				got = append(got, name)
+			}
+		}
+		slices.Sort(got)
+		expect(t, got, want)
 	}
 }
 

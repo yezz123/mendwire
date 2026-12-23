@@ -44,6 +44,19 @@ var zeroWireRuntimes = map[string]zeroWireRuntime{
 	"grafana":    {"Grafana", []string{"grafana"}, []string{"grafana", "grafana oss"}},
 }
 
+// titlePatterns finds a runtime in a title, by its label.
+var titlePatterns = func() map[string]*regexp.Regexp {
+	patterns := map[string]*regexp.Regexp{}
+	for _, runtime := range zeroWireRuntimes {
+		spelling := "(?i)"
+		if runtime.label == "Go" {
+			spelling = "" // "go" is also a verb
+		}
+		patterns[runtime.label] = regexp.MustCompile(spelling + `(^|[^\w.])` + regexp.QuoteMeta(runtime.label) + `($|[^\w.])`)
+	}
+	return patterns
+}()
+
 // ZeroWire reads Cloudflare's feed of urgent threats. The feed has no version
 // ranges, so for each threat that concerns a runtime in use the source reads
 // the vendor's CVE record. That works on the day a CVE is published, before
@@ -90,7 +103,7 @@ func (i zeroWireItem) concerns(runtime zeroWireRuntime) bool {
 
 // names reports whether the title mentions the runtime by name.
 func (i zeroWireItem) names(runtime zeroWireRuntime) bool {
-	return regexp.MustCompile(`(?i)(^|[^\w.])` + regexp.QuoteMeta(runtime.label) + `($|[^\w.])`).MatchString(i.Title)
+	return titlePatterns[runtime.label].MatchString(i.Title)
 }
 
 // Find implements Source.
