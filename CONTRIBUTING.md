@@ -8,7 +8,7 @@ You need Go. Linting and the Docker tests also need Docker. This lists every com
 make help
 ```
 
-`make test`, `make lint` and `make docker test-docker` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
+`make test`, `make lint` and `make docker test-docker test-fix` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
 
 - [Architecture](docs/architecture.md#the-code) says what each package does.
 - Keep commits small. The first line says what changes, such as `feat(check): read bun.lock`.

@@ -66,6 +66,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-docker
+      - name: Real package managers must make the updates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make test-fix
 
   # Builds everything like a release, without publishing it.
   snapshot:

@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker snapshot public-check release update clean
+.PHONY: help build test fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -58,9 +58,12 @@ check: build ## Let Mendwire check itself
 docker: ## Build the images for this machine
 	docker buildx bake --load
 
-# Uses the images from `make docker`.
+# These use the images from `make docker`.
 test-docker: ## Test the check inside a docker build
 	./scripts/test-docker.sh $(IMAGE)
+
+test-fix: ## Test mendwire fix with the real npm, uv and Go
+	./scripts/test-fix.sh $(IMAGE)-runner
 
 snapshot: ## Build a release into dist, without publishing it (needs Docker)
 	docker run --rm -v "$(CURDIR):/src" -w /src $(GORELEASER) release --snapshot --clean --skip=sign
