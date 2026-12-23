@@ -52,10 +52,14 @@ func For(format string) (Writer, error) {
 	return nil, fmt.Errorf("unknown format %q: use one of %s", format, strings.Join(Formats(), ", "))
 }
 
-// JSON writes the whole report.
+// JSON writes the whole report. Without files or findings, it writes empty
+// lists, because null breaks a script that loops over them.
 func JSON(w io.Writer, report Report) error {
+	if report.Files == nil {
+		report.Files = []string{}
+	}
 	if report.Findings == nil {
-		report.Findings = []model.Finding{} // consumers can rely on a list
+		report.Findings = []model.Finding{}
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")

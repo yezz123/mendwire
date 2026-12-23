@@ -258,9 +258,7 @@ func TestJSONRoundTrips(t *testing.T) {
 	if decoded.Target != "demo" || decoded.FailOn != "high" || len(decoded.Findings) != 4 || decoded.Findings[0].Advisory.Severity != "critical" {
 		t.Errorf("decoded = %+v", decoded)
 	}
-	if text := render(t, "json", Report{}); !strings.Contains(text, `"findings": []`) {
-		t.Errorf("no findings must be an empty list: %s", text)
-	}
+	requireContains(t, render(t, "json", Report{}), `"files": []`, `"findings": []`)
 }
 
 func TestSARIF(t *testing.T) {
