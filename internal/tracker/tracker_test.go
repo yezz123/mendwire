@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,37 @@ func TestIssueLifecycle(t *testing.T) {
 	at.now = time.Now().UTC().Add(time.Hour) // after the fake server closed the issue
 	if got := sync(t, tracker, results(both)); got.Updated != 1 || issue.State != "open" || len(server.Issues) != 1 {
 		t.Errorf("came back: %+v, state %s", got, issue.State)
+	}
+}
+
+// Else one source that does not answer would close every issue.
+func TestAnIncompleteScanChangesNothing(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	sync(t, tracker, results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh)}}))
+	before := server.Issues[0].Body
+	run := results(map[string][]model.Finding{"acme/web": nil})
+	run.Repositories[0].Scan.Problems = []string{"osv.dev did not answer"}
+	if got := sync(t, tracker, run); got != (Summary{}) || server.Issues[0].State != "open" || server.Issues[0].Body != before {
+		t.Errorf("summary = %+v, issue %s:\n%s", got, server.Issues[0].State, server.Issues[0].Body)
+	}
+}
+
+func TestOneFailingIssueDoesNotStopTheOthers(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)}})
+	sync(t, tracker, run)
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	server.Refuse = func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/issues/1")
+	}
+	_, err := tracker.Sync(t.Context(), run, []publish.Result{pull})
+	if err == nil || !strings.HasPrefix(err.Error(), "CVE-2026-1: ") || strings.Contains(err.Error(), "CVE-2026-2") {
+		t.Errorf("error = %v", err)
+	}
+	if strings.Contains(server.Issues[0].Body, pull.URL) || !strings.Contains(server.Issues[1].Body, pull.URL) {
+		t.Errorf("issues:\n%s\n%s", server.Issues[0].Body, server.Issues[1].Body)
 	}
 }
 
