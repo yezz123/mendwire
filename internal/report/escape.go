@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -58,10 +59,14 @@ var markdownEscapes = strings.NewReplacer(
 // Escape makes outside text safe to place in Markdown.
 func Escape(text string) string { return markdownEscapes.Replace(Plain(text)) }
 
+// plainAddress matches an HTTPS address with only the characters of RFC 3986,
+// and without parentheses, because one of them ends a Markdown link.
+var plainAddress = regexp.MustCompile(`^https://[\w.~:/?#\[\]@!$&'*+,;=%-]+$`)
+
 // Link renders a Markdown link, or only the text when the address is not a
 // plain HTTPS URL.
 func Link(text, url string) string {
-	if !strings.HasPrefix(url, "https://") || strings.ContainsAny(url, " \t\r\n()<>\"`") {
+	if !plainAddress.MatchString(url) {
 		return Escape(text)
 	}
 	return "[" + Escape(text) + "](" + url + ")"

@@ -115,11 +115,15 @@ func newRule(advisory model.Advisory) sarifRule {
 	if advisory.Exploited != nil {
 		tags = append(tags, "known-exploited")
 	}
-	return sarifRule{
-		ID: advisory.ID, HelpURI: advisory.URL,
+	rule := sarifRule{
+		ID:               advisory.ID,
 		ShortDescription: sarifText{cmp.Or(Plain(advisory.Summary), advisory.ID)},
 		Properties:       sarifProperties{SecuritySeverity: sarifLevels[advisory.Severity].score, Tags: tags},
 	}
+	if plainAddress.MatchString(advisory.URL) {
+		rule.HelpURI = advisory.URL
+	}
+	return rule
 }
 
 func newResult(finding model.Finding) sarifResult {

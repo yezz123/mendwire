@@ -197,7 +197,9 @@ func TestPercent(t *testing.T) {
 
 func TestMarkdownDefusesOutsideText(t *testing.T) {
 	t.Parallel()
-	text := render(t, "markdown", sample())
+	report := sample()
+	report.Findings[3].Advisory.URL = "https://osv.dev/2|@octocat"
+	text := render(t, "markdown", report)
 	requireContains(t, text,
 		"| critical | `node@26.14.0` | `26.15.1` |",
 		"| high | `next@16.0.1` | `16.1.0` | [CVE-2026-1](https://osv.dev/1), CVE-2026-2 |",
@@ -206,6 +208,26 @@ func TestMarkdownDefusesOutsideText(t *testing.T) {
 	for _, bad := range []string{"<img", "@octocat", "[click](", " #1", "\x1b"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("%q survived in:\n%s", bad, text)
+		}
+	}
+}
+
+func TestLinkNeedsAPlainAddress(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{
+		"https://osv.dev/CVE-2026-1", "https://a.test:8080/~b/?c=d&e=%20,'*!$;+@#f_g",
+		FileURL("acme/web", "c0ffee", "docs/[id] (1)|ü.md", 3),
+	} {
+		if got, want := Link("text", address), "[text]("+address+")"; got != want {
+			t.Errorf("Link to %q = %q, want %q", address, got, want)
+		}
+	}
+	for _, address := range []string{
+		"", "http://a.test", "javascript:alert(1)", "https://a.test/|@octocat", `https://a.test/\`, "https://a.test/)",
+		"https://a.test/ b", "https://a.test/\nb", "https://a.test/\x1b[2J", "https://a.test/\u202eb", "https://a.test/<b>",
+	} {
+		if got := Link("text", address); got != "text" {
+			t.Errorf("Link to %q = %q, want only the text", address, got)
 		}
 	}
 }
@@ -250,6 +272,9 @@ func TestSARIF(t *testing.T) {
 	run := log.Runs[0]
 	if len(run.Tool.Driver.Rules) != 3 || len(run.Results) != 4 {
 		t.Fatalf("got %d rules and %d results", len(run.Tool.Driver.Rules), len(run.Results))
+	}
+	if rules := run.Tool.Driver.Rules; rules[1].HelpURI != "https://osv.dev/1" || rules[2].HelpURI != "" {
+		t.Errorf("only an HTTPS address may be a link: %q, %q", rules[1].HelpURI, rules[2].HelpURI)
 	}
 	first := run.Results[0]
 	if first.Level != "error" || first.Locations[0].Physical.Region.StartLine != 3 || first.Message.Text != "node@26.14.0 is affected by CVE-2026-3. Update to 26.15.1 or later." {
