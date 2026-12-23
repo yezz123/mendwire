@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/github"
@@ -59,11 +60,11 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	}
 
 	var state record
-	var parts []string
+	var parts, written []string
 	if marker.Read(issue.Body, &state) && state.ID != "" { // Mendwire wrote the text itself
 		request.IDs = append(request.IDs, state.ID)
 	} else {
-		parts = append(parts, issue.Title, issue.Body)
+		parts = append(parts, excerpt(issue.Title), excerpt(issue.Body))
 	}
 	for _, comment := range comments {
 		var record replyRecord
@@ -71,17 +72,32 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 			request.reply = &comment
 			continue
 		}
-		parts = append(parts, comment.Body)
+		written = append(written, excerpt(comment.Body))
 	}
-	for i, part := range parts {
-		parts[i] = report.Shorten(redact.Text(part), maxPart)
-	}
-	request.Text = report.Shorten(strings.Join(parts, "\n\n"), maxReport)
+	room := maxReport - utf8.RuneCountInString(strings.Join(parts, "\n\n"))
+	request.Text = strings.Join(append(parts, newest(written, room)...), "\n\n")
 	request.IDs = append(request.IDs, vulnerabilityIDs(request.Text)...)
 	slices.Sort(request.IDs)
 	request.IDs = slices.Compact(request.IDs)
 	request.Repositories = t.about(state, request.Text)
 	return request, nil
+}
+
+// excerpt prepares what one person wrote for the agent.
+func excerpt(text string) string { return report.Shorten(redact.Text(text), maxPart) }
+
+// newest returns the last comments that fit, because the last one usually says
+// why somebody asks.
+func newest(comments []string, room int) []string {
+	first := len(comments)
+	for first > 0 {
+		room -= utf8.RuneCountInString(comments[first-1]) + len("\n\n")
+		if room < 0 {
+			break
+		}
+		first--
+	}
+	return comments[first:]
 }
 
 // vulnerabilityIDs returns the vulnerabilities that a text names, written in the

@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,6 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
-	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -167,24 +167,38 @@ func TestRequest(t *testing.T) {
 	}
 }
 
-// The agent reads what people write, and each letter costs money.
+// The agent reads what people write, and each letter costs money. The newest
+// comment usually says why somebody asks.
 func TestARequestHasALimit(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
-	long := github.Comment{Body: strings.Repeat("é", maxPart+1)}
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/docs"}, {Name: "acme/web"}}
+	cut := strings.Repeat("é", maxPart-1) + "…"
+	long, short := github.Comment{Body: strings.Repeat("é", maxPart+1)}, github.Comment{Body: "And here?"}
+	question := github.Comment{Body: "Please look at CVE-2026-9999 in acme/api."}
 	server.Issues = []*githubtest.Issue{
 		{Number: 1, Title: "One long text", Comments: []github.Comment{long}},
-		{Number: 2, Title: "Many long texts", Comments: []github.Comment{long, long, long}},
+		{Number: 2, Title: "Odd logs in acme/web", Body: "They look new.", Comments: []github.Comment{short, long, long, long, short, question}},
+		{Number: 3, Title: "A long text", Body: long.Body, Comments: []github.Comment{long, long, question}},
+		{Number: 4, Title: "Many short texts", Comments: append(slices.Repeat([]github.Comment{short}, 1_900), question)},
 	}
-	part := "\n\n" + strings.Repeat("é", maxPart-1) + "…"
-	for number, want := range map[int]string{
-		1: "One long text\n\n" + part,
-		2: report.Shorten("Many long texts\n\n"+part+part+part, maxReport),
+	for number, want := range []string{
+		"One long text\n\n\n\n" + cut,
+		"Odd logs in acme/web\n\nThey look new.\n\n" + cut + "\n\n" + cut + "\n\nAnd here?\n\n" + question.Body,
+		"A long text\n\n" + cut + "\n\n" + cut + "\n\n" + question.Body,
 	} {
-		request, err := tracker.Request(t.Context(), number)
+		request, err := tracker.Request(t.Context(), number+1)
 		if err != nil || request.Text != want {
-			t.Errorf("%d: %d characters, want %d, %v", number, utf8.RuneCountInString(request.Text), utf8.RuneCountInString(want), err)
+			t.Errorf("%d: %d characters, want %d, %v", number+1, utf8.RuneCountInString(request.Text), utf8.RuneCountInString(want), err)
 		}
+		if number == 1 && (!slices.Equal(request.IDs, []string{"CVE-2026-9999"}) || !slices.Equal(request.Repositories, []string{"acme/api", "acme/web"})) {
+			t.Errorf("the question is about %v in %v", request.IDs, request.Repositories)
+		}
+	}
+
+	request, err := tracker.Request(t.Context(), 4)
+	if size := len(request.Text); err != nil || size > maxReport || size < maxReport-20 || !strings.HasSuffix(request.Text, question.Body) {
+		t.Errorf("many comments have %d characters, %v", size, err)
 	}
 }
 
