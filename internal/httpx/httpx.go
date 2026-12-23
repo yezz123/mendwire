@@ -63,8 +63,8 @@ type Request struct {
 	Header http.Header
 	// Body is encoded as JSON when it is not nil.
 	Body any
-	// Repeatable marks a POST that is safe to send twice, such as a query.
-	// GET and HEAD requests always are.
+	// Repeatable marks a request that is safe to send twice, such as a query, or
+	// a change that sets a value. GET and HEAD requests always are.
 	Repeatable bool
 }
 
