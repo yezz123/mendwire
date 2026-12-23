@@ -52,7 +52,9 @@ var versionVariables = map[string]string{
 }
 
 var (
-	tagVersion    = regexp.MustCompile(`^v?(\d+(?:\.\d+)*(?:(?:rc|beta|alpha)\d+)?)(?:[-_].*)?$`)
+	// tagVersion matches a tag that starts with a version, which can be one
+	// before a release, such as 8.4.0RC4, 3.15.0a3 or 8.2.0-rc0.
+	tagVersion    = regexp.MustCompile(`(?i)^v?(\d+(?:\.\d+)*(?:-?(?:rc|preview|beta|alpha)\.?\d+|[ab]\d+)?)(?:[-_].*)?$`)
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
 	// variable matches a variable, or the text up to the next one.

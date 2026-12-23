@@ -344,6 +344,11 @@ FROM registry.example.test:5000/node:20.0.0
 `,
 			[]string{"go@1.27.1:16", "nginx@1.30.0:14", "node@26.14.0:02", "php@8.4.20:12", "~python@3.13:11"},
 		},
+		{
+			"versions before a release",
+			"FROM php:8.4.0RC4-cli\nFROM python:3.15.0a3-slim\nFROM mongo:8.2.0-rc0\nFROM rabbitmq:4.2.0-rc.1-management\nFROM ruby:3.4.0-preview1\nENV PHP_VERSION=8.5.0RC1\nFROM node:26.14.0-b5\n",
+			[]string{"mongodb@8.2.0-rc0:03", "node@26.14.0:07", "php@8.4.0RC4:01", "php@8.5.0RC1:06", "python@3.15.0a3:02", "rabbitmq@4.2.0-rc.1:04", "ruby@3.4.0-preview1:05"},
+		},
 		{"tabs between the words", "FROM\tnode:20.0.0\tAS\tbuild\nENV\tPHP_VERSION\t8.4.20\nFROM\tbuild\n", []string{"node@20.0.0:01", "php@8.4.20:02"}},
 		{"a last line that promises another one", "FROM node:20.0.0 \\", []string{"node@20.0.0:01"}},
 		{"a last line that promises another one, with a line break", "FROM \\\n  node:20.0.0 \\\n\n", []string{"node@20.0.0:01"}},
