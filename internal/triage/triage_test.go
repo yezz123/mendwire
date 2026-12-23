@@ -124,7 +124,9 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	}
 }
 
-func TestAFailedDownloadKeepsTheAnswer(t *testing.T) {
+// Without the full text, nothing can check a saved answer that rests on it. It
+// counts again when the text is back, and nobody pays for a question.
+func TestAFailedDownloadAsksNobody(t *testing.T) {
 	t.Parallel()
 	const text = "Only a mount with follow_symlink=True is affected."
 	now, dir := time.Now(), checkout(t)
@@ -142,15 +144,16 @@ func TestAFailedDownloadKeepsTheAnswer(t *testing.T) {
 		loads          bool
 		version, notes string
 		asked          int // questions so far
+		waits          bool
 	}{
-		{"the first day", true, "1.0", "", 1},
-		{"it fails", false, "1.0", "", 1},
-		{"it loads again", true, "1.0", "", 1},
-		{"it fails, and the version is new", false, "1.1", "", 2},
-		{"it fails again", false, "1.1", "", 2},
-		{"it fails, and there are notes", false, "1.1", "Our staff only.", 3},
-		{"at last it loads", true, "1.1", "Our staff only.", 4},
-		{"and fails", false, "1.1", "Our staff only.", 4},
+		{"the first day", true, "1.0", "", 1, false},
+		{"it fails", false, "1.0", "", 1, true},
+		{"it loads again", true, "1.0", "", 1, false},
+		{"it fails, and the version is new", false, "1.1", "", 2, false},
+		{"it fails again", false, "1.1", "", 2, false},
+		{"it fails, and there are notes", false, "1.1", "Our staff only.", 3, false},
+		{"at last it loads", true, "1.1", "Our staff only.", 4, false},
+		{"and fails", false, "1.1", "Our staff only.", 4, true},
 	} {
 		target.Details = func(context.Context, model.Advisory) (string, error) {
 			if !step.loads {
@@ -160,8 +163,14 @@ func TestAFailedDownloadKeepsTheAnswer(t *testing.T) {
 		}
 		request.Findings[0].Component.Version, request.Notes = step.version, step.notes
 		result, err := target.Run(t.Context(), request)
-		if err != nil || len(result.Answers) != 1 || result.Answers[0].Verdict != NotAffected || len(asker.asked) != step.asked {
-			t.Errorf("%s: %d questions so far, want %d: %+v, %v", step.name, len(asker.asked), step.asked, result, err)
+		if err != nil || len(asker.asked) != step.asked {
+			t.Errorf("%s: %d questions so far, want %d, %v", step.name, len(asker.asked), step.asked, err)
+		}
+		waits := len(result.Answers) == 0 && result.Waiting == 1 && strings.Join(result.Problems, "\n") ==
+			"starlette: the full text of the advisory could not be loaded, so nothing can check the saved answer"
+		answered := len(result.Answers) == 1 && result.Answers[0].Verdict == NotAffected && result.Waiting == 0 && len(result.Problems) == 0
+		if waits != step.waits || answered == step.waits {
+			t.Errorf("%s: %+v", step.name, result)
 		}
 	}
 }

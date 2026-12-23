@@ -72,13 +72,12 @@ type Asker interface {
 	Ask(ctx context.Context, dir string, question Question, budgetUSD float64) (Reply, error)
 }
 
-// grouped splits the topics without an answer into questions about one package
-// each.
+// grouped splits the topics to ask about into questions about one package each.
 func grouped(topics []*topic) [][]*topic {
 	var order []string
 	byPackage := map[string][]*topic{}
 	for _, item := range topics {
-		if item.answer != nil {
+		if item.answer != nil || item.waits != "" {
 			continue
 		}
 		name := item.finding.Component.Ecosystem + "\x00" + item.finding.Component.Name

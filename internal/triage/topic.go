@@ -23,6 +23,7 @@ type topic struct {
 	short    bool // whether the full text of the advisory could not be loaded
 	basis    string
 	answer   *Answer
+	waits    string // why nobody asks about it today, although it has no answer
 	refused  string // why the agent's last answer did not count
 }
 

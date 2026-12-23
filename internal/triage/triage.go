@@ -94,7 +94,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 	for _, item := range topics {
 		item.basis = request.basis(item)
 		if request.Report == "" {
-			item.answer = t.recall(project, request.Repository, item)
+			item.answer, item.waits = t.recall(project, request.Repository, item)
 		}
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
@@ -137,6 +137,11 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		questions[i] = questionAbout(request, open, topics)
 	}
 	failed := map[string][]string{} // the packages behind each problem
+	for _, item := range topics {
+		if item.waits != "" {
+			failed[item.waits] = append(failed[item.waits], item.finding.Component.Name)
+		}
+	}
 	var mu sync.Mutex
 	var group errgroup.Group
 	group.SetLimit(atOnce)
@@ -172,37 +177,35 @@ func few(packages []string) string {
 }
 
 // recall returns the saved answer when it still holds: the same versions, the
-// same advisory, and proofs that are still true of today's code. An answer that
-// had the full text stays when only that text cannot be loaded today.
-func (t *Triager) recall(project *Project, repository string, item *topic) *Answer {
+// same advisory, and proofs that are still true of today's code. Without an
+// answer, it can say why it is better not to ask today.
+func (t *Triager) recall(project *Project, repository string, item *topic) (answer *Answer, waits string) {
 	if t.Memory == nil {
-		return nil
+		return nil, ""
 	}
 	saved, known := t.Memory.Answer(item.key(repository))
 	if !known || saved.Model != t.Model || !saved.Matches(item.finding) {
-		return nil
+		return nil, ""
 	}
-	advisory := []string{item.text()}
-	if saved.Basis != item.basis {
-		if !item.short || strings.HasSuffix(saved.Basis, onlySummary) || !slices.Equal(saved.Versions, item.versions) {
-			return nil
-		}
-		for _, proof := range saved.Proof { // the missing text named what it searched for
-			advisory = append(advisory, proof.Search)
-		}
+	same := saved.Basis == item.basis
+	if !same && (!item.short || strings.HasSuffix(saved.Basis, onlySummary) || !slices.Equal(saved.Versions, item.versions)) {
+		return nil, ""
 	}
 	limit := MaxAge
 	if saved.Verdict == NotSure {
 		limit = maxAgeNotSure
 	}
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
-		return nil
+		return nil, ""
 	}
-	checked, err := project.verify(saved, strings.Join(advisory, "\n"), item.files())
-	if err != nil {
-		return nil
+	checked, err := project.verify(saved, item.text(), item.files())
+	switch {
+	case err == nil:
+		return &checked, ""
+	case !same: // the missing text may have named what the agent searched for
+		return nil, "the full text of the advisory could not be loaded, so nothing can check the saved answer"
 	}
-	return &checked
+	return nil, ""
 }
 
 // ask puts one question and checks the answers. What the agent cannot prove, it
