@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -27,8 +28,8 @@ var trivyEcosystems = map[string]string{
 }
 
 // Trivy reads a report that Trivy wrote with --format json, so its findings
-// join Mendwire's own. Mendwire never runs Trivy: the report is read as
-// untrusted input.
+// join Mendwire's own. The report is read as untrusted input, whether a person
+// passed it or TrivyScanner ran Trivy.
 type Trivy struct {
 	results []trivyResult
 }
@@ -53,6 +54,21 @@ type trivyVulnerability struct {
 	Locations        []struct {
 		StartLine int `json:"StartLine"`
 	} `json:"Locations"`
+}
+
+// MaxReportSize bounds a report from another tool.
+const MaxReportSize = 64 << 20
+
+// ReadTrivy reads a JSON report of at most MaxReportSize bytes.
+func ReadTrivy(reader io.Reader) (*Trivy, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, MaxReportSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read the Trivy report: %w", err)
+	}
+	if len(data) > MaxReportSize {
+		return nil, fmt.Errorf("the Trivy report is larger than %d MB", MaxReportSize>>20)
+	}
+	return NewTrivy(data)
 }
 
 // NewTrivy reads a JSON report. Only reports in schema version 2 are accepted.

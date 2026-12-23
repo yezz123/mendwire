@@ -212,7 +212,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 	if err := reader.Ready(); err != nil {
 		return nil, fmt.Errorf("the agent cannot run: %w", err)
 	}
-	engine := a.engine(cfg)
+	engine := a.centralEngine(cfg)
 	remembered := pipeline.LoadMemory(memory)
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: engine, Tools: a.Runner, Triager: a.triager(cfg, engine, reader, remembered),

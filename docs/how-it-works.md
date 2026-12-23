@@ -3,7 +3,7 @@
 ## A run
 
 1. **Inventory.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. In `uv.lock` it also follows the project's dependencies, so each package is marked as running with the project or only in development tools, tests and docs.
-2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. `check --trivy-report` also reads a report that [Trivy](https://trivy.dev) wrote with `--format json`. Run Trivy on the same directory, so that the paths agree: each entry then joins the component Mendwire found in the same file, and a vulnerability that both report is one finding. When a feed reports it too, the report only adds Trivy to its sources; its severity, fix and text never replace the feed's. Entries for files Mendwire does not read, such as Java or .NET, are kept as Trivy wrote them. Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
+2. **Match.** It asks each source about the exact versions, and merges entries that describe the same vulnerability. The highest severity counts, and the highest fixed version. With `trivy.enabled`, [Trivy](https://trivy.dev) checks the same folder as a second opinion; [more below](#trivy). Then it marks the vulnerabilities that CISA lists as used by attackers, and adds the EPSS score, the chance of attacks in the next 30 days. When one of the two cannot be read, the report says so, and the update still goes ahead.
 3. **Triage,** if it is on. An agent reads the code to find out whether each vulnerability affects the project. [More below](#triage).
 4. **Look for decisions.** An update is left alone when its pull request is open and still good, when someone else pushed to it, or when a person closed it.
 5. **Update.** The project's own package manager moves the vulnerable package to a fixed version, and the pull request names the version it chose. A new scan has to confirm that the vulnerability is gone.
@@ -75,9 +75,26 @@ The label `triage` works in two jobs as well: `triage --issue` reads and asks th
 | Package registries | what the package managers send during an update |
 | Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
 
+## Trivy
+
+With `trivy.enabled: true` in the central `mendwire.yml`, or with `check --trivy` for one project, Mendwire runs Trivy in a container before every scan and adds what it found. This needs Docker. `mendwire run` and `triage --issue` do it for each repository, and again after each update, because the first report still names the old version. The image and the vulnerability database are fetched once per run; a scan of authx then takes about one second.
+
+In March 2026 attackers published hacked releases of Trivy and moved the tags of its GitHub Action. So Mendwire does not trust Trivy:
+
+- The image is named by its digest, and `trivy.image` refuses a reference without one. A `mendwire.yml` inside a checked project cannot choose another image.
+- The container cannot write to its own filesystem, has no capabilities, and gets no tokens. It runs as the user who runs Mendwire, never as root with more rights.
+- Only the download of the database has a network. A scan has none. It reads the project and the database, and can only write its report, into a new, empty folder outside the project.
+- The report is untrusted input: at most 64 MB, a plain file, in Trivy's schema version 2. What Docker and Trivy print goes to the log, never into a report or an issue.
+
+Each entry joins the component that Mendwire found in the same file, so a vulnerability that both report is one finding. When a feed reports it too, Trivy only adds its name to the sources; its severity, fix and text never replace the feed's. Entries for files Mendwire does not read, such as Java or .NET, are kept as Trivy wrote them. Entries in folders that Mendwire leaves out, such as `node_modules` or `exclude_paths`, are dropped. Trivy is asked for development packages too (`--include-dev-deps`), because Mendwire lists them and marks them as such.
+
+**If Trivy fails, the scan is incomplete.** That is the case when Docker is missing or stopped, the image or the database cannot be fetched, the scan ends with an error, or the report is missing, too large or not what Trivy writes. The problem names the step, `check` exits with 2, and `run` makes no updates for that repository. It never counts as "nothing found". On a computer without Docker, leave `trivy.enabled` off.
+
+`check --trivy-report trivy.json` reads a report that you made yourself instead. Run Trivy on the same folder, so that the paths agree. The [tool examples](triage/tasks.md#tool-examples) show the commands.
+
 ## Limits
 
-- Mendwire never runs Trivy, it only reads the report. In March 2026 attackers published a malicious Trivy release and moved the tags of its GitHub Action, so pin Trivy to an exact version or digest, and run it without tokens.
+- Trivy only checks project folders, not `--rootfs`. With Docker that runs without root rights, the container's user may not be allowed to write the report; the scan then says that it failed.
 - Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked.
 - Some briefings and advisories name no versions that a program can compare. They are listed as notes to check by hand.
 - Base images outside the list in the [README](../README.md#what-it-understands) are not matched by their tag. Checking the built image with `--rootfs` covers the packages in them.

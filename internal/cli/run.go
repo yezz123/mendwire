@@ -100,7 +100,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	}
 	readToken := a.Getenv(readTokenVariable)
 	runner := &pipeline.Pipeline{
-		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
+		Config: cfg, Engine: a.centralEngine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),

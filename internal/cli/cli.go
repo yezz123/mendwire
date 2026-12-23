@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -38,6 +39,9 @@ type App struct {
 	Getenv         func(string) string
 	Runner         execx.Runner
 	Endpoints      Endpoints
+	// CacheDir keeps what is downloaded once, such as Trivy's database. Empty
+	// means the cache folder of the user.
+	CacheDir string
 }
 
 // Endpoints overrides the addresses of outside services. Empty fields mean the
@@ -131,4 +135,47 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 		engine.Enrichers = append(engine.Enrichers, source.NewEPSS(client, a.Endpoints.EPSS))
 	}
 	return engine
+}
+
+// centralEngine builds the engine for the repositories in mendwire.yml. Here
+// the file is the team's own, so it may turn Trivy on. A file that is found in
+// a checked project may not: `check --trivy` does that.
+func (a *App) centralEngine(cfg config.Config) *scan.Engine {
+	engine := a.engine(cfg)
+	if cfg.Trivy.Enabled {
+		engine.Reporters = append(engine.Reporters, a.trivy(cfg.Trivy.Image))
+	}
+	return engine
+}
+
+// dockerVariables say which Docker to talk to. Tools get a short list of
+// variables, and these are not on it.
+var dockerVariables = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
+
+// trivy returns what runs Trivy in a container. One of them serves a whole
+// run, so the database is downloaded once.
+func (a *App) trivy(image string) *source.TrivyScanner {
+	scanner := &source.TrivyScanner{Runner: a.Runner, Image: image, Log: a.logger()}
+	cache := a.CacheDir
+	if cache == "" {
+		cache, _ = os.UserCacheDir() // without one, the scan says so
+	}
+	if cache != "" {
+		scanner.CacheDir = filepath.Join(cache, "mendwire", "trivy")
+	}
+	for _, name := range dockerVariables {
+		if value := a.Getenv(name); value != "" {
+			scanner.Env = append(scanner.Env, name+"="+value)
+		}
+	}
+	return scanner
+}
+
+// safeTrivy refuses a Trivy image that comes from a file in a checked project.
+// Whoever wrote that file would choose a program that runs on this machine.
+func safeTrivy(cfg config.Config, path string) error {
+	if cfg.Trivy.Image != config.DefaultTrivyImage {
+		return fmt.Errorf("%s names another Trivy image, %s; if you trust that file, add --config %s", path, cfg.Trivy.Image, path)
+	}
+	return nil
 }

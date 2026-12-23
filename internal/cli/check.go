@@ -28,6 +28,7 @@ type checkOptions struct {
 	ignoreUnfixed bool
 	allowPartial  bool
 	trivyReport   string
+	trivy         bool
 }
 
 func (a *App) checkCommand() *cobra.Command {
@@ -41,6 +42,7 @@ func (a *App) checkCommand() *cobra.Command {
 			"and 2 when the check could not finish.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
+			"  mendwire check --trivy           # also run Trivy in a container\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
 		Args: cobra.MaximumNArgs(1),
@@ -51,6 +53,12 @@ func (a *App) checkCommand() *cobra.Command {
 					return errors.New("use either DIR or --rootfs, not both")
 				}
 				options.dir = args[0]
+			}
+			switch {
+			case options.trivy && options.rootFS != "":
+				return errors.New("--trivy checks a project, so it cannot be used with --rootfs")
+			case options.trivy && options.trivyReport != "":
+				return errors.New("use either --trivy or --trivy-report, not both")
 			}
 			return a.check(command.Context(), options, command.Flags().Changed("ignore-unfixed"))
 		},
@@ -63,6 +71,7 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.StringVar(&options.failOn, "fail-on", "", "lowest severity that fails the check: low, medium, high or critical")
 	flags.BoolVar(&options.ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file or a source could not be read")
+	flags.BoolVar(&options.trivy, "trivy", false, "also run Trivy in a container and add its findings (needs Docker)")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	return command
 }
@@ -86,10 +95,16 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 		target = filepath.Base(absolute)
 	}
 	var cfg config.Config
+	var path string
 	if options.rootFS != "" && options.config == "" {
 		cfg = config.Default() // a file inside the image must not decide
-	} else if cfg, _, err = loadConfig(options.config, options.dir); err != nil {
+	} else if cfg, path, err = loadConfig(options.config, options.dir); err != nil {
 		return err
+	}
+	if options.trivy && options.config == "" {
+		if err := safeTrivy(cfg, path); err != nil {
+			return err
+		}
 	}
 	if options.failOn != "" {
 		severity, err := model.ParseSeverity(options.failOn)
@@ -112,6 +127,9 @@ func (a *App) check(ctx context.Context, options checkOptions, unfixedSet bool) 
 		return err
 	}
 	engine := a.engine(cfg)
+	if options.trivy {
+		engine.Reporters = append(engine.Reporters, a.trivy(cfg.Trivy.Image))
+	}
 	if options.trivyReport != "" {
 		trivy, err := readTrivyReport(options.trivyReport)
 		if err != nil {
@@ -174,9 +192,6 @@ func writeFile(path string, write func(io.Writer) error) (err error) {
 	return write(file)
 }
 
-// maxReportSize bounds a report from another tool.
-const maxReportSize = 64 << 20
-
 // readTrivyReport reads a report that Trivy wrote, as untrusted input.
 func readTrivyReport(path string) (*source.Trivy, error) {
 	file, err := os.Open(path)
@@ -184,14 +199,7 @@ func readTrivyReport(path string) (*source.Trivy, error) {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxReportSize+1))
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	if len(data) > maxReportSize {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxReportSize)
-	}
-	trivy, err := source.NewTrivy(data)
+	trivy, err := source.ReadTrivy(file)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

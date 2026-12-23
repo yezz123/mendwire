@@ -271,3 +271,66 @@ func TestFailing(t *testing.T) {
 		t.Errorf("failing with a fix = %d, want 3", got)
 	}
 }
+
+type fakeReporter struct {
+	report source.Source
+	err    error
+	dirs   []string
+}
+
+func (*fakeReporter) Name() string { return "trivy" }
+
+func (f *fakeReporter) Report(_ context.Context, dir string) (source.Source, error) {
+	f.dirs = append(f.dirs, dir)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.report, nil
+}
+
+func TestScanRunsReporters(t *testing.T) {
+	t.Parallel()
+	next := pkg("next", "16.0.1")
+	feed := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(next, "GHSA-1", model.SeverityHigh, "16.0.9", "CVE-2026-1")}}}
+	same := match(next, "CVE-2026-1", model.SeverityLow, "16.0.9")
+	same.Advisory.Sources = []string{"trivy"}
+	inside := func(path string) source.Match {
+		component := pkg("right-pad", "1.0.0")
+		component.Path = path
+		return match(component, "CVE-2026-2", model.SeverityHigh, "1.0.1")
+	}
+	reporter := &fakeReporter{report: &fakeSource{name: "trivy", result: source.Result{Matches: []source.Match{
+		same, inside("docs/package-lock.json"), inside("examples/old/package-lock.json"), inside("web/node_modules/x/package-lock.json"),
+	}}}}
+	engine := Engine{Sources: []source.Source{feed}, Reporters: []source.Reporter{reporter}}
+	found := inventory.Result{Dir: "/work/web", Exclude: []string{"examples/**"}, Components: []model.Component{next}}
+
+	result := engine.Scan(context.Background(), found)
+	if !result.Complete() || !slices.Equal(reporter.dirs, []string{"/work/web"}) {
+		t.Fatalf("problems = %v, checked %v", result.Problems, reporter.dirs)
+	}
+	if len(result.Findings) != 2 || result.Findings[0].Component.Path != "docs/package-lock.json" {
+		t.Fatalf("findings in files that the inventory leaves out must not come back: %+v", result.Findings)
+	}
+	if merged := result.Findings[1].Advisory; !slices.Equal(merged.Sources, []string{"test", "trivy"}) || merged.Severity != model.SeverityHigh {
+		t.Errorf("the report must only add its name to what the feed found: %+v", merged)
+	}
+
+	reporter.err = errors.New("the scan failed (docker: exit status 1)")
+	result = engine.Scan(context.Background(), found)
+	if result.Complete() || !slices.Equal(result.Problems, []string{"trivy: the scan failed (docker: exit status 1)"}) || len(result.Findings) != 1 {
+		t.Errorf("a reporter that fails must leave the scan incomplete and the feeds' findings in place: %+v", result)
+	}
+
+	// Without components no feed is asked, and the failure still counts.
+	result = engine.Scan(context.Background(), inventory.Result{Dir: "/work/empty"})
+	if result.Complete() || len(result.Findings) != 0 {
+		t.Errorf("no findings and a failed reporter must not look clean: %+v", result)
+	}
+
+	reporter.err = nil
+	result = engine.Scan(context.Background(), inventory.Result{Components: []model.Component{next}}) // a container filesystem
+	if result.Complete() || len(reporter.dirs) != 3 {
+		t.Errorf("a reporter that cannot run must be a problem: %v, checked %v", result.Problems, reporter.dirs)
+	}
+}

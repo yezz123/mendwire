@@ -395,3 +395,33 @@ func FuzzParsersDoNotPanic(f *testing.F) {
 		_, _ = parserFor(name)(name, []byte(text))
 	})
 }
+
+func TestSkipsWhatProjectLeavesOut(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"packages":{}}`)
+	writeFile(t, dir, "examples/package-lock.json", `{"lockfileVersion":3,"packages":{}}`)
+	writeFile(t, dir, "node_modules/x/package-lock.json", `{"lockfileVersion":3,"packages":{}}`)
+	found, err := Project(dir, []string{"examples/**", "*.old"})
+	if err != nil || !slices.Equal(found.Files, []string{"package-lock.json"}) || found.Dir != dir {
+		t.Fatalf("files = %v in %q, error %v", found.Files, found.Dir, err)
+	}
+	tests := map[string]bool{
+		"package-lock.json":                     false,
+		"docs/package-lock.json":                false,
+		"vendor":                                false, // a file with the name of a folder
+		"examples/package-lock.json":            true,
+		"examples/deep/uv.lock":                 true,
+		"uv.lock.old":                           true,
+		"node_modules/x/package-lock.json":      true,
+		"web/.venv/lib/site-packages/x/uv.lock": true,
+	}
+	for name, want := range tests {
+		if got := found.Skips(name); got != want {
+			t.Errorf("Skips(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if (Result{}).Skips("node_modules/x/package-lock.json") {
+		t.Error("a container filesystem leaves nothing out")
+	}
+}

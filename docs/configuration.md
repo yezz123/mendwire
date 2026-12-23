@@ -22,6 +22,13 @@ sources:
   kev: true             # mark what CISA lists as used by attackers
   epss: true            # add the chance of attacks in the next 30 days
 
+# Also check every repository with Trivy, in a container. This needs Docker.
+# When Trivy fails, the scan is incomplete. See how-it-works.md#trivy.
+trivy:
+  enabled: false
+  # Must end with @sha256: and a digest. A tag alone is refused.
+  image: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 # More repositories whose own advisories to read. Mendwire already follows
 # several popular ones, such as Next.js, React, Django and FastAPI.
 watch:
@@ -79,6 +86,8 @@ tracker:
   allow_public: false   # public issues would show which projects are vulnerable
   new_issues: 20        # per run, most urgent first
 ```
+
+`trivy.enabled` counts for the repositories of the central file: in `run` and `triage --issue`. A `mendwire.yml` inside a project does not turn Trivy on for `check`, `fix` or `triage`; use `check --trivy` there. `check --trivy` uses `trivy.image`, but refuses another image from a file that it found inside the checked project; pass that file with `--config` if you trust it. Trivy's database, about 2 GB, is kept in the cache folder of the user: `~/.cache/mendwire/trivy` on Linux, `~/Library/Caches/mendwire/trivy` on macOS.
 
 A finding counts against a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when attackers are known to use it: CISA or Zero Wire lists it.
 

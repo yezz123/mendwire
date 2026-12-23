@@ -40,3 +40,11 @@ type Enricher interface {
 	// may lack what the feed would have added, never that it has nothing.
 	Enrich(ctx context.Context, findings []model.Finding) error
 }
+
+// Reporter runs another tool on a project and returns what it reported.
+type Reporter interface {
+	Name() string
+	// Report checks the project in dir. An error means that the tool did not
+	// finish, never that it found nothing.
+	Report(ctx context.Context, dir string) (Source, error)
+}

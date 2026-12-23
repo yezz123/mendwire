@@ -24,6 +24,9 @@ type Engine struct {
 	// Reports hold findings that other tools wrote. They are read even when
 	// the inventory found nothing that Mendwire understands.
 	Reports []source.Source
+	// Reporters run other tools on the project and add their reports. One
+	// that fails is recorded as a problem.
+	Reporters []source.Reporter
 	// PrivatePackages are left out before any request is made.
 	PrivatePackages []string
 	Ignore          []config.Ignore
@@ -100,9 +103,22 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 	result.Components, result.Found = len(components), components
 
-	feeds := slices.Clone(e.Reports)
+	reports := slices.Clone(e.Reports)
+	for _, reporter := range e.Reporters {
+		if found.Dir == "" {
+			result.Problems = append(result.Problems, reporter.Name()+": did not run, because it only checks a project folder")
+			continue
+		}
+		report, err := reporter.Report(ctx, found.Dir)
+		if err != nil {
+			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", reporter.Name(), err))
+			continue
+		}
+		reports = append(reports, report)
+	}
+	feeds := slices.Clone(reports)
 	if len(components) > 0 {
-		feeds = append(slices.Clone(e.Sources), e.Reports...)
+		feeds = slices.Concat(e.Sources, reports)
 	}
 	answers := make([]source.Result, len(feeds))
 	failures := make([]error, len(feeds))
@@ -118,7 +134,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		if failures[i] != nil {
 			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", feed.Name(), failures[i]))
 		}
-		report := i >= len(feeds)-len(e.Reports) // reports come last
+		report := i >= len(feeds)-len(reports) // reports come last
 		for _, match := range answers[i].Matches {
 			match.Report = match.Report || report
 			matches = append(matches, match)
@@ -130,6 +146,9 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 
 	matches = slices.DeleteFunc(matches, func(match source.Match) bool {
+		if match.Report && found.Skips(match.Component.Path) {
+			return true // the other tool read a file that the inventory leaves out
+		}
 		return match.Component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, match.Component.Name)
 	})
 	findings := Merge(matches, briefings)

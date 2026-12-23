@@ -14,6 +14,11 @@ repositories:
       - uv sync --group test --all-extras
       - uv run bash scripts/test.sh
 
+# Trivy checks every repository too, in a container. This needs Docker, which
+# GitHub's runners have. When Trivy fails, the run says so and makes no updates.
+trivy:
+  enabled: true
+
 # One issue for each vulnerability, and a weekly summary. This repository must
 # stay private, because the issues show which projects are vulnerable.
 tracker:

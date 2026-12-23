@@ -10,7 +10,7 @@ Y1 to Y6 and A1 to A3 are built, except for the open boxes below. Nothing has wo
 
 | Step | State |
 | --- | --- |
-| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, Trivy in the timed run, secrets and workflows |
+| Find | works: packages, runtimes, images, and whether attackers use a vulnerability. Missing: npm development packages, secrets and workflows |
 | Triage | works, with [any model](../agent.md). Missing: a test set with real answers |
 | Update | works: tested pull requests, repairs, workarounds. Missing: a reaction when the project's own CI fails |
 | Manage | works: issues, weekly summary, `ignore`. Missing: an owner and a deadline for each issue |
@@ -26,7 +26,7 @@ In this order. The first two need no code.
 | 3 | [A4](#a4-test-set): 20 real findings with the right answers, then compare models | Ali | |
 | 4 | [Y7](#y7-react-to-the-projects-own-ci): react when CI fails on our pull request | Yasser | 1 |
 | 5 | [Y8](#y8-owner-and-deadline): owner and deadline | Yasser | 2 |
-| 6 | [A2](#a2-production-or-development): npm; [A1](#a1-trivy): Trivy in the timed run | Ali | |
+| 6 | [A2](#a2-production-or-development): npm | Ali | |
 | 7 | [Y9](#y9-let-the-agent-learn-from-the-team): notes from the team | Yasser | 3 |
 | 8 | [A5](#a5-secrets-and-workflows): secrets and workflows | Ali | A1 |
 
@@ -157,8 +157,8 @@ Mendwire runs the test commands from `mendwire.yml`. The project's CI often chec
 | `Target` | `component.path` |
 
 - [x] Merge findings that share the file, the package, the version and any ID. Trivy may use a CVE ID where we use a GHSA ID.
-- [ ] Run Trivy in a container, with the exact version below, before each timed run. Today only `mendwire check --trivy-report` reads a report, and `mendwire run` does not.
-- [ ] If Trivy fails, report the scan as incomplete. Never report "nothing found".
+- [x] Run Trivy in a container, with the exact version below, before each timed run. `trivy.enabled` turns it on for `mendwire run` and `triage --issue`, and `mendwire check --trivy` for one project. [How it works](../how-it-works.md#trivy) has the details.
+- [x] If Trivy fails, report the scan as incomplete. Never report "nothing found".
 
 **Done when:** all 44 Trivy findings for authx merge with ours (271 with development packages), and none appears twice.
 

@@ -53,6 +53,10 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
 		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
 		"wrong version":      {"version: 2\n", "version must be 1"},
+		"image by tag":       {"version: 1\ntrivy: {image: \"ghcr.io/aquasecurity/trivy:0.77.0\"}\n", "trivy.image must end with @sha256:"},
+		"image as an option": {"version: 1\ntrivy: {image: \"--privileged@sha256:" + strings.Repeat("0", 64) + "\"}\n", "trivy.image must end with @sha256:"},
+		"short digest":       {"version: 1\ntrivy: {image: \"trivy@sha256:6c905f47\"}\n", "trivy.image must end with @sha256:"},
+		"empty image":        {"version: 1\ntrivy: {enabled: true, image: \"\"}\n", "trivy.image must end with @sha256:"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -62,6 +66,19 @@ func TestParseRejectsMistakes(t *testing.T) {
 				t.Errorf("error = %v, want one mentioning %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestTrivyImageIsPinned(t *testing.T) {
+	t.Parallel()
+	got, err := Parse("mendwire.yml", []byte("version: 1\n"))
+	if err != nil || got.Trivy.Enabled || got.Trivy.Image != DefaultTrivyImage || !PinnedImage(DefaultTrivyImage) {
+		t.Errorf("default = %+v, error %v; want Trivy off, with the pinned image", got.Trivy, err)
+	}
+	other := "registry.example.test:5000/mirror/trivy@sha256:" + strings.Repeat("ab", 32)
+	got, err = Parse("mendwire.yml", []byte("version: 1\ntrivy:\n  enabled: true\n  image: "+other+"\n"))
+	if err != nil || !got.Trivy.Enabled || got.Trivy.Image != other {
+		t.Errorf("trivy = %+v, error %v", got.Trivy, err)
 	}
 }
 

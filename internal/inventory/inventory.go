@@ -30,6 +30,29 @@ type Result struct {
 	// incomplete and must not be reported as clean.
 	Problems []string
 	Notices  []model.Notice
+	// Dir is the project that was read, and Exclude the patterns that were
+	// left out of it. Both are empty for a container filesystem.
+	Dir     string
+	Exclude []string
+}
+
+// Skips reports whether Project leaves the path out: it matches an exclude
+// pattern, or it lies in a folder that is never read. Other tools read those
+// files too, and their findings there must not come back.
+func (r Result) Skips(name string) bool {
+	if r.Dir == "" {
+		return false
+	}
+	segments := strings.Split(name, "/")
+	for i, segment := range segments {
+		if i < len(segments)-1 && skippedDirectories[segment] {
+			return true
+		}
+		if glob.MatchAny(r.Exclude, strings.Join(segments[:i+1], "/")) {
+			return true
+		}
+	}
+	return false
 }
 
 // parser reads the components declared in one file.
@@ -106,7 +129,7 @@ func Project(dir string, exclude []string) (Result, error) {
 	}
 	defer root.Close()
 
-	var result Result
+	result := Result{Dir: dir, Exclude: exclude}
 	var manifests []string
 	present := map[string]bool{}
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {

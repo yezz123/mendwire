@@ -59,6 +59,7 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Tracker   Tracker    `yaml:"tracker"`
+	Trivy     Trivy      `yaml:"trivy"`
 }
 
 // Sources switches advisory feeds on and off.
@@ -186,6 +187,24 @@ type Tracker struct {
 	NewIssues int `yaml:"new_issues"`
 }
 
+// DefaultTrivyImage is the Trivy release that was tried with Mendwire. In
+// March 2026 attackers published hacked releases of Trivy and moved its tags,
+// so the image is named by its digest.
+const DefaultTrivyImage = "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+
+// Trivy configures the second scan, which Trivy makes in a container.
+type Trivy struct {
+	Enabled bool `yaml:"enabled"`
+	// Image must name its content by digest, so that a moved tag cannot
+	// replace the scanner.
+	Image string `yaml:"image"`
+}
+
+var pinnedImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
+
+// PinnedImage reports whether the reference names an image by its digest.
+func PinnedImage(reference string) bool { return pinnedImagePattern.MatchString(reference) }
+
 // Date is a calendar day written as YYYY-MM-DD.
 type Date struct{ time.Time }
 
@@ -226,6 +245,7 @@ func Default() Config {
 			Timeout:      10 * time.Minute,
 		},
 		Tracker: Tracker{NewIssues: 20},
+		Trivy:   Trivy{Image: DefaultTrivyImage},
 	}
 }
 
@@ -326,6 +346,7 @@ func (c Config) Validate() error {
 	}
 	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
+	check(PinnedImage(c.Trivy.Image), "trivy.image must end with @sha256: and the 64 characters of a digest, so that a moved tag cannot replace the scanner; it is %q", c.Trivy.Image)
 	return errors.Join(problems...)
 }
 
