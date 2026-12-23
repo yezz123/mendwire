@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,31 @@ func TestIssuesLinkWhatWasPublished(t *testing.T) {
 			requireText(t, server.Issues[0].Body, " | "+tt.want+" |\n")
 		})
 	}
+}
+
+func TestTheSummaryCountsOnlyWhatWorked(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Tracker.NewIssues = 1
+	all := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)})
+	try := func(run bundle.Bundle, refused string, want Summary) {
+		t.Helper()
+		server.Refuse = func(r *http.Request) bool { return r.Method+" "+r.URL.Path == refused }
+		got, err := tracker.Sync(t.Context(), run, nil)
+		if got != want || (err != nil) != (refused != "") {
+			t.Errorf("%q is refused: %+v, want %+v, %v", refused, got, want, err)
+		}
+	}
+	const issues = "/repos/acme/security/issues"
+	try(all, "POST "+issues, Summary{Waiting: 1}) // a refused one counts, so that a run does not ask for all of them
+	try(all, "", Summary{Created: 1, Waiting: 1})
+	changed := checked(slices.Clone(all.Repositories[0].Scan.Findings))
+	changed.Repositories[0].Scan.Findings[0].FixedVersion = "1.0.2"
+	changed.Repositories[0].Scan.Findings = changed.Repositories[0].Scan.Findings[:1]
+	try(changed, "PATCH "+issues+"/1", Summary{})
+	try(changed, "", Summary{Updated: 1})
+	try(checked(nil), "PATCH "+issues+"/1", Summary{})
+	try(checked(nil), "", Summary{Closed: 1})
 }
 
 // Else one source that does not answer would close every issue.

@@ -182,3 +182,33 @@ func TestAnOldRecordOfFilesStillCounts(t *testing.T) {
 		})
 	}
 }
+
+// All new issues share one limit, and the most urgent ones come first.
+func TestNewIssuesAboutFilesAreLimitedToo(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Tracker.NewIssues = 1
+	var run bundle.Bundle
+	for _, name := range []string{"acme/api", "acme/web", "acme/docs"} {
+		repository := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh)).Repositories[0]
+		repository.Name = name
+		run.Repositories = append(run.Repositories, repository)
+	}
+	run.Repositories[1].Weaknesses.Found[0].Severity = model.SeverityCritical
+	for i, want := range []string{"Unsafe workflows in acme/web (critical)", "Unsafe workflows in acme/api (high)", "Unsafe workflows in acme/docs (high)"} {
+		if got := sync(t, tracker, run); got != (Summary{Created: 1, Waiting: 2 - i}) || server.Issues[i].Title != want {
+			t.Errorf("run %d: %+v, issue %q", i+1, got, server.Issues[i].Title)
+		}
+		at.now = at.now.AddDate(0, 0, 1)
+	}
+
+	run.Repositories = run.Repositories[:1]
+	run.Repositories[0].Scan.Findings = []model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityCritical)}
+	run.Repositories[0].Weaknesses.Checked = []string{scanner.Gitleaks}
+	run.Repositories[0].Weaknesses.Found = []model.Weakness{{Tool: scanner.Gitleaks, Rule: "private-key", File: "key.pem", Severity: model.SeverityCritical}}
+	for i, want := range []string{"CVE-2026-2 in @acme/ui (critical)", "Leaked secrets in acme/api (critical)", "CVE-2026-1 in @acme/ui (high)"} {
+		if got := sync(t, tracker, run); got != (Summary{Created: 1, Waiting: 2 - i}) || server.Issues[3+i].Title != want {
+			t.Errorf("a secret between two vulnerabilities, run %d: %+v, issue %q", i+1, got, server.Issues[3+i].Title)
+		}
+	}
+}

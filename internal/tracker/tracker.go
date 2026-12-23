@@ -3,6 +3,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 )
 
@@ -37,11 +39,27 @@ type Tracker struct {
 // Summary counts what Sync did.
 type Summary struct {
 	Created, Updated, Closed int
-	// Waiting counts vulnerabilities without an issue because of the limit.
+	// Waiting counts the new issues that the limit leaves for a later run.
 	Waiting int
 	// OnlyInTools counts vulnerabilities without an issue because only
 	// development tools have them. They still get updates.
 	OnlyInTools int
+}
+
+// progress is what Sync has done so far.
+type progress struct {
+	Summary
+	now time.Time
+	// tried counts new issues, also those that GitHub refused. Else a run would
+	// ask for every one of them when GitHub accepts none.
+	tried int
+}
+
+// task brings one issue in line with a run.
+type task struct {
+	name     string
+	priority model.Severity
+	sync     func() error
 }
 
 // Check makes sure the tracker cannot reveal which projects are vulnerable.
@@ -77,20 +95,19 @@ func (t *Tracker) issues(ctx context.Context) ([]tracked, error) {
 
 // Sync brings the issues in line with the results of a run.
 func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []publish.Result) (Summary, error) {
-	var summary Summary
 	if err := t.Check(ctx); err != nil {
-		return summary, err
+		return Summary{}, err
 	}
 	name := t.Config.Tracker.Repository
 	if err := t.GitHub.EnsureLabel(ctx, name, issueLabel, labelColor, "A vulnerability tracked by Mendwire"); err != nil {
-		return summary, err
+		return Summary{}, err
 	}
 	if err := t.GitHub.EnsureLabel(ctx, name, TriageLabel, labelColor, "Asks Mendwire's agent to read this issue and look at the code"); err != nil {
-		return summary, err
+		return Summary{}, err
 	}
 	issues, err := t.issues(ctx)
 	if err != nil {
-		return summary, err
+		return Summary{}, err
 	}
 	known := map[string]*github.Issue{}
 	records := map[string]*record{}
@@ -101,22 +118,31 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	}
 	followIDs(known, records, results)
 
-	now := t.Now().UTC().Truncate(time.Second)
-	var problems []error
-	for _, id := range t.merge(records, results, published, now) {
-		if err := t.syncVulnerability(ctx, known[id], *records[id], now, &summary); err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", id, err))
-		}
+	done := &progress{now: t.Now().UTC().Truncate(time.Second)}
+	var tasks []task
+	for _, id := range t.merge(records, results, published, done.now) {
+		tasks = append(tasks, task{id, records[id].urgent().Priority, func() error {
+			return t.syncVulnerability(ctx, known[id], *records[id], done)
+		}})
 	}
-	if err := t.syncWeaknesses(ctx, results, now, &summary); err != nil {
+	var problems []error
+	aboutFiles, err := t.weaknessTasks(ctx, results, done)
+	if err != nil {
 		problems = append(problems, err)
 	}
-	return summary, errors.Join(problems...)
+	tasks = append(tasks, aboutFiles...)
+	slices.SortStableFunc(tasks, func(a, b task) int { return cmp.Compare(b.priority, a.priority) })
+	for _, task := range tasks {
+		if err := task.sync(); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", task.name, err))
+		}
+	}
+	return done.Summary, errors.Join(problems...)
 }
 
 // syncVulnerability brings one issue in line with its record. The issue is nil
 // for something new.
-func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, state record, now time.Time, summary *Summary) error {
+func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, state record, done *progress) error {
 	text, err := render(state)
 	if err != nil {
 		return err
@@ -126,44 +152,52 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 	case issue == nil && !state.open():
 		return nil
 	case issue == nil && state.onlyInTools():
-		summary.OnlyInTools++
+		done.OnlyInTools++
 		return nil
-	case issue == nil && summary.Created >= t.Config.Tracker.NewIssues:
-		summary.Waiting++
-		return nil
-	case issue == nil:
-		summary.Created++
+	case issue == nil: // a new one
 	case issue.State == "open" && !state.open():
 		change.State, change.StateReason = "closed", "completed"
 	case issue.State != "open" && state.open() && t.reappeared(state, *issue):
 		change.State = "open"
 	}
-	number, err := t.save(ctx, issue, change, issueLabel, summary)
+	number, err := t.save(ctx, issue, change, issueLabel, done)
 	if err != nil {
 		return err
 	}
-	t.assign(ctx, number, t.newOwners(state, issue != nil, now))
+	t.assign(ctx, number, t.newOwners(state, issue != nil, done.now))
 	return nil
 }
 
 // save creates or changes an issue, and returns its number. It writes nothing
-// when nothing has changed. The caller counts new issues, because only some of
-// them have a limit.
-func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.IssueChange, label string, summary *Summary) (int, error) {
+// when nothing has changed. The number is 0 for a new issue that has to wait,
+// because this run has opened enough.
+func (t *Tracker) save(ctx context.Context, issue *github.Issue, change github.IssueChange, label string, done *progress) (int, error) {
 	name := t.Config.Tracker.Repository
 	if issue == nil {
+		if done.tried >= t.Config.Tracker.NewIssues {
+			done.Waiting++
+			return 0, nil
+		}
+		done.tried++
 		created, err := t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{label})
-		return created.Number, err
+		if err != nil {
+			return 0, err
+		}
+		done.Created++
+		return created.Number, nil
 	}
-	switch {
-	case change.State == "closed":
-		summary.Closed++
-	case change.State == "" && sameText(issue.Body, change.Body):
+	if change.State == "" && sameText(issue.Body, change.Body) {
 		return issue.Number, nil
-	default:
-		summary.Updated++
 	}
-	return issue.Number, t.GitHub.UpdateIssue(ctx, name, issue.Number, change)
+	if err := t.GitHub.UpdateIssue(ctx, name, issue.Number, change); err != nil {
+		return 0, err
+	}
+	if change.State == "closed" {
+		done.Closed++
+	} else {
+		done.Updated++
+	}
+	return issue.Number, nil
 }
 
 // sameText compares without what GitHub changes: the line ends, and the spaces
@@ -186,7 +220,7 @@ func (t *Tracker) newOwners(state record, exists bool, now time.Time) []string {
 
 // assign never stops a run: an issue without an owner is better than none.
 func (t *Tracker) assign(ctx context.Context, number int, owners []string) {
-	if len(owners) == 0 {
+	if number == 0 || len(owners) == 0 {
 		return
 	}
 	assigned, err := t.GitHub.Assign(ctx, t.Config.Tracker.Repository, number, owners)

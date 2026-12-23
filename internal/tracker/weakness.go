@@ -62,30 +62,33 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 	return known, err
 }
 
-// syncWeaknesses brings these issues in line with a run. A tool that could not
-// finish changes nothing.
-func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now time.Time, summary *Summary) error {
+// weaknessTasks prepares these issues. A tool that could not finish changes
+// nothing.
+func (t *Tracker) weaknessTasks(ctx context.Context, results bundle.Bundle, done *progress) ([]task, error) {
 	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(r.Weaknesses.Checked) > 0 }) {
-		return nil
+		return nil, nil
+	}
+	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
+		return nil, err
 	}
 	known, err := t.weaknessIssues(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var problems []error
+	var tasks []task
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
-			next := foundBy(tool, repository, now)
+			next := foundBy(tool, repository, done.now)
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
 			}
-			if err := t.syncWeakness(ctx, earlier, next, now, summary); err != nil {
-				problems = append(problems, fmt.Errorf("%s in %s: %w", tool, repository.Name, err))
-			}
+			tasks = append(tasks, task{tool + " in " + repository.Name, next.Project.Priority, func() error {
+				return t.syncWeakness(ctx, earlier, next, done)
+			}})
 		}
 	}
-	return errors.Join(problems...)
+	return tasks, nil
 }
 
 // foundBy starts a new record with what one tool found in a repository.
@@ -102,7 +105,7 @@ func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessR
 
 // syncWeakness brings one issue in line with a new record. The earlier one is
 // nil when there is no issue yet.
-func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, now time.Time, summary *Summary) error {
+func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, done *progress) error {
 	needed := next.Project.Priority >= t.Config.Threshold()
 	isOpen := earlier != nil && earlier.issue.State == "open"
 	change := github.IssueChange{}
@@ -111,7 +114,7 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 		return nil
 	case !needed:
 		next.Project = earlier.state.Project
-		next.Project.ResolvedAt = now
+		next.Project.ResolvedAt = done.now
 		change.State, change.StateReason = "closed", "completed"
 	case earlier == nil: // a new issue
 	case isOpen && earlier.state.Project.open():
@@ -124,7 +127,7 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 		change.State = "open"
 	}
 	if needed {
-		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), now)
+		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), done.now)
 	}
 	text, err := next.textAfter(earlier)
 	if err != nil {
@@ -132,17 +135,13 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	}
 	change.Title, change.Body = next.title(), text
 	if earlier != nil {
-		_, err := t.save(ctx, &earlier.issue, change, weaknessLabel, summary)
+		_, err := t.save(ctx, &earlier.issue, change, weaknessLabel, done)
 		return err
 	}
-	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
-		return err
-	}
-	number, err := t.save(ctx, nil, change, weaknessLabel, summary)
+	number, err := t.save(ctx, nil, change, weaknessLabel, done)
 	if err != nil {
 		return err
 	}
-	summary.Created++
 	if owner := t.Config.Owner(next.Project.Repository); owner != "" {
 		t.assign(ctx, number, []string{owner})
 	}
