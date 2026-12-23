@@ -391,14 +391,17 @@ func TestWithout(t *testing.T) {
 		finding("CVE-1", "a", "2", "web/package-lock.json"), // still there, only elsewhere
 		finding("CVE-3", "a", "2", "package-lock.json"), finding("CVE-1", "b", "1", "package-lock.json"),
 	}}
+	renamed := finding("CVE-4", "c", "2", "package-lock.json") // another source found it, under a name of its own
+	renamed.Advisory.Aliases = []string{"GHSA-4"}
+	older.Findings, now.Findings = append(older.Findings, finding("GHSA-4", "c", "1", "package-lock.json")), append(now.Findings, renamed)
 	got := now.Without(older)
-	if len(got.Findings) != 2 || got.Findings[0].Advisory.ID != "CVE-3" || got.Findings[1].Component.Name != "b" || got.Known != 1 {
+	if len(got.Findings) != 2 || got.Findings[0].Advisory.ID != "CVE-3" || got.Findings[1].Component.Name != "b" || got.Known != 2 {
 		t.Errorf("got %d known and %+v", got.Known, got.Findings)
 	}
 	if got.Complete() || got.Problems[0] != "baseline: osv: down" {
 		t.Errorf("problems of the older version are lost: %v", got.Problems)
 	}
-	if len(now.Findings) != 3 || now.Findings[0].Advisory.ID != "CVE-1" {
+	if len(now.Findings) != 4 || now.Findings[0].Advisory.ID != "CVE-1" {
 		t.Error("the result itself was changed")
 	}
 	// Nothing can be known already when nothing was found.

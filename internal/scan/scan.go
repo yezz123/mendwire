@@ -117,15 +117,22 @@ func (r Result) Severities() map[model.Severity]int {
 // could be known then. A change that repairs a broken lockfile can pass.
 func (r Result) Without(older Result) Result {
 	type key struct{ advisory, ecosystem, name string }
-	of := func(finding model.Finding) key {
-		return key{finding.Advisory.ID, finding.Component.Ecosystem, finding.Component.Name}
+	keys := func(finding model.Finding) (all []key) { // two sources can name a vulnerability differently
+		for _, id := range finding.Advisory.IDs() {
+			all = append(all, key{id, finding.Component.Ecosystem, finding.Component.Name})
+		}
+		return all
 	}
 	known := map[key]bool{}
 	for _, finding := range older.Findings {
-		known[of(finding)] = true
+		for _, k := range keys(finding) {
+			known[k] = true
+		}
 	}
 	all := len(r.Findings)
-	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool { return known[of(finding)] })
+	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool {
+		return slices.ContainsFunc(keys(finding), func(k key) bool { return known[k] })
+	})
 	r.Known = all - len(r.Findings)
 	if len(r.Findings) == 0 {
 		r.Undecided = nil // nothing is left that a gap could make count
