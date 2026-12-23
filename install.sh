@@ -29,6 +29,7 @@ checksum() { # FILE
 main() {
   releases=https://github.com/yezz123/mendwire/releases
   command -v curl >/dev/null || fail "this script needs curl"
+  command -v sha256sum >/dev/null || command -v shasum >/dev/null || fail "this script needs sha256sum or shasum"
 
   case $(uname -s) in
     Darwin) system=darwin ;;
@@ -72,7 +73,8 @@ main() {
   cp "$work/mendwire" "$directory/.mendwire.new"
   chmod 755 "$directory/.mendwire.new"
   mv -f "$directory/.mendwire.new" "$directory/mendwire"
-  echo "Installed $("$directory/mendwire" --version) in $directory"
+  installed=$("$directory/mendwire" --version) || fail "$directory/mendwire is there, but it does not start"
+  echo "Installed $installed in $directory"
   case ":$PATH:" in
     *":$directory:"*) ;;
     *) echo "Add $directory to your PATH to run it as \"mendwire\"." ;;
