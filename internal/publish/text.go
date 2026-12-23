@@ -74,23 +74,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", some(links(item.Outcome.Introduced)))
 	}
 
-	out.WriteString("\n| Vulnerability | Severity | Installed | Fixed in |\n| --- | --- | --- | --- |\n")
-	for i, finding := range unique(item.Outcome.Resolved) {
-		if i == maxListed {
-			fmt.Fprintf(&out, "\nand %d more.\n", len(unique(item.Outcome.Resolved))-i)
-			break
-		}
-		name := report.Link(finding.Advisory.ID, finding.Advisory.URL) + " " + report.Escape(finding.Advisory.Summary)
-		severity := finding.Advisory.Severity.String()
-		if finding.Advisory.Briefing != "" {
-			severity += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
-		}
-		if finding.Advisory.Exploited != nil {
-			severity += " (attackers use it)"
-		}
-		fmt.Fprintf(&out, "| %s | %s | %s | %s |\n", name, severity, report.Code(finding.Component.Version), report.Code(finding.FixedVersion))
-	}
-
+	writeResolved(&out, unique(item.Outcome.Resolved))
 	writeAnswers(&out, item.Outcome.Resolved, answers)
 
 	if agent := item.Agent; agent != nil && agent.Error == "" {
@@ -113,6 +97,26 @@ func author(agent *bundle.Agent) string {
 		return "an AI model"
 	}
 	return "the AI model " + report.Code(agent.Model)
+}
+
+// writeResolved lists what an update fixes.
+func writeResolved(out *strings.Builder, findings []model.Finding) {
+	out.WriteString("\n| Vulnerability | Severity | Installed | Fixed in |\n| --- | --- | --- | --- |\n")
+	for i, finding := range findings {
+		if i == maxListed {
+			fmt.Fprintf(out, "\nand %d more.\n", len(findings)-i)
+			break
+		}
+		name := report.Link(finding.Advisory.ID, finding.Advisory.URL) + " " + report.Escape(finding.Advisory.Summary)
+		severity := finding.Advisory.Severity.String()
+		if finding.Advisory.Briefing != "" {
+			severity += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
+		}
+		if finding.Advisory.Exploited != nil {
+			severity += " (attackers use it)"
+		}
+		fmt.Fprintf(out, "| %s | %s | %s | %s |\n", name, severity, report.Code(finding.Component.Version), report.Code(finding.FixedVersion))
+	}
 }
 
 func writeAnswers(out *strings.Builder, findings []model.Finding, answers []triage.Answer) {
