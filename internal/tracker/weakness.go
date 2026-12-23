@@ -71,13 +71,7 @@ func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now
 	var problems []error
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
-			next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: place{Repository: repository.Name, FirstSeen: now}}
-			for _, found := range repository.Weaknesses.Found {
-				if found.Tool == tool {
-					next.Found = append(next.Found, found)
-					next.Project.Priority = max(next.Project.Priority, found.Severity)
-				}
-			}
+			next := foundBy(tool, repository, now)
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
@@ -90,34 +84,42 @@ func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now
 	return errors.Join(problems...)
 }
 
+// foundBy starts a new record with what one tool found in a repository.
+func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessRecord {
+	next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: place{Repository: repository.Name, FirstSeen: now}}
+	for _, found := range repository.Weaknesses.Found {
+		if found.Tool == tool {
+			next.Found = append(next.Found, found)
+			next.Project.Priority = max(next.Project.Priority, found.Severity)
+		}
+	}
+	return next
+}
+
+// syncWeakness brings one issue in line with a new record. The earlier one is
+// nil when there is no issue yet.
 func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, now time.Time, summary *Summary) error {
 	needed := next.Project.Priority >= t.Config.Threshold()
+	isOpen := earlier != nil && earlier.issue.State == "open"
 	change := github.IssueChange{}
 	switch {
-	case earlier == nil && !needed:
-		return nil
-	case earlier == nil:
-	case !needed && earlier.issue.State != "open":
+	case !needed && !isOpen:
 		return nil
 	case !needed:
 		next.Project = earlier.state.Project
 		next.Project.ResolvedAt = now
 		change.State, change.StateReason = "closed", "completed"
-	case earlier.state.Project.open():
-		if earlier.issue.State != "open" { // a person closed it
-			if !slices.ContainsFunc(next.Found, func(w model.Weakness) bool { return !has(earlier.state.Found, w) }) {
-				return nil
-			}
-			change.State = "open"
-			break // something new is a new decision
-		}
+	case earlier == nil: // a new issue
+	case isOpen && earlier.state.Project.open():
 		priority := next.Project.Priority
 		next.Project = earlier.state.Project
 		next.Project.Priority = priority
 		if slices.Equal(next.Found, earlier.state.Found) {
 			next.Commit = earlier.state.Commit // the links still work
 		}
-	default: // it came back
+	case earlier.state.Project.open() && !hasNew(next.Found, earlier.state.Found):
+		return nil // a person closed it
+	default: // it came back, or something new needs a new decision
 		change.State = "open"
 	}
 	if needed {
@@ -146,9 +148,11 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	return nil
 }
 
-// has compares without the line, which changes with every edit above it.
-func has(found []model.Weakness, wanted model.Weakness) bool {
-	return slices.ContainsFunc(found, func(w model.Weakness) bool { return w.ID() == wanted.ID() && w.File == wanted.File })
+// hasNew compares without the line, which changes with every edit above it.
+func hasNew(found, earlier []model.Weakness) bool {
+	return slices.ContainsFunc(found, func(w model.Weakness) bool {
+		return !slices.ContainsFunc(earlier, func(e model.Weakness) bool { return e.ID() == w.ID() && e.File == w.File })
+	})
 }
 
 const (
