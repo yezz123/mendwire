@@ -66,6 +66,8 @@ func TestParseRanges(t *testing.T) {
 		{"alternatives", "< 1.2 || >= 2.0, < 2.1", []string{"0.1", "2.0.5"}, []string{"1.2", "2.1"}},
 		{"spans separated by commas", ">= 1.0, < 1.2, >= 2.0, < 2.1", []string{"1.1", "2.0"}, []string{"1.5", "2.1"}},
 		{"written backwards", "<=2.0.5,>2", []string{"2.0.1", "2.0.5"}, []string{"1.9", "2", "2.0.6"}},
+		{"a second lower bound", ">= 1.0, < 3.0, >= 2.0", []string{"1.5", "2.5", "4.0"}, []string{"0.9"}},
+		{"a second upper bound", "< 2.0, < 1.0", []string{"0.5", "1.5"}, []string{"2.0"}},
 		{"semicolons and bare lower bounds", "< 6.28.0; 7.0.0 < 7.29.0; 8.0.0 < 8.9.0", []string{"6.0.0", "7.0.0", "8.8.9"}, []string{"6.28.0", "7.29.0", "8.9.0"}},
 		{"other spellings", "≤ 12.2.0", []string{"12.2.0"}, []string{"12.2.1"}},
 		{"reversed operator", "=< 5.8.1", []string{"5.8.1"}, []string{"5.8.2"}},
