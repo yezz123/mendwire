@@ -174,8 +174,9 @@ jobs:
         # Steps do not see the PATH that install.ps1 saved for new windows.
         run: '& "$env:LOCALAPPDATA\Programs\mendwire\mendwire.exe" check --ignore-unfixed'
 
-  # Mendwire checks itself. New advisories should not block unrelated changes,
-  # so this job informs and is not meant to be a required check.
+  # Mendwire checks itself. New advisories should not block unrelated changes, so
+  # this job is not meant to be a required check. A release still waits for it, so
+  # take the update first.
   self-check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
