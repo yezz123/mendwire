@@ -5,6 +5,7 @@
 package bundle
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/ci"
@@ -88,6 +90,12 @@ type Fix struct {
 	// Checks is set when the project's own CI has news about the open pull
 	// request.
 	Checks *Checks `json:"checks,omitempty"`
+}
+
+// Reason says in one line why there is nothing to propose.
+func (f Fix) Reason() string {
+	reason, _, _ := strings.Cut(f.Outcome.Detail, "\n")
+	return cmp.Or(f.Skipped, reason, "the update did not resolve the vulnerabilities")
 }
 
 // Checks says what the project's CI found on an open pull request.

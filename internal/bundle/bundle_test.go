@@ -64,6 +64,19 @@ func TestReadChecksTheBundle(t *testing.T) {
 	}
 }
 
+func TestReason(t *testing.T) {
+	t.Parallel()
+	for want, item := range map[string]Fix{
+		"a pull request is open":                         {Skipped: "a pull request is open"},
+		"still vulnerable: 1.0.0":                        {Outcome: fix.Outcome{Detail: "still vulnerable: 1.0.0\nand the output of a tool"}},
+		"the update did not resolve the vulnerabilities": {},
+	} {
+		if got := item.Reason(); got != want {
+			t.Errorf("Reason() = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestPatchNames(t *testing.T) {
 	t.Parallel()
 	finding := func(id string) []model.Finding { return []model.Finding{{Advisory: model.Advisory{ID: id}}} }

@@ -157,8 +157,7 @@ func updateResult(item bundle.Fix) string {
 	case item.Skipped != "":
 		result = report.Escape(item.Skipped)
 	case item.Patch == "":
-		reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
-		result += ": " + report.Escape(reason)
+		result += ": " + report.Escape(item.Reason())
 	case record != nil && record.Changed && !item.Plan.Workaround:
 		result += ", with changes by the agent"
 	}
