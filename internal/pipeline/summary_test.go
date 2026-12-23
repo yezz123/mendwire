@@ -65,7 +65,9 @@ func TestSummary(t *testing.T) {
 		{Name: "acme/web", Scan: scan.Result{Findings: findings, Gaps: []string{"epss: 404 Not Found"}}, Fixes: fixes, Postponed: 2},
 		{
 			Name: "acme/api", Commit: strings.Repeat("a", 40),
-			Scan: scan.Result{Findings: []model.Finding{urgent, vulnerable("asked", model.SeverityMedium, "2.0.0"), vulnerable("no-update", model.SeverityHigh, "")}},
+			Scan: scan.Result{Findings: []model.Finding{
+				urgent, vulnerable("asked", model.SeverityMedium, "2.0.0"), vulnerable("no-update", model.SeverityHigh, ""), vulnerable("unrated", model.SeverityUnknown, "2.0.0"),
+			}},
 			Triage: triage.Result{CostUSD: 0.05, Waiting: 2, Problems: []string{"the agent ran out of time"}, Answers: []triage.Answer{
 				{Vulnerability: "CVE-asked", Ecosystem: "npm", Package: "asked", Verdict: triage.NotAffected, Reason: "Nothing calls it."},
 			}},

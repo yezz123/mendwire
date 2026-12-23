@@ -18,10 +18,10 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
 		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
-	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	out.WriteString("| Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, repository := range results.Repositories {
 		if repository.Error != "" && len(repository.Scan.Findings) == 0 {
-			fmt.Fprintf(&out, "| %s | could not be checked | | | | | |\n", report.Escape(repository.Name))
+			fmt.Fprintf(&out, "| %s | could not be checked | | | | | | |\n", report.Escape(repository.Name))
 			continue
 		}
 		counts := repository.Scan.Severities()
@@ -31,8 +31,8 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 				ready++
 			}
 		}
-		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
-			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow],
+		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
+			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow], counts[model.SeverityUnknown],
 			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
 	}
 	if cost := results.CostUSD(); cost > 0 {
