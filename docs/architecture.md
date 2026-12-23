@@ -36,31 +36,60 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 
 ## The code
 
-| Package | Does |
-| --- | --- |
-| `internal/inventory` | reads projects and container filesystems |
-| `internal/source`, `internal/scan` | ask the sources, and merge the answers |
-| `internal/scanner` | runs Trivy, Gitleaks and zizmor |
-| `internal/version` | compares versions and reads version ranges |
-| `internal/report` | writes tables, JSON, Markdown and SARIF |
-| `internal/triage` | asks about findings, checks the proofs and sets the priorities |
-| `internal/fix`, `internal/agent` | make updates, with or without help |
-| `skills` | the instructions for the agent |
-| `internal/llm`, `internal/trial` | talk to models of any provider, and test whether they are good enough |
-| `internal/pipeline`, `internal/bundle` | handle many repositories, and save the results |
-| `internal/proposal`, `internal/publish` | find, open and update pull requests |
-| `internal/ci` | reads what a project's own CI says |
-| `internal/tracker` | keeps the issues, the deadlines and the weekly summary |
-| `internal/config`, `internal/model` | read `mendwire.yml`, and define what a finding is |
-| `internal/github`, `internal/registry` | talk to GitHub and to Docker Hub |
-| `internal/cli` | the commands |
+All packages are in `internal`. A package uses only its own layer and the ones below it.
 
-The other packages are small helpers, for example for Git, HTTP and running programs.
+| Layer | Package | Does |
+| --- | --- | --- |
+| Commands | `cli` | the commands, and the GitHub Action |
+| Jobs | `pipeline` | the `run` job: looks after many repositories, and cannot write to GitHub |
+| | `publish`, `tracker` | the `publish` job: pull requests, and issues with deadlines and a weekly summary |
+| Steps | `scanner` | runs Trivy, Gitleaks and zizmor |
+| | `triage` | asks about findings, checks the proofs and sets the priorities |
+| | `fix`, `agent` | make updates, with or without help |
+| | `trial` | tests whether a model is good enough |
+| | `ci` | reads what a project's own CI says |
+| | `bundle`, `proposal` | save the results for the other job, and find the pull requests that exist already |
+| Data | `inventory` | reads projects and container filesystems |
+| | `source`, `scan` | ask the sources, and merge the answers |
+| | `report` | writes tables, JSON, Markdown and SARIF |
+| | `config` | reads `mendwire.yml` |
+| | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
+| Basics | `model` | defines what a component, an advisory and a finding are |
+| | `version` | compares versions and reads version ranges |
+| | `glob`, `marker`, `redact`, `httpx`, `execx` | match paths, keep records in issues, hide credentials, send requests, run programs |
+
+`githubtest` is a GitHub for tests.
+
+### Where to start
+
+1. `check` in `cli/check.go` is the shortest way through: `inventory.Project` lists what a project uses, `scan.Engine` asks the sources, and `report` writes the result.
+2. `fix.Plans` turns findings into updates. `fix.Fixer` makes one, and scans again.
+3. `pipeline.Pipeline` does all of this for each repository, runs the tests and saves a bundle.
+4. `publish.Publisher` and `tracker.Tracker` read the bundle and write to GitHub.
+
+### Words in the code
+
+| Word | Means |
+| --- | --- |
+| component | one thing that a project uses, at one version, in one place |
+| advisory | what is known about one vulnerability |
+| finding | a component with an advisory that affects it |
+| notice | something a person should look at; it never fails a check |
+| problem | something that could not be read, so the check is incomplete |
+| weakness | a problem in the project's own files, such as a leaked secret |
+| plan | the update of one package or runtime, everywhere in the project |
+| outcome | what the update achieved |
+| proposal | the newest pull request for an update |
+| bundle | the results that the `run` job hands to the `publish` job |
+| answer | what the agent found out about one vulnerability in one package |
+| memory | the agent's answers, and what it could not solve; it only saves money |
+| baseline | an older version of the project, whose vulnerabilities are left out |
 
 Outside `internal`:
 
 | Folder | Holds |
 | --- | --- |
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
+| `skills` | the instructions for the agent |
 | `examples` | a repository that looks after others, and a checked docker build |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |
