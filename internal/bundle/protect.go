@@ -29,6 +29,12 @@ var protected = append([]string{
 	"**/.agents/**", "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.gemini/**", "**/.opencode/**", "**/.windsurf/**", "**/.roo/**",
 	"**/.kiro/**", "**/.junie/**", "**/.amazonq/**", "**/.continue/**", "**/.clinerules", "**/.cursorrules", "**/.windsurfrules", "**/.aider*",
 	"**/.mcp.json", "**/opencode.json*", "**/agents.md", "**/claude.md", "**/claude.local.md", "**/gemini.md", "**/skill.md",
+
+	// The settings of package managers can name another registry or code to run,
+	// and no update writes them. That is why pnpm-workspace.yaml is not here:
+	// pnpm keeps versions in it.
+	"**/.npmrc", "**/.yarnrc", "**/.yarnrc.yml", "**/.yarn/releases/**", "**/.yarn/plugins/**", "**/.pnpmfile.*js", "**/bunfig.toml",
+	"**/uv.toml", "**/pip.conf", "**/poetry.toml", "**/pdm.toml", "**/.cargo/config", "**/.cargo/config.toml", "**/.bundle/config", "auth.json",
 }, config.FileNames...)
 
 // Protected returns the files a proposed change must not touch.

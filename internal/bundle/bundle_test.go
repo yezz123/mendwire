@@ -150,12 +150,17 @@ func TestProtected(t *testing.T) {
 		"web/.husky/pre-commit", ".githooks/post-checkout", "lefthook.yml", ".lefthook/pre-push/check.sh", ".pre-commit-config.yaml",
 		".vscode/tasks.json", "web/.idea/runConfigurations/all.xml", "app.code-workspace", ".devcontainer/devcontainer.json", ".devcontainer.json",
 		"CLAUDE.local.md", ".windsurf/hooks.json", ".windsurfrules", "docs/.clinerules", ".clinerules/hooks/TaskStart", "opencode.json",
+		".npmrc", "web/.npmrc", ".yarnrc", ".yarnrc.yml", "web/.yarn/releases/yarn-4.9.1.cjs", ".yarn/plugins/x.cjs", ".pnpmfile.cjs", "bunfig.toml",
+		"api/uv.toml", "pip.conf", "poetry.toml", "pdm.toml", ".cargo/config", "crates/x/.cargo/config.toml", ".bundle/config", "auth.json",
 	}
 	good := []string{
 		"package.json", "src/github/x.go", "docs/readme.md", ".nvmrc", ".gitignore", "Dockerfile", "examples/mendwire.yml",
 		".devcontainer/Dockerfile", ".devcontainer/compose.yml", // Mendwire updates the images in these
 		"vendor/example.test/x/.travis.yml", "vendor/example.test/x/.pre-commit-config.yaml", // from "go mod vendor", and nothing reads them there
-		"src/husky/index.js", "docs/jenkinsfile.md", "src/lefthook.go",
+		"src/husky/index.js", "docs/jenkinsfile.md", "src/lefthook.go", "locales/en/auth.json",
+		// Package managers write these in an update.
+		"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "pyproject.toml", "uv.lock", "poetry.lock", "pdm.lock",
+		"go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock",
 	}
 	if got := Protected(slices.Concat(bad, good)); !slices.Equal(got, bad) {
 		t.Errorf("got  %q\nwant %q", got, bad)
