@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -19,6 +20,17 @@ type current struct {
 	decision   triage.Decision
 }
 
+// place names the row of a finding. The version is not part of it, because it
+// changes, and because a file can hold several.
+func (c current) place() [4]string {
+	return [4]string{c.finding.Advisory.ID, c.repository, c.finding.Component.Path, c.finding.Component.Name}
+}
+
+// topic names what the agent's answer about a finding is about.
+func (c current) topic() [4]string {
+	return [4]string{c.finding.Advisory.ID, c.repository, c.finding.Component.Ecosystem, c.finding.Component.Name}
+}
+
 // merge updates the records with new results and returns the IDs in the order
 // to handle them. Projects that could not be checked keep their state.
 func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
@@ -30,22 +42,21 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		resolve(records, repository, now)
 		found = append(found, t.findings(records, repository)...)
 	}
-	slices.SortStableFunc(found, func(a, b current) int {
-		return triage.Compare(a.finding, b.finding, a.decision.Priority, b.decision.Priority)
-	})
+	slices.SortStableFunc(found, compareCurrent)
+	answers := answersIn(found)
 
 	var order []string
-	for _, item := range found {
+	for _, item := range onePerPlace(found) {
 		advisory, component := item.finding.Advisory, item.finding.Component
-		if !slices.Contains(order, advisory.ID) {
-			order = append(order, advisory.ID)
-		}
 		if records[advisory.ID] == nil {
 			records[advisory.ID] = &record{ID: advisory.ID}
 		}
 		state := records[advisory.ID]
-		state.update(advisory)
-		state.keep(item.repository, component, item.answer)
+		if !slices.Contains(order, advisory.ID) {
+			order = append(order, advisory.ID)
+			state.update(advisory)
+		}
+		state.keep(item.repository, component, answers[item.topic()])
 		p := state.seen(item.repository, component, now)
 		p.Fixed, p.OnlyInTools = item.finding.FixedVersion, triage.OnlyInTools(item.finding)
 		p.Priority, p.Why = item.decision.Priority, item.decision.Why
@@ -58,6 +69,45 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 	}
 	return order
+}
+
+// compareCurrent puts the most urgent findings first. Among equally urgent ones,
+// what a project runs comes before what only its tools have.
+func compareCurrent(a, b current) int {
+	inTools := func(item current) int {
+		if triage.OnlyInTools(item.finding) {
+			return 1
+		}
+		return 0
+	}
+	return cmp.Or(
+		cmp.Compare(b.decision.Priority, a.decision.Priority),
+		inTools(a)-inTools(b),
+		triage.Compare(a.finding, b.finding, a.decision.Priority, b.decision.Priority),
+	)
+}
+
+// answersIn returns the answers by what they are about. A project can have
+// several versions of a package, and one of them may have no answer.
+func answersIn(found []current) map[[4]string]*answer {
+	answers := map[[4]string]*answer{}
+	for _, item := range found {
+		if answers[item.topic()] == nil {
+			answers[item.topic()] = item.answer
+		}
+	}
+	return answers
+}
+
+// onePerPlace keeps the first finding of each place. The most urgent version of
+// a package decides what its row says.
+func onePerPlace(found []current) []current {
+	seen := map[[4]string]bool{}
+	return slices.DeleteFunc(found, func(item current) bool {
+		known := seen[item.place()]
+		seen[item.place()] = true
+		return known
+	})
 }
 
 // findings lists what needs an issue in a repository.
