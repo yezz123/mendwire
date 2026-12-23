@@ -23,7 +23,7 @@ The [Release workflow](../.github/workflows/release.yml) does the rest:
 
 The install commands always use the newest release, so they need no step.
 
-To see the files of a release without publishing anything, run `make snapshot`. CI does the same for each pull request, and installs the result in every way on Linux, macOS and Windows.
+To see the files of a release without publishing anything, run `make snapshot`. CI does the same for each pull request, and installs the result with Homebrew, Chocolatey and both scripts.
 
 ## Try a version first
 

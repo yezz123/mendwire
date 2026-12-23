@@ -97,7 +97,7 @@ jobs:
             dist/mendwire_*.zip
           retention-days: 3
 
-  # Installs that build in every way the README names, and uses it once.
+  # Installs that build with Homebrew, Chocolatey and both scripts, and uses it once.
   install:
     needs: snapshot
     runs-on: ${{ matrix.os }}
