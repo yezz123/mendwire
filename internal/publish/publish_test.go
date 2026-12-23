@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
-	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
-	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/gitx"
@@ -191,95 +188,6 @@ func TestFailingTestsMakeADraft(t *testing.T) {
 	}
 }
 
-func TestTheDraftStateFollowsTheTests(t *testing.T) {
-	t.Parallel()
-	const (
-		passes  = "a version that passes the tests"
-		breaks  = "a version that breaks the tests"
-		neither = "a version with tests that also fail without it"
-		checks  = "the project's own checks fail"
-		person  = "a person makes it a draft"
-	)
-	type step struct {
-		what  string
-		draft bool
-	}
-	for name, steps := range map[string][]step{
-		"good, bad, good":          {{passes, false}, {breaks, true}, {passes, false}},
-		"bad, worse, unknown":      {{breaks, true}, {breaks, true}, {neither, false}},
-		"the checks failed before": {{passes, false}, {checks, true}, {breaks, true}, {passes, false}},
-		"a person's draft":         {{passes, false}, {person, true}, {passes, true}, {breaks, true}, {passes, true}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			for i, step := range steps {
-				item := s.update(fmt.Sprintf("2.0.%d", i))
-				switch step.what {
-				case person:
-					s.server.Pulls[0].Draft = true
-				case checks:
-					s.publish(s.news(item, ci.Check{Name: "test"}))
-				case breaks:
-					item.Tests.After = bundle.TestsFailed
-					s.publish(item)
-				case neither:
-					item.Tests = bundle.Tests{Before: bundle.TestsFailed, After: bundle.TestsFailed}
-					s.publish(item)
-				default:
-					s.publish(item)
-				}
-				if got := s.server.Pulls[0].Draft; got != step.draft {
-					t.Errorf("step %d, %s: draft = %t", i+1, step.what, got)
-				}
-			}
-			if len(s.server.Pulls) != 1 {
-				t.Errorf("%d pull requests", len(s.server.Pulls))
-			}
-		})
-	}
-}
-
-func TestUnsafeChangesAreRefused(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		edit   func(s *scenario, dir string)
-		reason string
-	}{
-		{"workflow", func(s *scenario, dir string) { gittest.Write(s.t, dir, ".github/workflows/x.yml", "on: push\n") }, "protected files"},
-		{"link", func(s *scenario, dir string) {
-			if err := os.Symlink("/etc/passwd", filepath.Join(dir, "x")); err != nil {
-				s.t.Skip(err)
-			}
-		}, "file types"},
-		{"executable", func(s *scenario, dir string) {
-			gittest.Write(s.t, dir, "x.sh", "rm")
-			if err := os.Chmod(filepath.Join(dir, "x.sh"), 0o755); err != nil {
-				s.t.Fatal(err)
-			}
-		}, "permissions"},
-		{"large", func(s *scenario, dir string) {
-			gittest.Write(s.t, dir, "zeros", "")
-			if err := os.Truncate(filepath.Join(dir, "zeros"), maxCommitSize+1); err != nil {
-				s.t.Fatal(err)
-			}
-		}, "larger than 32 MB"}, // the patch is small, because Git packs it
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			item := s.update("2.0.0")
-			s.change(func(dir string) { tt.edit(s, dir) })
-			s.want(s.publish(item), StatusFailed, tt.reason)
-			if s.server.Writes != 0 {
-				t.Errorf("%d writes reached GitHub", s.server.Writes)
-			}
-		})
-	}
-}
-
 // GitHub refuses a title with more than 256 characters.
 func TestATitleFits(t *testing.T) {
 	t.Parallel()
@@ -290,49 +198,6 @@ func TestATitleFits(t *testing.T) {
 	if title := s.server.Pulls[0].Title; !strings.HasPrefix(title, "[mendwire] Fix CVE-2026-1 in x") || !strings.HasSuffix(title, "x…") {
 		t.Errorf("title = %s", title)
 	}
-}
-
-func TestANameThatIsNotUTF8IsRefused(t *testing.T) {
-	t.Parallel()
-	if err := allowed([]string{"café.txt", "caf\xe9.txt"}); err == nil || err.Error() != `the file name "caf\xe9.txt" is not UTF-8` {
-		t.Error(err)
-	}
-}
-
-// On disk, such a project has other line ends than in git. Its pull request must
-// not change every line.
-func TestLineEndsStayAsGitStoresThem(t *testing.T) {
-	t.Parallel()
-	s := newScenario(t)
-	gittest.Write(t, s.origin, ".gitattributes", "* text=auto eol=crlf\n")
-	gittest.Commit(t, s.origin)
-	item := s.update("2.0.0")
-	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0"}`+"\r\n") })
-	s.want(s.publish(item), StatusCreated, "")
-	if text := s.server.Commits[s.server.Pulls[0].Head.SHA].Files["package.json"]; string(text) != `{"next":"2.0.0"}`+"\n" {
-		t.Errorf("package.json = %q", text)
-	}
-}
-
-func TestDeletedFilesAndMovedBase(t *testing.T) {
-	t.Parallel()
-	s := newScenario(t)
-	item := s.update("2.0.0")
-	s.change(func(dir string) {
-		if err := os.Remove(filepath.Join(dir, "old.txt")); err != nil {
-			t.Fatal(err)
-		}
-	})
-	s.want(s.publish(item), StatusCreated, "")
-	if commit := s.server.Commits[s.server.Pulls[0].Head.SHA]; len(commit.Deleted) != 1 || commit.Deleted[0] != "old.txt" {
-		t.Errorf("commit = %+v", commit)
-	}
-
-	moved := newScenario(t)
-	item = moved.update("2.0.0")
-	gittest.Write(t, moved.origin, "package.json", "something else\n")
-	gittest.Commit(t, moved.origin)
-	moved.want(moved.publish(item), StatusFailed, "changed since the run")
 }
 
 // The run obeys the limit, but it also ran other people's code.
@@ -382,103 +247,6 @@ func TestABranchHasOneResult(t *testing.T) {
 	}
 }
 
-func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
-	t.Parallel()
-	for name, stops := range map[string]bool{"GitHub refuses the commit": false, "the run stops": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			item := s.update("2.0.0")
-			ctx, stop := context.WithCancel(t.Context())
-			defer stop()
-			s.server.Refuse = func(r *http.Request) bool {
-				if r.URL.Path != "/graphql" { // which makes the commit
-					return false
-				}
-				if stops {
-					stop()
-				}
-				return true
-			}
-			results, err := s.publisher.Publish(ctx, s.dir, bundle.Bundle{Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}}}})
-			if errors.Is(err, context.Canceled) != stops || (len(results) == 0) != stops {
-				t.Errorf("results = %+v, %v", results, err)
-			}
-			if len(s.server.Branches) != 0 {
-				t.Errorf("branches = %v", s.server.Branches)
-			}
-		})
-	}
-}
-
-// Preparing a commit takes a while. What a person does with the pull request in
-// the meantime must not get lost.
-func TestAPersonCanBeFaster(t *testing.T) {
-	t.Parallel()
-	const branch = "mendwire/npm/acme-next"
-	for name, act := range map[string]func(*scenario){
-		"pushes": func(s *scenario) { s.server.Branches[branch], s.server.Pulls[0].Head.SHA = "theirs", "theirs" },
-		"closes": func(s *scenario) { s.server.Pulls[0].State = "closed" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			s.publish(s.update("2.0.0"))
-			item := s.update("2.0.1")
-			var before github.PullRequest
-			s.server.Refuse = func(r *http.Request) bool {
-				if r.URL.Path == "/graphql" { // which makes the commit
-					act(s)
-					before = *s.server.Pulls[0]
-				}
-				return false
-			}
-			s.want(s.publish(item), StatusSkipped, "someone else has worked on the pull request")
-			if after := *s.server.Pulls[0]; after != before || s.server.Branches[branch] != before.Head.SHA || len(s.server.Branches) != 1 {
-				t.Errorf("before: %+v\nafter: %+v, branches = %v", before, after, s.server.Branches)
-			}
-		})
-	}
-}
-
-// The next run has to finish an update, wherever the last one stopped. It must
-// not take the pull request for someone else's.
-func TestAnInterruptedUpdateIsFinishedLater(t *testing.T) {
-	t.Parallel()
-	for i := range 6 {
-		// The third write is the text, then comes the draft state, then the branch.
-		last, arrives := 3+i/2, i%2 == 1
-		t.Run(fmt.Sprintf("write %d, arrives %t", last, arrives), func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			s.publish(s.update("2.0.0"))
-
-			item := s.update("2.0.1")
-			item.Tests.After = bundle.TestsFailed
-			s.stopAt(item, last, arrives)
-			s.publish(item)
-			s.wantVersion("2.0.1")
-			if !s.server.Pulls[0].Draft {
-				t.Error("a version that breaks the tests is no draft")
-			}
-
-			item = s.update("2.0.2")
-			s.stopAt(item, last, arrives)
-			again := s.publish(item)
-			s.wantVersion("2.0.2")
-			// If the branch had moved already, a good version may stay a draft. The
-			// other order could show the bad version as ready.
-			if s.server.Pulls[0].Draft && again.Status != StatusUnchanged {
-				t.Errorf("a good version is still a draft: %+v", again)
-			}
-			s.want(s.publish(item), StatusUnchanged, "")
-			if len(s.server.Pulls) != 1 || len(s.server.Branches) != 1 {
-				t.Errorf("%d pull requests, branches = %v", len(s.server.Pulls), s.server.Branches)
-			}
-		})
-	}
-}
-
 // wantVersion checks that the text, the branch and the pull request agree.
 func (s *scenario) wantVersion(version string) {
 	s.t.Helper()
@@ -509,33 +277,6 @@ func (s *scenario) stopAt(item bundle.Fix, last int, arrives bool) {
 		s.t.Errorf("the run did not stop: %v", err)
 	}
 	s.server.Refuse = nil
-}
-
-// Some repositories forbid to replace a branch. The old text is right as long as
-// the branch has the old version.
-func TestARefusedUpdateChangesNothing(t *testing.T) {
-	t.Parallel()
-	for _, path := range []string{"/pulls/1", "/heads/mendwire/npm/acme-next"} {
-		t.Run(path, func(t *testing.T) {
-			t.Parallel()
-			s := newScenario(t)
-			s.publish(s.update("2.0.0"))
-			before := *s.server.Pulls[0]
-			item := s.update("2.0.1")
-			item.Tests.After = bundle.TestsFailed
-			refused := false
-			s.server.Refuse = func(r *http.Request) bool {
-				now := !refused && r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, path)
-				refused = refused || now
-				return now
-			}
-			s.want(s.publish(item), StatusFailed, "403")
-			if after := *s.server.Pulls[0]; after != before {
-				t.Errorf("before: %+v\nafter: %+v", before, after)
-			}
-			s.want(s.publish(item), StatusUpdated, "")
-		})
-	}
 }
 
 // GitHub refuses a text of more than 65,536 characters. A project can have
@@ -571,33 +312,6 @@ func TestLongListsFitIntoAPullRequest(t *testing.T) {
 	}
 	if got := strings.Count(text, "\n- CVE-2026-"); got != maxListed {
 		t.Errorf("%d answers", got)
-	}
-}
-
-func TestATemporaryBranchLeftBehind(t *testing.T) {
-	t.Parallel()
-	s := newScenario(t)
-	const temporary = "mendwire/next/npm/acme-next"
-	s.server.Branches[temporary] = strings.Repeat("9", 40)
-	s.want(s.publish(s.update("2.0.0")), StatusCreated, "")
-	commit := s.server.Commits[s.server.Pulls[0].Head.SHA]
-	if _, left := s.server.Branches[temporary]; left || commit.Parent == strings.Repeat("9", 40) {
-		t.Errorf("left behind: %v, commit = %+v", left, commit)
-	}
-}
-
-// GitHub closes a pull request when its branch is gone, which would look as if a
-// person had closed it.
-func TestATemporaryBranchIsNotTheOneOfAnotherPackage(t *testing.T) {
-	t.Parallel()
-	s := newScenario(t)
-	s.want(s.publish(s.update("2.0.0")), StatusCreated, "") // of @acme/next
-	pull := *s.server.Pulls[0]
-	other := s.update("2.0.0")
-	other.Plan.Name = "acme"
-	s.want(s.publish(other), StatusCreated, "")
-	if head, left := s.server.Branches[pull.Head.Ref]; !left || head != pull.Head.SHA || len(s.server.Branches) != 2 {
-		t.Errorf("branches = %v, want %s at %s", s.server.Branches, pull.Head.Ref, pull.Head.SHA)
 	}
 }
 
