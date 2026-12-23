@@ -169,19 +169,20 @@ func parsePoetryLock(file string, data []byte) ([]model.Component, error) {
 }
 
 func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
-	type section map[string]struct {
-		Version string `json:"version"`
-	}
-	var lock struct {
-		Default section `json:"default"`
-		Develop section `json:"develop"`
-	}
+	var lock map[string]json.RawMessage
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return nil, err
 	}
+	delete(lock, "_meta") // all others are categories: "default", "develop" and the project's own
 	var components []model.Component
-	for _, group := range []section{lock.Default, lock.Develop} {
-		for name, entry := range group {
+	for _, category := range lock {
+		var packages map[string]struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(category, &packages); err != nil {
+			return nil, err
+		}
+		for name, entry := range packages {
 			value := strings.TrimLeft(entry.Version, "=")
 			if component, ok := pkg(model.EcosystemPyPI, normalizePython(name), value, file, 0); ok {
 				components = append(components, component)

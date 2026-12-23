@@ -111,7 +111,14 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"[[package]]\nname = \"requests\"\nversion = \"2.32.5\"\n\n[[package]]\nname = \"own\"\nversion = \"0.1.0\"\npath = \"./own\"\n\n[[package]]\nname = \"vendored\"\nversion = \"2.0\"\npath = \"./wheels/vendored-2.0.tar.gz\"\n",
 			[]string{"requests@2.32.5", "vendored@2.0"},
 		},
-		{"pipenv", "Pipfile.lock", `{"default":{"requests":{"version":"==2.32.5"}},"develop":{"pytest":{"version":"==8.4.2"}}}`, []string{"pytest@8.4.2", "requests@2.32.5"}},
+		{
+			"pipenv", "Pipfile.lock",
+			`{"_meta":{"hash":{"sha256":"x"},"pipfile-spec":6,"sources":[{"name":"pypi"}]},
+				"default":{"requests":{"version":"==2.32.5"},"own":{"editable":true,"path":"."}},
+				"develop":{"pytest":{"version":"==8.4.2"}},
+				"docs":{"mkdocs":{"version":"==1.6.1"}}}`,
+			[]string{"mkdocs@1.6.1", "pytest@8.4.2", "requests@2.32.5"},
+		},
 		{
 			"requirements", "requirements-dev.txt",
 			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\nidna==3.10\t# why\n",
