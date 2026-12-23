@@ -228,6 +228,9 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		}
 		t.assign(ctx, issue.Number, t.newOwners(*state, exists, now))
 	}
+	if err := t.syncWeaknesses(ctx, results, now, &summary); err != nil {
+		problems = append(problems, err)
+	}
 	return summary, errors.Join(problems...)
 }
 

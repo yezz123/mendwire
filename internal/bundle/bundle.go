@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -57,7 +58,9 @@ type Repository struct {
 	Error  string        `json:"error,omitempty"`
 	Scan   scan.Result   `json:"scan"`
 	Triage triage.Result `json:"triage,omitzero"`
-	Fixes  []Fix         `json:"fixes,omitempty"`
+	// Weaknesses are in the project's own files.
+	Weaknesses scanner.Weaknesses `json:"weaknesses,omitzero"`
+	Fixes      []Fix              `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`

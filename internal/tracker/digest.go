@@ -33,9 +33,13 @@ func (t *Tracker) Digest(ctx context.Context) (title, text string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	weaknesses, err := t.weaknessIssues(ctx)
+	if err != nil {
+		return "", "", err
+	}
 	now := t.Now().UTC()
 	year, number := now.ISOWeek()
-	return fmt.Sprintf("Mendwire week %d-W%02d", year, number), t.digest(issues, costs, now), nil
+	return fmt.Sprintf("Mendwire week %d-W%02d", year, number), t.digest(issues, costs, now) + weaknessDigest(weaknesses, now), nil
 }
 
 // Post publishes the digest as an issue and closes the earlier ones.
@@ -155,7 +159,7 @@ func (t *Tracker) digest(issues []github.Issue, costs costRecord, now time.Time)
 		fmt.Fprintf(&out, "| Cost of the agent, last 30 days | $%.2f |\n", spent)
 	}
 	if len(open) == 0 {
-		out.WriteString("\nNothing is open.\n")
+		out.WriteString("\nNo vulnerability is open.\n")
 		return out.String()
 	}
 	heading := "Open, most urgent first"

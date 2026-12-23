@@ -3,7 +3,6 @@ package tracker
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ func describe(found answer) string {
 			proofs = append(proofs, "a search for "+report.Code(proof.Search)+" finds nothing")
 			continue
 		}
-		proofs = append(proofs, report.Link(proof.String(), lineURL(found, proof)))
+		proofs = append(proofs, report.Link(proof.String(), report.FileURL(found.Repository, found.Commit, proof.File, proof.Line)))
 	}
 	if len(proofs) > 0 {
 		fmt.Fprintf(&out, "\nProof: %s.\n", strings.Join(proofs, ", "))
@@ -52,13 +51,4 @@ func quote(text string) string {
 		panic(err)
 	}
 	return string(data)
-}
-
-// lineURL links to the line in the version that the agent read.
-func lineURL(found answer, proof triage.Proof) string {
-	parts := strings.Split(proof.File, "/")
-	for i, part := range parts {
-		parts[i] = strings.NewReplacer("(", "%28", ")", "%29").Replace(url.PathEscape(part))
-	}
-	return fmt.Sprintf("https://github.com/%s/blob/%s/%s#L%d", found.Repository, found.Commit, strings.Join(parts, "/"), proof.Line)
 }

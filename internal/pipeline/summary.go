@@ -60,15 +60,22 @@ func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Rep
 		return
 	}
 	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems) == 0 {
+	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems)+
+		len(repository.Weaknesses.Found)+len(repository.Weaknesses.Problems) == 0 {
 		return
 	}
 	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))
 	for _, problem := range repository.Scan.Problems {
 		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
 	}
+	for _, problem := range repository.Weaknesses.Problems {
+		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
+	}
 	for _, gap := range repository.Scan.Gaps {
 		fmt.Fprintf(out, "- **Not added:** %s\n", report.Escape(gap))
+	}
+	if len(repository.Weaknesses.Found) > 0 {
+		fmt.Fprintf(out, "In the project's own files:\n\n%s\n", report.Weaknesses(repository.Name, repository.Commit, repository.Weaknesses.Found))
 	}
 	writeTriage(out, repository)
 	if len(repository.Fixes) > 0 {

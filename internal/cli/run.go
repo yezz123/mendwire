@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/registry"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -102,6 +103,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: a.engine(cfg), Tools: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
+		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
 		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.readToken())),
 	}
@@ -141,7 +143,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, output, summary, memor
 	}
 	var failed []string
 	for _, repository := range results.Repositories {
-		if repository.Error != "" || !repository.Scan.Complete() {
+		if repository.Error != "" || !repository.Scan.Complete() || len(repository.Weaknesses.Problems) > 0 {
 			failed = append(failed, repository.Name)
 		}
 	}

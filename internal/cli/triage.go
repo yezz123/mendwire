@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -230,6 +231,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 	remembered := pipeline.LoadMemory(memory)
 	runner := &pipeline.Pipeline{
 		Config: cfg, Engine: engine, Tools: a.Runner, Triager: a.triager(cfg, engine, reader, remembered),
+		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
 		CloneURL: a.cloneURL, ReadToken: a.Getenv(readTokenVariable), Log: a.logger(),
 	}
 	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })

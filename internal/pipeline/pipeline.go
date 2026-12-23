@@ -28,6 +28,8 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -49,7 +51,9 @@ type Pipeline struct {
 	GitHub *github.Client
 	// Memory may be nil.
 	Memory *Memory
-	Log    *slog.Logger
+	// Scanner runs other tools. It may be nil.
+	Scanner *scanner.Scanner
+	Log     *slog.Logger
 }
 
 // Run checks every configured repository and writes a bundle to dir. One
@@ -65,6 +69,8 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 			p.Log.Warn("could not delete the checkouts", "error", err)
 		}
 	}()
+
+	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
 	var group errgroup.Group
 	group.SetLimit(p.Config.Limits.Parallel)
@@ -102,11 +108,12 @@ func removeAll(dir string) error {
 }
 
 func (p *Pipeline) repository(ctx context.Context, repository config.Repository, checkout, bundleDir string) (bundle.Repository, error) {
-	check := p.checker(repository)
-	repo, outcome, err := p.checkout(ctx, repository, checkout, check)
+	repo, outcome, check, err := p.checkout(ctx, repository, checkout)
 	if err != nil {
 		return outcome, err
 	}
+	outcome.Weaknesses = p.Scanner.Weaknesses(ctx, checkout, p.Config.Reading(repository).Exclude)
+	outcome.Weaknesses.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
 	if p.Triager != nil && outcome.Scan.Complete() {
 		outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
 			Repository: repository.Name, Dir: checkout, Findings: outcome.Scan.Findings, Notes: repository.Facts, Accepted: outcome.Scan.Ignored,
@@ -183,10 +190,11 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 		return nil, err
 	}
 	defer os.RemoveAll(work)
+	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
 		dir := filepath.Join(work, strconv.Itoa(i))
-		_, outcome, err := p.checkout(ctx, repository, dir, p.checker(repository))
+		_, outcome, _, err := p.checkout(ctx, repository, dir)
 		if err == nil {
 			covered := slices.DeleteFunc(slices.Clone(outcome.Scan.Findings), func(finding model.Finding) bool { return !covers(finding) })
 			outcome.Triage, err = p.Triager.Run(ctx, triage.Request{
@@ -206,9 +214,13 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 
 type checker func(ctx context.Context, dir string) (scan.Result, error)
 
-// checker returns how to scan a repository, with the settings that apply to it.
-func (p *Pipeline) checker(repository config.Repository) checker {
+// checker returns how to scan a repository, with the settings that apply to it
+// and what Trivy reported about it.
+func (p *Pipeline) checker(repository config.Repository, trivy *source.Trivy) checker {
 	engine := *p.Engine
+	if trivy != nil {
+		engine.Reports = append(slices.Clone(engine.Reports), trivy)
+	}
 	engine.Ignore = p.Config.IgnoredIn(repository.Name)
 	reading := p.Config.Reading(repository)
 	return func(ctx context.Context, dir string) (scan.Result, error) {
@@ -220,21 +232,31 @@ func (p *Pipeline) checker(repository config.Repository) checker {
 	}
 }
 
-// checkout clones a repository and scans it.
-func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string, check checker) (*gitx.Repo, bundle.Repository, error) {
+// checkout clones a repository and scans it. None of the project's own code has
+// run then. It also returns how to scan the checkout again after a change.
+func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string) (*gitx.Repo, bundle.Repository, checker, error) {
 	outcome := bundle.Repository{Name: repository.Name}
 	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
 	if err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
 	if outcome.Commit, err = repo.Head(ctx); err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
 	if outcome.Branch, err = repo.Branch(ctx); err != nil {
-		return nil, outcome, err
+		return nil, outcome, nil, err
 	}
-	outcome.Scan, err = check(ctx, dir)
-	return repo, outcome, err
+	trivy, trivyErr := p.Scanner.Vulnerabilities(ctx, dir, p.Config.Reading(repository).Exclude)
+	if outcome.Scan, err = p.checker(repository, trivy)(ctx, dir); err != nil {
+		return nil, outcome, nil, err
+	}
+	if trivyErr != nil { // without its answer, finding nothing would mean little
+		outcome.Scan.Problems = append(outcome.Scan.Problems, trivyErr.Error())
+	}
+	if trivy != nil {
+		trivy = trivy.After(outcome.Scan.Found)
+	}
+	return repo, outcome, p.checker(repository, trivy), nil
 }
 
 // worker prepares updates in one checkout, one after the other.
