@@ -26,8 +26,9 @@ const maxText = 65_536
 
 // Server holds the state of one repository, whatever name it is asked for.
 type Server struct {
-	mu  sync.Mutex
-	url string
+	mu     sync.Mutex
+	url    string
+	labels []string
 
 	// Private is the visibility of the repository.
 	Private bool

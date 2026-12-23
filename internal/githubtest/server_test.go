@@ -122,3 +122,24 @@ func TestEveryListHasPages(t *testing.T) {
 		t.Errorf("%d jobs: %v", len(jobs), err)
 	}
 }
+
+func TestALabelIsCreatedOnce(t *testing.T) {
+	t.Parallel()
+	server := New(t)
+	create := func(name string) error {
+		_, err := httpx.New("test").JSON(t.Context(), httpx.Request{
+			Method: http.MethodPost, URL: server.URL() + "/repos/" + repository + "/labels",
+			Header: http.Header{"Authorization": {"Bearer " + Token}}, Body: map[string]string{"name": name},
+		}, nil)
+		return err
+	}
+	if err := create("bug"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("bug"); !httpx.HasStatus(err, http.StatusUnprocessableEntity) {
+		t.Errorf("a label that exists gave %v", err)
+	}
+	if err := create("idea"); err != nil {
+		t.Error(err)
+	}
+}

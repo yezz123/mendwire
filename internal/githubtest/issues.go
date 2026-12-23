@@ -95,7 +95,13 @@ func (s *Server) assign(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, map[string]any{"assignees": assigned})
 }
 
-func (s *Server) createLabel(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {
+	name := decode[struct{ Name string }](r).Name
+	if slices.Contains(s.labels, name) {
+		invalid(w, problem{Resource: "Label", Field: "name", Code: "already_exists"})
+		return
+	}
+	s.labels = append(s.labels, name)
 	reply(w, http.StatusCreated, struct{}{})
 }
 
