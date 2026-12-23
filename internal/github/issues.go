@@ -13,8 +13,6 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 )
 
-func itoa(number int) string { return strconv.Itoa(number) }
-
 // Issue is an issue.
 type Issue struct {
 	Number   int        `json:"number"`
@@ -55,7 +53,7 @@ func (c *Client) Issues(ctx context.Context, repository, label string) ([]Issue,
 // Issue returns one issue.
 func (c *Client) Issue(ctx context.Context, repository string, number int) (Issue, error) {
 	var issue Issue
-	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/issues/"+itoa(number), nil, nil, &issue)
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/issues/"+strconv.Itoa(number), nil, nil, &issue)
 	return issue, err
 }
 
@@ -78,13 +76,13 @@ func (c Comment) Trusted() bool {
 
 // Comments returns the comments on an issue, oldest first.
 func (c *Client) Comments(ctx context.Context, repository string, number int) ([]Comment, error) {
-	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil)
+	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", nil)
 }
 
 // CreateComment writes a comment.
 func (c *Client) CreateComment(ctx context.Context, repository string, number int, body string) (Comment, error) {
 	var created Comment
-	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil, map[string]string{"body": body}, &created)
+	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", nil, map[string]string{"body": body}, &created)
 	return created, err
 }
 
@@ -96,7 +94,7 @@ func (c *Client) UpdateComment(ctx context.Context, repository string, id int64,
 // RemoveLabel takes a label off an issue. It does nothing when the issue does
 // not have it.
 func (c *Client) RemoveLabel(ctx context.Context, repository string, number int, label string) error {
-	err := c.call(ctx, http.MethodDelete, "/repos/"+repository+"/issues/"+itoa(number)+"/labels/"+url.PathEscape(label), nil, nil, nil)
+	err := c.call(ctx, http.MethodDelete, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/labels/"+url.PathEscape(label), nil, nil, nil)
 	if httpx.HasStatus(err, http.StatusNotFound) {
 		return nil
 	}
@@ -119,7 +117,7 @@ func (c *Client) Assign(ctx context.Context, repository string, number int, user
 			Login string `json:"login"`
 		} `json:"assignees"`
 	}
-	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, &issue)
+	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, &issue)
 	var assigned []string
 	for _, user := range issue.Assignees {
 		assigned = append(assigned, user.Login)
@@ -137,7 +135,7 @@ type IssueChange struct {
 
 // UpdateIssue changes an issue.
 func (c *Client) UpdateIssue(ctx context.Context, repository string, number int, change IssueChange) error {
-	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/issues/"+itoa(number), nil, change, nil)
+	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/issues/"+strconv.Itoa(number), nil, change, nil)
 }
 
 // EnsureLabel creates a label unless it exists.

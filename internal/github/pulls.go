@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,7 +50,7 @@ func (c *Client) PullRequests(ctx context.Context, repository, branch string) ([
 // PullRequest returns one pull request.
 func (c *Client) PullRequest(ctx context.Context, repository string, number int) (PullRequest, error) {
 	var found PullRequest
-	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/pulls/"+itoa(number), nil, nil, &found)
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/pulls/"+strconv.Itoa(number), nil, nil, &found)
 	return found, err
 }
 
@@ -72,7 +73,7 @@ func (c *Client) CreatePullRequest(ctx context.Context, repository string, reque
 // UpdatePullRequest replaces the title and the text of a pull request.
 func (c *Client) UpdatePullRequest(ctx context.Context, repository string, number int, title, body string) error {
 	change := map[string]string{"title": title, "body": body}
-	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/pulls/"+itoa(number), nil, change, nil)
+	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/pulls/"+strconv.Itoa(number), nil, change, nil)
 }
 
 // SetDraft turns a pull request into a draft, or a draft into a pull request

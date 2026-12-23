@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -30,7 +31,7 @@ type SecurityAdvisory struct {
 // advisories. Older ones have long since reached the shared databases.
 func (c *Client) SecurityAdvisories(ctx context.Context, repository string) ([]SecurityAdvisory, error) {
 	var advisories []SecurityAdvisory
-	query := url.Values{"state": {"published"}, "sort": {"published"}, "direction": {"desc"}, "per_page": {"100"}}
+	query := url.Values{"state": {"published"}, "sort": {"published"}, "direction": {"desc"}, "per_page": {strconv.Itoa(pageSize)}}
 	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/security-advisories", query, nil, &advisories)
 	return advisories, err
 }
