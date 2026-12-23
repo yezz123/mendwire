@@ -37,16 +37,21 @@ func (f fakeImages) Digest(_ context.Context, image, tag string) (string, bool, 
 	return digest, ok, nil
 }
 
-// vulnerable reports every named component below a version.
+// vulnerable reports every named component below a version. A name with several
+// versions, such as "1.1.0 2.0.4", has a fix for each major version.
 func vulnerable(fixes map[string]string) func(context.Context, string) (scan.Result, error) {
 	return func(_ context.Context, dir string) (scan.Result, error) {
 		found, err := inventory.Project(dir, inventory.Options{})
 		result := scan.Result{Files: found.Files, Problems: found.Problems}
 		for _, component := range found.Components {
-			if fixed := fixes[component.Name]; fixed != "" && !component.Floating && version.Compare(component.Version, fixed) < 0 {
-				result.Findings = append(result.Findings, model.Finding{
-					Component: component, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
-				})
+			versions := strings.Fields(fixes[component.Name])
+			for _, fixed := range versions {
+				ownLine := len(versions) == 1 || version.Major(fixed) == version.Major(component.Version)
+				if ownLine && !component.Floating && version.Compare(component.Version, fixed) < 0 {
+					result.Findings = append(result.Findings, model.Finding{
+						Component: component, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
+					})
+				}
 			}
 		}
 		return result, err

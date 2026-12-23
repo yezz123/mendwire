@@ -1,0 +1,169 @@
+package fix
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
+)
+
+const (
+	quietNPM  = " --package-lock-only --ignore-scripts --no-audit --no-fund"
+	goEnv     = "GOFLAGS=-mod=mod GOTOOLCHAIN=auto "
+	npmLock   = `{"packages":{"node_modules/ui":{"version":"1.0.0"}}}`
+	pnpmLock  = "lockfileVersion: '9.0'\npackages:\n  ui@1.0.0: {}\n"
+	tomlLock  = "[[package]]\nname = \"ui\"\nversion = \"1.0.0\"\n"
+	cargoLock = tomlLock + "source = \"registry+https://crates.example.com\"\n"
+	goMod     = "module example.com/app\n\ngo 1.0\n\nrequire example.com/ui v1.0.0\n"
+	gemLock   = "GEM\n  remote: https://gems.example.com/\n  specs:\n    ui (1.0.0)\n"
+	phpLock   = `{"packages":[{"name":"acme/ui","version":"1.0.0"}]}`
+)
+
+var everyProgram = []string{"npm", "pnpm", "uv", "poetry", "pdm", "go", "cargo", "bundle", "composer"}
+
+// asTyped shows a command with its variables, as a person would type it.
+func asTyped(command execx.Command) string {
+	return strings.Join(append(slices.Clone(command.Env), command.String()), " ")
+}
+
+// The commands are a promise: they change lockfiles and manifests, and they run
+// no code of a package.
+func TestCommands(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, file, text string
+		more             map[string]string // other files next to the lockfile
+		commands         []string          // gentlest first
+		finish           []string          // after an update that worked
+	}{
+		{"npm, used by another package", "package-lock.json", npmLock, map[string]string{"package.json": `{"dependencies":{"other":"^1.0.0"}}`}, []string{
+			"npm update ui" + quietNPM,
+		}, nil},
+		{"npm, a range", "package-lock.json", npmLock, map[string]string{"package.json": `{"dependencies":{"ui":"^1.0.0"}}`}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM,
+		}, nil},
+		{"npm, an exact version", "npm-shrinkwrap.json", npmLock, map[string]string{"package.json": `{"devDependencies":{"ui":"1.0.0"}}`}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM + " --save-exact",
+		}, nil},
+		{"npm, a tilde range", "package-lock.json", npmLock, map[string]string{"package.json": `{"optionalDependencies":{"ui":"~1.0.0"}}`}, []string{
+			"npm update ui" + quietNPM,
+			"npm install ui@1.1.0" + quietNPM,
+		}, nil},
+		{"npm, a workspace", "package-lock.json", `{"packages":{"":{},"packages/web":{},"node_modules/ui":{"version":"1.0.0"}}}`, map[string]string{
+			"package.json": `{"workspaces":["packages/*"]}`, "packages/web/package.json": `{"dependencies":{"ui":"1.0.0"}}`,
+		}, []string{
+			"npm update ui" + quietNPM,
+		}, nil},
+		{"pnpm", "pnpm-lock.yaml", pnpmLock, nil, []string{
+			"pnpm update --recursive --lockfile-only --ignore-scripts ui",
+			"pnpm update --recursive --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
+		{"pnpm, a workspace", "pnpm-lock.yaml", pnpmLock, map[string]string{"pnpm-workspace.yaml": "packages: [web]\n"}, []string{
+			"pnpm update --recursive --lockfile-only --ignore-scripts ui",
+			"pnpm update --recursive --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
+		{"uv", "uv.lock", tomlLock, nil, []string{"uv lock --upgrade-package ui"}, nil},
+		{"Poetry", "poetry.lock", tomlLock, nil, []string{"poetry update --no-interaction --lock ui"}, nil},
+		{"PDM", "pdm.lock", tomlLock, nil, []string{"pdm update --no-sync ui"}, nil},
+		{"Go", "go.mod", goMod, nil, []string{goEnv + "go get example.com/ui@v1.1.0"}, []string{goEnv + "go mod tidy"}},
+		{"Go, a vendor folder", "go.mod", goMod, map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{
+			goEnv + "go get example.com/ui@v1.1.0",
+		}, []string{goEnv + "go mod tidy"}},
+		{"Go itself", "go.mod", "module example.com/app\n\ngo 1.0\n\ntoolchain go1.0.0\n", nil, []string{
+			goEnv + "go get toolchain@go1.1.0",
+		}, []string{goEnv + "go mod tidy"}},
+		{"Cargo", "Cargo.lock", cargoLock, nil, []string{
+			"cargo update --package ui@1.0.0",
+			"cargo update --package ui@1.0.0 --precise 1.1.0",
+		}, nil},
+		{"Cargo, two versions", "Cargo.lock", cargoLock + strings.ReplaceAll(cargoLock, "1.0.0", "2.0.0"), nil, []string{
+			"cargo update --package ui@1.0.0",
+			"cargo update --package ui@2.0.0",
+			"cargo update --package ui@1.0.0 --precise 2.0.4",
+			"cargo update --package ui@2.0.0 --precise 2.0.4",
+		}, nil},
+		{"Bundler", "Gemfile.lock", gemLock, nil, []string{"bundle lock --update ui"}, nil},
+		{"Composer", "composer.lock", phpLock, nil, []string{
+			"composer update acme/ui --with-dependencies --no-install --no-scripts --no-plugins --no-interaction",
+		}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			for helps, want := range map[bool][]string{
+				false: slices.Concat(tt.commands, tt.finish),
+				true:  slices.Concat(tt.commands[:1], tt.finish),
+			} {
+				dir := t.TempDir()
+				write(t, dir, "app/"+tt.file, tt.text)
+				for name, text := range tt.more {
+					write(t, dir, "app/"+name, text)
+				}
+				var ran []string
+				tools := &fakeTools{installed: everyProgram, run: func(command execx.Command) (string, error) {
+					ran = append(ran, asTyped(command))
+					if command.Dir != filepath.Join(dir, "app") {
+						t.Errorf("%s runs in %s", command, command.Dir)
+					}
+					if helps {
+						write(t, dir, "app/"+tt.file, strings.NewReplacer("1.0.0", "1.1.0", "2.0.0", "2.0.4").Replace(tt.text))
+					}
+					return "", nil
+				}}
+				fixes := map[string]string{"ui": "1.1.0 2.0.4", "example.com/ui": "1.1.0", "acme/ui": "1.1.0", "go": "1.1.0"}
+				apply(t, &Fixer{Runner: tools, Scan: vulnerable(fixes)}, dir)
+				if !slices.Equal(ran, want) {
+					t.Errorf("helps %v: ran\n\t%s\nwant\n\t%s", helps, strings.Join(ran, "\n\t"), strings.Join(want, "\n\t"))
+				}
+			}
+		})
+	}
+}
+
+func TestSync(t *testing.T) {
+	t.Parallel()
+	tests := map[string][]string{
+		"package-lock.json":   {"npm install" + quietNPM},
+		"npm-shrinkwrap.json": {"npm install" + quietNPM},
+		"pnpm-lock.yaml":      {"pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile"},
+		"uv.lock":             {"uv lock"},
+		"poetry.lock":         {"poetry lock --no-interaction"},
+		"pdm.lock":            {"pdm lock --update-reuse"},
+		"go.mod":              {goEnv + "go mod tidy"},
+		"Cargo.lock":          {"cargo update --workspace"},
+		"Gemfile.lock":        {"bundle lock"},
+		"composer.lock":       {"composer update --lock --no-install --no-scripts --no-plugins --no-interaction"},
+		"Dockerfile":          nil,
+	}
+	for file := range tools {
+		if tests[file] == nil {
+			t.Errorf("%s has no test", file)
+		}
+	}
+	for file, want := range tests {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var ran []string
+			tools := &fakeTools{installed: everyProgram, run: func(command execx.Command) (string, error) {
+				ran = append(ran, asTyped(command))
+				if command.Dir != filepath.Join(dir, "app") {
+					t.Errorf("%s runs in %s", command, command.Dir)
+				}
+				return "", nil
+			}}
+			plan := Plan{Name: "ui", Targets: []Target{{Path: "app/" + file, To: "1.1.0"}}}
+			if err := (&Fixer{Runner: tools}).Sync(context.Background(), dir, plan); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(ran, want) {
+				t.Errorf("ran %q, want %q", ran, want)
+			}
+		})
+	}
+}
