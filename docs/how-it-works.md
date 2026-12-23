@@ -41,7 +41,7 @@ An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again ear
 
 ## When the project's CI fails
 
-Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a job needs an approval.
+Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a workflow was cancelled or needs an approval.
 
 ## Other tools
 

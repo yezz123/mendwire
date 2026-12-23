@@ -66,7 +66,7 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 		}
 	}
 	switch {
-	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, held):
+	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, undecided):
 		return Result{Status: Waiting}, nil
 	case len(failing) == 0:
 		return Result{Status: Passed}, nil
@@ -113,6 +113,12 @@ func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
 // jobs that need none have ended.
 func held(run github.WorkflowRun) bool {
 	return run.Status == "waiting" || run.Conclusion == "action_required"
+}
+
+// undecided reports whether a run says neither that the checks pass nor that they
+// fail: it waits for a person, or it was stopped.
+func undecided(run github.WorkflowRun) bool {
+	return held(run) || slices.Contains([]string{"cancelled", "stale", "startup_failure"}, run.Conclusion)
 }
 
 // newSince leaves out the jobs that also fail for the base commit. That is not
