@@ -19,7 +19,10 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 )
 
-const perMillion = 1e6
+const (
+	perMillion   = 1e6
+	leastContext = 32_000 // tokens; less has no room for code
+)
 
 // Client sends requests to one provider.
 type Client struct {
@@ -278,13 +281,20 @@ func (c *Client) Offers(ctx context.Context, now time.Time) ([]Offer, error) {
 	}
 	var offers []Offer
 	for _, model := range list.Data {
-		tools := len(model.Parameters)+len(model.Providers) == 0 || slices.Contains(model.Parameters, "tools")
-		for _, provider := range model.Providers {
-			tools = tools || provider.Tools
+		// LLM Gateway lists the same parameters for every model, so what it says
+		// about the providers behind it counts more.
+		tools := len(model.Parameters) == 0 || slices.Contains(model.Parameters, "tools")
+		if len(model.Providers) > 0 {
+			tools = false
+			for _, provider := range model.Providers {
+				tools = tools || provider.Tools
+			}
 		}
-		text := len(model.Architecture.Output) == 0 || slices.Contains(model.Architecture.Output, "text")
+		output := model.Architecture.Output
+		text := len(output) == 0 || slices.Contains(output, "text") && !slices.Contains(output, "image")
+		small := model.Context > 0 && model.Context < leastContext
 		retired, err := time.Parse(time.RFC3339, model.Retired)
-		if model.ID == "" || !tools || !text || err == nil && !retired.After(now) {
+		if model.ID == "" || !tools || !text || small || err == nil && !retired.After(now) {
 			continue
 		}
 		offers = append(offers, Offer{model.ID, price(model.Pricing.Input), price(model.Pricing.Output), model.Context})

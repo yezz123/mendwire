@@ -111,10 +111,12 @@ func TestNextReportsWhatWentWrong(t *testing.T) {
 func TestOffersLeaveOutWhatCannotWork(t *testing.T) {
 	t.Parallel()
 	client, _, requests, _ := server(t, `{"data":[
-		{"id":"z-good","context_length":1000,"pricing":{"prompt":"0.6e-6","completion":"0.0000022"},"providers":[{"tools":false},{"tools":true}],"architecture":{"output_modalities":["text"]}},
+		{"id":"z-good","context_length":128000,"supported_parameters":["temperature"],"pricing":{"prompt":"0.6e-6","completion":"0.0000022"},"providers":[{"tools":false},{"tools":true}],"architecture":{"output_modalities":["text"]}},
 		{"id":"a-local"},
 		{"id":"router-style","supported_parameters":["tools"],"pricing":{"prompt":"-1","completion":"?"}},
-		{"id":"no-tools","providers":[{"tools":false}]},
+		{"id":"no-tools","providers":[{"tools":false}],"supported_parameters":["tools"]},
+		{"id":"text-and-pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["text","image"]}},
+		{"id":"tiny","context_length":8000,"providers":[{"tools":true}]},
 		{"id":"pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["image"]}},
 		{"id":"gone","providers":[{"tools":true}],"deactivated_at":"2026-01-01T00:00:00.000Z"},
 		{"id":"leaving","providers":[{"tools":true}],"deactivated_at":"2027-01-01T00:00:00.000Z"}]}`)
@@ -129,7 +131,7 @@ func TestOffersLeaveOutWhatCannotWork(t *testing.T) {
 	if got := strings.Join(names, " "); got != "a-local leaving router-style z-good" || (*requests)[0].URL.Path != "/v1/models" {
 		t.Errorf("got %s", got)
 	}
-	if good := offers[3]; good.Input < 0.599 || good.Input > 0.601 || good.Output < 2.199 || good.Output > 2.201 || good.Context != 1000 || offers[0].Input != -1 || offers[2].Output != -1 {
+	if good := offers[3]; good.Input < 0.599 || good.Input > 0.601 || good.Output < 2.199 || good.Output > 2.201 || good.Context != 128000 || offers[0].Input != -1 || offers[2].Output != -1 {
 		t.Errorf("%+v", offers)
 	}
 }
