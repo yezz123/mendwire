@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yezz123/mendwire/internal/glob"
 )
@@ -216,13 +217,9 @@ func (p yarnPattern) match(name []string, hidden bool) (whole, deeper bool) {
 		next := make([]bool, len(name)+1)
 		for i := range reached {
 			switch {
-			case !reached[i]:
 			case segment == "**":
-				next[i] = true
-				for j := i; j < len(name) && matches("*", name[j]); j++ {
-					next[j+1] = true
-				}
-			case i < len(name) && matches(segment, name[i]):
+				next[i] = reached[i] || i > 0 && next[i-1] && matches("*", name[i-1])
+			case reached[i] && i < len(name) && matches(segment, name[i]):
 				next[i+1] = true
 			}
 		}
@@ -250,6 +247,11 @@ func (p yarnPattern) couldMatchIn(directory []string, isPackage func() bool) boo
 	return deeper || isPackage()
 }
 
+// maxPatternSteps limits how many parts of patterns are compared with how many
+// parts of paths. A crafted package.json could keep a run busy for hours. A large
+// project needs less than a million.
+const maxPatternSteps = 100_000_000
+
 // yarnWorkspaces returns the directories that the workspace patterns of a
 // package.json match. It reports false when a member could have been missed:
 // the dependencies of a missed member would not count as running with the
@@ -262,6 +264,16 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 	}
 	listed := files.list(dir)
 	if listed.failed {
+		return nil, false
+	}
+	parts, places := 0, 0
+	for _, pattern := range patterns {
+		parts += len(pattern.segments)
+	}
+	for _, name := range slices.Concat(listed.directories, listed.unread) {
+		places += strings.Count(name, "/") + 2
+	}
+	if parts*places > maxPatternSteps {
 		return nil, false
 	}
 	segments := func(name string) []string {
@@ -291,10 +303,10 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 		}
 	}
 	for _, unread := range listed.unread {
-		isPackage := func() bool {
+		isPackage := sync.OnceValue(func() bool {
 			_, err := files.read(unread)
 			return !errors.Is(err, fs.ErrNotExist)
-		}
+		})
 		if slices.ContainsFunc(patterns, func(p yarnPattern) bool { return p.couldMatchIn(segments(unread), isPackage) }) {
 			return nil, false
 		}

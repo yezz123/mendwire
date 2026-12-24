@@ -561,6 +561,25 @@ func TestYarnWorkspacesLeftOut(t *testing.T) {
 	}
 }
 
+// A crafted package.json could keep a run busy with its patterns.
+func TestYarnWorkspacesWithManyPatterns(t *testing.T) {
+	t.Parallel()
+	for count, want := range map[int]bool{2_000: true, 10_000: false} {
+		workspaces, _ := json.Marshal(slices.Repeat([]string{"ui"}, count))
+		reads := 0
+		files := packageFiles{
+			read: func(string) ([]byte, error) { reads++; return nil, fs.ErrNotExist },
+			list: func(string) packageList {
+				return packageList{directories: slices.Repeat([]string{"ui"}, count), unread: []string{"ui"}}
+			},
+		}
+		found, ok := yarnWorkspaces(".", workspaces, files)
+		if ok != want || want && (len(found) != count || reads != 1) {
+			t.Errorf("%d patterns: found %d members after %d reads, complete = %v", count, len(found), reads, ok)
+		}
+	}
+}
+
 // A walk that stops early could have missed the member that needs left to run.
 func TestYarnScopesAfterAFailedWalk(t *testing.T) {
 	t.Parallel()
