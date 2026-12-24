@@ -363,3 +363,11 @@ func TestJobLogKeepsTheToken(t *testing.T) {
 		t.Errorf("log = %q, %v", log, err)
 	}
 }
+
+func TestCaseMakesNoDifferenceInLabels(t *testing.T) {
+	t.Parallel()
+	issue := Issue{Labels: []Label{{Name: "bug"}, {Name: "Mendwire"}}} // a person made the label first
+	if !issue.Has("mendwire") || issue.Has("triage") {
+		t.Errorf("labels = %v", issue.Labels)
+	}
+}

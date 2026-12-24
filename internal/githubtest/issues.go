@@ -61,7 +61,11 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	if issue := find(w, r, s.Issues); issue != nil {
-		reply(w, http.StatusOK, issue.Issue)
+		shown := issue.Issue
+		for _, name := range issue.Names {
+			shown.Labels = append(shown.Labels, github.Label{Name: name})
+		}
+		reply(w, http.StatusOK, shown)
 	}
 }
 

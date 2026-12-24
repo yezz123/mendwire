@@ -151,8 +151,6 @@ func TestOldResultsAreRefused(t *testing.T) {
 	app, hub := newApp(t), githubtest.New(t)
 	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
-	known := `Known. <!-- mendwire {"id":"CVE-2026-1","severity":"high","projects":[{"repository":"acme/web","component":"left-pad@1.0.0","path":"package-lock.json"}]} -->`
-	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: known, State: "open"}}
 	save := func(age time.Duration, issue int) string {
 		dir := t.TempDir()
 		if err := bundle.Write(dir, bundle.Bundle{Issue: issue, FinishedAt: time.Now().UTC().Add(-age), Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
@@ -162,6 +160,9 @@ func TestOldResultsAreRefused(t *testing.T) {
 	}
 	app.do(ExitOK, "publish", "-c", config, "-i", save(7*time.Hour, 0))
 	contains(t, app.do(ExitError, "publish", "-c", config, "-i", save(50*time.Hour, 0)), "are 50 hours old, and a newer run may know more: start a new one")
+
+	known := `Known. <!-- mendwire {"id":"CVE-2026-1","severity":"high","projects":[{"repository":"acme/web","component":"left-pad@1.0.0","path":"package-lock.json"}]} -->`
+	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: known, State: "open", Names: []string{"mendwire"}}}
 	for _, tt := range []struct {
 		age   time.Duration
 		state string

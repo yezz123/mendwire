@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/httpx"
@@ -21,8 +22,19 @@ type Issue struct {
 	Body     string     `json:"body"`
 	State    string     `json:"state"`
 	ClosedAt *time.Time `json:"closed_at"`
+	Labels   []Label    `json:"labels"`
 	// PullRequest is set when the issue is really a pull request.
 	PullRequest *struct{} `json:"pull_request"`
+}
+
+// Label is a label of an issue.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// Has reports whether the issue has a label. Case makes no difference on GitHub.
+func (i Issue) Has(label string) bool {
+	return slices.ContainsFunc(i.Labels, func(l Label) bool { return strings.EqualFold(l.Name, label) })
 }
 
 // Issues returns the issues with a label, the newest first: every open one, and

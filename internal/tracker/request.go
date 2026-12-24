@@ -64,13 +64,13 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	var state record
 	var aboutFiles weaknessRecord
 	var parts, written []string
-	switch { // Mendwire wrote each text with a record itself
-	case !marker.Read(issue.Body, &state):
-		parts = append(parts, excerpt(issue.Title), excerpt(issue.Body))
-	case state.ID != "":
+	switch {
+	case issue.Has(issueLabel) && marker.Read(issue.Body, &state) && state.ID != "":
 		request.IDs, request.own = append(request.IDs, state.ID), &tracked{issue, state}
-	case marker.Read(issue.Body, &aboutFiles):
+	case issue.Has(weaknessLabel) && marker.Read(issue.Body, &aboutFiles):
 		state.Places = []place{{Repository: aboutFiles.Project.Repository}}
+	default: // a person wrote it, perhaps around a text of Mendwire with its record
+		parts = append(parts, excerpt(issue.Title), excerpt(marker.Strip(issue.Body)))
 	}
 	for _, comment := range comments {
 		var record replyRecord

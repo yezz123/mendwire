@@ -168,6 +168,42 @@ func TestRequest(t *testing.T) {
 	}
 }
 
+// A person can copy a text of Mendwire, with the hidden record in it. The issue
+// is still theirs: their words count, and nobody writes over them.
+func TestAnIssueWithACopiedTextBelongsToThePerson(t *testing.T) {
+	t.Parallel()
+	high := finding("CVE-2026-1001", model.SeverityHigh)
+	for name, labels := range map[string][]string{
+		"of an issue":  {TriageLabel},
+		"of an answer": {TriageLabel, issueLabel},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, _ := newTracker(t)
+			tracker.Config.Triage.Mode = config.TriageSuggest
+			tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/web"}}
+			run := checked([]model.Finding{high}, answered(high, triage.Affected))
+			sync(t, tracker, run)
+			if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
+				t.Fatal(err)
+			}
+			copied := map[string]string{"of an issue": server.Issues[0].Body, "of an answer": server.Issues[0].Comments[0].Body}[name]
+			issue := &githubtest.Issue{Number: 2, State: "open", Title: "Is acme/api affected too?", Body: "Its logs look odd.\n\n" + copied, Names: labels}
+			server.Issues = append(server.Issues, issue)
+			before := issue.Issue
+
+			request, err := tracker.Request(t.Context(), 2)
+			if err != nil || !strings.HasPrefix(request.Text, issue.Title+"\n\nIts logs look odd.\n\n") || strings.Contains(request.Text, "<!-- mendwire {") ||
+				!slices.Equal(request.IDs, []string{high.Advisory.ID}) || !slices.Equal(request.Repositories, []string{"acme/api", "acme/web"}) {
+				t.Errorf("request = %+v, %v", request, err)
+			}
+			if err := tracker.Refresh(t.Context(), request, run.Repositories); err != nil || issue.Title != before.Title || issue.Body != before.Body {
+				t.Errorf("%v, the issue is now %q:\n%s", err, issue.Title, issue.Body)
+			}
+		})
+	}
+}
+
 // The agent reads what people write, and each letter costs money. The newest
 // comment usually says why somebody asks.
 func TestARequestHasALimit(t *testing.T) {
