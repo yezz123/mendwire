@@ -84,6 +84,46 @@ func TestWeaknessIssueLifecycle(t *testing.T) {
 	}
 }
 
+// Closing the issue is a decision about the secrets that were there by then, not
+// about the file.
+func TestANewSecretOpensAClosedIssue(t *testing.T) {
+	t.Parallel()
+	secrets := func(lines []int) bundle.Bundle {
+		run := files()
+		run.Repositories[0].Weaknesses.Checked = []string{scanner.Gitleaks}
+		for _, line := range lines {
+			run.Repositories[0].Weaknesses.Found = append(run.Repositories[0].Weaknesses.Found,
+				model.Weakness{Tool: scanner.Gitleaks, Rule: "private-key", File: "config.py", Line: line, Severity: model.SeverityCritical})
+		}
+		return run
+	}
+	for name, tt := range map[string]struct {
+		first, left, later []int // the lines with secrets
+	}{
+		"after the first one is gone": {[]int{3}, nil, []int{40}},
+		"next to the first one":       {[]int{3}, []int{3}, []int{3, 40}},
+		"after one of two is gone":    {[]int{3, 5}, []int{3}, []int{3, 40}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			sync(t, tracker, secrets(tt.first))
+			issue := server.Issues[0]
+			issue.State = "closed" // by a person
+			for range 2 {
+				at.now = at.now.AddDate(0, 0, 1)
+				if got := sync(t, tracker, secrets(tt.left)); got.Closed != 0 || issue.State != "closed" {
+					t.Errorf("nothing new: %+v, issue %s", got, issue.State)
+				}
+			}
+			if got := sync(t, tracker, secrets(tt.later)); got != (Summary{Updated: 1}) || issue.State != "open" {
+				t.Errorf("a new secret: %+v, issue %s", got, issue.State)
+			}
+			requireText(t, issue.Body, "/config.py#L40", "Due on 2026-12-10")
+		})
+	}
+}
+
 func TestEachToolHasItsOwnIssue(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
@@ -152,9 +192,9 @@ func TestManyProblemsFitIntoOneIssue(t *testing.T) {
 				t.Errorf("only the commit changed: %+v", got)
 			}
 			issue.State = "closed" // by a person
-			for left := range 3 {
-				if got := sync(t, tracker, files(found[left:]...)); got != (Summary{}) || issue.State != "closed" {
-					t.Errorf("nothing new, and %d are gone: %+v, issue %s", left, got, issue.State)
+			for gone := range 3 {
+				if got := sync(t, tracker, files(found[gone:]...)); issue.State != "closed" || gone == 0 && got != (Summary{}) {
+					t.Errorf("nothing new, and %d are gone: %+v, issue %s", gone, got, issue.State)
 				}
 			}
 			if got := sync(t, tracker, files(append(found, unsafe("rule-999", "new.yml", model.SeverityHigh))...)); got != (Summary{Updated: 1}) || issue.State != "open" {

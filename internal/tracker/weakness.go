@@ -110,19 +110,19 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	isOpen := earlier != nil && earlier.issue.State == "open"
 	change := github.IssueChange{}
 	switch {
-	case !needed && !isOpen:
+	case !needed && (earlier == nil || !isOpen && !earlier.state.Project.open()):
 		return nil
 	case !needed:
 		next.Project = earlier.state.Project
 		next.Project.ResolvedAt = done.now
-		change.State, change.StateReason = "closed", "completed"
+		if isOpen {
+			change.State, change.StateReason = "closed", "completed"
+		}
 	case earlier == nil: // a new issue
-	case isOpen && earlier.state.Project.open():
+	case earlier.state.Project.open() && (isOpen || !next.hasNew(earlier.state)): // it stays closed if a person closed it
 		priority := next.Project.Priority
 		next.Project = earlier.state.Project
 		next.Project.Priority = priority
-	case earlier.state.Project.open() && !next.hasNew(earlier.state):
-		return nil // a person closed it
 	default: // it came back, or something new needs a new decision
 		change.State = "open"
 	}
@@ -164,13 +164,18 @@ func kinds(found []model.Weakness) []model.Weakness {
 }
 
 // hasNew reports whether there is a problem that the issue does not know. Some
-// of those that it cannot name were there before.
+// of those that it cannot name were there before. One more of a kind that it
+// knows is new too.
 func (r weaknessRecord) hasNew(issue weaknessRecord) bool {
 	unknown := slices.DeleteFunc(kinds(r.Found), func(w model.Weakness) bool {
 		return slices.ContainsFunc(issue.Found, func(known model.Weakness) bool { return known.ID() == w.ID() && known.File == w.File })
 	})
-	return len(unknown) > issue.More
+	return len(unknown) > issue.More || len(r.Found) > issue.count()
 }
+
+// count returns the number of problems. The first versions did not store it, but
+// they named every problem.
+func (r weaknessRecord) count() int { return max(r.Count, len(r.Found)) }
 
 const (
 	secretAdvice = "This issue does not show them. For each real one:\n\n" +
@@ -265,7 +270,7 @@ func weaknessDigest(known []weaknessIssue, now time.Time) string {
 	var rows []string
 	for _, item := range open {
 		project := item.state.Project
-		rows = append(rows, fmt.Sprintf("| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), max(item.state.Count, len(item.state.Found)), deadline(project.Due, project.late(now))))
+		rows = append(rows, fmt.Sprintf("| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), item.state.count(), deadline(project.Due, project.late(now))))
 	}
 	table, left := fit(rows, maxList/3) // the vulnerabilities are above it
 	return "\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n" + table + others(left)
