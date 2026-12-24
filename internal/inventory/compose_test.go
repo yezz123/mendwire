@@ -8,7 +8,7 @@ import (
 	yamlparser "github.com/goccy/go-yaml/parser"
 )
 
-func TestComposeFilesThatDockerRefuses(t *testing.T) {
+func TestComposeFilesWithAProblem(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ text, want string }{
 		"a list of services":        {"services: [web]\n", "[1:11] sequence was used where mapping is expected"},
@@ -18,6 +18,8 @@ func TestComposeFilesThatDockerRefuses(t *testing.T) {
 		"an unknown name":           {"services:\n  web:\n    <<: *base\n", "[3:9] alias"},
 		"a service in itself":       {"services:\n  web: &web\n    <<: *web\n", "[3:9] alias"},
 		"an image of unknown name":  {"services:\n  web:\n    image: *base\n", `could not find alias "base"`},
+		"a second wrong document":   {"services:\n---\nservices: [web]\n", "[3:11] sequence was used where mapping is expected"},
+		"an empty document":         {"services:\n---\n---\nservices:\n", "an empty document hides what follows it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -204,6 +204,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"node@26.14.0:05"},
 		},
 		{
+			"compose with several documents", "compose.yaml",
+			"%YAML 1.2\n---\nservices:\n  a:\n    image: node:26.14.0\n--- # more\nservices:\n  b:\n    image: redis:8.2.0\n---\n",
+			[]string{"node@26.14.0:05", "redis@8.2.0:09"},
+		},
+		{
 			"compose with keys that are also merged in", "compose.yaml",
 			"x-base: &base\n  image: redis:8.2.0\n  restart: always\nx-web: &web\n  image: node:26.14.0\nservices:\n  a:\n    <<: *base\n    restart: \"no\"\n  b:\n    image: postgres:17.2\n    <<: *base\n  c:\n    <<: [*web, *base]\n  d: {\"<<\": *base, \"image\": \"golang:1.27.1\"}\n",
 			[]string{"go@1.27.1:15", "node@26.14.0:05", "postgresql@17.2:11", "redis@8.2.0:02"},

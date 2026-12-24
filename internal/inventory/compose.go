@@ -3,6 +3,7 @@ package inventory
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -26,19 +27,27 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 	return components, nil
 }
 
-// composeImages returns the images of the services in a Compose file.
+// composeImages returns the images of the services in a Compose file. Docker
+// joins all YAML documents of the file.
 func composeImages(data []byte) ([]composeImage, error) {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
 	file, err := parseYAML(data)
 	if err != nil {
 		return nil, err
 	}
-	if len(file.Docs) == 0 || file.Docs[0].Body == nil {
-		return nil, nil
+	documents := slices.DeleteFunc(file.Docs, func(document *ast.DocumentNode) bool {
+		return document.Body == nil || document.Body.Type() == ast.DirectiveType // such as %YAML
+	})
+	if len(documents) < len(yamlDocuments(data)) { // the YAML package stops there
+		return nil, errors.New("invalid YAML: an empty document hides what follows it")
 	}
-	images, err := serviceImages(file.Docs[0].Body)
-	if err != nil {
-		return nil, fmt.Errorf("invalid YAML: %w", err)
+	var images []composeImage
+	for _, document := range documents {
+		found, err := serviceImages(document.Body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid YAML: %w", err)
+		}
+		images = append(images, found...)
 	}
 	return images, nil
 }
