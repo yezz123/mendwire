@@ -34,9 +34,10 @@ func (c current) topic() [4]string {
 }
 
 // withoutLate leaves out the projects that a newer run knows more about, as one
-// of their places in the issues shows.
-func (t *Tracker) withoutLate(results bundle.Bundle, places []place) bundle.Bundle {
-	late, now := map[string]bool{}, t.Now()
+// of their places in the issues shows. It also returns their names.
+func (t *Tracker) withoutLate(results bundle.Bundle, places []place) (rest bundle.Bundle, late map[string]bool) {
+	late = map[string]bool{}
+	now := t.Now()
 	for _, p := range places {
 		if isLater(p.Run, results.StartedAt, now) {
 			late[p.Repository] = true
@@ -48,7 +49,7 @@ func (t *Tracker) withoutLate(results bundle.Bundle, places []place) bundle.Bund
 		}
 		return late[repository.Name]
 	})
-	return results
+	return results, late
 }
 
 // merge updates the records with new results and returns the IDs in the order

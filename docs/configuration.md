@@ -57,9 +57,14 @@ repositories:
     test: [npm ci, npm test] # what a command leaves running is stopped when it ends
     owner: sam          # GitHub user who gets the new issues
     notes: notes/web.md # facts for the agent; see "Notes about a project"
+    regions: []         # where it is deployed; see "The organization and the regions"
     answers: ""         # file with true answers for the eval, like answers/web.json; see "The eval"
     exclude_paths: []
     production_groups: []
+
+organization:           # facts about all projects; see "The organization and the regions"
+  notes: ""             # for example notes/organization.md
+# regions:              # places where projects run; the same section has an example
 
 limits:
   pull_requests: 5      # per repository, the most urgent first; older ones stay open
@@ -170,6 +175,74 @@ To use the notes on your computer, name the file and the repository:
 ```bash
 mendwire triage path/to/web --config mendwire.yml --repository acme/web
 ```
+
+In a private repository, the agent also gets the notes when it repairs an update or writes a workaround. In a public one it does not: everybody can read the pull request, and the agent could repeat them there. When GitHub does not say which one it is, for example because the token may not read it, the repository counts as public.
+
+## The organization and the regions
+
+Some facts are about all projects, and some only about one place where they run. A region is any such place: a country, a data center, a cluster.
+
+```yaml
+organization:
+  notes: notes/organization.md
+regions:
+  - name: north
+    notes: notes/north.md
+    deployments: notes/north.json
+  - name: south
+    notes: notes/south.md
+repositories:
+  - name: acme/web
+    notes: notes/web.md
+    regions: [north, south]
+```
+
+- **`organization.notes`** is for facts such as "every service is behind our login". The agent gets it wherever it gets [the notes about a project](#notes-about-a-project).
+- **`regions`** needs a `name` of letters, digits, `-` and `_`, and `notes`, `deployments` or both. A repository lists the regions it runs in.
+- **Each text** can have up to 8,000 bytes. All files are next to `mendwire.yml` or below it, as the notes are.
+- **`deployments`** says what runs in the region. Write it by hand, or let a tool of yours make it:
+
+```json
+{
+  "made": "2026-12-24",
+  "services": [
+    {
+      "id": "web-public",
+      "repository": "acme/web",
+      "path": "site/",
+      "environment": "production",
+      "public": true,
+      "proof": "apps/web/ingress.yaml:12 host: app.example.com"
+    }
+  ]
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `made` | the day on which the list was made. The summary of a run shows it, because an old list still counts |
+| `id` | a name that no other entry of the file has, of up to 100 characters. Upper and lower case make no difference |
+| `repository`, `environment` | what runs, and where, such as `production` or `staging` |
+| `path` | the folder of the project that runs there, if it is not all of it |
+| `public` | whether anybody can reach it. Leave it out when nobody knows: that is not the same as `false` |
+| `proof` | where somebody saw that |
+
+`made`, `id`, `repository` and `environment` are needed, and the others are not. A mistake stops the run, for example a missing field, an unknown one, or an `id` that is there twice. That is also true for an entry about a repository that is not in `mendwire.yml`, although no agent reads it.
+
+The file can have up to 1 MB. What the agent reads about the regions of one repository can have up to 60,000 bytes together.
+
+With regions, each answer of the [triage](#triage) also says whether an attacker can reach the vulnerable code there. An issue shows it as `north: reachable (web-public)`, and so does `mendwire triage` with `--repository`. Mendwire looks up the reason, which is the `id` of an entry, or one or more whole sentences from the region's text:
+
+- What it does not find there becomes `unknown`.
+- An entry shows `reachable` only when it has `"public": true`.
+- An entry shows `not reachable` only when every entry about the repository in this region has `"public": false`, whatever its environment is. A public test system can be attacked too.
+- No sentence shows `not reachable` when one of these entries has `"public": true`.
+- A part of a sentence does not count, because it can say the opposite of the whole. So begin each sentence with a capital letter or on a new line, and do not break it into lines, because a line counts as a whole. It needs at least 20 characters, and an issue shows the first 200.
+- It changes no answer, no priority and no update. It closes no issue.
+
+When you change a region's text, or an entry about a repository, the agent looks at the open questions of that repository again, which costs money. A new `proof` asks nothing again, and neither does a new text about the organization, because it would do that for every repository.
+
+An issue shows the `id` or the sentence. The agent can also repeat any of these texts in the reason for its answer, which the issue shows, and in a private repository also in a pull request. So leave out what the readers of your issues and pull requests may not know. [The memory](memory.md) compares all that the agents know.
 
 ## The eval
 

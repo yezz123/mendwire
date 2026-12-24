@@ -185,6 +185,9 @@ type Task struct {
 	Outcome fix.Outcome
 	// Failure is the output of the command that failed.
 	Failure string
+	// Notes and Organization hold facts that people wrote down about the project
+	// and about all projects.
+	Notes, Organization string
 }
 
 // Run lets the agent repair the update.
@@ -201,9 +204,11 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 		CommandsRun                  []string
 		UpdateProblem                string
 		FailureOutput                string
+		Notes, Organization          string `json:",omitempty"`
 	}{
 		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: strings.Join(task.Plan.Wanted(), ", "),
 		CommandsRun: task.Outcome.Commands, UpdateProblem: task.Outcome.Detail, FailureOutput: task.Failure,
+		Notes: redact.Text(task.Notes), Organization: redact.Text(task.Organization),
 	}
 	for _, target := range task.Plan.Targets {
 		data.Files = append(data.Files, target.Path)
@@ -229,7 +234,8 @@ type WorkaroundTask struct {
 	// Answer says how the vulnerability affects the project.
 	Answer triage.Answer
 	// Failure is the output of the tests after the agent's last attempt.
-	Failure string
+	Failure             string
+	Notes, Organization string // as in Task
 }
 
 // Workaround lets the agent make a small temporary change.
@@ -241,8 +247,10 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		HowItAffectsTheProject          string
 		Where                           []triage.Proof
 		FailureOutput                   string `json:",omitempty"`
+		Notes, Organization             string `json:",omitempty"`
 	}{
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
+		redact.Text(task.Notes), redact.Text(task.Organization),
 	}
 	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data}, task.Closed)
 }

@@ -51,6 +51,7 @@ func render(state record) (string, error) {
 	for _, leaveOut := range []func(*record){
 		func(*record) {}, // nothing at first
 		(*record).dropChanges,
+		(*record).dropExposures,
 		(*record).dropReasons,
 		(*record).dropRuns,
 		(*record).dropPast,
@@ -68,6 +69,14 @@ func render(state record) (string, error) {
 func (r *record) dropChanges() {
 	for i := range r.Places {
 		r.Places[i].Change = ""
+	}
+}
+
+// dropExposures leaves out what the answers say about regions, which changes no
+// priority. The results of the run have it too.
+func (r *record) dropExposures() {
+	for i := range r.Answers {
+		r.Answers[i].Exposure = nil
 	}
 }
 

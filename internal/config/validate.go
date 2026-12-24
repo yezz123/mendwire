@@ -58,6 +58,7 @@ func (c Config) Validate() error {
 	c.checkExcludePaths(&found)
 	c.checkIgnore(&found)
 	c.checkRepositories(&found)
+	c.checkRegions(&found)
 	c.checkLimits(&found)
 	c.checkProviders(&found)
 	c.checkAgent(&found)

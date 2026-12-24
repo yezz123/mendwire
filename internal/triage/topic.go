@@ -3,6 +3,7 @@ package triage
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -93,6 +94,16 @@ func (r Request) basis(item *topic) string {
 	}
 	for _, accepted := range r.acceptedIn(item.finding.Component) {
 		facts = append(facts, accepted.Vulnerability, accepted.Reason)
+	}
+	// The text about the organization is left out on purpose: one edit of it would
+	// ask, and pay for, every open question of every repository again. So is where
+	// somebody saw that something is public, because a line there moves easily.
+	if len(r.Regions) > 0 {
+		regions, err := json.Marshal(withoutProofs(r.Regions))
+		if err != nil { // plain strings always encode
+			panic(err)
+		}
+		facts = append(facts, "regions", string(regions))
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
 	basis := hex.EncodeToString(sum[:8])

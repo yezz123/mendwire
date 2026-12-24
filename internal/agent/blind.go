@@ -47,7 +47,7 @@ func (r *BlindReader) Ask(ctx context.Context, dir string, question triage.Quest
 		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.Package, skill: skills.Triage, data: question,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		blind:  true,
-		schema: answerSchema,
+		schema: schemaFor(question),
 		accept: takeAnswers(&reply),
 	}, r.runLoop)
 	reply.CostUSD = result.CostUSD

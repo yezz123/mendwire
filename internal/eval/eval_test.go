@@ -1617,6 +1617,24 @@ func TestSingleNoNotesLeavesTheNotesOut(t *testing.T) {
 	}
 }
 
+// The answer files say what an agent of the eval may know. What people wrote about
+// the organization and the regions changes at any time, so it would make two
+// evals hard to compare.
+func TestTheEvalLeavesOutTheOrganizationAndTheRegions(t *testing.T) {
+	t.Parallel()
+	c := newCentral(t, "single")
+	c.repository("acme/shop", shop, "Frozen notes.", question("shop-1", "alpha-lib", triage.NotSure))
+	c.cfg.Organization.Facts = "Live text about the organization."
+	c.cfg.Regions = []config.Region{{Name: "north", Facts: "Live text about the north."}}
+	c.cfg.Repositories[0].Regions = []string{"north"}
+	if slot := slotOf(t, c.run(Weekly), "acme/shop", "single", 1); slot.Status != grade.Done || !c.model.saw("Frozen notes") {
+		t.Errorf("%s, the agent saw the frozen notes: %t", slot.Status, c.model.saw("Frozen notes"))
+	}
+	if c.model.saw("Live text") {
+		t.Error("the agent of the eval got the live texts")
+	}
+}
+
 func TestAStoppedRunReturnsWhatFinished(t *testing.T) {
 	t.Parallel()
 	c := newCentral(t, "single", "team")

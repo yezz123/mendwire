@@ -26,7 +26,7 @@ All arms of a repository get the same model, commit and questions. Nothing in a 
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
-The agent sees [what it sees in a run](agent.md#what-the-agent-sees): with `scanners.gitleaks` on, the files with a secret stay closed here too.
+The agent sees [what it sees in a run](agent.md#what-the-agent-sees), apart from your texts about the organization and the regions. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
 ## Set it up
 
