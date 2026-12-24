@@ -164,6 +164,23 @@ func TestTheConfigurationNamesTheBranch(t *testing.T) {
 	}
 }
 
+// down is a source that does not answer.
+type down struct{}
+
+func (down) Name() string { return "down" }
+
+func (down) Find(context.Context, []model.Component) (source.Result, error) {
+	return source.Result{}, errors.New("503")
+}
+
+func TestAnIncompleteScanGetsNoUpdates(t *testing.T) {
+	t.Parallel()
+	got, _ := runWith(t, &tools{}, nil, func(p *Pipeline) { p.Engine.Sources = append(p.Engine.Sources, down{}) })
+	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || !strings.HasPrefix(got.Error, "the scan is incomplete, so no updates were made: down: 503") {
+		t.Errorf("result = %+v", got)
+	}
+}
+
 // GitHub stops a run that takes too long. What is done by then is still good.
 func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 	t.Parallel()
