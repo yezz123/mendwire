@@ -35,6 +35,19 @@ func (u unfixed) Find(_ context.Context, components []model.Component) (source.R
 	return result, nil
 }
 
+// mild lists vulnerabilities with a low rating.
+type mild []string
+
+func (mild) Name() string { return "mild" }
+
+func (m mild) Find(ctx context.Context, components []model.Component) (source.Result, error) {
+	result, err := unfixed(m).Find(ctx, components)
+	for i := range result.Matches {
+		result.Matches[i].Advisory.Severity = model.SeverityLow
+	}
+	return result, err
+}
+
 func runWorkaround(t *testing.T, fake *tools, feed source.Source, memory *Memory, change func(*config.Config), hub *githubtest.Server) (bundle.Repository, string) {
 	t.Helper()
 	return runWith(t, fake, func(cfg *config.Config) {
@@ -247,8 +260,12 @@ func TestNoWorkaround(t *testing.T) {
 			}
 		})
 	}
-	// An update that works is better than any workaround.
+	// One that is not dangerous can wait for its update.
 	fake := claudeWrites(t, "code.txt", goodWorkaround)
+	if got, _ := runWorkaround(t, fake, mild{"CVE-1"}, LoadMemory(""), func(cfg *config.Config) { cfg.FailOn = "low" }, nil); len(got.Fixes) != 0 || len(fake.prompts) != 0 {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+	// An update that works is better than any workaround.
 	got, _ := runWorkaround(t, fake, fakeSource{}, LoadMemory(""), nil, nil)
 	if slices.ContainsFunc(got.Fixes, func(item bundle.Fix) bool { return item.Plan.Workaround }) || len(fake.prompts) != 0 {
 		t.Errorf("fixes = %+v", got.Fixes)

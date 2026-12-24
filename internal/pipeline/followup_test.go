@@ -406,6 +406,35 @@ func TestAnOpenWorkaroundBehindTheLimit(t *testing.T) {
 	}
 }
 
+// People decide about a workaround. When its checks fail, they only hear of it.
+func TestTheAgentRepairsNoWorkaround(t *testing.T) {
+	t.Parallel()
+	fake, hub := claudeWrites(t, "code.txt", goodWorkaround), githubtest.New(t)
+	first, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(""), nil, hub)
+	plan := first.Fixes[0].Plan
+	got, _ := runWith(t, fake, func(cfg *config.Config) { cfg.Triage.Mode = config.TriageLead }, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		record := proposal.Record{Base: gittest.Git(t, origin, "rev-parse", "HEAD")}
+		gittest.Git(t, origin, "switch", "--quiet", "--create", proposal.Branch(plan))
+		gittest.Write(t, origin, "code.txt", goodWorkaround)
+		record.Head = gittest.Commit(t, origin)
+		gittest.Git(t, origin, "switch", "--quiet", "main")
+		hub.Pulls = append(hub.Pulls, pullRequest(t, plan, record))
+		hub.Runs[record.Head] = []github.WorkflowRun{{ID: 1, Path: "ci.yml", Status: "completed", Conclusion: "failure"}}
+		hub.Jobs[1] = []github.Job{{ID: 2, Name: "types", Conclusion: "failure"}}
+		hub.Logs[2] = "code.txt is wrong\n"
+		p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1"}}}
+		p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+		p.GitHub, p.Memory = hub.Client(), LoadMemory("")
+	})
+	if len(got.Fixes) != 1 || got.Fixes[0].Checks == nil || len(got.Fixes[0].Checks.Failed) != 1 || got.Fixes[0].Patch != "" {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+	if len(fake.prompts) != 1 {
+		t.Errorf("the agent ran %d times", len(fake.prompts))
+	}
+}
+
 func TestPassingChecksAreNewsOnlyAfterAFailure(t *testing.T) {
 	t.Parallel()
 	got, _ := runOpen(t, &tools{}, "success", nil, nil)

@@ -40,6 +40,23 @@ func TestMemory(t *testing.T) {
 	}
 }
 
+func TestOldAnswersAreNotSaved(t *testing.T) {
+	t.Parallel()
+	path, now := filepath.Join(t.TempDir(), "memory.json"), time.Now()
+	memory := LoadMemory(path)
+	memory.now = func() time.Time { return now }
+	memory.SaveAnswer("old", triage.Answer{Asked: now.Add(-triage.MaxAge)})
+	memory.SaveAnswer("recent", triage.Answer{Asked: now.Add(time.Hour - triage.MaxAge)})
+	if err := memory.Save(); err != nil {
+		t.Fatal(err)
+	}
+	saved := LoadMemory(path)
+	_, old := saved.Answer("old")
+	if _, recent := saved.Answer("recent"); old || !recent {
+		t.Errorf("saved the old one: %v, the recent one: %v", old, recent)
+	}
+}
+
 // The tests of the projects run before the memory is saved.
 func TestMemoryDoesNotFollowALink(t *testing.T) {
 	t.Parallel()

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -232,5 +233,43 @@ func TestFailuresStayWithTheirRepository(t *testing.T) {
 	saved, _ := bundle.Read(dir)
 	if saved.Repositories[0].Error == "" {
 		t.Error("the missing repository has no error")
+	}
+}
+
+// counting is a source that knows how many repositories are scanned at once.
+type counting struct {
+	mu            sync.Mutex
+	running, most int
+}
+
+func (*counting) Name() string { return "counting" }
+
+func (c *counting) Find(context.Context, []model.Component) (source.Result, error) {
+	c.add(1)
+	time.Sleep(50 * time.Millisecond) // long enough for another one to start
+	c.add(-1)
+	return source.Result{}, nil
+}
+
+func (c *counting) add(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.running += n
+	c.most = max(c.most, c.running)
+}
+
+func TestTheLimitOfRepositoriesAtOnce(t *testing.T) {
+	t.Parallel()
+	feed := &counting{}
+	runWith(t, &tools{}, func(cfg *config.Config) {
+		cfg.Limits.Parallel = 1
+		cfg.Repositories = append(cfg.Repositories, config.Repository{Name: "acme/api"}, config.Repository{Name: "acme/app"})
+	}, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		p.CloneURL = func(string) string { return origin }
+		p.Engine = &scan.Engine{Sources: []source.Source{feed}}
+	})
+	if feed.most != 1 {
+		t.Errorf("%d repositories at once", feed.most)
 	}
 }
