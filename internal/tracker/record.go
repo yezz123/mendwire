@@ -35,7 +35,8 @@ type place struct {
 	FirstSeen  time.Time `json:"first_seen"`
 	ResolvedAt time.Time `json:"resolved_at,omitzero"`
 	// Run is when the run began that last changed the issue, if it checked the
-	// repository.
+	// repository. Results of an earlier run count for nothing then, also when this
+	// one could only check the project's own files.
 	Run         time.Time `json:"run,omitzero"`
 	PullRequest string    `json:"pull_request,omitempty"`
 	// ChecksFail says that the project's own CI fails on the pull request.

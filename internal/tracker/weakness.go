@@ -65,15 +65,11 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 
 // weaknessTasks prepares these issues. A tool that could not finish changes
 // nothing.
-func (t *Tracker) weaknessTasks(ctx context.Context, results bundle.Bundle, done *progress) ([]task, error) {
+func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, results bundle.Bundle, done *progress) ([]task, error) {
 	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(r.Weaknesses.Checked) > 0 }) {
 		return nil, nil
 	}
 	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
-		return nil, err
-	}
-	known, err := t.weaknessIssues(ctx)
-	if err != nil {
 		return nil, err
 	}
 	var tasks []task

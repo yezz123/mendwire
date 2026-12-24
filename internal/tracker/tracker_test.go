@@ -201,6 +201,42 @@ func TestLateResultsChangeNoIssueAboutFiles(t *testing.T) {
 	requireText(t, server.Issues[0].Body, "b.yml")
 }
 
+// The newer run can have changed only one of the issues about a project.
+func TestLateResultsCompareWithEveryIssue(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	begin := at.now
+	run := func(started, published int, file string, findings ...model.Finding) Summary {
+		t.Helper()
+		run := files(unsafe("unpinned-uses", file, model.SeverityHigh))
+		run.StartedAt, run.Repositories[0].Scan.Findings = begin.Add(time.Duration(started)*time.Hour), findings
+		at.now = begin.Add(time.Duration(published) * time.Hour)
+		return sync(t, tracker, run)
+	}
+	one, two := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)
+	run(0, 1, "a.yml", one)
+	if got := run(3, 4, "b.yml", one); got != (Summary{Updated: 1}) {
+		t.Fatalf("only the files are different: %+v", got)
+	}
+	if got := run(2, 5, "b.yml", one, two); got != (Summary{}) {
+		t.Errorf("late results after a change of the files: %+v", got)
+	}
+
+	run(6, 7, "b.yml") // it is solved, and closes the issue
+	server.Issues[0].ClosedAt = new(at.now)
+	twin := *server.Issues[0]
+	twin.Number = len(server.Issues) + 1 // a newer issue about the same
+	server.Issues = append(server.Issues, &twin)
+	server.Issues[0].State = "open" // by a person, so this one goes on
+	run(8, 9, "b.yml", one)
+	if got := run(12, 13, "b.yml"); got != (Summary{Closed: 1}) || !strings.Contains(server.Issues[0].Body, "resolved on") {
+		t.Fatalf("solved again: %+v", got)
+	}
+	if got := run(11, 14, "b.yml", one); got != (Summary{}) {
+		t.Errorf("late results after a change of the other issue: %+v", got)
+	}
+}
+
 func TestARequestIsNewerThanLateResults(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)

@@ -33,14 +33,13 @@ func (c current) topic() [4]string {
 	return [4]string{c.finding.Advisory.ID, c.repository, c.finding.Component.Ecosystem, c.finding.Component.Name}
 }
 
-// withoutLate leaves out the projects that a newer run knows more about.
-func (t *Tracker) withoutLate(results bundle.Bundle, records map[string]*record) bundle.Bundle {
+// withoutLate leaves out the projects that a newer run knows more about, as one
+// of their places in the issues shows.
+func (t *Tracker) withoutLate(results bundle.Bundle, places []place) bundle.Bundle {
 	late, now := map[string]bool{}, t.Now()
-	for _, state := range records {
-		for _, p := range state.Places {
-			if isLater(p.Run, results.StartedAt, now) {
-				late[p.Repository] = true
-			}
+	for _, p := range places {
+		if isLater(p.Run, results.StartedAt, now) {
+			late[p.Repository] = true
 		}
 	}
 	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(repository bundle.Repository) bool {

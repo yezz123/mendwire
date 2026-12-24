@@ -162,14 +162,20 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	if err != nil {
 		return Summary{}, err
 	}
+	aboutFiles, err := t.weaknessIssues(ctx) // the others go on without them, but may not notice late results
+	var places []place
+	for _, item := range aboutFiles {
+		places = append(places, item.state.Project)
+	}
 	known := map[string]*github.Issue{}
 	records := map[string]*record{}
 	for _, item := range issues { // of two about the same vulnerability, an open one counts
 		if id := item.state.ID; records[id] == nil || known[id].State != "open" && item.issue.State == "open" {
 			known[id], records[id] = &item.issue, &item.state
 		}
+		places = append(places, item.state.Places...)
 	}
-	results = t.withoutLate(results, records)
+	results = t.withoutLate(results, places)
 	done := t.beginRun(results)
 	followIDs(known, records, results)
 	forget(records, results, done.now)
@@ -180,8 +186,12 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 			return t.syncVulnerability(ctx, known[id], *records[id], done)
 		}})
 	}
-	aboutFiles, err := t.weaknessTasks(ctx, results, done)
-	err = errors.Join(err, syncAll(append(tasks, aboutFiles...)))
+	if err == nil {
+		var more []task
+		more, err = t.weaknessTasks(ctx, aboutFiles, results, done)
+		tasks = append(tasks, more...)
+	}
+	err = errors.Join(err, syncAll(tasks))
 	return done.Summary, err
 }
 
