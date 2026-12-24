@@ -45,8 +45,8 @@ func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bu
 // one.
 func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
 	known := w.settled(ctx, plan)
-	if known.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
-		known.reason = "the agent worked on this less than a week ago"
+	if known.reason == "" {
+		known.reason = w.rests(ctx, w.memoryKey(plan))
 	}
 	if known.reason != "" {
 		return w.followUp(ctx, plan, known)
@@ -59,9 +59,35 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	}
 	w.tried(w.memoryKey(plan), result.Agent) // an open pull request is found before this counts
 	if result.Patch != "" {
+		w.pipeline.Memory.keepWorkaround(w.memoryKey(plan))
 		w.places--
 	}
 	return result, nil
+}
+
+// rests says why the agent leaves a workaround alone for now. One for a public
+// repository never gets a pull request, so a later run cannot find it there.
+func (w *worker) rests(ctx context.Context, key string) string {
+	memory := w.pipeline.Memory
+	switch {
+	case memory.gaveUp(key):
+		return "the agent worked on this less than a week ago"
+	case memory.hasWorkaround(key) && w.isPublic(ctx):
+		return "the agent wrote a workaround less than 30 days ago"
+	default:
+		return ""
+	}
+}
+
+func (w *worker) isPublic(ctx context.Context) bool {
+	if w.pipeline.GitHub == nil {
+		return false
+	}
+	found, err := w.pipeline.GitHub.Repository(ctx, w.repository.Name)
+	if err != nil {
+		w.pipeline.Log.Warn("could not tell whether the repository is public", "repository", w.repository.Name, "error", err)
+	}
+	return err == nil && !found.Private
 }
 
 // workaroundPlans returns one plan for each vulnerability, the most urgent

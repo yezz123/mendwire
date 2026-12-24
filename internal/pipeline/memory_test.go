@@ -3,8 +3,11 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"iter"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,20 +43,29 @@ func TestMemory(t *testing.T) {
 	}
 }
 
-func TestOldAnswersAreNotSaved(t *testing.T) {
+func TestOldEntriesAreNotSaved(t *testing.T) {
 	t.Parallel()
 	path, now := filepath.Join(t.TempDir(), "memory.json"), time.Now()
 	memory := LoadMemory(path)
-	memory.now = func() time.Time { return now }
-	memory.SaveAnswer("old", triage.Answer{Asked: now.Add(-triage.MaxAge)})
-	memory.SaveAnswer("recent", triage.Answer{Asked: now.Add(time.Hour - triage.MaxAge)})
+	at := func(age time.Duration) func() time.Time { return func() time.Time { return now.Add(-age) } }
+	for key, left := range map[string]time.Duration{"old": 0, "recent": time.Hour} {
+		memory.now = at(retryAfter - left)
+		memory.giveUp(key)
+		memory.now = at(triage.MaxAge - left)
+		memory.keepWorkaround(key)
+		memory.SaveAnswer(key, triage.Answer{Asked: memory.now()})
+	}
+	memory.now = at(0)
 	if err := memory.Save(); err != nil {
 		t.Fatal(err)
 	}
-	saved := LoadMemory(path)
-	_, old := saved.Answer("old")
-	if _, recent := saved.Answer("recent"); old || !recent {
-		t.Errorf("saved the old one: %v, the recent one: %v", old, recent)
+	saved := LoadMemory(path).state
+	for name, keys := range map[string]iter.Seq[string]{
+		"failures": maps.Keys(saved.Failed), "workarounds": maps.Keys(saved.Workarounds), "answers": maps.Keys(saved.Answers),
+	} {
+		if got := slices.Collect(keys); !slices.Equal(got, []string{"recent"}) {
+			t.Errorf("saved %s: %v", name, got)
+		}
 	}
 }
 

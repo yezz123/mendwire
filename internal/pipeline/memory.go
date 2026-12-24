@@ -16,9 +16,9 @@ import (
 // solve. Without a pause, a daily run would pay for the same failure every day.
 const retryAfter = 7 * 24 * time.Hour
 
-// Memory remembers, between runs, which updates the agent could not solve and
-// what it answered about findings. It only saves money: losing it is harmless,
-// and answers are checked again before they count.
+// Memory remembers, between runs, which updates the agent could not solve, which
+// workarounds it wrote and what it answered about findings. It only saves money:
+// losing it is harmless, and answers are checked again before they count.
 type Memory struct {
 	path  string
 	mu    sync.Mutex
@@ -27,8 +27,9 @@ type Memory struct {
 }
 
 type memoryState struct {
-	Failed  map[string]time.Time     `json:"failed"`
-	Answers map[string]triage.Answer `json:"answers"`
+	Failed      map[string]time.Time     `json:"failed"`
+	Workarounds map[string]time.Time     `json:"workarounds,omitempty"`
+	Answers     map[string]triage.Answer `json:"answers"`
 }
 
 // LoadMemory reads a memory file. A missing or damaged file is an empty memory.
@@ -40,6 +41,9 @@ func LoadMemory(path string) *Memory {
 	}
 	if memory.state.Failed == nil {
 		memory.state.Failed = map[string]time.Time{}
+	}
+	if memory.state.Workarounds == nil {
+		memory.state.Workarounds = map[string]time.Time{}
 	}
 	if memory.state.Answers == nil {
 		memory.state.Answers = map[string]triage.Answer{}
@@ -58,6 +62,11 @@ func (m *Memory) Save() error {
 	for key, failed := range m.state.Failed {
 		if !m.within(failed, retryAfter) {
 			delete(m.state.Failed, key)
+		}
+	}
+	for key, written := range m.state.Workarounds {
+		if !m.within(written, triage.MaxAge) {
+			delete(m.state.Workarounds, key)
 		}
 	}
 	for key, answer := range m.state.Answers {
@@ -104,6 +113,26 @@ func (m *Memory) giveUp(key string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state.Failed[key] = m.now().UTC()
+}
+
+// hasWorkaround reports whether the agent wrote one that is as young as an
+// answer may be.
+func (m *Memory) hasWorkaround(key string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.within(m.state.Workarounds[key], triage.MaxAge)
+}
+
+func (m *Memory) keepWorkaround(key string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state.Workarounds[key] = m.now().UTC()
 }
 
 // Answer implements triage.Memory.

@@ -275,6 +275,35 @@ func TestNoWorkaround(t *testing.T) {
 	}
 }
 
+// It has no pull request, so nothing on GitHub says that it is there.
+func TestAWorkaroundForAPublicRepositoryStaysFor30Days(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		private bool
+		days    int
+		runs    int // of the agent
+	}{
+		"public, after a week":                {false, 8, 1},
+		"public, after a month":               {false, 31, 2},
+		"private, but it got no pull request": {true, 8, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub, path := githubtest.New(t), filepath.Join(t.TempDir(), "memory.json")
+			hub.Private = tt.private
+			fake := claudeWrites(t, "code.txt", goodWorkaround)
+			runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(path), nil, hub)
+			later := LoadMemory(path)
+			later.now = func() time.Time { return time.Now().AddDate(0, 0, tt.days) }
+			got, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, later, nil, hub)
+			rests := got.Fixes[0].Skipped == "the agent wrote a workaround less than 30 days ago"
+			if len(fake.prompts) != tt.runs || rests != (tt.runs == 1) {
+				t.Errorf("the agent ran %d times, then %+v", len(fake.prompts), got.Fixes)
+			}
+		})
+	}
+}
+
 func TestAWorkaroundIsNotMadeTwice(t *testing.T) {
 	t.Parallel()
 	memory := LoadMemory("")
