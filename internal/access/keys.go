@@ -138,6 +138,18 @@ func (k *Keys) Issues(ctx context.Context, repository string) (Key, error) {
 	return k.Login(ctx), nil
 }
 
+// Look returns a key for showing a person what is on GitHub. It never is the key
+// that was made for writing.
+func (k *Keys) Look(ctx context.Context, owner string) Key {
+	if key, err := k.Read(ctx, owner); err == nil && key.Token != "" {
+		return key
+	}
+	if key := k.Everyday(); key.Token != "" {
+		return key
+	}
+	return k.Login(ctx)
+}
+
 // Login returns the token of the gh command, if it is installed and logged in.
 func (k *Keys) Login(ctx context.Context) Key {
 	if !k.UseLogin || k.workflow() || !k.Runner.Available("gh") {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/httpx"
 )
@@ -16,6 +17,12 @@ type WorkflowRun struct {
 	Event      string `json:"event"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
+	// The rest is for people.
+	Name      string    `json:"name"`
+	Title     string    `json:"display_title"`
+	URL       string    `json:"html_url"`
+	StartedAt time.Time `json:"run_started_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Job is one job of a run.
@@ -26,12 +33,16 @@ type Job struct {
 	Conclusion string `json:"conclusion"`
 }
 
-// WorkflowRuns returns the 100 newest runs for a commit, newest first.
+// WorkflowRuns returns the 100 newest runs for a commit, newest first. Without a
+// commit, it returns those for any.
 func (c *Client) WorkflowRuns(ctx context.Context, repository, commit string) ([]WorkflowRun, error) {
 	var page struct {
 		Runs []WorkflowRun `json:"workflow_runs"`
 	}
-	query := url.Values{"head_sha": {commit}, "per_page": {strconv.Itoa(pageSize)}}
+	query := url.Values{"per_page": {strconv.Itoa(pageSize)}}
+	if commit != "" {
+		query.Set("head_sha", commit)
+	}
 	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/actions/runs", query, nil, &page)
 	return page.Runs, err
 }

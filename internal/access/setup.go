@@ -36,6 +36,8 @@ type Setup struct {
 	Address string
 	// Name is a name for the app. Without one, it comes from the owner.
 	Name string
+	// Back is where a person goes when all is done, if there is such a page.
+	Back string
 	// Done hears of a new app. It may be nil.
 	Done func(github.App)
 
@@ -57,15 +59,17 @@ type page struct {
 	// The new app.
 	App     *github.App
 	Install string
+	Back    string
 }
 
 // Routes adds the pages to a server.
 func (s *Setup) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+NewPath, s.begin)
-	mux.HandleFunc("GET "+CreatedPath, s.finish)
+	mux.HandleFunc("GET "+NewPath, s.Begin)
+	mux.HandleFunc("GET "+CreatedPath, s.Finish)
 }
 
-func (s *Setup) begin(w http.ResponseWriter, r *http.Request) {
+// Begin shows the form for GitHub.
+func (s *Setup) Begin(w http.ResponseWriter, r *http.Request) {
 	owner := r.URL.Query().Get("org")
 	action := "https://github.com/settings/apps/new"
 	if owner != "" {
@@ -127,7 +131,8 @@ func (s *Setup) name(ctx context.Context, owner string) string {
 	return strings.TrimRight(name[:min(len(name), maxName)], " -")
 }
 
-func (s *Setup) finish(w http.ResponseWriter, r *http.Request) {
+// Finish is where GitHub sends the browser with the code.
+func (s *Setup) Finish(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	s.mu.Lock()
 	known := s.state != "" && subtle.ConstantTimeCompare([]byte(s.state), []byte(query.Get("state"))) == 1
@@ -150,7 +155,7 @@ func (s *Setup) finish(w http.ResponseWriter, r *http.Request) {
 	if s.Done != nil {
 		defer s.Done(app)
 	}
-	show(w, http.StatusOK, page{Title: app.Name + " is ready", App: &app, Install: InstallPage(app)})
+	show(w, http.StatusOK, page{Title: app.Name + " is ready", App: &app, Install: InstallPage(app), Back: s.Back})
 }
 
 func show(w http.ResponseWriter, status int, content page) {

@@ -11,19 +11,24 @@ import (
 
 // PullRequest is a pull request.
 type PullRequest struct {
-	Number   int        `json:"number"`
-	NodeID   string     `json:"node_id"`
-	URL      string     `json:"html_url"`
-	Title    string     `json:"title"`
-	Body     string     `json:"body"`
-	State    string     `json:"state"`
-	Draft    bool       `json:"draft"`
-	MergedAt *time.Time `json:"merged_at"`
+	Number int    `json:"number"`
+	NodeID string `json:"node_id"`
+	URL    string `json:"html_url"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	State  string `json:"state"`
+	Draft  bool   `json:"draft"`
+	// CreatedAt and UpdatedAt are for people.
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	MergedAt  *time.Time `json:"merged_at"`
 	// Mergeable is only set by PullRequest, and only once GitHub knows it.
 	Mergeable *bool `json:"mergeable"`
 	Head      struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
+		// Label has the owner before the branch, which tells a fork apart.
+		Label string `json:"label"`
 	} `json:"head"`
 }
 
@@ -32,6 +37,13 @@ func (c *Client) PullRequests(ctx context.Context, repository, branch string) ([
 	owner, _, _ := strings.Cut(repository, "/")
 	query := url.Values{"head": {owner + ":" + branch}, "state": {"all"}, "sort": {"created"}, "direction": {"desc"}}
 	return list[PullRequest](ctx, c, "/repos/"+repository+"/pulls", query)
+}
+
+// OpenPullRequests returns up to 100 open pull requests, the newest first.
+func (c *Client) OpenPullRequests(ctx context.Context, repository string) ([]PullRequest, error) {
+	query := url.Values{"state": {"open"}, "sort": {"created"}, "direction": {"desc"}}
+	found, _, err := pages[PullRequest](ctx, c, "/repos/"+repository+"/pulls", query, 1)
+	return found, err
 }
 
 // PullRequest returns one pull request.

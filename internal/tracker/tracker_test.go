@@ -704,7 +704,7 @@ func TestALongHistoryDoesNotStopTheTracker(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		server.Issues = append(server.Issues, &githubtest.Issue{Number: number, State: "closed", Body: body, Names: []string{issueLabel}})
+		server.Issues = append(server.Issues, &githubtest.Issue{Number: number, State: "closed", Body: body, Names: []string{IssueLabel}})
 	}
 	if err := tracker.GitHub.UpdateIssue(t.Context(), "acme/security", 1, github.IssueChange{State: "closed"}); err != nil {
 		t.Fatal(err)

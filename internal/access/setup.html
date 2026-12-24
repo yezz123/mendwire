@@ -12,6 +12,7 @@
   p, ul { margin: 0 0 1rem; color: var(--soft); text-wrap: pretty }
   ul { padding-left: 1.1rem }
   button, .button { display: inline-block; padding: .65rem 1.1rem; border: 0; border-radius: .6rem; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer }
+  .back { margin: 1.25rem 0 0 } .back a { color: inherit }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
 </style>
 <main>
@@ -21,6 +22,9 @@
   {{- else if .App}}
   <p>Its key is saved on this computer, where only your user can read it. One step is left: choose the repositories that it may open.</p>
   <a class="button" href="{{.Install}}" rel="noreferrer">Choose repositories</a>
+  {{- if .Back}}
+  <p class="back"><a href="{{.Back}}">Back to the dashboard</a></p>
+  {{- end}}
   {{- else}}
   <p>GitHub shows a form that is filled in already. Confirm it there, and GitHub sends you back here. The app belongs to you, only you can install it, and it asks for nothing but this:</p>
   <ul>{{range .Permissions}}<li>{{.}}</li>{{end}}</ul>

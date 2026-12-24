@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	issueLabel  = "mendwire"
+	// IssueLabel is on every issue about a vulnerability.
+	IssueLabel  = "mendwire"
 	digestLabel = "mendwire-digest"
 	// TriageLabel asks the agent to look at an issue.
 	TriageLabel = "triage"
@@ -116,7 +117,7 @@ type tracked struct {
 
 // issues reads what the tracker holds, the newest issue first.
 func (t *Tracker) issues(ctx context.Context) ([]tracked, error) {
-	issues, err := t.GitHub.Issues(ctx, t.Config.Tracker.Repository, issueLabel)
+	issues, err := t.GitHub.Issues(ctx, t.Config.Tracker.Repository, IssueLabel)
 	var known []tracked
 	for _, issue := range issues {
 		var state record
@@ -152,7 +153,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		return Summary{}, err
 	}
 	name := t.Config.Tracker.Repository
-	if err := t.GitHub.EnsureLabel(ctx, name, issueLabel, labelColor, "A vulnerability tracked by Mendwire"); err != nil {
+	if err := t.GitHub.EnsureLabel(ctx, name, IssueLabel, labelColor, "A vulnerability tracked by Mendwire"); err != nil {
 		return Summary{}, err
 	}
 	if err := t.GitHub.EnsureLabel(ctx, name, TriageLabel, labelColor, "Asks Mendwire's agent to read this issue and look at the code"); err != nil {
@@ -221,7 +222,7 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 	if change.Body, err = textAfter(state, issue, done); err != nil {
 		return err
 	}
-	number, err := t.save(ctx, issue, change, issueLabel, done)
+	number, err := t.save(ctx, issue, change, IssueLabel, done)
 	if err != nil {
 		return err
 	}

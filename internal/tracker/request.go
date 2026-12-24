@@ -65,7 +65,7 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	var aboutFiles weaknessRecord
 	var parts, written []string
 	switch {
-	case issue.Has(issueLabel) && marker.Read(issue.Body, &state) && state.ID != "":
+	case issue.Has(IssueLabel) && marker.Read(issue.Body, &state) && state.ID != "":
 		t.spell(&state)
 		request.IDs, request.own = append(request.IDs, state.ID), &tracked{issue, state}
 	case issue.Has(weaknessLabel) && marker.Read(issue.Body, &aboutFiles):

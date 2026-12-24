@@ -54,6 +54,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Commands | `cli` | the commands, and the GitHub Action |
 | Jobs | `pipeline` | the `run` job: looks after many repositories, and cannot write to GitHub |
 | | `publish`, `tracker` | the `publish` job: pull requests, and issues with deadlines and a weekly summary |
+| | `dashboard` | shows a person what happened on this computer, and only reads |
 | | `eval` | the eval: asks the agent about labelled questions in several ways, and grades the answers |
 | Steps | `scanner` | runs Trivy, Gitleaks and zizmor |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
