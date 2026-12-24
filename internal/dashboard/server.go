@@ -391,5 +391,11 @@ func (s *Server) blockers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	answer(w, r, Blockers(runs, s.items(r), s.onGitHub(r), time.Now()))
+	var items []access.Item
+	var hub Hub
+	var asked sync.WaitGroup
+	asked.Go(func() { items = s.items(r) })
+	asked.Go(func() { hub = s.onGitHub(r) })
+	asked.Wait()
+	answer(w, r, Blockers(runs, items, hub, time.Now()))
 }
