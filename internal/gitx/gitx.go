@@ -24,6 +24,8 @@ const networkTimeout = 10 * time.Minute
 type Repo struct {
 	Dir    string
 	runner execx.Runner
+	// commit is the project's own, when normalize made another one on top of it.
+	commit string
 }
 
 // Open returns the checkout in dir.
@@ -49,7 +51,32 @@ func Inside(dir, workspace string) string {
 // Clone makes a shallow clone of one branch, or of the default branch when
 // branch is empty. The token may be empty for public repositories.
 func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir string) (*Repo, error) {
-	return cloneWith(ctx, runner, url, branch, token, dir, "--depth", "1")
+	repo, err := cloneWith(ctx, runner, url, branch, token, dir, "--depth", "1")
+	if err != nil {
+		return nil, err
+	}
+	return repo, repo.normalize(ctx)
+}
+
+// normalize commits, in this clone only, the files that git would store in
+// another way than the project did, such as one with Windows line ends when the
+// attributes call it a text. Git says that these changed, although nobody touched
+// them, so every update would change them too.
+func (r *Repo) normalize(ctx context.Context) error {
+	head, err := r.Head(ctx)
+	if err != nil {
+		return err
+	}
+	_, _ = r.git(ctx, "add", "--renormalize", ".") // a scan does not need it, and an update will say what is wrong
+	files, err := r.git(ctx, "diff", "--cached", "--name-only", "HEAD")
+	if err != nil || files == "" {
+		return err
+	}
+	const name, address = "Mendwire", "mendwire@localhost"
+	author := []string{"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + address, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + address}
+	r.commit = head
+	_, err = r.gitWith(ctx, append(environment(""), author...), "commit", "--quiet", "--message", "Store the files as the attributes say")
+	return err
 }
 
 func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir string, options ...string) (*Repo, error) {
@@ -87,9 +114,10 @@ func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]st
 	return branches, nil
 }
 
-// environment keeps git away from prompts, hooks and personal settings.
+// environment keeps git away from prompts, hooks, personal settings and work in
+// the background.
 func environment(token string) []string {
-	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}
+	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}, {"maintenance.auto", "false"}}
 	if token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})
@@ -126,8 +154,11 @@ func (r *Repo) gitWith(ctx context.Context, env []string, args ...string) (strin
 	return output.String(), nil
 }
 
-// Head returns the commit that is checked out.
+// Head returns the project's commit that is checked out.
 func (r *Repo) Head(ctx context.Context) (string, error) {
+	if r.commit != "" {
+		return r.commit, nil
+	}
 	output, err := r.git(ctx, "rev-parse", "HEAD")
 	return strings.TrimSpace(output), err
 }

@@ -180,6 +180,43 @@ func TestContents(t *testing.T) {
 	}
 }
 
+// Git calls a file changed when the attributes do not fit what the project stores.
+// Nobody touched it, so no update may change it.
+func TestAnUntouchedFileIsNoChange(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source := origin(t, map[string]string{"image.png": "\x89PNG\r\n\x1a\n", "notes.txt": "one\r\n", "lock.json": "{\r\n}\r\n"})
+	gittest.Write(t, source, ".gitattributes", "* text\n")
+	gittest.Git(t, source, "add", ".gitattributes")
+	gittest.Git(t, source, "commit", "--quiet", "--message", "attributes")
+	repo, other := clone(t, source), clone(t, source)
+	if head, err := repo.Head(ctx); err != nil || head != gittest.Git(t, source, "rev-parse", "HEAD") {
+		t.Errorf("head = %q, %v", head, err)
+	}
+	if files, err := repo.Changed(ctx); err != nil || len(files) != 0 {
+		t.Errorf("changed = %q, %v", files, err)
+	}
+
+	gittest.Write(t, repo.Dir, "lock.json", "{\r\n\"a\": 1\r\n}\r\n")
+	patch := filepath.Join(t.TempDir(), "x.patch")
+	if err := repo.WritePatch(ctx, patch); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Apply(ctx, patch); err != nil {
+		t.Fatal(err)
+	}
+	contents, deleted, err := other.Contents(ctx, 100)
+	if err != nil || len(contents) != 1 || string(contents["lock.json"]) != "{\n\"a\": 1\n}\n" || len(deleted) != 0 {
+		t.Errorf("contents = %q, deleted = %q, %v", contents, deleted, err)
+	}
+	if err := repo.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := repo.Changed(ctx); err != nil || len(files) != 0 {
+		t.Errorf("after a reset: %q, %v", files, err)
+	}
+}
+
 // A small patch can make a huge file, which must not fill the memory.
 func TestContentsLooksAtTheSizesFirst(t *testing.T) {
 	t.Parallel()
