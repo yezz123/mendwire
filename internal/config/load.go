@@ -52,6 +52,9 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	var problems []error
+	if err := readPeople(&config, filepath.Dir(path)); err != nil {
+		problems = append(problems, fmt.Errorf("%s: %w", path, err))
+	}
 	for i := range config.Repositories {
 		if err := config.Repositories[i].readNotes(filepath.Dir(path)); err != nil {
 			problems = append(problems, fmt.Errorf("%s: repositories[%d]: notes: %w", path, i, err))
@@ -67,24 +70,36 @@ func Load(path string) (Config, error) {
 // question.
 const maxNotes = 4000
 
-func (r *Repository) readNotes(dir string) error {
-	if r.Notes == "" {
-		return nil
+func (r *Repository) readNotes(dir string) (err error) {
+	r.Facts, err = readText(dir, r.Notes, maxNotes)
+	return err
+}
+
+// readText returns the text of a file that people wrote, or nothing when the
+// setting names none.
+func readText(dir, name string, limit int) (string, error) {
+	data, err := readBeside(dir, name, limit)
+	return strings.TrimSpace(string(data)), err
+}
+
+// readBeside reads a file that has to be next to the configuration, or below.
+func readBeside(dir, name string, limit int) ([]byte, error) {
+	if name == "" {
+		return nil, nil
 	}
-	root, err := os.OpenRoot(dir) // the file has to be next to the configuration, or below
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
-	data, err := root.ReadFile(filepath.FromSlash(r.Notes))
+	data, err := root.ReadFile(filepath.FromSlash(name))
 	switch {
 	case err != nil:
-		return err
-	case len(data) > maxNotes:
-		return fmt.Errorf("%s has %d bytes, and the limit is %d", r.Notes, len(data), maxNotes)
+		return nil, err
+	case len(data) > limit:
+		return nil, fmt.Errorf("%s has %d bytes, and the limit is %d", name, len(data), limit)
 	}
-	r.Facts = strings.TrimSpace(string(data))
-	return nil
+	return data, nil
 }
 
 // checkAnswers makes sure that the answers file is next to the configuration, or

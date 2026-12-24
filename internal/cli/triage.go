@@ -87,7 +87,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
-	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its notes and ignore entries")
+	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its ignore entries, and what people wrote about it, its regions and the organization")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
 	flags.Var((*issueNumber)(&options.issue), "issue", "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
@@ -169,10 +169,14 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 	if len(wanted) > 0 && len(result.Undecided) > 0 { // attackers may use one of them, which decides more than any answer
 		return triageReport{}, incomplete(result.Undecided)
 	}
-	answers, err := triager.Run(ctx, triage.Request{
+	request := triage.Request{
 		Repository: repository.Name, Dir: options.dir, Findings: wanted, Asked: options.asks(),
-		Notes: repository.Facts, Accepted: result.Ignored,
-	})
+		Notes: repository.Facts, Regions: triage.RegionsOf(cfg, repository), Accepted: result.Ignored,
+	}
+	if options.repository != "" { // any other folder may not belong to the organization
+		request.Organization = cfg.Organization.Facts
+	}
+	answers, err := triager.Run(ctx, request)
 	if err != nil {
 		return triageReport{}, err
 	}
@@ -274,6 +278,9 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		line("  ", item.Reason)
 		for _, proof := range item.Proof {
 			line("  proof: ", proof.String())
+		}
+		for _, exposure := range item.Exposure {
+			line("  ", exposure.String())
 		}
 		out.WriteString("\n")
 	}

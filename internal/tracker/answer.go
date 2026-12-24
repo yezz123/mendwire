@@ -32,6 +32,12 @@ func describe(found answer) string {
 	if len(proofs) > 0 {
 		fmt.Fprintf(&out, "\nProof: %s.\n", strings.Join(proofs, ", "))
 	}
+	if len(found.Exposure) > 0 {
+		out.WriteString("\nCan an attacker reach it?\n\n")
+		for _, exposure := range found.Exposure {
+			fmt.Fprintf(&out, "- %s\n", report.Escape(exposure.String()))
+		}
+	}
 	by := ""
 	if found.Model != "" {
 		by = " with the model " + report.Code(found.Model)

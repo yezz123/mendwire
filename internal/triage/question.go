@@ -29,6 +29,11 @@ type Question struct {
 	Vulnerabilities []Vulnerability
 	// Notes are facts that the project's team wrote down.
 	Notes string `json:",omitempty"`
+	// Organization holds facts about all projects, and is used like Notes.
+	Organization string `json:",omitempty"`
+	// Regions says where the project runs. With them, the agent also answers what
+	// an attacker can reach in each.
+	Regions []Region `json:",omitempty"`
 	// Accepted holds vulnerabilities of the package that the team decided to
 	// live with.
 	Accepted []Accepted `json:",omitempty"`
@@ -101,7 +106,8 @@ func questionAbout(request Request, open, all []*topic) Question {
 	component := open[0].finding.Component
 	question := Question{
 		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
-		Notes: request.Notes, Accepted: request.acceptedIn(component), Report: request.Report,
+		Notes: request.Notes, Organization: request.Organization, Regions: request.Regions,
+		Accepted: request.acceptedIn(component), Report: request.Report,
 	}
 	for _, item := range open {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))

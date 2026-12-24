@@ -67,6 +67,10 @@ type Request struct {
 	// to live with. When either changes, the agent looks again.
 	Notes    string
 	Accepted []scan.Ignored
+	// Organization holds facts about all projects. A change of it asks nothing
+	// again. Regions says where the project runs, and a change does.
+	Organization string
+	Regions      []Region
 	// Asked says that a person wants to know about these findings, so the ones
 	// in development tools count too.
 	Asked bool
@@ -98,7 +102,7 @@ type Result struct {
 // context ends, it returns what was answered until then, because that is paid
 // for, together with the error of the context.
 func (t *Triager) Run(ctx context.Context, request Request) (result Result, err error) {
-	request.Notes = redact.Text(request.Notes)
+	request.Notes, request.Organization, request.Regions = redact.Text(request.Notes), redact.Text(request.Organization), withoutKeys(request.Regions)
 	project, err := Open(request.Dir, request.Closed)
 	if err != nil {
 		return Result{}, err
@@ -110,7 +114,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 	for _, item := range topics {
 		item.basis = request.basis(item)
 		if request.Report == "" {
-			item.answer, item.waits = t.recall(project, request.Repository, item)
+			item.answer, item.waits = t.recall(project, request, item)
 		}
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
@@ -184,11 +188,11 @@ func few(packages []string) string {
 // recall returns the saved answer when it still holds: the same versions, the
 // same advisory, and proofs that are still true of today's code. Without an
 // answer, it can say why it is better not to ask today.
-func (t *Triager) recall(project *Project, repository string, item *topic) (answer *Answer, waits string) {
+func (t *Triager) recall(project *Project, request Request, item *topic) (answer *Answer, waits string) {
 	if t.Memory == nil {
 		return nil, ""
 	}
-	saved, known := t.Memory.Answer(item.key(repository))
+	saved, known := t.Memory.Answer(item.key(request.Repository))
 	if !known || saved.Model != t.Model || !saved.Matches(item.finding) {
 		return nil, ""
 	}
@@ -207,6 +211,7 @@ func (t *Triager) recall(project *Project, repository string, item *topic) (answ
 		return nil, fmt.Sprintf("the agent did not finish on %s, so it tries again on %s",
 			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
 	}
+	saved.Exposure = saved.CheckedExposure(request.Regions)
 	checked, err := project.verify(saved, item.text(), item.files())
 	switch {
 	case err == nil:
@@ -267,7 +272,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer) []*topic {
 	var left []*topic
 	for _, item := range open {
-		answer, err := t.check(project, item, replies)
+		answer, err := t.check(project, request, item, replies)
 		if err != nil {
 			item.refused = err.Error()
 			left = append(left, item)
@@ -289,7 +294,7 @@ func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err 
 		}
 		reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
 		answer := Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)}
-		t.complete(&answer, item)
+		t.complete(&answer, request, item)
 		item.answer = &answer
 		t.save(request.Repository, item, answer)
 	}
@@ -303,7 +308,7 @@ func (t *Triager) pause(project *Project, request Request, open []*topic) {
 			continue
 		}
 		entry := Answer{Verdict: NotSure}
-		t.complete(&entry, item)
+		t.complete(&entry, request, item)
 		entry.Unfinished = true
 		t.save(request.Repository, item, entry)
 	}
@@ -312,11 +317,11 @@ func (t *Triager) pause(project *Project, request Request, open []*topic) {
 // stays goes back to what is saved about a topic. That can still count, because
 // the agent also looks again when a person asks.
 func (t *Triager) stays(project *Project, request Request, item *topic) bool {
-	item.answer, item.waits = t.recall(project, request.Repository, item)
+	item.answer, item.waits = t.recall(project, request, item)
 	return item.answer != nil || item.waits != ""
 }
 
-func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer, error) {
+func (t *Triager) check(project *Project, request Request, item *topic, replies []Answer) (Answer, error) {
 	index := slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == item.finding.Advisory.ID })
 	if index < 0 {
 		return Answer{}, fmt.Errorf("there is no answer about %s", item.finding.Advisory.ID)
@@ -324,15 +329,17 @@ func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer
 	answer := replies[index]
 	answer.Reason = tidy(answer.Reason)
 	answer.Reach = cmp.Or(answer.Reach, ReachUnknown)
-	t.complete(&answer, item)
+	t.complete(&answer, request, item)
 	if t.Unchecked {
 		return answer, nil
 	}
 	return project.verify(answer, item.text(), item.files())
 }
 
-// complete fills in what the agent does not decide.
-func (t *Triager) complete(answer *Answer, item *topic) {
+// complete fills in what the agent does not decide, and what it left out about
+// the regions.
+func (t *Triager) complete(answer *Answer, request Request, item *topic) {
+	answer.Exposure = answer.CheckedExposure(request.Regions)
 	component := item.finding.Component
 	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
 	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, t.Model, t.Now().UTC().Truncate(time.Second)

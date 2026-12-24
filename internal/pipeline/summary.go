@@ -40,11 +40,27 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
 	}
+	out.WriteString(deployments(cfg.Regions))
 	for _, repository := range results.Repositories {
 		out.WriteString(details(cfg, repository))
 	}
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// deployments says how old the lists of deployments are. They have no end date,
+// so only a person can tell when one is out of date.
+func deployments(regions []config.Region) string {
+	var days []string
+	for _, region := range regions {
+		if made := region.Deployed.Made; made != "" {
+			days = append(days, made+" for "+report.Escape(region.Name))
+		}
+	}
+	if len(days) == 0 {
+		return ""
+	}
+	return "\nThe lists of deployments were made on: " + strings.Join(days, ", ") + ".\n"
 }
 
 // details explains one repository. It is empty when there is nothing to say.

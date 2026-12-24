@@ -47,6 +47,10 @@ type Config struct {
 	ProductionGroups []string `yaml:"production_groups"`
 	Ignore           []Ignore `yaml:"ignore"`
 
+	// Organization and Regions hold what people know, for the agent.
+	Organization Organization `yaml:"organization"`
+	Regions      []Region     `yaml:"regions"`
+
 	Repositories []Repository `yaml:"repositories"`
 	Limits       Limits       `yaml:"limits"`
 	// Providers run models that are not from Anthropic.
@@ -152,6 +156,8 @@ type Repository struct {
 	Answers string `yaml:"answers"`
 	// Facts is what the notes say. Load reads them.
 	Facts string `yaml:"-"`
+	// Regions names where the project is deployed.
+	Regions []string `yaml:"regions"`
 	// Test holds shell commands that must pass before a fix is proposed.
 	Test             []string `yaml:"test"`
 	ExcludePaths     []string `yaml:"exclude_paths"`

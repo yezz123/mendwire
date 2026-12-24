@@ -46,7 +46,7 @@ func (r *BlindReader) Ask(ctx context.Context, dir string, question triage.Quest
 	result, err := r.runLoop(ctx, model, job{
 		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, skill: skills.Triage, data: question, budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		blind:  true,
-		schema: answerSchema,
+		schema: schemaFor(question),
 		accept: takeAnswers(&reply),
 	})
 	reply.CostUSD = result.CostUSD
