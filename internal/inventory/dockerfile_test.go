@@ -85,6 +85,11 @@ FROM registry.example.test:5000/node:20.0.0
 			"# Build\n# escape=`\nFROM node:20.0.0\nRUN `date` \\\n  && true `\nFROM nginx:1.30.0\n",
 			[]string{"nginx@1.30.0:06", "node@20.0.0:03"},
 		},
+		{
+			"a directive without a value is a comment",
+			"# syntax=\r\n# escape=`\nFROM node:20.0.0\nRUN echo `\nFROM nginx:1.30.0\n",
+			[]string{"nginx@1.30.0:05", "node@20.0.0:03"},
+		},
 		{"a here-string", "FROM debian:12\nRUN cat <<< hello\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:03"}},
 		{"a stage named like an image", "FROM node:20.0.0 AS Node\nFROM node\nCOPY --from=NODE /a /b\n", []string{"node@20.0.0:01"}},
 		{"a heredoc only starts in RUN, COPY and ADD", "FROM debian:12\nCMD cat <<EOF\nFROM nginx:1.30.0\nEOF\n", []string{"nginx@1.30.0:03"}},

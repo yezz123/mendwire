@@ -18,8 +18,8 @@ var (
 	// have a default, ${A:-b}, or a message for when it is not set, ${A:?b}.
 	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*)|:?\?(?:[^{}]|\$\{[^{}]*\})*)?\}|\$([A-Za-z_]\w*)|[^$]+|\$`)
 	// backtickEscapes matches the directive that lets a line go on after a
-	// backtick. Only other directives can stand above it.
-	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=.*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
+	// backtick. Only other directives can stand above it, and each has a value.
+	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=[^\r\n].*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
 	// shellWord matches a word the way a shell reads it: quotes hold it together.
 	shellWord = regexp.MustCompile(`(?s)(?:[^\s"'\\]|\\(?:.|$)|"(?:[^"\\]|\\.)*"|'[^']*')+`)
 	// heredocWord matches the start of a heredoc, such as <<EOF or 3<<-"EOF".
