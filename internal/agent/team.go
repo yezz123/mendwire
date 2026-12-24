@@ -223,5 +223,5 @@ func (t *team) outcome(ctx context.Context, problem error) (Result, error) {
 	case len(t.members) == 0: // it most likely did not even start
 		return t.result, fmt.Errorf("%w: %w", ErrUnavailable, problem)
 	}
-	return t.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, problem)
+	return t.result, fmt.Errorf("%w: %w: %w", triage.ErrUnfinished, triage.ErrBroken, problem)
 }

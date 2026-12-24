@@ -57,6 +57,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Steps | `scanner` | runs Trivy, Gitleaks and zizmor |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
+| | `grade` | grades answers against what people labelled |
 | | `trial` | tests whether a model is good enough |
 | | `ci` | reads what a project's own CI says |
 | | `bundle`, `proposal` | save the results for the other job, and find the pull requests that exist already |

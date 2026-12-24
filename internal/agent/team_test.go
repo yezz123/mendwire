@@ -323,7 +323,7 @@ func TestATeamThatBreaksDownMidwayCostsTheWholeLimit(t *testing.T) {
 		})
 		host.Config.Providers[0].URL, host.Config.Providers[0].Prices = server.URL, tt.prices
 		reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 0.75)
-		if !errors.Is(err, triage.ErrUnfinished) || reply.CostUSD != tt.want {
+		if !errors.Is(err, triage.ErrUnfinished) || !errors.Is(err, triage.ErrBroken) || reply.CostUSD != tt.want {
 			t.Errorf("%s: $%v, %v", name, reply.CostUSD, err)
 		}
 		server.Close()

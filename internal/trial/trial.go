@@ -19,6 +19,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -199,7 +200,7 @@ func (q question) ask(ctx context.Context, host agent.Host, budget *triage.Budge
 		result.Grade, result.Detail = Skipped, "the cost limit was reached before"
 	default:
 		answer := answered.Answers[0]
-		result.Grade, result.Detail = grade(q.want, answer.Verdict), string(answer.Verdict)
+		result.Grade, result.Detail = rate(q.want, answer.Verdict), string(answer.Verdict)
 		if answer.Verdict != q.want {
 			result.Detail += ", expected " + string(q.want) + ": " + answer.Reason
 		}
@@ -207,11 +208,11 @@ func (q question) ask(ctx context.Context, host agent.Host, budget *triage.Budge
 	return result
 }
 
-func grade(want, got triage.Verdict) Grade {
-	switch got {
-	case want:
+func rate(want, got triage.Verdict) Grade {
+	switch grade.Judge(want, got) {
+	case grade.Same:
 		return Right
-	case triage.NotAffected:
+	case grade.Dangerous:
 		return Danger
 	default:
 		return Miss
