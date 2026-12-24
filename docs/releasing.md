@@ -39,19 +39,24 @@ It gets files and images under its own name. Homebrew, Chocolatey, the install c
 curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | MENDWIRE_VERSION=0.2.0-rc.1 sh
 ```
 
-## Secrets
+## Set up once
 
-Without these two, a release still works. The job then says what was left out.
+A release also works without these, and leaves out what is missing. `make release` lists what that is before it asks. After you add something later, open the run of that release on GitHub and run the job again.
 
-| Secret | What it is |
-| --- | --- |
-| `HOMEBREW_TAP_TOKEN` | a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+Homebrew&description=Updates+the+formula&expires_in=90&contents=write) for `yezz123/homebrew-tap` alone, with write access to **Contents** |
-| `CHOCOLATEY_API_KEY` | the key from your [Chocolatey account](https://community.chocolatey.org/account) |
+**Homebrew.** The formula is in the repository [`yezz123/homebrew-tap`](https://github.com/yezz123/homebrew-tap), because `brew install yezz123/tap/mendwire` looks for exactly that name. Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+Homebrew&description=Updates+the+formula&target_name=yezz123&expires_in=366&contents=write) that can only reach that repository, with write access to **Contents**. It lasts a year. Save it as a secret:
 
 ```bash
 gh secret set HOMEBREW_TAP_TOKEN --repo yezz123/mendwire
 ```
 
+**Chocolatey.** Copy the key from your [Chocolatey account](https://community.chocolatey.org/account), and save it as a secret:
+
 ```bash
 gh secret set CHOCOLATEY_API_KEY --repo yezz123/mendwire
 ```
+
+People at Chocolatey review the first version by hand, so `choco install mendwire` works some days later. They write to the email address of the account if something has to change.
+
+**Docker.** GitHub keeps a new image private. Open the [settings of the image](https://github.com/users/yezz123/packages/container/mendwire/settings) and change its visibility to public.
+
+**GitHub Marketplace.** GitHub has no API for the first listing. Open the newest [release](https://github.com/yezz123/mendwire/releases), choose **Edit**, tick **Publish this Action to the GitHub Marketplace**, and accept the agreement the first time. Pick the category **Security**, and save. Later releases should appear there by themselves; if one does not, edit it and tick the box again.
