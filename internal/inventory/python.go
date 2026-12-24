@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"encoding/json"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // uvPackage is one package table in uv.lock.
@@ -149,9 +151,14 @@ func poetryLock(production []string) parser {
 				Version string   `json:"version"`
 				Groups  []string `json:"groups"`
 				Path    string   `json:"path"` // written by PDM, for a folder or a package file
+				URL     string   `json:"url"`  // the same for an address
 				Source  struct {
 					Type string `json:"type"`
+					URL  string `json:"url"`
 				} `json:"source"` // written by Poetry
+				Files []struct {
+					URL string `json:"url"` // PDM writes it if the project asks for that
+				} `json:"files"`
 			} `json:"package"`
 		}
 		if err := decodeTOML(data, &lock); err != nil {
@@ -162,15 +169,68 @@ func poetryLock(production []string) parser {
 			if entry.Source.Type == "directory" || entry.Path != "" && !packageFile.MatchString(entry.Path) {
 				continue // part of the project itself
 			}
-			if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
-				if path.Base(file) == "poetry.lock" {
-					component.Scope = poetryScope(entry.Groups, production)
+			label := pythonRelease{normalizePython(entry.Name), entry.Version}
+			addresses := []string{entry.Path, entry.URL, entry.Source.URL}
+			for _, download := range entry.Files {
+				addresses = append(addresses, download.URL)
+			}
+			for release := range label.installed(addresses...) {
+				if component, ok := pkg(model.EcosystemPyPI, release.name, release.version, file, 0); ok {
+					if path.Base(file) == "poetry.lock" {
+						component.Scope = poetryScope(entry.Groups, production)
+					}
+					components = append(components, component)
 				}
-				components = append(components, component)
 			}
 		}
 		return components, nil
 	}
+}
+
+// pythonRelease is a package on PyPI, by its normal name, and its version.
+type pythonRelease struct{ name, version string }
+
+// installed returns what gets installed for an entry of a lockfile. If it has
+// the addresses of files, Poetry and PDM take those, and do not compare them
+// with the name and the version in the entry.
+func (r pythonRelease) installed(addresses ...string) map[pythonRelease]bool {
+	releases := map[pythonRelease]bool{}
+	for _, address := range addresses {
+		if release, ok := r.behind(address); ok {
+			releases[release] = true
+		}
+	}
+	if len(releases) == 0 {
+		releases[r] = true
+	}
+	return releases
+}
+
+var (
+	wheelName  = regexp.MustCompile(`^([^-]+)-(\d[^-]*)-.+\.whl$`)
+	sourceName = regexp.MustCompile(`^(.+)-(\d[^-]*)\.(?:tar\.gz|tar\.bz2|zip)$`)
+)
+
+// behind returns the release in the name of the file at an address, such as
+// idna-3.10-py3-none-any.whl. Anything can be in a file like tool-3.10.zip, so
+// there the name has to be that of the package.
+func (r pythonRelease) behind(address string) (pythonRelease, bool) {
+	link, err := url.Parse(address)
+	if err != nil {
+		return r, false
+	}
+	match := wheelName.FindStringSubmatch(path.Base(link.Path))
+	if match == nil {
+		match = sourceName.FindStringSubmatch(path.Base(link.Path))
+		if match == nil || normalizePython(match[1]) != r.name {
+			return r, false
+		}
+	}
+	release := pythonRelease{normalizePython(match[1]), match[2]}
+	if release.name == r.name && version.Compare(release.version, r.version) == 0 {
+		return r, true // the same, but it can be written in another way: 2020.06.20
+	}
+	return release, true
 }
 
 // poetryScope returns the scope of a package from the groups that need it.
@@ -198,15 +258,18 @@ func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 	for category, text := range lock {
 		var packages map[string]struct {
 			Version string `json:"version"`
+			File    string `json:"file"` // an address in place of an index
 		}
 		if err := decodeJSON(text, &packages); err != nil {
 			return nil, err
 		}
 		for name, entry := range packages {
-			value := strings.TrimLeft(entry.Version, "=")
-			if component, ok := pkg(model.EcosystemPyPI, normalizePython(name), value, file, 0); ok {
-				component.Scope = scopes[category]
-				components = append(components, component)
+			label := pythonRelease{normalizePython(name), strings.TrimLeft(entry.Version, "=")}
+			for release := range label.installed(entry.File) {
+				if component, ok := pkg(model.EcosystemPyPI, release.name, release.version, file, 0); ok {
+					component.Scope = scopes[category]
+					components = append(components, component)
+				}
 			}
 		}
 	}
