@@ -83,6 +83,7 @@ func TestAnyModelCanAnswer(t *testing.T) {
 		"written down":      {calls(listTool, in{}), says("Here it is:\n```json\n" + string(written) + "\n```")},
 		"after a reminder":  {calls(searchTool, in{"text": "old"}), says("It is affected."), calls(submitTool, answer)},
 		"after a guess":     {calls(submitTool, answer), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
+		"after a text":      {says(string(written)), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
 		"corrected":         {calls(listTool, in{}), calls(submitTool, in{"answers": "none"}), calls(submitTool, in{}), calls(submitTool, answer)},
 		"with unknown tool": {calls("Bash", in{"command": "id"}), calls(submitTool, answer), calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)},
 		"all at once":       {both(calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)), calls(submitTool, answer)},
