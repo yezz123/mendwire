@@ -12,6 +12,8 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/report"
 )
 
 // actionRun is what one use of action.yml left behind.
@@ -200,6 +202,14 @@ func TestActionIgnoresWhatHasNoFix(t *testing.T) {
 		if err != nil || (want == "true") != cfg.IgnoreUnfixed {
 			t.Errorf("ignore-unfixed %q: %v, %v", value, cfg.IgnoreUnfixed, err)
 		}
+	}
+}
+
+func TestActionCountsWhatAttackersUseWithoutAFix(t *testing.T) {
+	t.Parallel()
+	found := model.Finding{Advisory: model.Advisory{ID: "CVE-2026-1", Exploited: &model.Exploited{}}}
+	if got := counts(report.Report{Findings: []model.Finding{found}}); !slices.Contains(got, output{"exploited", "1"}) {
+		t.Errorf("outputs = %v", got)
 	}
 }
 

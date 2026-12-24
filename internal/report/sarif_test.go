@@ -15,12 +15,13 @@ func TestSARIF(t *testing.T) {
 	t.Parallel()
 	report := sample()
 	report.Findings[3].Advisory.Summary = ""
+	report.Findings = append(report.Findings, model.Finding{Component: report.Findings[0].Component, Advisory: model.Advisory{ID: "CVE-2026-4"}}) // nobody rated it
 	var log sarifLog
 	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
 		t.Fatal(err)
 	}
 	run := log.Runs[0]
-	if len(run.Tool.Driver.Rules) != 3 || len(run.Results) != 4 {
+	if len(run.Tool.Driver.Rules) != 4 || len(run.Results) != 5 {
 		t.Fatalf("got %d rules and %d results", len(run.Tool.Driver.Rules), len(run.Results))
 	}
 	if rules := run.Tool.Driver.Rules; rules[1].HelpURI != "https://osv.dev/1" || rules[2].HelpURI != "" {
@@ -40,8 +41,11 @@ func TestSARIF(t *testing.T) {
 	for _, rule := range run.Tool.Driver.Rules {
 		scores = append(scores, rule.Properties.SecuritySeverity)
 	}
-	if got := strings.Join(scores, " "); got != "9.5 8.0 2.0" { // GitHub shows critical from 9, high from 7
+	if got := strings.Join(scores, " "); got != "9.5 8.0 2.0 5.5" { // GitHub shows critical from 9, high from 7, medium from 4
 		t.Errorf("severities = %s", got)
+	}
+	if got := run.Results[4].Level; got != "warning" {
+		t.Errorf("the level without a rating is %q", got)
 	}
 }
 

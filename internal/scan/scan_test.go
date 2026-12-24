@@ -280,4 +280,10 @@ func TestFailing(t *testing.T) {
 	if got := len(result.Failing(model.SeverityHigh, true)); got != 3 {
 		t.Errorf("failing with a fix = %d, want 3", got)
 	}
+	used := finding(model.SeverityLow, "", "")
+	used.Advisory.Exploited = &model.Exploited{}
+	result.Findings = []model.Finding{used}
+	if all, fixable := len(result.Failing(model.SeverityHigh, false)), len(result.Failing(model.SeverityHigh, true)); all != 1 || fixable != 0 {
+		t.Errorf("attackers use it, and it has no fix: failing = %d, with a fix = %d", all, fixable)
+	}
 }
