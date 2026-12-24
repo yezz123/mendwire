@@ -47,19 +47,23 @@ type reader struct {
 	err   error
 	// closed lists the files that the agent could not see.
 	closed []string
+	// saw holds the questions, and exposure is a part of every answer.
+	saw      []triage.Question
+	exposure triage.Exposures
 }
 
 func (r *reader) Ask(_ context.Context, dir string, question triage.Question, _ float64) (triage.Reply, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.asked++
+	r.saw = append(r.saw, question)
 	r.closed = closedIn(dir)
 	if r.err != nil {
 		return triage.Reply{CostUSD: 0.01}, r.err
 	}
 	reply := triage.Reply{CostUSD: 0.1}
 	for _, vulnerability := range question.Vulnerabilities {
-		answer := triage.Answer{Vulnerability: vulnerability.ID, Verdict: triage.NotAffected, Reason: "Nothing calls unzipAll here.", Proof: []triage.Proof{{Search: "unzipAll"}}}
+		answer := triage.Answer{Vulnerability: vulnerability.ID, Verdict: triage.NotAffected, Reason: "Nothing calls unzipAll here.", Proof: []triage.Proof{{Search: "unzipAll"}}, Exposure: r.exposure}
 		if question.Package == "ui" {
 			answer.Verdict, answer.Reach, answer.Reason = triage.Affected, triage.ReachEasy, "The page renders ui for everyone."
 			answer.Proof = []triage.Proof{{File: "code.txt", Line: 1, Text: "uses ui 1"}}

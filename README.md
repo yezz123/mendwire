@@ -149,6 +149,7 @@ Mendwire looks at exact versions, so a dependency without a lockfile is listed a
 | [Docker](docs/docker.md) | check images, during a build or later |
 | [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
 | [A team of agents](docs/team.md) | let several agents work on one question or change |
+| [What the agents know](docs/memory.md) | tell the agents about your organization and your regions |
 | [The eval](docs/eval.md) | measure how well the agent answers |
 | [How it works](docs/how-it-works.md) | understand a run, the priorities and the limits |
 | [Architecture](docs/architecture.md) | see what is sent where, and how the code is organized |

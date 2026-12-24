@@ -194,10 +194,11 @@ func (t *Tracker) Refresh(ctx context.Context, request Request, results bundle.B
 	}
 	done := t.begin()
 	t.keepAnswers(&own.state, results, done.now)
-	results = t.withoutLate(results, own.state.Places)
+	results, late := t.withoutLate(results, own.state.Places)
 	records := map[string]*record{own.state.ID: &own.state}
 	followIDs(map[string]*github.Issue{}, records, results)
 	t.merge(records, results, nil, done.now)
+	t.checkExposures(records, late)
 	return t.syncVulnerability(ctx, &own.issue, own.state, done)
 }
 

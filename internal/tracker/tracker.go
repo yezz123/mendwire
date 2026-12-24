@@ -175,13 +175,16 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		}
 		places = append(places, item.state.Places...)
 	}
-	results = t.withoutLate(results, places)
+	results, late := t.withoutLate(results, places)
 	done := t.beginRun(results)
 	followIDs(known, records, results)
 	forget(records, results, done.now)
 
+	order := t.merge(records, results, published, done.now)
+	t.checkExposures(records, late)
+
 	var tasks []task
-	for _, id := range t.merge(records, results, published, done.now) {
+	for _, id := range order {
 		tasks = append(tasks, task{id, records[id].urgent().Priority, func() error {
 			return t.syncVulnerability(ctx, known[id], *records[id], done)
 		}})

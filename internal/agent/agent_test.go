@@ -130,7 +130,9 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Repository: "acme/web", // stays out of the task, or the comparison below fails
 		Package:    "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
+		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
+	update.Notes, update.Organization = "notes", "organization"
 	for field, value := range reflect.ValueOf(question).Fields() {
 		if value.IsZero() {
 			t.Errorf("this test leaves out %s", field.Name)
@@ -146,7 +148,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 		skills.Workaround: func(h Host) error {
-			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom"})
+			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom", Notes: "notes", Organization: "organization"})
 			return err
 		},
 	} {

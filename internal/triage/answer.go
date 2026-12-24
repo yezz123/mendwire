@@ -43,6 +43,8 @@ type Answer struct {
 	Reach         Reach    `json:"reach,omitempty"`
 	Reason        string   `json:"reason"`
 	Proof         []Proof  `json:"proof,omitempty"`
+	// Exposure says for each region whether an attacker can reach the code.
+	Exposure Exposures `json:"exposure,omitempty"`
 	// Asked is when the agent answered, and Model is who it was.
 	Asked time.Time `json:"asked,omitzero"`
 	Model string    `json:"model,omitempty"`

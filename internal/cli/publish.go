@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 func (a *App) publishCommand() *cobra.Command {
@@ -53,15 +54,22 @@ const maxAge = 8 * time.Hour
 
 // readResults loads the results of a run. They come from a job that handled
 // other people's code, so they cannot add repositories. They cannot begin in the
-// future either, or they would count as the newest ones until then.
+// future either, or they would count as the newest ones until then. What they say
+// about regions has to hold here too.
 func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
 	if err != nil {
 		return results, err
 	}
 	for _, repository := range results.Repositories {
-		if _, known := cfg.Repository(repository.Name); !known {
+		configured, known := cfg.Repository(repository.Name)
+		if !known {
 			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
+		}
+		regions := triage.RegionsOf(cfg, configured)
+		for i := range repository.Triage.Answers {
+			answer := &repository.Triage.Answers[i]
+			answer.Exposure = answer.CheckedExposure(regions)
 		}
 	}
 	if now := time.Now().UTC(); results.StartedAt.After(now) {
