@@ -123,7 +123,7 @@ func writeSummary(path string, cfg config.Config, results bundle.Bundle) error {
 func fullyChecked(results bundle.Bundle) error {
 	var failed []string
 	for _, repository := range results.Repositories {
-		if repository.Error != "" || !repository.Scan.Complete() || len(repository.Weaknesses.Problems) > 0 {
+		if !repository.Complete() || len(repository.Weaknesses.Problems) > 0 {
 			failed = append(failed, repository.Name)
 		}
 	}

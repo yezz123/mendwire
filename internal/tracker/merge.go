@@ -39,7 +39,7 @@ func (c current) topic() [4]string {
 func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
 	var found []current
 	for _, repository := range results.Repositories {
-		if !decided(repository) {
+		if !repository.Complete() {
 			continue
 		}
 		repository.Scan.Findings = attacked(records, repository.Scan)
@@ -91,11 +91,6 @@ func attacked(records map[string]*record, found scan.Result) []model.Finding {
 	return findings
 }
 
-// decided reports whether a run knows everything that a project has.
-func decided(repository bundle.Repository) bool {
-	return repository.Error == "" && repository.Scan.Complete()
-}
-
 // followIDs moves a record when its vulnerability has a better known ID now, as
 // when a GHSA gets a CVE number. Its issue and its deadlines stay then. An
 // advisory can also name several CVEs, and each of them has an issue of its own.
@@ -123,7 +118,7 @@ func followIDs(known map[string]*github.Issue, records map[string]*record, resul
 func advisories(results bundle.Bundle) []model.Advisory {
 	var all []model.Advisory
 	for _, repository := range results.Repositories {
-		if !decided(repository) {
+		if !repository.Complete() {
 			continue
 		}
 		for _, finding := range repository.Scan.Findings {

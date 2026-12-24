@@ -75,6 +75,10 @@ type Repository struct {
 	Seconds   float64 `json:"seconds"`
 }
 
+// Complete reports whether the run read everything that the project uses. It can
+// still be unknown how attackers use that, as Scan.Undecided says.
+func (r Repository) Complete() bool { return r.Error == "" && r.Scan.Complete() }
+
 // Fix is one attempted update.
 type Fix struct {
 	Plan    fix.Plan    `json:"plan"`
