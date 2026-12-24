@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +16,9 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/httpx"
 )
 
 func TestUnsafeChangesAreRefused(t *testing.T) {
@@ -273,6 +278,62 @@ func TestARefusedUpdateChangesNothing(t *testing.T) {
 			s.want(s.publish(item), StatusUpdated, "")
 		})
 	}
+}
+
+// The branch still has the version that breaks the tests.
+func TestARefusedGoodVersionStaysADraft(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	item.Tests.After = bundle.TestsFailed
+	s.publish(item)
+	before := *s.server.Pulls[0]
+	s.server.Refuse = func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/heads/mendwire/npm/acme-next")
+	}
+	s.want(s.publish(s.update("2.0.1")), StatusFailed, "403")
+	if after := *s.server.Pulls[0]; after != before {
+		t.Errorf("before: %+v\nafter: %+v", before, after)
+	}
+}
+
+// The text of the last version is gone when an update stops, also when a later
+// run wants that version again.
+func TestTheLastVersionGetsItsTextBack(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.publish(s.update("2.0.0"))
+	s.stopAt(s.update("2.0.1"), 4, false) // the text is new, and the branch is not
+	s.want(s.publish(s.update("2.0.0")), StatusUpdated, "")
+	s.wantVersion("2.0.0")
+}
+
+// GitHub can move the branch although its answer is an error. The new text has
+// to stay then, or the next run would see somebody else's commit.
+func TestALostAnswerKeepsTheNewText(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	s.publish(s.update("2.0.0"))
+	target, err := url.Parse(s.server.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lossy := httputil.NewSingleHostReverseProxy(target)
+	lossy.ModifyResponse = func(r *http.Response) error {
+		if r.Request.Method == http.MethodPatch && strings.HasSuffix(r.Request.URL.Path, "/heads/mendwire/npm/acme-next") {
+			r.StatusCode = http.StatusBadGateway
+			r.Header.Set("Retry-After", "0")
+		}
+		return nil
+	}
+	server := httptest.NewServer(lossy)
+	t.Cleanup(server.Close)
+	direct := s.publisher.GitHub
+	s.publisher.GitHub = github.New(httpx.New("test"), server.URL, githubtest.Token)
+	s.want(s.publish(s.update("2.0.1")), StatusFailed, "502")
+	s.publisher.GitHub = direct
+	s.want(s.publish(s.update("2.0.1")), StatusUnchanged, "")
+	s.wantVersion("2.0.1")
 }
 
 func TestNoTemporaryBranchStaysAfterAFailure(t *testing.T) {
