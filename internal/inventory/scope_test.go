@@ -194,6 +194,10 @@ func TestScopes(t *testing.T) {
 			"@v/run@3.0.0(?) color@1.0.0(?) color@2.0.0(?) deep@1.0.0(?) next@16.0.1(?) shared@1.0.0(?) vitest@3.0.0(?)",
 		},
 		{
+			"bun, a key that no real package has", "bun.lock", strings.ReplaceAll(bunLockText, "@app/ui", "@app/"+strings.Repeat("ui", 1000)), nil,
+			"@v/run@3.0.0(?) color@1.0.0(?) color@2.0.0(?) deep@1.0.0(?) next@16.0.1(?) shared@1.0.0(?) vitest@3.0.0(?)",
+		},
+		{
 			"bun, all in production, a tool lacks a dependency", "bun.lock", strings.Replace(bunLockText, `"shared": "^1.0.0", "@v/run"`, `"gone": "^1.0.0", "@v/run"`, 1),
 			[]string{"devDependencies"},
 			"@v/run@3.0.0 color@1.0.0 color@2.0.0 deep@1.0.0 next@16.0.1 shared@1.0.0 vitest@3.0.0",

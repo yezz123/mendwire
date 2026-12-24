@@ -90,9 +90,16 @@ func (l bunLock) scopes() map[string]model.Scope {
 	}}.scopes(runtime, development)
 }
 
+// maxBunKey is longer than any real key. The time for all steps up from a key
+// grows with the square of its length.
+const maxBunKey = 1000
+
 // find looks for a package first below the one that needs it, and then step by
 // step further up.
 func (l bunLock) find(key, name string) string {
+	if len(key) > maxBunKey {
+		return ""
+	}
 	for ; key != ""; key = bunParent(key) {
 		if candidate := key + "/" + name; len(l.Packages[candidate]) > 0 {
 			return candidate
