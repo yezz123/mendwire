@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const token = "ghp_0123456789abcdefghij"
@@ -217,7 +218,7 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(dir, name))
 		return string(data)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "data.csv"), make([]byte, maxFile+1), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "data.csv"), make([]byte, triage.MaxFile+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {

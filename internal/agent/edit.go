@@ -57,7 +57,7 @@ func (w *workspace) write(name, content string) (string, error) {
 
 func (w *workspace) save(name, before, content string) (string, error) {
 	switch {
-	case len(content) > maxFile:
+	case len(content) > triage.MaxFile:
 		return "", errors.New("the text is too long")
 	case strings.Count(content, redact.Removed) > strings.Count(before, redact.Removed):
 		return "", fmt.Errorf("%s stands for a key that you cannot see, and saving it would delete the key; use %s around it", redact.Removed, editTool)

@@ -20,12 +20,11 @@ import (
 )
 
 const (
-	maxFile    = 2 << 20 // larger files are data or generated
-	maxFiles   = 300     // names in one list
-	maxMatches = 100     // lines in one search
-	maxLines   = 400     // of a file at once
-	maxLine    = 400     // characters of a line; the rest is hardly code
-	maxOutput  = 30_000  // characters of one answer
+	maxFiles   = 300    // names in one list
+	maxMatches = 100    // lines in one search
+	maxLines   = 400    // of a file at once
+	maxLine    = 400    // characters of a line; the rest is hardly code
+	maxOutput  = 30_000 // characters of one answer
 )
 
 // workspace is everything a model can do with a checkout. Links cannot lead it
@@ -255,7 +254,7 @@ func (w *workspace) load(name string) (string, error) {
 		return "", fmt.Errorf("%s cannot be read", name)
 	case info.IsDir():
 		return "", fmt.Errorf("%s is a folder; use %s with files %q", name, listTool, name+"/**")
-	case !info.Mode().IsRegular() || info.Size() > maxFile:
+	case !info.Mode().IsRegular() || info.Size() > triage.MaxFile:
 		return "", fmt.Errorf("%s is too large to read", name)
 	}
 	data, err := w.root.ReadFile(name)

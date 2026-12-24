@@ -63,7 +63,7 @@ func TestRunSaysWhenAFileStaysClosed(t *testing.T) {
 func TestALargeClosedFileIsNotSearched(t *testing.T) {
 	t.Parallel()
 	dir := checkout(t)
-	if err := os.WriteFile(filepath.Join(dir, "dump.sql"), []byte("StaticFiles"+strings.Repeat(" ", maxFile)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "dump.sql"), []byte("StaticFiles"+strings.Repeat(" ", MaxFile)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	project, err := Open(dir, []string{"dump.sql"})

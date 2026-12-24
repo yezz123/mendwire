@@ -17,10 +17,11 @@ import (
 	"github.com/yezz123/mendwire/internal/inventory"
 )
 
-const (
-	maxFile = 2 << 20   // larger files are data or generated, so they are not searched
-	maxCode = 128 << 20 // for all files of a project together
-)
+// MaxFile is the size up to which a file counts as code. Larger ones are data or
+// generated: the agent does not see them, and no proof can be in them.
+const MaxFile = 2 << 20
+
+const maxCode = 128 << 20 // for all files of a project together
 
 // Texts about the code have one of these types, or one of these names with no
 // type or .txt.
@@ -110,7 +111,7 @@ func (p *Project) line(proof Proof) (Proof, error) {
 		return proof, fmt.Errorf("the proof in %s does not quote the line", name)
 	}
 	info, err := p.root.Stat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxFile {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
 	data, err := p.load(name)
@@ -205,14 +206,14 @@ func (p *Project) read() ([]codeFile, error) {
 		if err != nil {
 			return err
 		}
-		if info.Size() > maxFile {
+		if info.Size() > MaxFile {
 			return nil
 		}
 		data, err := p.load(name)
 		if err != nil {
 			return err
 		}
-		if len(data) > maxFile || bytes.IndexByte(data, 0) >= 0 { // large behind its notice, or not a text
+		if len(data) > MaxFile || bytes.IndexByte(data, 0) >= 0 { // large behind its notice, or not a text
 			return nil
 		}
 		if size += len(data); size > maxCode {
