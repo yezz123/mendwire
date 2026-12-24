@@ -82,6 +82,9 @@ func TestWeaknesses(t *testing.T) {
 				t.Errorf("no %q in: %s", wanted, line)
 			}
 		}
+		if strings.Contains(line, images[Gitleaks]) && !strings.Contains(line, " --redact=100 ") {
+			t.Errorf("the report would show the secrets: %s", line)
+		}
 	}
 
 	day := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
