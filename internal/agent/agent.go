@@ -2,11 +2,11 @@
 // it, and to find out whether a vulnerability affects a project.
 //
 // Models from Anthropic run in Claude Code. Mendwire itself runs all others,
-// with a few tools for files. Either way the model can only reach files inside
-// the checkout. It has no shell and no network, so Mendwire runs package
-// managers and tests itself and shows the model the output. Advisories and test
-// output are outside text, so what the model changes or answers is checked
-// afterwards rather than trusted.
+// with a few tools for files, and can let several of them work as a team. Either
+// way the model can only reach files inside the checkout. It has no shell and no
+// network, so Mendwire runs package managers and tests itself and shows the model
+// the output. Advisories and test output are outside text, so what the model
+// changes or answers is checked afterwards rather than trusted.
 //
 // What the model should do is written down in the skills folder.
 package agent
@@ -45,6 +45,9 @@ type Host struct {
 	HTTP *httpx.Client
 	// Getenv finds the API keys. A key only goes to its own provider.
 	Getenv func(string) string
+	// Memory is the folder where a team keeps facts about projects. Without it,
+	// a team remembers nothing.
+	Memory string
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -55,6 +58,10 @@ func (h Host) ready(name string) error {
 	switch {
 	case err != nil:
 		return fmt.Errorf("the model %w", err)
+	case h.Config.Team.Enabled && model.Provider.Name == config.Anthropic:
+		return config.WorksAlone(name)
+	case h.Config.Team.Enabled && !h.Runner.Available(teamProgram):
+		return errors.New("the team of agents is turned on, but its program " + teamProgram + " is not installed")
 	case model.Provider.Name != config.Anthropic:
 		if key := model.Provider.Key; key != "" && h.Getenv(key) == "" {
 			return fmt.Errorf("%s is not set, and %s needs it", key, model)
@@ -94,8 +101,11 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("the model %w", err)
 	}
-	if model.Provider.Name == config.Anthropic {
+	switch {
+	case model.Provider.Name == config.Anthropic:
 		return h.runClaude(ctx, model.ID, work)
+	case h.Config.Team.Enabled:
+		return h.runTeam(ctx, model, work)
 	}
 	return h.runLoop(ctx, model, work)
 }
