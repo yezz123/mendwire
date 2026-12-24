@@ -51,17 +51,22 @@ type graph[K comparable] struct {
 // reach returns everything the keys lead to, and whether nothing was missing.
 func (g graph[K]) reach(start []K) (map[K]bool, bool) {
 	reached, complete := map[K]bool{}, true
-	queue := slices.Clone(start)
+	var queue []K
+	add := func(keys []K) { // each one waits only once, although many packages can need it
+		for _, key := range keys {
+			if !reached[key] {
+				reached[key] = true
+				queue = append(queue, key)
+			}
+		}
+	}
+	add(start)
 	for len(queue) > 0 {
 		key := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		if reached[key] {
-			continue
-		}
-		reached[key] = true
 		found, all := g.next(key)
 		complete = complete && all
-		queue = append(queue, found...)
+		add(found)
 	}
 	return reached, complete
 }

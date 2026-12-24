@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	goruntime "runtime" // the package has a function of that name
 	"slices"
 	"strings"
 	"testing"
@@ -229,5 +230,24 @@ func TestBunParent(t *testing.T) {
 		if got := bunParent(key); got != want {
 			t.Errorf("bunParent(%q) = %q, want %q", key, got, want)
 		}
+	}
+}
+
+// In a hostile lockfile thousands of packages can each need all of them. This
+// test measures memory, so it does not run next to others.
+func TestReachWaitsForEachPackageOnce(t *testing.T) {
+	packages := make([]int, 2000)
+	for i := range packages {
+		packages[i] = i
+	}
+	var before, after goruntime.MemStats
+	goruntime.ReadMemStats(&before)
+	reached, complete := graph[int]{func(int) ([]int, bool) { return packages, true }}.reach(packages[:1])
+	goruntime.ReadMemStats(&after)
+	if len(reached) != len(packages) || !complete {
+		t.Errorf("reached %d of %d packages, complete = %v", len(reached), len(packages), complete)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+		t.Errorf("%d packages took %d bytes", len(packages), used)
 	}
 }
