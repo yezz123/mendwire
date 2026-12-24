@@ -4,6 +4,7 @@
 package gitx
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -24,8 +25,10 @@ const networkTimeout = 10 * time.Minute
 type Repo struct {
 	Dir    string
 	runner execx.Runner
-	// commit is the project's own, when normalize made another one on top of it.
-	commit string
+	// head is the project's commit, and base the one that changes are compared
+	// with, whatever commits the project's tests make. Both are empty for a
+	// checkout that someone else made.
+	head, base string
 }
 
 // Open returns the checkout in dir.
@@ -55,6 +58,10 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 	if err != nil {
 		return nil, err
 	}
+	if repo.head, err = repo.Head(ctx); err != nil {
+		return nil, err
+	}
+	repo.base = repo.head
 	return repo, repo.normalize(ctx)
 }
 
@@ -63,19 +70,32 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 // attributes call it a text. Git says that these changed, although nobody touched
 // them, so every update would change them too.
 func (r *Repo) normalize(ctx context.Context) error {
-	head, err := r.Head(ctx)
-	if err != nil {
-		return err
-	}
 	_, _ = r.git(ctx, "add", "--renormalize", ".") // a scan does not need it, and an update will say what is wrong
-	files, err := r.git(ctx, "diff", "--cached", "--name-only", "HEAD")
+	files, err := r.git(ctx, "diff", "--cached", "--name-only", r.base)
 	if err != nil || files == "" {
 		return err
 	}
+	if err := r.commit(ctx, "Store the files as the attributes say"); err != nil {
+		return err
+	}
+	made, err := r.git(ctx, "rev-parse", "HEAD")
+	r.base = strings.TrimSpace(made)
+	return err
+}
+
+// Commit commits the change in this clone only. Tests often ask git whether they
+// changed a file, and must not find the change itself. Reset takes it back.
+func (r *Repo) Commit(ctx context.Context, message string) error {
+	if _, err := r.git(ctx, "add", "--all"); err != nil {
+		return err
+	}
+	return r.commit(ctx, message)
+}
+
+func (r *Repo) commit(ctx context.Context, message string) error {
 	const name, address = "Mendwire", "mendwire@localhost"
 	author := []string{"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + address, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + address}
-	r.commit = head
-	_, err = r.gitWith(ctx, append(environment(""), author...), "commit", "--quiet", "--message", "Store the files as the attributes say")
+	_, err := r.gitWith(ctx, append(environment(""), author...), "commit", "--quiet", "--allow-empty", "--message", message)
 	return err
 }
 
@@ -156,12 +176,15 @@ func (r *Repo) gitWith(ctx context.Context, env []string, args ...string) (strin
 
 // Head returns the project's commit that is checked out.
 func (r *Repo) Head(ctx context.Context) (string, error) {
-	if r.commit != "" {
-		return r.commit, nil
+	if r.head != "" {
+		return r.head, nil
 	}
 	output, err := r.git(ctx, "rev-parse", "HEAD")
 	return strings.TrimSpace(output), err
 }
+
+// start is the commit that changes are compared with.
+func (r *Repo) start() string { return cmp.Or(r.base, "HEAD") }
 
 // Branch returns the branch that is checked out.
 func (r *Repo) Branch(ctx context.Context) (string, error) {
@@ -169,10 +192,10 @@ func (r *Repo) Branch(ctx context.Context) (string, error) {
 	return strings.TrimSpace(output), err
 }
 
-// Reset discards every change, but keeps ignored files such as installed
-// packages.
+// Reset discards every change and commit, but keeps ignored files such as
+// installed packages.
 func (r *Repo) Reset(ctx context.Context) error {
-	if _, err := r.git(ctx, "reset", "--quiet", "--hard", "HEAD"); err != nil {
+	if _, err := r.git(ctx, "reset", "--quiet", "--hard", r.start()); err != nil {
 		return err
 	}
 	_, err := r.git(ctx, "clean", "--quiet", "-ffd")

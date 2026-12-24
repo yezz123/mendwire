@@ -46,6 +46,22 @@ func TestTheEnvironmentOfATest(t *testing.T) {
 	}
 }
 
+// Many projects ask git whether a generated file is out of date. In a pull request
+// the update is committed, so there it is no answer.
+func TestTestsFindTheUpdateCommitted(t *testing.T) {
+	t.Parallel()
+	got, dir := run(t, &tools{}, func(cfg *config.Config) {
+		cfg.Agent.Enabled = false
+		cfg.Repositories[0].Test = []string{"git diff --exit-code", `test -z "$(git status --porcelain)"`}
+	})
+	if len(got.Fixes) != 1 || got.Fixes[0].Tests.After != bundle.TestsPassed {
+		t.Fatalf("fixes = %+v", got.Fixes)
+	}
+	if text := patch(t, dir, got.Fixes[0]); !strings.Contains(text, `"2.0.0"`) {
+		t.Errorf("patch:\n%s", text)
+	}
+}
+
 func TestUpdatesLeaveProtectedFilesAlone(t *testing.T) {
 	t.Parallel()
 	const action = ".github/actions/scan/package-lock.json"

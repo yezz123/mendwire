@@ -214,6 +214,9 @@ func (w *worker) record(ctx context.Context, result *bundle.Fix) error {
 		return fmt.Errorf("the change cannot be proposed: %w", err)
 	}
 	result.Patch = name
+	if err := w.repo.Commit(ctx, "Update "+result.Plan.Name); err != nil {
+		return err
+	}
 	run := w.test(ctx)
 	result.Tests.After = run.status
 	if run.status == bundle.TestsFailed {

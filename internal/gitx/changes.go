@@ -16,7 +16,7 @@ func (r *Repo) diff(ctx context.Context, options ...string) (string, error) {
 	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
 		return "", err
 	}
-	return r.git(ctx, slices.Concat([]string{"diff"}, options, []string{"HEAD"})...)
+	return r.git(ctx, slices.Concat([]string{"diff"}, options, []string{r.start()})...)
 }
 
 // Changed lists the files that differ from the commit, including new ones.
@@ -65,7 +65,7 @@ func (r *Repo) Contents(ctx context.Context, limit int) (contents map[string][]b
 	if _, err := r.git(ctx, "add", "--all"); err != nil {
 		return nil, nil, err
 	}
-	output, err := r.git(ctx, slices.Concat([]string{"diff", "--cached"}, rawOptions, []string{"HEAD"})...)
+	output, err := r.git(ctx, slices.Concat([]string{"diff", "--cached"}, rawOptions, []string{r.start()})...)
 	if err != nil {
 		return nil, nil, err
 	}

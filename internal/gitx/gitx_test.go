@@ -180,6 +180,41 @@ func TestContents(t *testing.T) {
 	}
 }
 
+// A project's tests can make commits too, and none of them may become the start of
+// the next change.
+func TestACommitDoesNotMoveTheStart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	repo := clone(t, source)
+	gittest.Write(t, repo.Dir, "a.txt", "two\n")
+	gittest.Write(t, repo.Dir, "new.txt", "new\n")
+	if err := repo.Commit(ctx, "Update a"); err != nil {
+		t.Fatal(err)
+	}
+	if status := gittest.Git(t, repo.Dir, "status", "--porcelain"); status != "" {
+		t.Errorf("status = %q", status)
+	}
+	gittest.Write(t, repo.Dir, "test.txt", "made by a test\n")
+	gittest.Commit(t, repo.Dir)
+	if files, err := repo.Changed(ctx); err != nil || !slices.Equal(files, []string{"a.txt", "new.txt", "test.txt"}) {
+		t.Errorf("changed = %q, %v", files, err)
+	}
+	if contents, _, err := repo.Contents(ctx, 100); err != nil || len(contents) != 3 {
+		t.Errorf("contents = %q, %v", contents, err)
+	}
+	if head, err := repo.Head(ctx); err != nil || head != gittest.Git(t, source, "rev-parse", "HEAD") {
+		t.Errorf("head = %q, %v", head, err)
+	}
+	if err := repo.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	contents, deleted, err := repo.Contents(ctx, 100)
+	if files, _ := os.ReadDir(repo.Dir); err != nil || len(contents)+len(deleted) != 0 || len(files) != 2 { // a.txt and .git
+		t.Errorf("after a reset: %v, %q, %q, %v", files, contents, deleted, err)
+	}
+}
+
 // Git calls a file changed when the attributes do not fit what the project stores.
 // Nobody touched it, so no update may change it.
 func TestAnUntouchedFileIsNoChange(t *testing.T) {
