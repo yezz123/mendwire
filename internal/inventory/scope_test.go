@@ -238,23 +238,55 @@ func TestBunParent(t *testing.T) {
 	}
 }
 
-// In a hostile lockfile thousands of packages can each need all of them. This
-// test measures memory, so it does not run next to others.
+// In a hostile lockfile thousands of packages can each need all of them.
 func TestReachWaitsForEachPackageOnce(t *testing.T) {
 	packages := make([]int, 2000)
 	for i := range packages {
 		packages[i] = i
 	}
-	var before, after goruntime.MemStats
-	goruntime.ReadMemStats(&before)
-	reached, complete := graph[int]{func(int) ([]int, bool) { return packages, true }}.reach(packages[:1])
-	goruntime.ReadMemStats(&after)
+	var reached map[int]bool
+	var complete bool
+	used := allocated(func() {
+		reached, complete = graph[int]{func(int) ([]int, bool) { return packages, true }}.reach(packages[:1])
+	})
 	if len(reached) != len(packages) || !complete {
 		t.Errorf("reached %d of %d packages, complete = %v", len(reached), len(packages), complete)
 	}
-	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+	if used > 1<<20 {
 		t.Errorf("%d packages took %d bytes", len(packages), used)
 	}
+}
+
+// Many packages in uv.lock can share one name, and many dependencies can ask for
+// it. A step for each pair of them would fill the memory.
+func TestManyPackagesOfOneNameInUvLock(t *testing.T) {
+	const count = 1000
+	lock := "[[package]]\nname = \"app\"\nsource = { virtual = \".\" }\ndependencies = [" +
+		strings.Repeat("{ name = \"lib\", extra = [\"web\"] },", count) + "]\n" +
+		strings.Repeat("[[package]]\nname = \"lib\"\nversion = \"1.0.0\"\n[package.optional-dependencies]\nweb = [{ name = \"base\" }]\n", count) +
+		"[[package]]\nname = \"base\"\nversion = \"2.0.0\"\n"
+	var components []model.Component
+	var err error
+	used := allocated(func() { components, err = uvLock(nil)("uv.lock", []byte(lock)) })
+	if err != nil || len(components) != count+1 {
+		t.Fatalf("got %d components, error = %v", len(components), err)
+	}
+	if last := components[count]; last.Name != "base" || last.Scope != model.ScopeRuntime {
+		t.Errorf("got %+v, want base for production", last)
+	}
+	if used > 1<<27 {
+		t.Errorf("%d bytes of a lockfile took %d", len(lock), used)
+	}
+}
+
+// allocated returns how many bytes a function takes in all. A test that uses it
+// does not run next to others.
+func allocated(do func()) uint64 {
+	var before, after goruntime.MemStats
+	goruntime.ReadMemStats(&before)
+	do()
+	goruntime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 // A workspace can have thousands of members. This test counts how often names

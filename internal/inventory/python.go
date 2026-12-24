@@ -46,12 +46,12 @@ func uvLock(production []string) parser {
 		}
 		scopes := uvScopes(lock.Package, lock.Manifest.Members, production)
 		var components []model.Component
-		for i, entry := range lock.Package {
+		for _, entry := range lock.Package {
 			if hasAnyKey(entry.Source, "editable", "virtual", "directory") {
 				continue // part of the project itself
 			}
 			if component, ok := pkg(model.EcosystemPyPI, normalizePython(entry.Name), entry.Version, file, 0); ok {
-				component.Scope = scopes[uvStep{index: i}]
+				component.Scope = scopes[uvStep{name: component.Name, version: entry.Version}]
 				components = append(components, component)
 			}
 		}
@@ -59,33 +59,43 @@ func uvLock(production []string) parser {
 	}
 }
 
-// uvStep is a package in uv.lock by its index, or one of its extras.
+// uvStep is what a dependency in uv.lock asks for: a package, or one of its
+// extras.
 type uvStep struct {
-	index int
-	extra string // "" for the package itself
+	name    string
+	version string // "" for all versions in the lock
+	extra   string // "" for the package itself
 }
 
 // uvScopes follows the dependencies of the project's own packages. What their
 // dependencies, extras and production groups reach runs with the project. What
 // only their other groups reach does not.
 func uvScopes(packages []uvPackage, members, production []string) map[uvStep]model.Scope {
-	byName := map[string][]int{}
-	for i, entry := range packages {
-		name := normalizePython(entry.Name)
-		byName[name] = append(byName[name], i)
+	needs, versions := map[uvStep][]uvDependency{}, map[uvStep][]uvStep{}
+	add := func(step uvStep, dependencies []uvDependency) {
+		if _, known := needs[step]; !known {
+			all := uvStep{name: step.name, extra: step.extra}
+			versions[all] = append(versions[all], step)
+		}
+		needs[step] = append(needs[step], dependencies...)
 	}
-	// find returns the packages that dependencies name, and the extras of them.
+	for _, entry := range packages {
+		step := uvStep{name: normalizePython(entry.Name), version: entry.Version}
+		add(step, entry.Dependencies)
+		for extra, dependencies := range entry.OptionalDependencies {
+			step.extra = extra
+			add(step, dependencies)
+		}
+	}
+	// find returns what the dependencies ask for.
 	find := func(dependencies []uvDependency) []uvStep {
 		var found []uvStep
 		for _, dependency := range dependencies {
-			for _, i := range byName[normalizePython(dependency.Name)] {
-				if dependency.Version != "" && packages[i].Version != dependency.Version {
-					continue
-				}
-				found = append(found, uvStep{index: i})
-				for _, extra := range dependency.Extra {
-					found = append(found, uvStep{i, extra})
-				}
+			step := uvStep{name: normalizePython(dependency.Name), version: dependency.Version}
+			found = append(found, step)
+			for _, extra := range dependency.Extra {
+				step.extra = extra
+				found = append(found, step)
 			}
 		}
 		return found
@@ -105,10 +115,7 @@ func uvScopes(packages []uvPackage, members, production []string) map[uvStep]mod
 		}
 	}
 	return graph[uvStep]{func(step uvStep) ([]uvStep, bool) {
-		if step.extra != "" {
-			return find(packages[step.index].OptionalDependencies[step.extra]), true
-		}
-		return find(packages[step.index].Dependencies), true
+		return append(find(needs[step]), versions[step]...), true
 	}}.scopes(runtime, development)
 }
 
