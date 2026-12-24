@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
@@ -234,6 +235,38 @@ func TestBehind(t *testing.T) {
 		}
 		if last.Behind(tt.last) || last.Finished() != tt.finished {
 			t.Errorf("%s: behind itself = %t, finished = %t", tt.name, last.Behind(tt.last), last.Finished())
+		}
+	}
+}
+
+// An issue leads people to the pull request, so it has to fix the vulnerability.
+func TestWhatAPullRequestFixes(t *testing.T) {
+	t.Parallel()
+	in := func(file, fixed string) model.Finding {
+		return model.Finding{Component: model.Component{Version: "1.0.0", Path: file}, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-1"}}
+	}
+	files := map[string]fix.Effect{"web/yarn.lock": {Installed: []string{"2.0.5"}}, "api/yarn.lock": {Installed: []string{"2.0.5"}, Left: []string{"CVE-1"}}}
+	made := bundle.Fix{Plan: plan("2.0.0", "CVE-1"), Outcome: fix.Outcome{Status: fix.StatusFixed, Files: files}}
+	record := Next(made)
+	earlier := record
+	earlier.Files = nil
+	part := earlier
+	part.Left = 1
+	for name, tt := range map[string]struct {
+		record  Record
+		finding model.Finding
+		want    bool
+	}{
+		"in its file":                          {record, in("web/yarn.lock", "2.0.5"), true},
+		"in its file, but it needs more":       {record, in("web/yarn.lock", "2.0.6"), false},
+		"not in its file":                      {record, in("api/yarn.lock", "1.2.0"), false},
+		"another file":                         {record, in("docs/yarn.lock", "1.2.0"), false},
+		"an old record":                        {earlier, in("docs/yarn.lock", "2.0.0"), true},
+		"an old record, and it needs one more": {earlier, in("docs/yarn.lock", "2.0.1"), false},
+		"nobody knows what is left":            {part, in("docs/yarn.lock", "2.0.0"), false},
+	} {
+		if got := tt.record.Fixes(tt.finding); got != tt.want {
+			t.Errorf("%s: %t, want %t", name, got, tt.want)
 		}
 	}
 }

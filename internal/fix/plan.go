@@ -78,15 +78,20 @@ func (p Plan) Wanted() []string {
 	return versions
 }
 
-// inUse lists the versions that a scan found in some files, lowest first.
-func (p Plan) inUse(result scan.Result, files ...string) []string {
-	var versions []string
+// isAbout reports whether the plan updates this package, in one file or another.
+func (p Plan) isAbout(component model.Component) bool {
+	return component.Name == p.Name && component.Ecosystem == p.Ecosystem
+}
+
+// inUse lists the versions that a scan found in each file.
+func (p Plan) inUse(result scan.Result) map[string][]string {
+	files := map[string][]string{}
 	for _, component := range result.Found {
-		if component.Name == p.Name && component.Ecosystem == p.Ecosystem && slices.Contains(files, component.Path) {
-			versions = append(versions, component.Version)
+		if p.isAbout(component) {
+			files[component.Path] = append(files[component.Path], component.Version)
 		}
 	}
-	return inOrder(versions)
+	return files
 }
 
 // inOrder sorts versions, lowest first, and leaves out the second of two that are

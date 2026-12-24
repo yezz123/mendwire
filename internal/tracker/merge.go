@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -105,9 +104,8 @@ func followIDs(known map[string]*github.Issue, records map[string]*record, resul
 	}
 	for _, advisory := range found {
 		id := advisory.ID
-		for _, alias := range advisory.Aliases {
-			ofAnother := inUse[alias] || strings.HasPrefix(alias, "CVE-")
-			if records[id] == nil && records[alias] != nil && !ofAnother {
+		for _, alias := range advisory.FormerIDs() {
+			if records[id] == nil && records[alias] != nil && !inUse[alias] {
 				records[alias].rename(id)
 				records[id], known[id] = records[alias], known[alias]
 				delete(records, alias)
@@ -217,7 +215,7 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 		case made.Workaround == finding.Advisory.ID:
 			p.linkWorkaround(made)
 		case made.Workaround == "" && hasUpdate:
-			p.linkUpdate(made, finding.Advisory.ID)
+			p.linkUpdate(made, finding)
 		}
 	}
 }
@@ -248,9 +246,9 @@ func forget(records map[string]*record, results bundle.Bundle) {
 }
 
 // linkUpdate keeps the link when the run has no news.
-func (p *place) linkUpdate(made publish.Result, id string) {
+func (p *place) linkUpdate(made publish.Result, finding model.Finding) {
 	switch {
-	case made.Closed || slices.Contains(made.Unfixed, id):
+	case made.Closed || made.Open != nil && !made.Open.Fixes(finding):
 		p.PullRequest, p.ChecksFail = "", false
 	case made.URL != "":
 		p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail

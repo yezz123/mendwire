@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
@@ -19,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -67,9 +70,12 @@ func (s *scenario) update(version string) bundle.Fix {
 		ID: "CVE-2026-1", Summary: "Bad @octocat <b>", URL: "https://osv.dev/1", Severity: model.SeverityHigh, Briefing: "https://zw.test/1",
 	}}
 	return bundle.Fix{
-		Plan:    fix.Plans([]model.Finding{finding})[0],
-		Outcome: fix.Outcome{Status: fix.StatusFixed, Installed: []string{version}, Resolved: []model.Finding{finding}, Commands: []string{"npm update"}},
-		Tests:   bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsPassed}, Patch: patchFile,
+		Plan: fix.Plans([]model.Finding{finding})[0],
+		Outcome: fix.Outcome{
+			Status: fix.StatusFixed, Installed: []string{version}, Files: map[string]fix.Effect{component.Path: {Installed: []string{version}}},
+			Resolved: []model.Finding{finding}, Commands: []string{"npm update"},
+		},
+		Tests: bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsPassed}, Patch: patchFile,
 	}
 }
 
@@ -181,7 +187,8 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 	part.Plan = complete.Plan // which needs 2.0.1
 	another := part.Outcome.Resolved[0]
 	another.Advisory.ID = "CVE-2026-2"
-	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, []model.Finding{part.Outcome.Resolved[0], another}
+	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, []model.Finding{another}
+	part.Outcome.Files = map[string]fix.Effect{"package.json": {Installed: []string{"2.0.0"}, Left: []string{"CVE-2026-2"}}}
 	upToDate := part
 	upToDate.Patch, upToDate.Skipped = "", "a pull request is open"
 	publish := func(item bundle.Fix, version string) Result {
@@ -193,17 +200,17 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 		item    bundle.Fix
 		version string
 		status  Status
-		unfixed string
+		both    bool
 	}{
-		{part, "2.0.0", StatusCreated, "CVE-2026-2"},
-		{part, "2.0.0", StatusUnchanged, "CVE-2026-2"},
-		{upToDate, "2.0.0", StatusUnchanged, "CVE-2026-2"},
-		{complete, "2.0.1", StatusUpdated, ""},
+		{part, "2.0.0", StatusCreated, false},
+		{part, "2.0.0", StatusUnchanged, false},
+		{upToDate, "2.0.0", StatusUnchanged, false},
+		{complete, "2.0.1", StatusUpdated, true},
 	} {
 		result := publish(tt.item, tt.version)
 		s.want(result, tt.status, "")
-		if got := strings.Join(result.Unfixed, " "); got != tt.unfixed {
-			t.Errorf("%s: %q is not fixed", tt.status, got)
+		if !result.Open.Fixes(part.Outcome.Resolved[0]) || result.Open.Fixes(another) != tt.both {
+			t.Errorf("%s: %+v, fixes both = %t", tt.status, result.Open, !tt.both)
 		}
 	}
 	s.wantVersion("2.0.1")
@@ -213,14 +220,79 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 	head := s.server.Pulls[0].Head.SHA
 	s.server.Pulls[0].Head.SHA = "someone-pushed" // and may have fixed the rest
 	edited := publish(part, "2.0.0")
-	if s.want(edited, StatusSkipped, "someone else"); len(edited.Unfixed) > 0 {
-		t.Errorf("not fixed: %v", edited.Unfixed)
+	if s.want(edited, StatusSkipped, "someone else"); edited.Open != nil {
+		t.Errorf("nobody can tell what it fixes: %+v", edited.Open)
 	}
 	s.server.Pulls[0].Head.SHA, s.server.Pulls[0].State = head, "closed" // by a person
 	s.want(publish(part, "2.0.0"), StatusSkipped, "only a part can be fixed, and a pull request for that was closed")
 	s.want(publish(complete, "2.0.1"), StatusCreated, "")
 	s.server.Pulls[1].State = "closed"
 	s.want(publish(complete, "2.0.1"), StatusSkipped, "a pull request for this version was closed")
+}
+
+// Until an update has worked, the version before counts.
+func TestAResultDescribesTheOpenPullRequest(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	first := s.update("2.0.0")
+	s.publish(first)
+	newer := s.update("2.0.1")
+	failed, repaired := newer, newer
+	failed.Patch, failed.Outcome = "", fix.Outcome{Status: fix.StatusFailed, Detail: "npm: exit status 1"}
+	repaired.Checks = s.news(first, ci.Check{Name: "test"}).Checks
+	for _, tt := range []struct {
+		item    bundle.Fix
+		refuse  string // the method of the requests that fail, or the end of their path
+		status  Status
+		reason  string
+		updated bool
+	}{
+		{failed, "", StatusSkipped, "npm: exit status 1", false},
+		{newer, http.MethodPatch, StatusFailed, "403", false},
+		{repaired, "comments", StatusFailed, "403", true}, // after the update
+		{newer, "", StatusUnchanged, "", true},
+	} {
+		s.server.Refuse = func(r *http.Request) bool { return r.Method == tt.refuse || path.Base(r.URL.Path) == tt.refuse }
+		got := s.publish(tt.item)
+		s.want(got, tt.status, tt.reason)
+		if got.URL != "https://github.test/pull/1" || got.Open.Fixes(newer.Plan.Findings[0]) != tt.updated {
+			t.Errorf("%s: %+v, updated = %t", tt.status, got, tt.updated)
+		}
+	}
+}
+
+// Issues need to know what an update does to each file. The text says it as long
+// as GitHub accepts the length.
+func TestThePullRequestNamesEachFile(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		files int
+		named bool
+	}{"room for one list": {600, true}, "no room": {2000, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			for _, version := range []string{"2.0.0", "2.0.1"} {
+				item := s.update(version)
+				for i := range tt.files {
+					item.Outcome.Files[fmt.Sprintf("packages/number-%d/package-lock.json", i)] = fix.Effect{Installed: []string{version}}
+				}
+				got := s.publish(item)
+				if pull := s.server.Pulls[0]; !strings.HasSuffix(pull.Title, version) || len(pull.Body) > maxText {
+					t.Fatalf("%+v, title %q, %d characters", got, pull.Title, len(pull.Body))
+				}
+				open, err := proposal.Find(t.Context(), s.publisher.GitHub, "acme/web", item.Plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, record := range []proposal.Record{*got.Open, open.Record} {
+					if (record.Files != nil) != tt.named || tt.named && len(record.Files) != tt.files+1 || !record.Fixes(item.Plan.Findings[0]) {
+						t.Errorf("%s: %d files in the record", version, len(record.Files))
+					}
+				}
+			}
+		})
+	}
 }
 
 // The project's code can change too, so the same update can pass one day.

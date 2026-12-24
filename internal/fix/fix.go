@@ -41,7 +41,9 @@ type Outcome struct {
 	// Installed lists the versions the update brought in. A package manager may
 	// pick a newer one than the plan asks for.
 	Installed []string `json:"installed,omitempty"`
-	Commands  []string `json:"commands,omitempty"`
+	// Files has the effect on each file of the plan.
+	Files    map[string]Effect `json:"files,omitempty"`
+	Commands []string          `json:"commands,omitempty"`
 	// Detail says what went wrong. An update can work and still have one, when
 	// a command after it failed.
 	Detail string `json:"detail,omitempty"`

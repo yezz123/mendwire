@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -42,8 +41,9 @@ type Result struct {
 	// Closed says that nobody has to review the last pull request any more: a
 	// person closed it, or it is merged and there is a newer fix.
 	Closed bool
-	// Unfixed names the vulnerabilities that the open pull request does not fix.
-	Unfixed []string
+	// Open is the record of an open pull request, unless a person has changed it
+	// and nobody can tell what it fixes.
+	Open *proposal.Record
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
 	Workaround string
@@ -59,8 +59,9 @@ func (r *Result) show(last proposal.Proposal) {
 	if last.Status != proposal.None {
 		r.URL = last.PullRequest.URL
 	}
+	r.Open = nil
 	if last.Status == proposal.Open {
-		r.Unfixed = last.Record.Unfixed
+		r.Open = &last.Record
 	}
 	inUse := r.Workaround != "" && last.PullRequest.MergedAt != nil
 	r.Closed = last.PullRequest.State == "closed" && !inUse
@@ -77,9 +78,6 @@ const (
 	StatusSkipped   Status = "skipped" // a person decided otherwise, or there is nothing to propose
 	StatusFailed    Status = "failed"
 )
-
-// errEdited means that a pull request is not only Mendwire's any more.
-var errEdited = errors.New(proposal.Edited.Settled())
 
 // Publish handles every update in the bundle. Problems with one update are
 // recorded in its result and do not stop the others.
@@ -232,21 +230,9 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 	commit.Repository, commit.Message = repository.Name, commitMessage(item)
 	next.Base = commit.Parent
 	if isOpen {
-		result.Status = StatusUpdated
-		err := p.update(ctx, commit, item, answers, existing, next)
-		if errors.Is(err, errEdited) {
-			result.Status, result.Reason = StatusSkipped, err.Error()
-			return nil
-		}
-		result.Unfixed = next.Unfixed
-		return err
+		return p.update(ctx, commit, item, answers, existing, next, result)
 	}
-	created, err := p.open(ctx, commit, base, item, answers, next)
-	if err != nil {
-		return err
-	}
-	result.Status, result.URL, result.Closed, result.Unfixed = StatusCreated, created.URL, false, next.Unfixed
-	return nil
+	return p.open(ctx, commit, base, item, answers, next, result)
 }
 
 // leaveAlone says why there is nothing to do for an update, or returns an empty

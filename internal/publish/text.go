@@ -9,12 +9,16 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
+	// maxText is a little below the longest text that GitHub accepts.
+	maxText    = 65_000
 	maxListed  = 30
 	maxOutput  = 4000
 	maxSummary = 500 // of an advisory
@@ -72,6 +76,18 @@ func advisoryIDs(findings []model.Finding) []string {
 		}
 	}
 	return ids
+}
+
+// describe writes the text of a pull request, with its record. In a very long one,
+// the record goes without the effect on each file.
+func describe(item bundle.Fix, answers []triage.Answer, record *proposal.Record) (string, error) {
+	visible := body(item, answers)
+	text, err := marker.Append(visible, record)
+	if err == nil && len(text) > maxText {
+		record.Files = nil
+		text, err = marker.Append(visible, record)
+	}
+	return text, err
 }
 
 // body explains the update to the person who reviews it. It leads with what

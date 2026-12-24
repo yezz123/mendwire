@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -375,11 +376,12 @@ func TestAnIssueDoesNotLeadToAnUpdateThatDoesNotFixIt(t *testing.T) {
 	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)})
 	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
 	const review, open = "| [review the pull request](https://github.test/pull/7) |\n", "| open since 2026-12-01 |\n"
+	path := run.Repositories[0].Scan.Findings[0].Component.Path
 	for _, tt := range []struct {
-		unfixed []string
-		second  string
+		left   []string
+		second string
 	}{{nil, review}, {[]string{"CVE-2026-2"}, open}, {nil, review}} {
-		pull.Unfixed = tt.unfixed
+		pull.Open = &proposal.Record{Files: map[string]fix.Effect{path: {Installed: []string{"9.0.0"}, Left: tt.left}}}
 		sync(t, tracker, run, pull)
 		requireText(t, server.Issues[0].Body, review)
 		requireText(t, server.Issues[1].Body, tt.second)

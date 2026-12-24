@@ -15,7 +15,6 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/httpx"
-	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -77,11 +76,11 @@ func allowed(files []string) error {
 }
 
 // open makes a new pull request.
-func (p *Publisher) open(ctx context.Context, commit github.Commit, base string, item bundle.Fix, answers []triage.Answer, next proposal.Record) (github.PullRequest, error) {
+func (p *Publisher) open(ctx context.Context, commit github.Commit, base string, item bundle.Fix, answers []triage.Answer, next proposal.Record, result *Result) error {
 	name, branch := commit.Repository, proposal.Branch(item.Plan)
 	head, err := p.stage(ctx, commit, branch)
 	if err != nil {
-		return github.PullRequest{}, err
+		return err
 	}
 	defer p.unstage(ctx, name, branch)
 	err = p.GitHub.CreateBranch(ctx, name, branch, head)
@@ -90,13 +89,13 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 		err = p.GitHub.MoveBranch(ctx, name, branch, head)
 	}
 	if err != nil {
-		return github.PullRequest{}, err
+		return err
 	}
 
 	next.Head = head
-	text, err := marker.Append(body(item, answers), next)
+	text, err := describe(item, answers, &next)
 	if err != nil {
-		return github.PullRequest{}, err
+		return err
 	}
 	request := github.NewPullRequest{Title: title(item), Body: text, Head: branch, Base: base, Draft: item.Plan.Workaround || next.Broken}
 	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
@@ -104,13 +103,17 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 		request.Draft = false // drafts need a paid plan in private repositories
 		created, err = p.GitHub.CreatePullRequest(ctx, name, request)
 	}
-	return created, err
+	if err != nil {
+		return err
+	}
+	result.Status, result.URL, result.Closed, result.Open = StatusCreated, created.URL, false, &next
+	return nil
 }
 
 // update puts a new version into an open pull request. The branch moves last.
 // When a run stops before that, the record in the text says so, and the next run
 // does everything again.
-func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundle.Fix, answers []triage.Answer, existing proposal.Proposal, next proposal.Record) error {
+func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundle.Fix, answers []triage.Answer, existing proposal.Proposal, next proposal.Record, result *Result) error {
 	name, branch := commit.Repository, proposal.Branch(item.Plan)
 	head, err := p.stage(ctx, commit, branch)
 	if err != nil {
@@ -125,12 +128,14 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 		return err
 	}
 	if pull.State != "open" || pull.Head.SHA != existing.PullRequest.Head.SHA {
-		return errEdited
+		result.show(proposal.Read(pull, item.Plan))
+		result.Status, result.Reason = StatusSkipped, proposal.Edited.Settled()
+		return nil
 	}
 
 	next.Head = head
 	next = follow(existing.Record, next, item, pull.Draft)
-	text, err := marker.Append(body(item, answers), next)
+	text, err := describe(item, answers, &next)
 	if err != nil {
 		return err
 	}
@@ -140,13 +145,14 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	if err := p.move(ctx, name, pull, next); err != nil {
 		return err
 	}
+	pull.Title, pull.Body, next.Last = title(item), text, nil
+	result.Status, result.Open = StatusUpdated, &next
 	if item.Checks != nil {
 		if _, err := p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item)); err != nil {
 			return err
 		}
 	}
-	pull.Title, pull.Body, next.Last = title(item), text, nil
-	return p.ready(ctx, name, pull, next) // the checks start again, so this is a new chance
+	return p.ready(ctx, name, pull, next)
 }
 
 // follow completes the record of a version that replaces the last one in an open
@@ -158,8 +164,9 @@ func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Re
 		next.Repairs = last.Repairs + 1
 	}
 	// If the update stops before the branch moves, the version before is still
-	// there. But its text is gone, and it may have become a draft.
-	last.Plan, last.Patch, last.Broken = "", "", last.Broken || next.Broken
+	// there. But its text is gone, and it may have become a draft. The text has
+	// room for only one list of files.
+	last.Plan, last.Patch, last.Files, last.Broken = "", "", nil, last.Broken || next.Broken
 	next.Last = &last
 	return next
 }

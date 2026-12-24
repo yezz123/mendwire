@@ -155,6 +155,12 @@ func (a Advisory) IDs() []string {
 	return slices.Compact(ids)
 }
 
+// FormerIDs lists what the vulnerability can have been called before it got its
+// ID. Another CVE number is another vulnerability of the same advisory.
+func (a Advisory) FormerIDs() []string {
+	return slices.DeleteFunc(slices.Clone(a.Aliases), func(id string) bool { return strings.HasPrefix(id, "CVE-") })
+}
+
 // Finding is a component affected by an advisory.
 type Finding struct {
 	Component Component `json:"component"`

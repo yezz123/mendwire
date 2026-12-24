@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +17,8 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // Status says what to do about a proposal.
@@ -70,8 +71,9 @@ type Record struct {
 	// Left counts the vulnerabilities that the update could not fix yet, once
 	// for each file.
 	Left int `json:"left,omitempty"`
-	// Unfixed names those that the update fixes in no file.
-	Unfixed []string `json:"unfixed,omitempty"`
+	// Files has the effect of the update on each file. It is missing when the text
+	// has no room for it, and in what earlier versions of Mendwire wrote.
+	Files map[string]fix.Effect `json:"files,omitempty"`
 
 	// Repairs counts how often the agent changed the pull request because the
 	// project's CI failed.
@@ -94,22 +96,21 @@ type Record struct {
 
 // Next starts the record of an update that a run has made.
 func Next(item bundle.Fix) Record {
-	next := Record{To: item.Plan.To(), Plan: ID(item.Plan), Broken: item.Tests.Broken()}
+	next := Record{To: item.Plan.To(), Plan: ID(item.Plan), Files: item.Outcome.Files, Broken: item.Tests.Broken()}
 	if item.Outcome.Status == fix.StatusPartial {
-		next.Left, next.Unfixed = len(item.Outcome.Remaining), unfixed(item.Outcome)
+		next.Left = len(item.Outcome.Remaining)
 	}
 	return next
 }
 
-func unfixed(outcome fix.Outcome) []string {
-	left := map[string]bool{}
-	for _, finding := range outcome.Remaining {
-		left[finding.Advisory.ID] = true
+// Fixes reports whether a finding is gone when somebody merges the pull request.
+// Without the files, it could be one of those that are left.
+func (r Record) Fixes(finding model.Finding) bool {
+	if r.Files == nil {
+		return r.Left == 0 && version.Compare(finding.FixedVersion, r.To) <= 0
 	}
-	for _, finding := range outcome.Resolved {
-		delete(left, finding.Advisory.ID)
-	}
-	return slices.Sorted(maps.Keys(left))
+	effect, changed := r.Files[finding.Component.Path]
+	return changed && effect.Fixes(finding)
 }
 
 // at returns the record for a commit, if Mendwire made it.
@@ -143,14 +144,14 @@ func Find(ctx context.Context, client *github.Client, repository string, plan fi
 			return Proposal{}, err
 		}
 		if len(all) > 0 {
-			return read(all[0], plan), nil
+			return Read(all[0], plan), nil
 		}
 	}
 	return Proposal{}, nil
 }
 
-// read finds out what a pull request means for a plan.
-func read(pull github.PullRequest, plan fix.Plan) Proposal {
+// Read finds out what a pull request means for a plan.
+func Read(pull github.PullRequest, plan fix.Plan) Proposal {
 	found := Proposal{PullRequest: pull}
 	known := marker.Read(pull.Body, &found.Record)
 	record, ours := found.Record.at(pull.Head.SHA)
@@ -207,14 +208,11 @@ func Names(plan fix.Plan) []fix.Plan {
 	if !plan.Workaround {
 		return all
 	}
-	for _, alias := range plan.Findings[0].Advisory.Aliases {
-		if strings.HasPrefix(alias, "CVE-") { // another vulnerability of the same advisory
-			continue
-		}
+	for _, id := range plan.Findings[0].Advisory.FormerIDs() {
 		older := plan
 		older.Findings = slices.Clone(plan.Findings)
 		for i := range older.Findings {
-			older.Findings[i].Advisory.ID = alias
+			older.Findings[i].Advisory.ID = id
 		}
 		all = append(all, older)
 	}

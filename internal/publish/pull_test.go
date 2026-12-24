@@ -217,7 +217,9 @@ func TestAPersonCanBeFaster(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newScenario(t)
-			s.publish(s.update("2.0.0"))
+			first := s.update("2.0.0")
+			s.publish(first)
+			s.publish(s.news(first, ci.Check{Name: "test"}))
 			item := s.update("2.0.1")
 			var before github.PullRequest
 			s.server.Refuse = func(r *http.Request) bool {
@@ -227,7 +229,11 @@ func TestAPersonCanBeFaster(t *testing.T) {
 				}
 				return false
 			}
-			s.want(s.publish(item), StatusSkipped, "someone else has worked on the pull request")
+			got := s.publish(item)
+			s.want(got, StatusSkipped, "someone else has worked on the pull request")
+			if got.Open != nil || got.ChecksFail || got.Closed != (name == "closes") { // the next run would say the same
+				t.Errorf("result = %+v", got)
+			}
 			if after := *s.server.Pulls[0]; after != before || s.server.Branches[branch] != before.Head.SHA || len(s.server.Branches) != 1 {
 				t.Errorf("before: %+v\nafter: %+v, branches = %v", before, after, s.server.Branches)
 			}
