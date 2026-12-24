@@ -177,10 +177,10 @@ func mentions(text, name string) bool {
 	return false
 }
 
-// Reply writes the answers under the issue, in one comment that later requests
-// update, and takes the label off so that it can be added again.
-func (t *Tracker) Reply(ctx context.Context, request Request, results []bundle.Repository) error {
-	return t.Answer(ctx, request, reply(results))
+// Answer writes the agent's answers under the issue, in one comment that later
+// requests update, and takes the label off so that it can be added again.
+func (t *Tracker) Answer(ctx context.Context, request Request, results []bundle.Repository) error {
+	return t.Reply(ctx, request, reply(results))
 }
 
 // Refresh brings an issue of Mendwire's own in line with the results of a
@@ -246,8 +246,8 @@ func optional(text string) []string {
 	return []string{text}
 }
 
-// Answer writes a text as the reply to a request.
-func (t *Tracker) Answer(ctx context.Context, request Request, text string) error {
+// Reply writes a text as the reply to a request.
+func (t *Tracker) Reply(ctx context.Context, request Request, text string) error {
 	name := t.Config.Tracker.Repository
 	body, err := marker.Append(text, replyRecord{Reply: true})
 	if err != nil {

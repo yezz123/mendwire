@@ -184,7 +184,7 @@ func TestAnIssueWithACopiedTextBelongsToThePerson(t *testing.T) {
 			tracker.Config.Repositories = []config.Repository{{Name: "acme/api"}, {Name: "acme/web"}}
 			run := checked([]model.Finding{high}, answered(high, triage.Affected))
 			sync(t, tracker, run)
-			if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
+			if err := tracker.Answer(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
 				t.Fatal(err)
 			}
 			copied := map[string]string{"of an issue": server.Issues[0].Body, "of an answer": server.Issues[0].Comments[0].Body}[name]
@@ -250,7 +250,7 @@ func TestAReplySaysWhatHasNoAnswer(t *testing.T) {
 		{triage.Result{Waiting: 1}, "1 more vulnerability got no answer within the cost limit.\n"},
 		{triage.Result{Waiting: 2, Problems: []string{"the *key* is wrong"}}, "**Problem with acme/web:** the \\*key\\* is wrong\n\n2 more vulnerabilities got no answer.\n"},
 	} {
-		if err := tracker.Reply(t.Context(), Request{Number: 1}, []bundle.Repository{{Name: "acme/web", Triage: tt.result}}); err != nil {
+		if err := tracker.Answer(t.Context(), Request{Number: 1}, []bundle.Repository{{Name: "acme/web", Triage: tt.result}}); err != nil {
 			t.Fatal(err)
 		}
 		if text := marker.Strip(server.Issues[0].Comments[i].Body); strings.TrimSpace(text) != strings.TrimSpace(tt.want) {
@@ -267,7 +267,7 @@ func TestAReplySaysThatTheListOfAttacksIsMissing(t *testing.T) {
 	high := finding("CVE-2026-1", model.SeverityHigh)
 	for i, run := range []bundle.Bundle{checked([]model.Finding{high}, answered(high, triage.NotAffected)), checked([]model.Finding{high})} {
 		run.Repositories[0].Scan.Undecided = []string{"cisa-kev: 503 Service Unavailable"}
-		if err := tracker.Reply(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
+		if err := tracker.Answer(t.Context(), Request{Number: 1}, run.Repositories); err != nil {
 			t.Fatal(err)
 		}
 		const warning = "**The priority for acme/web may be too low,** because the list of vulnerabilities that attackers use could not be read."
@@ -291,7 +291,7 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 			t.Fatalf("request = %+v, %v", request, err)
 		}
 		run := checked([]model.Finding{high}, answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1 + round}))
-		if err := tracker.Reply(context.Background(), request, run.Repositories); err != nil {
+		if err := tracker.Answer(context.Background(), request, run.Repositories); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -305,7 +305,7 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 	if err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
 		t.Fatalf("request = %+v, %v", request, err)
 	}
-	if err := tracker.Reply(context.Background(), request, checked(nil).Repositories); err != nil {
+	if err := tracker.Answer(context.Background(), request, checked(nil).Repositories); err != nil {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
@@ -503,7 +503,7 @@ func TestAForgedReplyStaysAsItIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := tracker.Answer(t.Context(), request, text); err != nil {
+		if err := tracker.Reply(t.Context(), request, text); err != nil {
 			t.Fatal(err)
 		}
 		if len(issue.Comments) != 2 || issue.Comments[0] != forged || !strings.HasPrefix(issue.Comments[1].Body, text) {

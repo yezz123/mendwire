@@ -101,12 +101,12 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	}
 	results, err := readResults(cfg, input)
 	if err != nil {
-		return errors.Join(err, issues.Answer(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
+		return errors.Join(err, issues.Reply(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
 	}
 	if results.Issue != issue {
 		return fmt.Errorf("the results in %s are not about issue %d", input, issue)
 	}
-	err = errors.Join(issues.Reply(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
+	err = errors.Join(issues.Answer(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
 	if time.Since(results.FinishedAt) <= maxAge {
 		err = errors.Join(err, issues.Refresh(ctx, request, results.Repositories))
 	}

@@ -185,7 +185,7 @@ func TestAReplyAboutManyProjectsFits(t *testing.T) {
 			tracker, server, _ := newTracker(t)
 			issue := &githubtest.Issue{Number: 1, Title: "Is ui safe?", Names: []string{TriageLabel}}
 			server.Issues = []*githubtest.Issue{issue}
-			if err := tracker.Reply(t.Context(), Request{Number: 1}, tt.run.Repositories); err != nil {
+			if err := tracker.Answer(t.Context(), Request{Number: 1}, tt.run.Repositories); err != nil {
 				t.Fatal(err)
 			}
 			if len(issue.Comments) != 1 || slices.Contains(issue.Names, TriageLabel) {
