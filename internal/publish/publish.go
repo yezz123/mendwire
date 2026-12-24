@@ -42,6 +42,8 @@ type Result struct {
 	// Closed says that nobody has to review the last pull request any more: a
 	// person closed it, or it is merged and there is a newer fix.
 	Closed bool
+	// Unfixed names the vulnerabilities that the open pull request does not fix.
+	Unfixed []string
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
 	Workaround string
@@ -56,6 +58,9 @@ type Result struct {
 func (r *Result) show(last proposal.Proposal) {
 	if last.Status != proposal.None {
 		r.URL = last.PullRequest.URL
+	}
+	if last.Status == proposal.Open {
+		r.Unfixed = last.Record.Unfixed
 	}
 	inUse := r.Workaround != "" && last.PullRequest.MergedAt != nil
 	r.Closed = last.PullRequest.State == "closed" && !inUse
@@ -233,13 +238,14 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 			result.Status, result.Reason = StatusSkipped, err.Error()
 			return nil
 		}
+		result.Unfixed = next.Unfixed
 		return err
 	}
 	created, err := p.open(ctx, commit, base, item, answers, next)
 	if err != nil {
 		return err
 	}
-	result.Status, result.URL, result.Closed = StatusCreated, created.URL, false
+	result.Status, result.URL, result.Closed, result.Unfixed = StatusCreated, created.URL, false, next.Unfixed
 	return nil
 }
 

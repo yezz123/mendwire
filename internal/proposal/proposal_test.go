@@ -202,7 +202,7 @@ func TestOldRecordsStayReadable(t *testing.T) {
 		Head: strings.Repeat("1", 40), Base: strings.Repeat("2", 40), To: "2.0.0", Plan: ID(wanted), Patch: "abc",
 		Repairs: 2, Told: strings.Repeat("1", 40), Drafted: true,
 	}
-	if err != nil || found.Status != Open || found.Record != want {
+	if err != nil || found.Status != Open || !reflect.DeepEqual(found.Record, want) {
 		t.Errorf("found %+v, %v, want the record %+v", found, err, want)
 	}
 }

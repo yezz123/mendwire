@@ -217,7 +217,7 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 		case made.Workaround == finding.Advisory.ID:
 			p.linkWorkaround(made)
 		case made.Workaround == "" && hasUpdate:
-			p.linkUpdate(made)
+			p.linkUpdate(made, finding.Advisory.ID)
 		}
 	}
 }
@@ -248,9 +248,9 @@ func forget(records map[string]*record, results bundle.Bundle) {
 }
 
 // linkUpdate keeps the link when the run has no news.
-func (p *place) linkUpdate(made publish.Result) {
+func (p *place) linkUpdate(made publish.Result, id string) {
 	switch {
-	case made.Closed:
+	case made.Closed || slices.Contains(made.Unfixed, id):
 		p.PullRequest, p.ChecksFail = "", false
 	case made.URL != "":
 		p.PullRequest, p.ChecksFail = made.URL, made.ChecksFail

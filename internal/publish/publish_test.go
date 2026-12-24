@@ -179,20 +179,44 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 	s := newScenario(t)
 	part, complete := s.update("2.0.0"), s.update("2.0.1")
 	part.Plan = complete.Plan // which needs 2.0.1
-	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, part.Outcome.Resolved
+	another := part.Outcome.Resolved[0]
+	another.Advisory.ID = "CVE-2026-2"
+	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, []model.Finding{part.Outcome.Resolved[0], another}
+	upToDate := part
+	upToDate.Patch, upToDate.Skipped = "", "a pull request is open"
 	publish := func(item bundle.Fix, version string) Result {
 		t.Helper()
 		s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"`+version+`"}`+"\n") })
 		return s.publish(item)
 	}
-	s.want(publish(part, "2.0.0"), StatusCreated, "")
-	s.want(publish(part, "2.0.0"), StatusUnchanged, "")
-	s.want(publish(complete, "2.0.1"), StatusUpdated, "")
+	for _, tt := range []struct {
+		item    bundle.Fix
+		version string
+		status  Status
+		unfixed string
+	}{
+		{part, "2.0.0", StatusCreated, "CVE-2026-2"},
+		{part, "2.0.0", StatusUnchanged, "CVE-2026-2"},
+		{upToDate, "2.0.0", StatusUnchanged, "CVE-2026-2"},
+		{complete, "2.0.1", StatusUpdated, ""},
+	} {
+		result := publish(tt.item, tt.version)
+		s.want(result, tt.status, "")
+		if got := strings.Join(result.Unfixed, " "); got != tt.unfixed {
+			t.Errorf("%s: %q is not fixed", tt.status, got)
+		}
+	}
 	s.wantVersion("2.0.1")
 
 	s.server.Pulls = nil
 	s.want(publish(part, "2.0.0"), StatusCreated, "")
-	s.server.Pulls[0].State = "closed" // by a person
+	head := s.server.Pulls[0].Head.SHA
+	s.server.Pulls[0].Head.SHA = "someone-pushed" // and may have fixed the rest
+	edited := publish(part, "2.0.0")
+	if s.want(edited, StatusSkipped, "someone else"); len(edited.Unfixed) > 0 {
+		t.Errorf("not fixed: %v", edited.Unfixed)
+	}
+	s.server.Pulls[0].Head.SHA, s.server.Pulls[0].State = head, "closed" // by a person
 	s.want(publish(part, "2.0.0"), StatusSkipped, "only a part can be fixed, and a pull request for that was closed")
 	s.want(publish(complete, "2.0.1"), StatusCreated, "")
 	s.server.Pulls[1].State = "closed"
@@ -329,14 +353,16 @@ func TestLongListsFitIntoAPullRequest(t *testing.T) {
 	s.server.Private, s.publisher.Config.Triage.Mode = true, config.TriageLead
 	item := s.update("2.0.0")
 	finding := item.Outcome.Resolved[0]
-	item.Outcome.Resolved = nil
+	item.Outcome.Status, item.Outcome.Resolved = fix.StatusPartial, nil
 	var answers []triage.Answer
 	for i := range 500 {
 		finding.Component.Path = fmt.Sprintf("packages/number-%d/with/a/long/name/package-lock.json", i)
 		finding.Advisory.ID = fmt.Sprintf("CVE-2026-%d", 1000+i)
 		item.Outcome.Resolved = append(item.Outcome.Resolved, finding)
-		item.Outcome.Remaining = append(item.Outcome.Remaining, finding)
 		item.Outcome.Introduced = append(item.Outcome.Introduced, finding)
+		left := finding
+		left.Advisory.ID = fmt.Sprintf("CVE-2025-%d", 1000+i)
+		item.Outcome.Remaining = append(item.Outcome.Remaining, left)
 		answers = append(answers, triage.Answer{
 			Vulnerability: finding.Advisory.ID, Ecosystem: "npm", Package: "@acme/next", Verdict: triage.Affected, Reason: strings.Repeat("A reason. ", 60),
 		})

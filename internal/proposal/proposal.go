@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,8 +67,11 @@ type Record struct {
 	// Plan identifies the places and vulnerabilities the update covers.
 	Plan  string `json:"plan"`
 	Patch string `json:"patch"`
-	// Left counts the vulnerabilities that the update could not fix yet.
+	// Left counts the vulnerabilities that the update could not fix yet, once
+	// for each file.
 	Left int `json:"left,omitempty"`
+	// Unfixed names those that the update fixes in no file.
+	Unfixed []string `json:"unfixed,omitempty"`
 
 	// Repairs counts how often the agent changed the pull request because the
 	// project's CI failed.
@@ -92,9 +96,20 @@ type Record struct {
 func Next(item bundle.Fix) Record {
 	next := Record{To: item.Plan.To(), Plan: ID(item.Plan), Broken: item.Tests.Broken()}
 	if item.Outcome.Status == fix.StatusPartial {
-		next.Left = len(item.Outcome.Remaining)
+		next.Left, next.Unfixed = len(item.Outcome.Remaining), unfixed(item.Outcome)
 	}
 	return next
+}
+
+func unfixed(outcome fix.Outcome) []string {
+	left := map[string]bool{}
+	for _, finding := range outcome.Remaining {
+		left[finding.Advisory.ID] = true
+	}
+	for _, finding := range outcome.Resolved {
+		delete(left, finding.Advisory.ID)
+	}
+	return slices.Sorted(maps.Keys(left))
 }
 
 // at returns the record for a commit, if Mendwire made it.

@@ -369,6 +369,23 @@ func TestWithoutAFixThereIsNothingToReview(t *testing.T) {
 	requireText(t, server.Issues[0].Body, " | waiting for a fix |\n")
 }
 
+func TestAnIssueDoesNotLeadToAnUpdateThatDoesNotFixIt(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)})
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	const review, open = "| [review the pull request](https://github.test/pull/7) |\n", "| open since 2026-12-01 |\n"
+	for _, tt := range []struct {
+		unfixed []string
+		second  string
+	}{{nil, review}, {[]string{"CVE-2026-2"}, open}, {nil, review}} {
+		pull.Unfixed = tt.unfixed
+		sync(t, tracker, run, pull)
+		requireText(t, server.Issues[0].Body, review)
+		requireText(t, server.Issues[1].Body, tt.second)
+	}
+}
+
 // The pull request for the same package leaves such a file as it is, so the row
 // stays after somebody has merged it.
 func TestAPersonHasToChangeAProtectedFile(t *testing.T) {
