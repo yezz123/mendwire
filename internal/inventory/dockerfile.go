@@ -14,8 +14,9 @@ import (
 var (
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
-	// variable matches a variable, or the text up to the next one.
-	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*))?\}|\$([A-Za-z_]\w*)|[^$]+|\$`)
+	// variable matches a variable, or the text up to the next one. A variable can
+	// have a default, ${A:-b}, or a message for when it is not set, ${A:?b}.
+	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*)|:?\?(?:[^{}]|\$\{[^{}]*\})*)?\}|\$([A-Za-z_]\w*)|[^$]+|\$`)
 	// backtickEscapes matches the directive that lets a line go on after a
 	// backtick. Only other directives can stand above it.
 	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=.*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")

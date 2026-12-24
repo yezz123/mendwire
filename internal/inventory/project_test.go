@@ -204,6 +204,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"postgresql@17.2:03", "~redis@7:05"},
 		},
 		{
+			"compose with variables that have to be set", "compose.yaml",
+			"services:\n  a:\n    image: node:26.14.0-${VARIANT:?set it}\n  b:\n    image: \"redis:${REDIS:?set it, such as 8.2.0}\"\n",
+			[]string{"node@26.14.0:03", "~redis:05"},
+		},
+		{
 			"compose names the line of each service", "compose.yaml",
 			"# we moved off redis:8.2.0\nservices:\n  a:\n    image: redis:8.2.0-alpine\n  b:\n    image: redis:8.2.0\n  c:\n    image: &cache redis:8.2.0\n  d:\n    image: *cache\n",
 			[]string{"redis@8.2.0:04", "redis@8.2.0:06", "redis@8.2.0:08", "redis@8.2.0:08"},
