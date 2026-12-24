@@ -305,11 +305,13 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 	if err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
 		t.Fatalf("request = %+v, %v", request, err)
 	}
-	if err := tracker.Answer(context.Background(), request, checked(nil).Repositories); err != nil {
+	gone := checked(nil).Repositories
+	gone[0].Name = "Acme/Web"
+	if err := tracker.Answer(context.Background(), request, gone); err != nil {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
-	if err := tracker.Refresh(t.Context(), request, checked(nil).Repositories); err != nil || issue.State != "closed" {
+	if err := tracker.Refresh(t.Context(), request, gone); err != nil || issue.State != "closed" {
 		t.Errorf("no project has the vulnerability any more, but its issue is %s, %v", issue.State, err)
 	}
 }

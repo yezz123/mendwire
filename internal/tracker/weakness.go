@@ -56,6 +56,7 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 	for _, issue := range issues {
 		var state weaknessRecord
 		if marker.Read(issue.Body, &state) && state.Tool != "" {
+			state.Project.Repository = t.spelled(state.Project.Repository)
 			known = append(known, weaknessIssue{issue, state})
 		}
 	}

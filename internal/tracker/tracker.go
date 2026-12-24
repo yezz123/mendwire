@@ -94,10 +94,29 @@ func (t *Tracker) issues(ctx context.Context) ([]tracked, error) {
 	for _, issue := range issues {
 		var state record
 		if marker.Read(issue.Body, &state) && state.ID != "" {
+			t.spell(&state)
 			known = append(known, tracked{issue, state})
 		}
 	}
 	return known, err
+}
+
+// spell writes the names of the projects in a record as the configuration does
+// now. GitHub does not care about upper and lower case, so it is no new project.
+func (t *Tracker) spell(state *record) {
+	for i := range state.Places {
+		state.Places[i].Repository = t.spelled(state.Places[i].Repository)
+	}
+	for i := range state.Answers {
+		state.Answers[i].Repository = t.spelled(state.Answers[i].Repository)
+	}
+}
+
+func (t *Tracker) spelled(repository string) string {
+	if known, found := t.Config.Repository(repository); found {
+		return known.Name
+	}
+	return repository
 }
 
 // Sync brings the issues in line with the results of a run.

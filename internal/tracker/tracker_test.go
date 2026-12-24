@@ -73,6 +73,31 @@ func refresh(t *testing.T, tracker *Tracker, number int, run bundle.Bundle) {
 	}
 }
 
+func TestAnotherSpellingIsTheSameProject(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	one, two := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)
+	run := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh))
+	run.Repositories[0].Scan.Findings = []model.Finding{one, two}
+	run.Repositories[0].Triage.Answers = []triage.Answer{answered(one, triage.Affected), answered(two, triage.Affected)}
+	sync(t, tracker, run)
+
+	at.now = at.now.AddDate(0, 0, 1)
+	tracker.Config.Repositories = []config.Repository{{Name: "Acme/Web"}}
+	run.Repositories[0].Name, run.Repositories[0].Triage.Answers = "Acme/Web", nil // the earlier ones still count
+	refresh(t, tracker, 1, run)
+	if got := sync(t, tracker, run); got != (Summary{Updated: 2}) || len(server.Issues) != 3 {
+		t.Errorf("%+v, with %d issues", got, len(server.Issues))
+	}
+	for _, issue := range server.Issues {
+		if text := issue.Title + issue.Body; strings.Contains(text, "acme/web") || !strings.Contains(text, "Acme/Web") {
+			t.Errorf("%s:\n%s", issue.Title, issue.Body)
+		}
+	}
+	requireText(t, server.Issues[0].Body, "It uses")
+}
+
 func TestIssueLifecycle(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
