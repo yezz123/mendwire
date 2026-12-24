@@ -142,6 +142,9 @@ func (r *record) update(advisory model.Advisory) {
 	}
 }
 
+// attacked reports whether attackers are known to use the vulnerability.
+func (r *record) attacked() bool { return r.Exploited != "" || r.Briefing != "" }
+
 // rename gives the vulnerability another ID, also in the answers about it.
 func (r *record) rename(id string) {
 	r.ID = id

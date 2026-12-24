@@ -160,7 +160,7 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 	case issue == nil: // a new one
 	case issue.State == "open" && !state.open():
 		change.State, change.StateReason = "closed", "completed"
-	case issue.State != "open" && state.open() && t.reappeared(state, *issue):
+	case issue.State != "open" && state.open() && (t.reappeared(state, *issue) || newlyAttacked(state, *issue)):
 		change.State = "open"
 	}
 	number, err := t.save(ctx, issue, change, issueLabel, done)
@@ -243,6 +243,13 @@ func (t *Tracker) assign(ctx context.Context, number int, owners []string) {
 			t.Log.Warn("could not assign an issue; the owner needs access to tracker.repository", "issue", number, "owner", owner, "error", err)
 		}
 	}
+}
+
+// newlyAttacked reports whether attackers use the vulnerability now, but did not
+// when the issue got its text. Closing it was no decision about that.
+func newlyAttacked(state record, issue github.Issue) bool {
+	var before record
+	return state.attacked() && marker.Read(issue.Body, &before) && !before.attacked()
 }
 
 // reappeared reports whether a project became affected after the issue was

@@ -545,6 +545,40 @@ func TestDigest(t *testing.T) {
 	}
 }
 
+// A person who closes an issue may not know what attackers do later.
+func TestAttackersOpenAClosedIssueOnce(t *testing.T) {
+	t.Parallel()
+	for name, attack := range map[string]func(*model.Advisory){
+		"CISA":      func(a *model.Advisory) { a.Exploited = &model.Exploited{Added: "2026-12-05"} },
+		"Zero Wire": func(a *model.Advisory) { a.Briefing = "https://zw.test/1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			found := finding("CVE-2026-1", model.SeverityHigh)
+			sync(t, tracker, checked([]model.Finding{found}))
+			issue := server.Issues[0]
+			closeIt := func() {
+				issue.State, issue.ClosedAt = "closed", new(at.now.Add(time.Hour)) // by a person
+				at.now = at.now.AddDate(0, 0, 1)
+			}
+
+			closeIt()
+			if got := sync(t, tracker, checked([]model.Finding{found})); got != (Summary{}) || issue.State != "closed" {
+				t.Errorf("nothing new: %+v, issue %s", got, issue.State)
+			}
+			attack(&found.Advisory)
+			if got := sync(t, tracker, checked([]model.Finding{found})); got != (Summary{Updated: 1}) || issue.State != "open" {
+				t.Errorf("attackers use it: %+v, issue %s", got, issue.State)
+			}
+			closeIt()
+			if got := sync(t, tracker, checked([]model.Finding{found})); got != (Summary{}) || issue.State != "closed" {
+				t.Errorf("closed again: %+v, issue %s", got, issue.State)
+			}
+		})
+	}
+}
+
 // A new version of Mendwire can word its texts differently. Nobody reads that in
 // hundreds of closed issues, and GitHub limits how fast an app may write.
 func TestNewWordingLeavesClosedIssuesAlone(t *testing.T) {

@@ -158,6 +158,8 @@ The `owner` of a project gets its new issues, and needs access to `tracker.repos
 
 The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. If the priority goes down, there is more time, counted from the first day.
 
+An issue that a person closes opens again only for something new: another project or file is affected, attackers begin to use the vulnerability, or there is one more secret or unsafe setting. To accept something, add it to `ignore`.
+
 ## Other tools
 
 `scanners` starts these tools in every `mendwire run`:
