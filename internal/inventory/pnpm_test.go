@@ -6,6 +6,31 @@ import (
 	"testing"
 )
 
+// The key of such a package is its address, so name and version stand elsewhere.
+func TestPnpmPackagesFromAnAddress(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ entry, want string }{
+		"an archive on GitHub":               {"'@acme/tool@https://codeload.github.com/acme/tool/tar.gz/0a1b2c':\n    resolution: {tarball: https://codeload.github.com/acme/tool/tar.gz/0a1b2c}\n    version: 1.2.0\n", "@acme/tool@1.2.0"},
+		"a Git repository":                   {"tool@git+ssh://git@git.example.test/acme/tool.git#0a1b2c:\n    resolution: {commit: 0a1b2c, repo: ssh://git@git.example.test/acme/tool.git, type: git}\n    version: 1.2.0\n", "tool@1.2.0"},
+		"an archive of the project":          {"left@file:archives/left-1.0.0.tgz:\n    resolution: {integrity: x, tarball: file:archives/left-1.0.0.tgz}\n    version: 1.0.0\n", "left@1.0.0"},
+		"a release before version 9":         {"'@registry.npmjs.org/left/-/left-1.0.0.tgz':\n    resolution: {tarball: https://registry.npmjs.org/left/-/left-1.0.0.tgz}\n    name: left\n    version: 1.0.0\n", "left@1.0.0"},
+		"a repository before version 9":      {"github.com/acme/tool/0a1b2c:\n    resolution: {tarball: https://codeload.github.com/acme/tool/tar.gz/0a1b2c}\n    name: '@acme/tool'\n    version: 1.2.0\n", "@acme/tool@1.2.0"},
+		"a folder of the project":            {"own@file:packages/own:\n    resolution: {directory: packages/own, type: directory}\n    version: 1.0.0\n", ""},
+		"Node.js":                            {"node@runtime:24.4.1:\n    resolution: {type: variations}\n    version: 24.4.1\n", ""},
+		"an address that names no package":   {"https://ci:word@git.example.test/left-1.0.0.tgz:\n    version: 1.0.0\n", ""},
+		"a host that names no package":       {"'@git.example.test/acme/left-1.0.0.tgz':\n    version: 1.0.0\n", ""},
+		"a repository that names no package": {"github.com/acme/tool/0a1b2c:\n    version: 1.0.0\n", ""},
+		"a path that names no package":       {"acme/left@file:left-1.0.0.tgz:\n    version: 1.0.0\n", ""},
+		"a server that names no package":     {"git@git.example.test+acme/tool/0a1b2c:\n    version: 1.0.0\n", ""},
+		"a package without a version":        {"left@https://git.example.test/left.tgz:\n    resolution: {tarball: https://git.example.test/left.tgz}\n", ""},
+	} {
+		result := readOne(t, "pnpm-lock.yaml", "packages:\n  "+tt.entry)
+		if got := releases(result.Components); got != tt.want || len(result.Problems) != 0 {
+			t.Errorf("%s: got %q, want %q, problems = %q", name, got, tt.want, result.Problems)
+		}
+	}
+}
+
 func TestPnpmDirect(t *testing.T) {
 	t.Parallel()
 	const packages = "packages:\n  ui@1.0.0: {}\n  ui@2.0.0: {}\n"

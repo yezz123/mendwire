@@ -26,6 +26,8 @@ func TestTheAddressDecidesWhichReleaseCounts(t *testing.T) {
 		{"classic Yarn", "yarn.lock", "left@^2.0.0:\n  version \"2.0.0\"\n  resolved \"ADDRESS\"\n"},
 		{"a later Yarn", "yarn.lock", "\"left@npm:^2.0.0\":\n  version: 2.0.0\n  resolution: \"left@npm:2.0.0::__archiveUrl=ESCAPED\"\n"},
 		{"Bun", "bun.lock", `{"packages":{"left":["left@2.0.0","ADDRESS",{},"sha512-a"]}}`},
+		{"pnpm", "pnpm-lock.yaml", "packages:\n  left@2.0.0:\n    resolution: {integrity: sha512-a, tarball: \"ADDRESS\"}\n"},
+		{"pnpm, an address as the key", "pnpm-lock.yaml", "packages:\n  left@https://example.com/left.tgz:\n    resolution: {tarball: \"ADDRESS\"}\n    version: 2.0.0\n"},
 	}
 	tests := []struct{ name, address, want string }{
 		{"another version", "https://registry.npmjs.org/left/-/left-1.0.0.tgz", "left@1.0.0"},

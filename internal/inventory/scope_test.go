@@ -185,6 +185,13 @@ func TestScopes(t *testing.T) {
 			"pnpm, the second document has no dependencies", "pnpm-lock.yaml", pnpmOwn + "packages:\n  a@1.0.0: {}\n", nil,
 			"@pnpm/exe@12.30.1(?) a@1.0.0(?) chai@5.0.0(?) pnpm@12.30.1(?)",
 		},
+		{
+			"pnpm, packages from an address", "pnpm-lock.yaml",
+			"importers:\n  .:\n    dependencies:\n      a: {version: https://example.test/a.tgz}\n    devDependencies:\n      b: {version: https://example.test/b.tgz(a@1.0.0)}\n" +
+				"packages:\n  a@https://example.test/a.tgz: {version: 1.0.0}\n  b@https://example.test/b.tgz: {version: 1.0.0}\n" +
+				"snapshots:\n  a@https://example.test/a.tgz: {}\n  b@https://example.test/b.tgz(a@1.0.0): {}\n",
+			nil, "a@1.0.0 b@1.0.0(dev)",
+		},
 		{"pnpm 8", "pnpm-lock.yaml", "dependencies:\n  a: {specifier: ^1.0.0, version: 1.0.0}\npackages:\n  /a@1.0.0:\n    dev: false\n  /b@1.0.0:\n    dev: true\n  /c@1.0.0: {}\n", nil, "a@1.0.0 b@1.0.0(dev) c@1.0.0(?)"},
 		{"pnpm 7", "pnpm-lock.yaml", "importers:\n  .:\n    dependencies:\n      a: 1.0.0\npackages:\n  /a/1.0.0:\n    dev: false\n", nil, "a@1.0.0"},
 		{"bun", "bun.lock", bunLockText, nil, "@v/run@3.0.0(dev) color@1.0.0(dev) color@2.0.0 deep@1.0.0(dev) next@16.0.1 shared@1.0.0 vitest@3.0.0(dev)"},

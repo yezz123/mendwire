@@ -22,6 +22,9 @@ var (
 	// other registry first. An address does not match, because it is no name: it
 	// can be private, and hold a password.
 	pnpmKey = regexp.MustCompile(`^/?(?:[^@:/]+/)??((?:@[^@:/]+/)?[^@:/]+)[@/](\d+\.\d+\.\d+(?:[-+][\w.+-]*?)?)(?:[(_].*)?$`)
+	// pnpmAddress matches name@https://example.com/name.tgz, as the key is since
+	// version 9 for a package that is in no registry.
+	pnpmAddress = regexp.MustCompile(`^((?:@[^@:/]+/)?[^@:/]+)@([a-z][\w+.-]*):`)
 	// pnpmPeers matches a version with its peers, 1.0.0(peer@2.0.0) or
 	// 1.0.0_peer@2.0.0.
 	pnpmPeers = regexp.MustCompile(`^(\d[^(_]*)[(_].*$`)
@@ -29,12 +32,8 @@ var (
 
 type pnpmLock struct {
 	// Alone is the project of a lockfile before version 9 that has no workspace.
-	Alone    pnpmProject `yaml:",inline"`
-	Packages map[string]struct {
-		// Dev is written before version 9. It is missing for a package that is
-		// needed both ways.
-		Dev *bool `yaml:"dev"`
-	} `yaml:"packages"`
+	Alone    pnpmProject          `yaml:",inline"`
+	Packages map[string]pnpmEntry `yaml:"packages"`
 	// Importers are the projects in the workspace.
 	Importers map[string]pnpmProject `yaml:"importers"`
 	// Snapshots hold the dependencies of each package since version 9.
@@ -42,6 +41,31 @@ type pnpmLock struct {
 		Dependencies map[string]string `yaml:"dependencies"`
 		Optional     map[string]string `yaml:"optionalDependencies"`
 	} `yaml:"snapshots"`
+}
+
+type pnpmEntry struct {
+	// Version is written when the key has none, because it is an address. Before
+	// version 9, there is also the Name.
+	Name       string `yaml:"name"`
+	Version    string `yaml:"version"`
+	Resolution struct {
+		Tarball   string `yaml:"tarball"`
+		Directory string `yaml:"directory"`
+	} `yaml:"resolution"`
+	// Dev is written before version 9. It is missing for a package that is needed
+	// both ways.
+	Dev *bool `yaml:"dev"`
+}
+
+// release returns the name and the version of what pnpm installs for an entry.
+func (e pnpmEntry) release(key string) (name, value string) {
+	name, value = e.Name, e.Version
+	if match := pnpmKey.FindStringSubmatch(key); match != nil {
+		name, value = match[1], match[2]
+	} else if match := pnpmAddress.FindStringSubmatch(key); match != nil && match[2] != "runtime" {
+		name = match[1] // but not for Node.js itself, which is no package
+	}
+	return downloaded(e.Resolution.Tarball, name, value)
 }
 
 // pnpmProject is what a package.json asks for.
@@ -75,16 +99,17 @@ func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
 	for _, lock := range locks {
 		scopes := lock.scopes()
 		for key, entry := range lock.Packages {
-			name, value := pnpmPackage(key)
-			component, ok := pkg(model.EcosystemNPM, name, value, file, 0)
-			if !ok {
-				continue
+			if entry.Resolution.Directory != "" {
+				continue // part of the project itself
 			}
-			component.Scope = scopes[name+"@"+value]
-			if entry.Dev != nil {
-				component.Scope = scopeOf(*entry.Dev)
+			name, value := entry.release(key)
+			if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
+				component.Scope = scopes[key]
+				if entry.Dev != nil {
+					component.Scope = scopeOf(*entry.Dev)
+				}
+				components = append(components, component)
 			}
-			components = append(components, component)
 		}
 	}
 	return components, nil
@@ -205,16 +230,8 @@ func yamlLine(data []byte) int {
 	return at + 1
 }
 
-// pnpmPackage splits the key of a package from a registry.
-func pnpmPackage(key string) (name, value string) {
-	if match := pnpmKey.FindStringSubmatch(key); match != nil {
-		return match[1], match[2]
-	}
-	return "", ""
-}
-
-// scopes returns the scope of each package by name and version, or nothing when
-// the file does not have every dependency.
+// scopes returns the scope of each package by its key, or nothing when the file
+// does not have every dependency.
 func (l pnpmLock) scopes() map[string]model.Scope {
 	runtime, development, complete := l.direct()
 	if !complete {
@@ -222,11 +239,11 @@ func (l pnpmLock) scopes() map[string]model.Scope {
 	}
 	scopes := map[string]model.Scope{}
 	for key, scope := range (graph[string]{l.needs}).scopes(runtime, development) {
-		name, value := pnpmPackage(key)
-		if earlier, known := scopes[name+"@"+value]; known { // one package can have several snapshots
+		key, _, _ = strings.Cut(key, "(")         // the peers behind it
+		if earlier, known := scopes[key]; known { // one package can have several snapshots
 			scope = wider(earlier, scope)
 		}
-		scopes[name+"@"+value] = scope
+		scopes[key] = scope
 	}
 	return scopes
 }
