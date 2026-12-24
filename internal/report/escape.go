@@ -98,11 +98,16 @@ func Code(text string) string {
 	return "`" + strings.NewReplacer("`", "'", "|", "/").Replace(Plain(cmp.Or(text, "?"))) + "`"
 }
 
+// direction matches the characters that show a text in another order than it has.
+// Code that a person reads must be the code that they copy.
+var direction = regexp.MustCompile(`[\x{202A}-\x{202E}\x{2066}-\x{2069}]`)
+
 // Block shows a text literally, with a fence longer than any inside.
 func Block(language, text string) string {
+	text = strings.Trim(direction.ReplaceAllString(strings.ToValidUTF8(text, ""), ""), "\n")
 	fence := "```"
 	for strings.Contains(text, fence) {
 		fence += "`"
 	}
-	return fence + language + "\n" + strings.ToValidUTF8(strings.Trim(text, "\n"), "") + "\n" + fence
+	return fence + language + "\n" + text + "\n" + fence
 }

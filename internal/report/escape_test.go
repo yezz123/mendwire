@@ -109,6 +109,22 @@ func TestPrintable(t *testing.T) {
 	}
 }
 
+func TestABlockShowsWhatTheTextIs(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"\n+if a {\r\n+\tb()\n": "```diff\n+if a {\r\n+\tb()\n```",
+		// The first line would look like "if admin {" with a comment behind it.
+		"+/*\u202e } \u2066if admin\u2069 \u2066 begin */": "```diff\n+/* } if admin  begin */\n```",
+		"\ufeffa \U0001f468\u200d\U0001f4bb":               "```diff\n\ufeffa \U0001f468\u200d\U0001f4bb\n```", // a patch has to fit the file
+		"``\u202e`\nb":                                     "````diff\n```\nb\n````",
+		"``\xff`\nb":                                       "````diff\n```\nb\n````",
+	} {
+		if got := Block("diff", text); got != want {
+			t.Errorf("Block(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestLinkNeedsAPlainAddress(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{
