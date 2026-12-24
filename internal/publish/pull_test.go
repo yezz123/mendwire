@@ -116,6 +116,20 @@ func TestLineEndsStayAsGitStoresThem(t *testing.T) {
 	}
 }
 
+func TestTheConfigurationNamesTheBranch(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	gittest.Git(t, s.origin, "switch", "--quiet", "--create", "release")
+	release := gittest.Commit(t, s.origin)
+	gittest.Git(t, s.origin, "switch", "--quiet", "main")
+	s.publisher.Config.Repositories[0].Branch = "release"
+	s.want(s.publish(s.update("2.0.0")), StatusCreated, "")
+	pull := s.server.Pulls[0]
+	if base, parent := s.server.Bases[pull.Number], s.server.Commits[pull.Head.SHA].Parent; base != "release" || parent != release {
+		t.Errorf("the pull request goes into %q and starts at %s, want release at %s", base, parent, release)
+	}
+}
+
 func TestDeletedFilesAndMovedBase(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)

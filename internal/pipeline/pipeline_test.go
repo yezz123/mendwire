@@ -150,6 +150,20 @@ func TestReportModeOnlyScans(t *testing.T) {
 	}
 }
 
+func TestTheConfigurationNamesTheBranch(t *testing.T) {
+	t.Parallel()
+	var release string
+	got, _ := runWith(t, &tools{}, func(cfg *config.Config) { cfg.Repositories[0].Branch = "release" }, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		gittest.Git(t, origin, "switch", "--quiet", "--create", "release")
+		release = gittest.Commit(t, origin)
+		gittest.Git(t, origin, "switch", "--quiet", "main")
+	})
+	if got.Commit != release {
+		t.Errorf("checked %s, but the branch is at %s", got.Commit, release)
+	}
+}
+
 // GitHub stops a run that takes too long. What is done by then is still good.
 func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 	t.Parallel()

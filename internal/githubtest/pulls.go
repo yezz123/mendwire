@@ -25,8 +25,8 @@ func (s *Server) listPulls(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	sent := decode[struct {
-		Title, Body, Head string
-		Draft             bool
+		Title, Body, Head, Base string
+		Draft                   bool
 	}](r)
 	if sent.Draft && s.NoDrafts {
 		refuse(w, http.StatusUnprocessableEntity, noDrafts)
@@ -42,6 +42,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	}
 	pull.Head.Ref, pull.Head.SHA = sent.Head, s.Branches[sent.Head]
 	s.Pulls = append(s.Pulls, pull)
+	s.Bases[number] = sent.Base
 	reply(w, http.StatusCreated, pull)
 }
 

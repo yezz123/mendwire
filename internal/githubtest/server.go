@@ -41,6 +41,8 @@ type Server struct {
 	// Strangers are users that GitHub does not let anyone assign.
 	Strangers []string
 	Pulls     []*github.PullRequest
+	// Bases holds the branch that each new pull request goes into, by number.
+	Bases map[int]string
 	// PullComments holds comments on pull requests, by number.
 	PullComments map[int][]string
 	// NoDrafts refuses draft pull requests, as free private repositories do.
@@ -60,7 +62,7 @@ type Server struct {
 func New(t *testing.T) *Server {
 	t.Helper()
 	server := &Server{
-		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, PullComments: map[int][]string{},
+		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]string{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
 	}
 	listener := httptest.NewServer(server.guard(server.routes()))
