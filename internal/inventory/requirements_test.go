@@ -43,6 +43,10 @@ func TestRequirementsWithAnAddress(t *testing.T) {
 		{"on Windows", `C:\wheels\torch-2.0.0%2Bcu118-cp310-cp310-win_amd64.whl`, "torch@2.0.0+cu118:01"},
 		{"a source archive in a folder", "./python3-openid-3.2.0.tar.gz", "python3-openid@3.2.0:01"},
 		{"a source archive with a short ending", "file:///srv/idna-2.10.tgz", "idna@2.10:01"},
+		{"a source archive with a rare ending", "./idna-2.10.TXZ", "idna@2.10:01"},
+		{"in a folder with a space", "./my wheels/idna-2.10-py2.py3-none-any.whl", "idna@2.10:01"},
+		{"in the folder above, with an option", "../my wheels/idna-2.10.zip --hash=sha256:0a1b", "idna@2.10:01"},
+		{"in a folder with a space on Windows", `C:\my wheels\idna-2.10.zip ; python_version > '3'`, "idna@2.10:01"},
 		// These do not say which release they are.
 		{"a Git repository", "idna @ git+https://github.com/kjd/idna.git@v2.10", "~idna:01"},
 		{"a Git repository without a name", "git+ssh://git@github.com/kjd/idna.git", "~:01"},
@@ -61,6 +65,8 @@ func TestRequirementsWithAnAddress(t *testing.T) {
 		{"a wheel that only a query names", "https://example.com/files?name=idna-2.10-py2.py3-none-any.whl", "~:01"},
 		{"an address that nobody can read", "https://example.com/%zz/idna-2.10-py2.py3-none-any.whl", "~:01"},
 		{"an archive without a number", "./vendor/idna.zip", "~:01"},
+		{"an archive with a space in its name", "./vendor/my idna-2.10.zip", "~:01"},
+		{"a wheel with a space in its name", "./vendor/my idna-2.10-py2.py3-none-any.whl", "~:01"},
 		{"the same with a scheme", "file:./vendor/idna.zip#sha256=0a1b", "~:01"},
 		{"an archive of something else", "idna @ https://example.com/tool-2.10.zip", "~idna:01"},
 		{"an archive that names something else", "https://example.com/release-2.10.zip#egg=my-idna-2.10", "~my-idna:01"},
@@ -80,6 +86,7 @@ func TestRequirementsWithAnAddress(t *testing.T) {
 		{"more packages in a folder", "--find-links=./wheels/idna-2.10-py3-none-any.whl", ""},
 		{"a comment", "# " + wheel, ""},
 		{"prose", "See https://example.com/idna-2.10.tar.gz", ""},
+		{"prose with a path", "Put it into ./wheels/idna-2.10.tar.gz", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

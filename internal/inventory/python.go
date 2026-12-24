@@ -144,7 +144,7 @@ func uvRoots(packages []uvPackage, members []string) []int {
 }
 
 // pythonArchive is how the name of a wheel or a source archive ends.
-const pythonArchive = `\.(?:whl|zip|tgz|tar(?:\.\w+)?)`
+const pythonArchive = `(?i:\.(?:whl|zip|t[bgx]z|tlz|tar(?:\.\w+)?))`
 
 var packageFile = regexp.MustCompile(pythonArchive + `$`)
 
@@ -216,8 +216,8 @@ func (r pythonRelease) installed(addresses ...string) map[pythonRelease]bool {
 
 var (
 	// The environment can fill in a part that has a "$".
-	wheelName  = regexp.MustCompile(`^([^-$]+)-(\d[^-$]*)-.+\.whl$`)
-	sourceName = regexp.MustCompile(`^([^$]+)-(\d[^-$]*)` + pythonArchive + `$`)
+	wheelName  = regexp.MustCompile(`^([^-$\s]+)-(\d[^-$]*)-.+\.whl$`)
+	sourceName = regexp.MustCompile(`^([^$\s]+)-(\d[^-$]*)` + pythonArchive + `$`)
 	// unclearName matches where GitHub, GitLab and Bitbucket have the archive of a
 	// tag or a branch, whose name it has: release-1.2.zip. It also matches a file
 	// with two numbers, such as foo-1.2-1.zip.

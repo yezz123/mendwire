@@ -18,9 +18,10 @@ var (
 	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*(v?\d[^\s,;#*$]*)\s*$`) // pip fills in "3.${MINOR}"
 	// requirementAddress matches an address or a package file in a folder, with or
 	// without a name before it. An address begins with a letter, and a file with
-	// anything but "-": "-ihttps://pypi.org/simple" is an option.
+	// anything but "-": "-ihttps://pypi.org/simple" is an option. There can be a
+	// space in a path such as "./my wheels/idna-3.10.zip".
 	requirementAddress = regexp.MustCompile(`^(?:(?:-e|--editable)[\s=]*["']?)?(?:([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*@\s*)?` +
-		`([A-Za-z][\w.+-]*(?:://|@[\w.-]+:)\S+|[^\s-]\S*` + pythonArchive + `(?:#\S*)?)(?:\[[^\]]*\])?$`)
+		`([A-Za-z][\w.+-]*(?:://|@[\w.-]+:)\S+|(?:[^\s-]\S*|(?:\.{0,2}|[A-Za-z]:)[/\\].*)` + pythonArchive + `(?:#\S*)?)(?:\[[^\]]*\])?$`)
 	// requirementEgg matches the name that an address can give itself, without the
 	// version that some write behind it.
 	requirementEgg = regexp.MustCompile(`[#&]egg=([A-Za-z0-9][\w.]*(?:-[A-Za-z][\w.]*)*)`)
