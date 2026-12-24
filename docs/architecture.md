@@ -68,6 +68,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Basics | `model` | defines what a component, an advisory and a finding are |
 | | `version` | compares versions and reads version ranges |
 | | `glob`, `marker`, `redact`, `httpx`, `execx` | match paths, keep records in issues, hide credentials, send requests, run programs |
+| | `parallel` | does several things at the same time |
 
 `githubtest` is a GitHub for tests, and `gittest` makes repositories for them.
 
