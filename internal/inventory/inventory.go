@@ -224,9 +224,11 @@ func (r *Result) finish() {
 
 // samePlace reports whether two entries are one place to update. A lockfile may
 // name a version on many lines, and its package manager changes them together.
-// In every other file, each line is changed on its own.
+// In every other file, each line is changed on its own. Without a name, nobody can
+// tell whether two entries are the same package.
 func samePlace(a, b model.Component) bool {
-	return a.Key() == b.Key() && a.Path == b.Path && (a.Line == b.Line || strings.HasSuffix(a.Path, ".lock"))
+	together := a.Name != "" && strings.HasSuffix(a.Path, ".lock")
+	return a.Key() == b.Key() && a.Path == b.Path && (a.Line == b.Line || together)
 }
 
 // ReadFile returns the text of a project's file as the parsers get it. A file
@@ -302,6 +304,12 @@ func pkg(ecosystem, name, value, file string, line int) (model.Component, bool) 
 	return model.Component{
 		Kind: model.KindPackage, Ecosystem: ecosystem, Name: name, Version: value, Path: file, Line: line,
 	}, true
+}
+
+// unpinned builds a package without an exact version, so that a notice says that
+// it was not checked. Its name can be empty.
+func unpinned(ecosystem, name string) model.Component {
+	return model.Component{Kind: model.KindPackage, Ecosystem: ecosystem, Name: name, Floating: true}
 }
 
 // runtime builds a runtime component. A version with fewer release parts than

@@ -60,7 +60,7 @@ It becomes a draft pull request, and the issue stays open until the real update.
 ## Limits
 
 - Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked. A `go.mod` for Go 1.16 or older does not list all indirect dependencies, and is reported too; `go mod tidy -go=1.17` adds them.
-- When a lockfile of npm, Yarn, Bun, Poetry, PDM or Pipenv has the address of a package, the release in that address counts, because that one gets installed. When the address names none, like that of a Git repository, Mendwire has to believe the version next to it. In a `requirements.txt` no version stands there, so such a line is reported as not checked.
+- When a lockfile of npm, Yarn, Bun, Poetry, PDM or Pipenv has the address of a package, the release in that address counts, because that one gets installed. When the address names none, like that of a Git repository, Mendwire has to believe the version next to it. In a `requirements.txt` no version stands there, so such a line is reported as not checked. So is an entry of `yarn.lock` that has only such an address, and no name.
 - When CISA's list cannot be read, `check`, `fix` and `triage` exit with 2. For `check`, `--allow-partial` lets it pass.
 - When an advisory does not say clearly whether your version is affected, you get a note to check it by hand. A note never fails a check.
 - Base images outside [the list](../README.md#what-it-understands) are not matched by their tag. Check the built image with `--rootfs`.

@@ -719,6 +719,44 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	})
 }
 
+// A key can be an address without a name. It must not become the name, because
+// that is sent to the sources, and an address can hold a password.
+func TestYarnKeysThatAreOnlyAnAddress(t *testing.T) {
+	t.Parallel()
+	const registry = "https://registry.yarnpkg.com/left/-/left-1.0.0.tgz"
+	tests := []struct{ name, key, resolved, want string }{
+		{"with a password", "https://user:secret@example.test/own-1.0.0.tgz", "https://user:secret@example.test/own-1.0.0.tgz#ab", "~:02"},
+		{"with a comma in it", "https://user:se,cret@example.test/own-1.0.0.tgz", "https://user:se,cret@example.test/own-1.0.0.tgz#ab", "~:02"},
+		{"without one", "git+ssh://example.test/own.git", "git+ssh://example.test/own.git#ab", "~:02"},
+		{"in the form of SSH", "git@example.test:acme/own.git", "git+ssh://git@example.test/acme/own.git#ab", "~:02"},
+		{"behind a name", "own@git@example.test:acme/own-2.0.0.tgz", "git+ssh://git@example.test/acme/own.git#ab", "own@1.0.0:02"},
+		{"at the registry", registry, registry + "#ab", "left@1.0.0:02"},
+		{"next to a name", "https://example.test/x.tgz\", \"zod@https://example.test/x.tgz", "https://example.test/x.tgz#ab", "zod@1.0.0:02"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			result := readOne(t, "yarn.lock", "\""+tt.key+"\":\n  version \"1.0.0\"\n  resolved \""+tt.resolved+"\"\n")
+			if got := strings.Join(describe(result.Components), " "); got != tt.want || len(result.Problems) != 0 {
+				t.Errorf("got %q, want %q, problems = %q", got, tt.want, result.Problems)
+			}
+			if notices := len(result.Notices); (notices == 1) != strings.HasPrefix(tt.want, "~") {
+				t.Errorf("notices = %+v", result.Notices)
+			}
+		})
+	}
+}
+
+func TestYarnKeysThatAreOnlyAnAddressAreCounted(t *testing.T) {
+	t.Parallel()
+	const entry = "\"git+ssh://example.test/own.git\":\n  version \"1.0.0\"\n  resolved \"git+ssh://example.test/own.git#ab\"\n\n"
+	result := readOne(t, "yarn.lock", entry+strings.ReplaceAll(entry, "own", "other"))
+	const want = "yarn.lock leaves 2 without an exact version, so they were not checked."
+	if len(result.Notices) != 1 || result.Notices[0].Detail != want {
+		t.Errorf("notices = %+v", result.Notices)
+	}
+}
+
 // The first versions of Yarn wrote no range after `yarn add tool`.
 func TestYarnLockWithoutRanges(t *testing.T) {
 	t.Parallel()

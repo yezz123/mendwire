@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -17,6 +18,9 @@ var (
 	// the name of a field with lines below it.
 	yarnFieldLine = regexp.MustCompile(`^  (\w+):?(?: ("(?:[^"\\]|\\.)*"|[\w(][^":]*?))?\s*$`)
 	yarnName      = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
+	// yarnAddress matches a request that is only an address, without a name. It can
+	// have the form of SSH, as in git@github.com:acme/tool.git.
+	yarnAddress = regexp.MustCompile(`^[\w.+-]+(?:://|@[\w-]+(?:\.[\w-]+)+:)`)
 	// yarnFolder matches a range that leads to a folder, or to an archive when
 	// yarnArchive matches it too.
 	yarnFolder  = regexp.MustCompile(`^(?:workspace:|link:|portal:|file:|\.{0,2}/)`)
@@ -153,11 +157,17 @@ func (b yarnBlock) read(file string) (yarnEntry, error) {
 		entry.workspace = folder // it can answer the request for a release
 		return entry, nil
 	}
-	name, release := yarnRelease(b.specifiers[0], fields)
+	named := slices.IndexFunc(b.specifiers, func(request string) bool { return !yarnAddress.MatchString(request) })
+	name, release := yarnRelease(b.specifiers[max(named, 0)], fields)
 	if strings.Contains(name, `\`) {
 		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a name has a backslash", b.number)
 	}
-	if component, ok := pkg(model.EcosystemNPM, name, release, file, versionLine); ok {
+	component, ok := pkg(model.EcosystemNPM, name, release, file, versionLine)
+	if !ok && named < 0 { // nobody can tell which package that is
+		component, ok = unpinned(model.EcosystemNPM, ""), true
+		component.Path, component.Line = file, versionLine
+	}
+	if ok {
 		entry.component = &component
 	}
 	return entry, nil
@@ -220,11 +230,11 @@ func yarnSpecifiers(key string) ([]string, bool) {
 		return nil, false
 	}
 	var specifiers []string
-	for specifier := range strings.SplitSeq(key, ",") {
+	for specifier := range strings.SplitSeq(key, ", ") { // an address can have a comma
 		specifier = strings.Trim(specifier, `" `)
 		name, _, found := cutSpecifier(specifier)
 		switch {
-		case found && name != "", specifier == "__metadata":
+		case found && name != "", yarnAddress.MatchString(specifier), specifier == "__metadata":
 		case yarnName.MatchString(specifier): // the first versions of Yarn write no range after `yarn add pad`
 			specifier += "@"
 		default:
@@ -250,8 +260,12 @@ func yarnPackageName(specifier string) string {
 	return name
 }
 
-// cutSpecifier splits "name@range". A scope's own "@" is part of the name.
+// cutSpecifier splits "name@range". A scope's own "@" is part of the name. An
+// address alone has none, and what stands before its "@" can be a password.
 func cutSpecifier(specifier string) (name, value string, found bool) {
+	if yarnAddress.MatchString(specifier) {
+		return "", specifier, true
+	}
 	separator := strings.Index(specifier[min(1, len(specifier)):], "@") + 1
 	if separator <= 0 {
 		return specifier, "", false

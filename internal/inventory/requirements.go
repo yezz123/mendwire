@@ -84,7 +84,7 @@ func requirement(line string) (model.Component, bool) {
 	if pin := pinnedVersion.FindStringSubmatch(match[2]); pin != nil {
 		return pkg(model.EcosystemPyPI, name, pin[1], "", 0)
 	}
-	return unpinned(name), true
+	return unpinned(model.EcosystemPyPI, name), true
 }
 
 // requirementAt reads a requirement with an address. Without a release in it,
@@ -100,11 +100,7 @@ func requirementAt(address, name string) (model.Component, bool) {
 	if release, ok := (pythonRelease{name: name}).behind(address); ok {
 		return pkg(model.EcosystemPyPI, release.name, release.version, "", 0)
 	}
-	return unpinned(name), !isFolder
-}
-
-func unpinned(name string) model.Component {
-	return model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: name, Floating: true}
+	return unpinned(model.EcosystemPyPI, name), !isFolder
 }
 
 // includedList matches a line in which a list of requirements includes another.
