@@ -5,6 +5,8 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 func TestEditsKeepTheRestOfTheFile(t *testing.T) {
@@ -77,7 +79,16 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
 		{"requirement with its version in the name", "requirements.txt", "python3-openid==3\n", "python3-openid==3.2.0\n", ""},
 		{"requirement with its version on the next line", "requirements.txt", "requests \\\n  ==2.31.0\n", "requests \\\n  ==2.33.0\n", ""},
+		{"requirement above another with its version", "requirements.txt", "requests \\\r\n  ==2.31.0\r\nflask==2.31.0\r\n", "requests \\\r\n  ==2.33.0\r\nflask==2.31.0\r\n", ""},
+		{"requirement with its marker on the next line", "requirements.txt", "Requests==2.31.0 \\\n  ; python_version > '3'\n", "Requests==2.33.0 \\\n  ; python_version > '3'\n", ""},
+		{"requirement after another in the same line", "requirements.txt", "flask==2.31.0\rrequests==2.31.0\r", "", "version 2.31.0 was not found there"},
 		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
+		{"comment about hashes", "requirements.txt", "requests==2.31.0 # no --hash=sha256:aa\n", "requests==2.33.0 # no --hash=sha256:aa\n", ""},
+		{"requirement with a hash on the next line", "requirements.txt", "requests==2.31.0 \\\n  --hash=sha256:aa\n", "", "pinned by hash"},
+		{"requirement with an address", "requirements.txt", "requests @ https://example.com/requests-2.31.0-py3-none-any.whl\n", "", "a person has to find that of the new version"},
+		{"requirement with an address above another with its version", "requirements.txt", "requests @ https://example.com/requests-2.31.0.tar.gz\ntypes-requests==2.31.0\n", "", "a person has to find that of the new version"},
+		{"requirement with an address and its version again", "requirements.txt", "requests @ https://example.com/requests-2.31.0.tar.gz ; platform_release == '2.31.0'\n", "", "a person has to find that of the new version"},
+		{"requirement with an address on the next line", "requirements.txt", "requests @ \\\n  https://example.com/requests-2.31.0.tar.gz\n", "", "a person has to find that of the new version"},
 		{"requirement after a byte order mark", "requirements.txt", "\ufeffrequests==2.31.0\r\n", "\ufeffrequests==2.33.0\r\n", ""},
 		{"requirement in UTF-16", "requirements.txt", "\xff\xfer\x00e\x00q\x00u\x00e\x00s\x00t\x00s\x00=\x00=\x002\x00.\x003\x001\x00.\x000\x00\n\x00", "", "save it as UTF-8 first"},
 		{"requirement in UTF-16, the other way around", "requirements.txt", "\xfe\xff\x00r\x00e\x00q\x00u\x00e\x00s\x00t\x00s\x00=\x00=\x002\x00.\x003\x001\x00.\x000\x00\n", "", "save it as UTF-8 first"},
@@ -99,6 +110,40 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 				t.Errorf("status %s %s, file:\n%q\nwant\n%q", outcome.Status, outcome.Detail, got, tt.after)
 			}
 		})
+	}
+}
+
+// Each system can get the package from another place, as with PyTorch.
+func TestAnAddressDoesNotStopTheOtherPlaces(t *testing.T) {
+	t.Parallel()
+	for name, address := range map[string]string{
+		"an address":              "torch @ https://example.com/torch-2.1.0%2Bcu118-cp310-cp310-linux_x86_64.whl ; sys_platform == 'linux'\n",
+		"an address on two lines": "torch @ https://example.com/\\\r\ntorch-2.1.0%2Bcu118-cp310-cp310-linux_x86_64.whl # not ==2.1.0\r\n",
+		"a file in a folder":      "./wheels/torch-2.1.1-cp310-cp310-linux_x86_64.whl ; sys_platform == 'linux'\n",
+	} {
+		dir := t.TempDir()
+		write(t, dir, "requirements.txt", address+"torch==2.1.0 ; sys_platform != 'linux'\n")
+		outcome := apply(t, &Fixer{Runner: &fakeTools{}, Scan: vulnerable(map[string]string{"torch": "2.6.0"})}, dir)
+		want := address + "torch==2.6.0 ; sys_platform != 'linux'\n"
+		if got := read(t, dir, "requirements.txt"); got != want || outcome.Status != StatusPartial || !strings.HasPrefix(outcome.Detail, "requirements.txt:1: the requirement names a file") {
+			t.Errorf("%s: status %s %s, file = %q", name, outcome.Status, outcome.Detail, got)
+		}
+	}
+}
+
+// Trivy also finds packages where the inventory does not look, and then the line
+// can be missing. Another package there can have the same version.
+func TestAnEditNeedsTheLine(t *testing.T) {
+	t.Parallel()
+	const text = "flask==2.31.0\n"
+	for _, line := range []int{0, 3} {
+		dir := t.TempDir()
+		write(t, dir, "requirements.txt", text)
+		requests := model.Component{Ecosystem: model.EcosystemPyPI, Name: "requests", Version: "2.31.0", Path: "requirements.txt", Line: line}
+		err := new(Fixer).edit(context.Background(), request{root: dir, file: "requirements.txt", name: "requests", changes: []change{{requests, "2.33.0"}}})
+		if err == nil || !strings.Contains(err.Error(), "nothing says where version 2.31.0 stands") || read(t, dir, "requirements.txt") != text {
+			t.Errorf("line %d: %v, file = %q", line, err, read(t, dir, "requirements.txt"))
+		}
 	}
 }
 

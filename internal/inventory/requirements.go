@@ -63,6 +63,12 @@ func bareRequirement(line string) string {
 	return strings.TrimSpace(line)
 }
 
+// RequirementIsAddress reports whether a requirement names a package file, or the
+// address of one, so that no other version can be written into it.
+func RequirementIsAddress(line string) bool {
+	return requirementAddress.MatchString(bareRequirement(line))
+}
+
 // requirement reads one requirement. It reports false for a comment, an option,
 // a local folder and prose.
 func requirement(line string) (model.Component, bool) {
