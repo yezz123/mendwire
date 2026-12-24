@@ -1,5 +1,3 @@
-// Package fix updates vulnerable dependencies and runtimes with the project's
-// own package manager, and checks the result by scanning again.
 package fix
 
 import (

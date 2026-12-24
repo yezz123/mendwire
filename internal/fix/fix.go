@@ -1,3 +1,5 @@
+// Package fix updates vulnerable dependencies and runtimes with the project's
+// own package manager, and checks the result by scanning again.
 package fix
 
 import (
@@ -23,10 +25,11 @@ const (
 	StatusFailed      Status = "failed"      // nothing changed for the better
 	StatusUnsupported Status = "unsupported" // no known way to update the file
 	StatusUnknown     Status = "unknown"     // the result could not be checked
-	// StatusWorkaround means that the code avoids the vulnerability for now. The
-	// scan still reports it.
-	StatusWorkaround Status = "temporary workaround"
 )
+
+// StatusWorkaround means that the code avoids the vulnerability for now. The scan
+// still reports it.
+const StatusWorkaround Status = "temporary workaround"
 
 // Outcome describes what an update achieved.
 type Outcome struct {

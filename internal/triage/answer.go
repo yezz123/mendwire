@@ -1,10 +1,3 @@
-// Package triage finds out which findings matter to a project, and how urgent
-// they are.
-//
-// An agent reads the project's code and answers whether a vulnerability affects
-// it. Nothing it says is taken on trust: Mendwire looks up every proof in the
-// project itself, and works out the priority with fixed rules. An answer never
-// hides a finding. Only a person can do that, in the configuration.
 package triage
 
 import (
