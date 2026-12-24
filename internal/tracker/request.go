@@ -185,15 +185,15 @@ func (t *Tracker) Answer(ctx context.Context, request Request, results []bundle.
 
 // Refresh brings an issue of Mendwire's own in line with the results of a
 // request, so that the next run does not go back to an earlier answer.
-func (t *Tracker) Refresh(ctx context.Context, request Request, results []bundle.Repository) error {
+func (t *Tracker) Refresh(ctx context.Context, request Request, results bundle.Bundle) error {
 	own := request.own
 	if own == nil {
 		return nil
 	}
-	found, done := bundle.Bundle{Repositories: results}, t.begin()
+	done := t.begin()
 	records := map[string]*record{own.state.ID: &own.state}
-	followIDs(map[string]*github.Issue{}, records, found)
-	t.merge(records, found, nil, done.now)
+	followIDs(map[string]*github.Issue{}, records, results)
+	t.merge(records, results, nil, done.now)
 	return t.syncVulnerability(ctx, &own.issue, own.state, done)
 }
 

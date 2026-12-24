@@ -197,7 +197,7 @@ func TestAnIssueWithACopiedTextBelongsToThePerson(t *testing.T) {
 				!slices.Equal(request.IDs, []string{high.Advisory.ID}) || !slices.Equal(request.Repositories, []string{"acme/api", "acme/web"}) {
 				t.Errorf("request = %+v, %v", request, err)
 			}
-			if err := tracker.Refresh(t.Context(), request, run.Repositories); err != nil || issue.Title != before.Title || issue.Body != before.Body {
+			if err := tracker.Refresh(t.Context(), request, run); err != nil || issue.Title != before.Title || issue.Body != before.Body {
 				t.Errorf("%v, the issue is now %q:\n%s", err, issue.Title, issue.Body)
 			}
 		})
@@ -305,14 +305,15 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 	if err != nil || strings.Join(request.Repositories, " ") != "Acme/Web" {
 		t.Fatalf("request = %+v, %v", request, err)
 	}
-	gone := checked(nil).Repositories
-	gone[0].Name = "Acme/Web"
-	if err := tracker.Answer(context.Background(), request, gone); err != nil {
+	gone := checked(nil)
+	gone.Repositories[0].Name = "Acme/Web"
+	if err := tracker.Answer(context.Background(), request, gone.Repositories); err != nil {
 		t.Fatal(err)
 	}
 	requireText(t, issue.Comments[0].Body, "found no known vulnerability")
-	if err := tracker.Refresh(t.Context(), request, gone); err != nil || issue.State != "closed" {
-		t.Errorf("no project has the vulnerability any more, but its issue is %s, %v", issue.State, err)
+	refresh(t, tracker, issue.Number, gone)
+	if issue.State != "closed" {
+		t.Errorf("no project has the vulnerability any more, but its issue is %s", issue.State)
 	}
 }
 

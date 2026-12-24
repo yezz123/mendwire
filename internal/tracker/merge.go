@@ -42,8 +42,11 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		if !repository.Complete() {
 			continue
 		}
-		repository.Scan.Findings = attacked(records, repository.Scan)
-		resolve(records, repository, now)
+		repository.Scan.Findings = slices.DeleteFunc(attacked(records, repository.Scan), func(finding model.Finding) bool {
+			p := records[finding.Advisory.ID].find(repository.Name, finding.Component)
+			return p != nil && !p.open() && p.changedSince(results.StartedAt)
+		})
+		resolve(records, repository, results.StartedAt, now)
 		found = append(found, t.findings(records, repository, now)...)
 	}
 	slices.SortStableFunc(found, compareCurrent)
@@ -78,10 +81,10 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 // attacked returns the findings of a scan. When it could not read the list of
 // vulnerabilities that attackers use, what the issues say about that still counts.
 func attacked(records map[string]*record, found scan.Result) []model.Finding {
-	if len(found.Undecided) == 0 {
-		return found.Findings
-	}
 	findings := slices.Clone(found.Findings)
+	if len(found.Undecided) == 0 {
+		return findings
+	}
 	for i := range findings {
 		advisory := &findings[i].Advisory
 		if known := records[advisory.ID]; advisory.Exploited == nil && known != nil && known.Exploited != "" {
@@ -235,7 +238,9 @@ func forget(records map[string]*record, results bundle.Bundle) {
 	}
 	for _, state := range records {
 		for i := range state.Places {
-			if p := &state.Places[i]; p.open() && known[p.Repository] && !updates[update{p.Repository, nameOf(p.Component)}] {
+			p := &state.Places[i]
+			looked := known[p.Repository] && !p.changedSince(results.StartedAt)
+			if p.open() && looked && !updates[update{p.Repository, nameOf(p.Component)}] {
 				p.PullRequest, p.ChecksFail = "", false
 			}
 		}
@@ -265,7 +270,7 @@ func (p *place) linkWorkaround(made publish.Result) {
 
 // resolve closes each place that a repository no longer has, or that a person
 // accepted.
-func resolve(records map[string]*record, repository bundle.Repository, now time.Time) {
+func resolve(records map[string]*record, repository bundle.Repository, started, now time.Time) {
 	present, accepted := map[*place]bool{}, map[*place]string{}
 	for _, finding := range repository.Scan.Findings {
 		present[records[finding.Advisory.ID].find(repository.Name, finding.Component)] = true
@@ -275,7 +280,8 @@ func resolve(records map[string]*record, repository bundle.Repository, now time.
 	}
 	for _, state := range records {
 		for i := range state.Places {
-			if p := &state.Places[i]; p.Repository == repository.Name && p.open() && !present[p] {
+			p := &state.Places[i]
+			if p.Repository == repository.Name && p.open() && !present[p] && !p.changedSince(started) {
 				p.ResolvedAt, p.Accepted = now, accepted[p]
 			}
 		}

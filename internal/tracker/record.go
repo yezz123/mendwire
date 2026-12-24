@@ -67,6 +67,16 @@ type answer struct {
 
 func (p *place) open() bool { return p.ResolvedAt.IsZero() }
 
+// changedSince reports whether the place opened or closed after a run began.
+// Then the run cannot say otherwise: GitHub can repeat the job that publishes
+// its results, also after a newer run.
+func (p *place) changedSince(started time.Time) bool {
+	if p.open() {
+		return p.FirstSeen.After(started)
+	}
+	return p.ResolvedAt.After(started)
+}
+
 // byHand reports whether only a person can change the file, as in .github. No
 // update of Mendwire does.
 func (p *place) byHand() bool { return len(bundle.Protected([]string{p.Path})) > 0 }

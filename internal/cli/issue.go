@@ -108,7 +108,7 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	}
 	err = errors.Join(issues.Answer(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
 	if time.Since(results.FinishedAt) <= maxAge {
-		err = errors.Join(err, issues.Refresh(ctx, request, results.Repositories))
+		err = errors.Join(err, issues.Refresh(ctx, request, results))
 	}
 	if err != nil {
 		return err

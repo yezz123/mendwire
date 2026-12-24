@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -54,6 +55,7 @@ func results(repositories map[string][]model.Finding) bundle.Bundle {
 
 func sync(t *testing.T, tracker *Tracker, run bundle.Bundle, published ...publish.Result) Summary {
 	t.Helper()
+	run.StartedAt = cmp.Or(run.StartedAt, tracker.Now())
 	summary, err := tracker.Sync(context.Background(), run, published)
 	if err != nil {
 		t.Fatal(err)
@@ -64,12 +66,45 @@ func sync(t *testing.T, tracker *Tracker, run bundle.Bundle, published ...publis
 // refresh takes over what a run found for a request.
 func refresh(t *testing.T, tracker *Tracker, number int, run bundle.Bundle) {
 	t.Helper()
+	run.StartedAt = cmp.Or(run.StartedAt, tracker.Now())
 	request, err := tracker.Request(t.Context(), number)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tracker.Refresh(t.Context(), request, run.Repositories); err != nil {
+	if err := tracker.Refresh(t.Context(), request, run); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOlderResultsDoNotReplaceNewerOnes(t *testing.T) {
+	t.Parallel()
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	vulnerable, clean := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh)), files()
+	vulnerable.Repositories[0].Scan.Findings = []model.Finding{finding("CVE-2026-1", model.SeverityHigh)}
+	vulnerable.Repositories[0].Fixes = []bundle.Fix{{Plan: fix.Plan{Ecosystem: "npm", Name: "@acme/ui"}}}
+	for name, tt := range map[string]struct {
+		older, newer bundle.Bundle
+		state        string
+	}{
+		"solved since then": {vulnerable, clean, "closed"},
+		"found since then":  {clean, vulnerable, "open"},
+	} {
+		tracker, server, at := newTracker(t)
+		tt.older.StartedAt = at.now
+		sync(t, tracker, tt.older)
+		at.now = at.now.Add(2 * time.Hour)
+		sync(t, tracker, tt.newer, pull)
+		at.now = at.now.Add(2 * time.Hour)
+		if got := sync(t, tracker, tt.older); got != (Summary{}) || len(server.Issues) != 2 {
+			t.Errorf("%s: %+v, with %d issues", name, got, len(server.Issues))
+		}
+		tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+		for _, issue := range server.Issues {
+			refresh(t, tracker, issue.Number, tt.older) // changes only issues about a vulnerability
+			if issue.State != tt.state {
+				t.Errorf("%s: %s is %s", name, issue.Title, issue.State)
+			}
+		}
 	}
 }
 
@@ -399,6 +434,7 @@ func TestTheSummaryCountsOnlyWhatWorked(t *testing.T) {
 	try := func(run bundle.Bundle, refused string, want Summary) {
 		t.Helper()
 		server.Refuse = func(r *http.Request) bool { return r.Method+" "+r.URL.Path == refused }
+		run.StartedAt = tracker.Now()
 		got, err := tracker.Sync(t.Context(), run, nil)
 		if got != want || (err != nil) != (refused != "") {
 			t.Errorf("%q is refused: %+v, want %+v, %v", refused, got, want, err)

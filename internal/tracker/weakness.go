@@ -84,6 +84,9 @@ func (t *Tracker) weaknessTasks(ctx context.Context, results bundle.Bundle, done
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
 			}
+			if earlier != nil && earlier.state.Project.changedSince(results.StartedAt) {
+				continue // a newer run knows better
+			}
 			tasks = append(tasks, task{tool + " in " + repository.Name, next.Project.Priority, func() error {
 				return t.syncWeakness(ctx, earlier, next, done)
 			}})
