@@ -6,9 +6,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -198,17 +196,11 @@ func TestClaudeCodeKeepsOutOfPrivateFiles(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(strings.Join(patterns, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if output, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, output)
-	}
-	check := exec.Command("git", "-C", dir, "-c", "core.ignoreCase=false", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--stdin")
-	check.Stdin = strings.NewReader(strings.Join(names, "\n"))
-	output, err := check.Output()
-	if got := strings.Fields(string(output)); err != nil || !slices.Equal(got, want) {
-		t.Errorf("the rules close %q, want %q, %v", got, want, err)
+	gittest.Write(t, dir, ".gitignore", strings.Join(patterns, "\n"))
+	gittest.Git(t, dir, "init", "--quiet")
+	check := []string{"-c", "core.ignoreCase=false", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--"}
+	if got := strings.Fields(gittest.Git(t, dir, append(check, names...)...)); !slices.Equal(got, want) {
+		t.Errorf("the rules close %q, want %q", got, want)
 	}
 }
 

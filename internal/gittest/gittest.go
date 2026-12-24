@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yezz123/mendwire/internal/execx"
 )
 
 // Repository returns a new repository with one commit on the branch main.
@@ -54,7 +56,8 @@ func Git(t testing.TB, dir string, args ...string) string {
 	var output, messages strings.Builder
 	command := exec.Command("git", args...)
 	command.Dir, command.Stdout, command.Stderr = dir, &output, &messages
-	command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+	// When a Git hook runs the tests, GIT_DIR and others name the hook's repository.
+	command.Env = append(execx.SafeEnviron(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.test", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test")
 	if err := command.Run(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, messages.String())
