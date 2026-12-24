@@ -69,8 +69,8 @@ type Effect struct {
 	// Installed lists the versions that it brings, or all of them when it only
 	// removes some.
 	Installed []string `json:"installed,omitempty"`
-	// Stays lists the old versions that are still there.
-	Stays []string `json:"stays,omitempty"`
+	// Gone lists the versions that it removes.
+	Gone []string `json:"gone,omitempty"`
 	// Left names the vulnerabilities that no version has lost although there is a
 	// fix, also those that the plan is not about. The others are left out, because
 	// a pull request can be public.
@@ -80,26 +80,32 @@ type Effect struct {
 // newEffect compares the versions before and after an update. It lists the lowest
 // ones first.
 func newEffect(old, now []string) Effect {
-	var effect Effect
-	for _, value := range inOrder(now) {
-		if slices.Contains(old, value) {
-			effect.Stays = append(effect.Stays, value)
-		} else {
-			effect.Installed = append(effect.Installed, value)
-		}
-	}
+	old, now = inOrder(old), inOrder(now)
+	effect := Effect{Installed: without(now, old), Gone: without(old, now)}
 	if effect.Installed == nil {
-		effect.Installed = effect.Stays
+		effect.Installed = now
 	}
 	return effect
 }
 
+// without returns the versions that are not among the others.
+func without(versions, others []string) []string {
+	var rest []string
+	for _, value := range versions {
+		if !slices.Contains(others, value) {
+			rest = append(rest, value)
+		}
+	}
+	return rest
+}
+
 // Fixes reports whether the version of a finding goes, and the vulnerability with
-// it. One that became known later can need a newer version than the update brings.
+// it. A version that somebody installed since then does not go, and a vulnerability
+// that became known since then can need a newer version than the update brings.
 // When an older version takes its place, nobody can tell, so that counts as a fix.
 func (e Effect) Fixes(finding model.Finding) bool {
 	old, ids := finding.Component.Version, append(finding.Advisory.FormerIDs(), finding.Advisory.ID)
-	if slices.Contains(e.Stays, old) || slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(e.Left, id) }) {
+	if !slices.Contains(e.Gone, old) || slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(e.Left, id) }) {
 		return false
 	}
 	next := successor(old, e.Installed)

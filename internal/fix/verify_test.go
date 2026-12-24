@@ -108,8 +108,8 @@ func TestEffectOnEachFile(t *testing.T) {
 	fixer := &Fixer{Scan: func(context.Context, string) (scan.Result, error) { return after, nil }}
 	outcome, err := fixer.Verify(t.Context(), "", plan, before)
 	want := map[string]Effect{
-		"a/uv.lock": {Installed: []string{"1.0.4"}, Left: []string{"CVE of pillow in PyPI"}},
-		"b/uv.lock": {Installed: []string{"2.0.0"}, Stays: []string{"2.0.0"}, Left: []string{"CVE of pillow in PyPI"}},
+		"a/uv.lock": {Installed: []string{"1.0.4"}, Gone: []string{"1.0.0"}, Left: []string{"CVE of pillow in PyPI"}},
+		"b/uv.lock": {Installed: []string{"2.0.0"}, Left: []string{"CVE of pillow in PyPI"}},
 	}
 	if err != nil || !reflect.DeepEqual(outcome.Files, want) {
 		t.Errorf("got %+v, want %+v, error = %v", outcome.Files, want, err)
@@ -118,14 +118,15 @@ func TestEffectOnEachFile(t *testing.T) {
 
 func TestNewEffect(t *testing.T) {
 	t.Parallel()
-	for name, tt := range map[string]struct{ old, now, installed, stays string }{
-		"one of two":   {"7.0.39 8.4.21", "7.0.39 8.4.31", "8.4.31", "7.0.39"},
-		"both":         {"1.0.0 2.0.0", "1.1.0 2.0.4", "1.1.0 2.0.4", ""},
-		"only removed": {"1.9.0 2.0.0", "1.9.0", "1.9.0", "1.9.0"},
-		"gone":         {"1.0.0", "", "", ""},
+	for name, tt := range map[string]struct{ old, now, installed, gone string }{
+		"one of two":   {"7.0.39 8.4.21", "7.0.39 8.4.31", "8.4.31", "8.4.21"},
+		"both":         {"2.0.0 1.0.0", "2.0.4 1.1.0", "1.1.0 2.0.4", "1.0.0 2.0.0"},
+		"only removed": {"1.9.0 2.0.0", "1.9.0", "1.9.0", "2.0.0"},
+		"all removed":  {"1.0.0", "", "", "1.0.0"},
+		"nothing":      {"1.0.0", "1.0.0", "1.0.0", ""},
 	} {
 		got := newEffect(strings.Fields(tt.old), strings.Fields(tt.now))
-		if strings.Join(got.Installed, " ") != tt.installed || strings.Join(got.Stays, " ") != tt.stays {
+		if strings.Join(got.Installed, " ") != tt.installed || strings.Join(got.Gone, " ") != tt.gone {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -141,21 +142,23 @@ func TestEffectFixes(t *testing.T) {
 		finding model.Finding
 		want    bool
 	}{
-		"the fix is in":                  {Effect{Installed: []string{"2.0.1"}}, finding("1.0.0", "2.0.1", "CVE-1"), true},
-		"more than the fix is in":        {Effect{Installed: []string{"2.0.1"}}, finding("1.0.0", "1.2.6", "CVE-1"), true},
-		"it needs a newer version":       {Effect{Installed: []string{"2.0.1"}}, finding("1.0.0", "2.0.2", "CVE-1"), false},
-		"the lower release line":         {Effect{Installed: []string{"1.2.5", "2.0.1"}}, finding("1.0.0", "1.2.5", "CVE-1"), true},
-		"the lower release line lacks":   {Effect{Installed: []string{"1.2.5", "2.0.1"}}, finding("1.0.0", "1.2.6", "CVE-1"), false},
-		"the higher release line lacks":  {Effect{Installed: []string{"1.2.5", "2.0.1"}}, finding("2.0.0", "2.0.2", "CVE-1"), false},
-		"the scan still reported it":     {Effect{Installed: []string{"3.0.0"}, Left: []string{"CVE-1"}}, finding("1.0.0", "1.2.6", "CVE-1"), false},
-		"it had another ID then":         {Effect{Installed: []string{"3.0.0"}, Left: []string{"GHSA-1"}}, finding("1.0.0", "1.2.6", "CVE-1", "GHSA-1"), false},
-		"another CVE of its advisory":    {Effect{Installed: []string{"3.0.0"}, Left: []string{"CVE-2"}}, finding("1.0.0", "1.2.6", "CVE-1", "CVE-2"), true},
-		"the package is no longer there": {Effect{}, finding("1.0.0", "1.2.6", "CVE-1"), true},
-		"its version stays":              {Effect{Installed: []string{"8.4.31"}, Stays: []string{"7.0.39"}}, finding("7.0.39", "8.4.31", "CVE-1"), false},
-		"another version stays":          {Effect{Installed: []string{"8.4.31"}, Stays: []string{"7.0.39"}}, finding("8.4.21", "8.4.31", "CVE-1"), true},
-		"only an older one stays":        {Effect{Installed: []string{"1.9.0"}, Stays: []string{"1.9.0"}}, finding("2.0.0", "2.0.4", "CVE-1"), true},
-		"and has the vulnerability":      {Effect{Installed: []string{"1.9.0"}, Stays: []string{"1.9.0"}, Left: []string{"CVE-1"}}, finding("2.0.0", "2.0.4", "CVE-1"), false},
-		"only a newer one stays":         {Effect{Installed: []string{"2.0.0"}, Stays: []string{"2.0.0"}}, finding("1.0.0", "2.0.4", "CVE-1"), false},
+		"the fix is in":                  {Effect{Installed: []string{"2.0.1"}, Gone: []string{"1.0.0"}}, finding("1.0.0", "2.0.1", "CVE-1"), true},
+		"more than the fix is in":        {Effect{Installed: []string{"2.0.1"}, Gone: []string{"1.0.0"}}, finding("1.0.0", "1.2.6", "CVE-1"), true},
+		"it needs a newer version":       {Effect{Installed: []string{"2.0.1"}, Gone: []string{"1.0.0"}}, finding("1.0.0", "2.0.2", "CVE-1"), false},
+		"the lower release line":         {Effect{Installed: []string{"1.2.5", "2.0.1"}, Gone: []string{"1.0.0", "2.0.0"}}, finding("1.0.0", "1.2.5", "CVE-1"), true},
+		"the lower release line lacks":   {Effect{Installed: []string{"1.2.5", "2.0.1"}, Gone: []string{"1.0.0", "2.0.0"}}, finding("1.0.0", "1.2.6", "CVE-1"), false},
+		"the higher release line lacks":  {Effect{Installed: []string{"1.2.5", "2.0.1"}, Gone: []string{"1.0.0", "2.0.0"}}, finding("2.0.0", "2.0.2", "CVE-1"), false},
+		"the scan still reported it":     {Effect{Installed: []string{"3.0.0"}, Gone: []string{"1.0.0"}, Left: []string{"CVE-1"}}, finding("1.0.0", "1.2.6", "CVE-1"), false},
+		"it had another ID then":         {Effect{Installed: []string{"3.0.0"}, Gone: []string{"1.0.0"}, Left: []string{"GHSA-1"}}, finding("1.0.0", "1.2.6", "CVE-1", "GHSA-1"), false},
+		"another CVE of its advisory":    {Effect{Installed: []string{"3.0.0"}, Gone: []string{"1.0.0"}, Left: []string{"CVE-2"}}, finding("1.0.0", "1.2.6", "CVE-1", "CVE-2"), true},
+		"the package is no longer there": {Effect{Gone: []string{"1.0.0"}}, finding("1.0.0", "1.2.6", "CVE-1"), true},
+		"its version stays":              {Effect{Installed: []string{"8.4.31"}, Gone: []string{"8.4.21"}}, finding("7.0.39", "8.4.31", "CVE-1"), false},
+		"another version stays":          {Effect{Installed: []string{"8.4.31"}, Gone: []string{"8.4.21"}}, finding("8.4.21", "8.4.31", "CVE-1"), true},
+		"only an older one stays":        {Effect{Installed: []string{"1.9.0"}, Gone: []string{"2.0.0"}}, finding("2.0.0", "2.0.4", "CVE-1"), true},
+		"and has the vulnerability":      {Effect{Installed: []string{"1.9.0"}, Gone: []string{"2.0.0"}, Left: []string{"CVE-1"}}, finding("2.0.0", "2.0.4", "CVE-1"), false},
+		"only a newer one stays":         {Effect{Installed: []string{"2.0.0"}, Gone: []string{"1.0.0"}}, finding("1.0.0", "2.0.4", "CVE-1"), false},
+		"another release line, newer":    {Effect{Installed: []string{"3.1.2"}, Gone: []string{"3.0.4"}}, finding("9.0.4", "9.0.5", "CVE-1"), false},
+		"another release line, older":    {Effect{Installed: []string{"9.0.5"}, Gone: []string{"9.0.3"}}, finding("3.0.5", "3.1.2", "CVE-1"), false},
 	} {
 		if got := tt.effect.Fixes(tt.finding); got != tt.want {
 			t.Errorf("%s: %t, want %t", name, got, tt.want)

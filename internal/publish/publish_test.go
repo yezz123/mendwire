@@ -72,7 +72,7 @@ func (s *scenario) update(version string) bundle.Fix {
 	return bundle.Fix{
 		Plan: fix.Plans([]model.Finding{finding})[0],
 		Outcome: fix.Outcome{
-			Status: fix.StatusFixed, Installed: []string{version}, Files: map[string]fix.Effect{component.Path: {Installed: []string{version}}},
+			Status: fix.StatusFixed, Installed: []string{version}, Files: map[string]fix.Effect{component.Path: {Installed: []string{version}, Gone: []string{"1.0.0"}}},
 			Resolved: []model.Finding{finding}, Commands: []string{"npm update"},
 		},
 		Tests: bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsPassed}, Patch: patchFile,
@@ -195,7 +195,7 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 	another := part.Outcome.Resolved[0]
 	another.Advisory.ID = "CVE-2026-2"
 	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, []model.Finding{another}
-	part.Outcome.Files = map[string]fix.Effect{"package.json": {Installed: []string{"2.0.0"}, Left: []string{"CVE-2026-2"}}}
+	part.Outcome.Files = map[string]fix.Effect{"package.json": {Installed: []string{"2.0.0"}, Gone: []string{"1.0.0"}, Left: []string{"CVE-2026-2"}}}
 	upToDate := part
 	upToDate.Patch, upToDate.Skipped = "", "a pull request is open"
 	publish := func(item bundle.Fix, version string) Result {
@@ -284,7 +284,7 @@ func TestThePullRequestNamesEachFile(t *testing.T) {
 			for _, version := range []string{"2.0.0", "2.0.1"} {
 				item := s.update(version)
 				for i := range tt.files {
-					item.Outcome.Files[fmt.Sprintf("packages/number-%d/package-lock.json", i)] = fix.Effect{Installed: []string{version}}
+					item.Outcome.Files[fmt.Sprintf("packages/number-%d/package-lock.json", i)] = fix.Effect{Installed: []string{version}, Gone: []string{"1.0.0"}}
 				}
 				got := s.publish(item)
 				if pull := s.server.Pulls[0]; !strings.HasSuffix(pull.Title, version) || len(pull.Body) > maxText {

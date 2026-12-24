@@ -245,13 +245,16 @@ func TestWhatAPullRequestFixes(t *testing.T) {
 	in := func(file, fixed string) model.Finding {
 		return model.Finding{Component: model.Component{Version: "1.0.0", Path: file}, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-1"}}
 	}
-	files := map[string]fix.Effect{"web/yarn.lock": {Installed: []string{"2.0.5"}}, "api/yarn.lock": {Installed: []string{"2.0.5"}, Left: []string{"CVE-1"}}}
+	update := fix.Effect{Installed: []string{"2.0.5"}, Gone: []string{"1.0.0"}}
+	part := update
+	part.Left = []string{"CVE-1"}
+	files := map[string]fix.Effect{"web/yarn.lock": update, "api/yarn.lock": part}
 	made := bundle.Fix{Plan: plan("2.0.0", "CVE-1"), Outcome: fix.Outcome{Status: fix.StatusFixed, Files: files}}
 	record := Next(made)
 	earlier := record
 	earlier.Files = nil
-	part := earlier
-	part.Left = 1
+	unknown := earlier
+	unknown.Left = 1
 	for name, tt := range map[string]struct {
 		record  Record
 		finding model.Finding
@@ -263,7 +266,7 @@ func TestWhatAPullRequestFixes(t *testing.T) {
 		"another file":                         {record, in("docs/yarn.lock", "1.2.0"), false},
 		"an old record":                        {earlier, in("docs/yarn.lock", "2.0.0"), true},
 		"an old record, and it needs one more": {earlier, in("docs/yarn.lock", "2.0.1"), false},
-		"nobody knows what is left":            {part, in("docs/yarn.lock", "2.0.0"), false},
+		"nobody knows what is left":            {unknown, in("docs/yarn.lock", "2.0.0"), false},
 	} {
 		if got := tt.record.Fixes(tt.finding); got != tt.want {
 			t.Errorf("%s: %t, want %t", name, got, tt.want)

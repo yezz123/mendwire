@@ -641,12 +641,18 @@ func TestAnIssueDoesNotLeadToAnUpdateThatDoesNotFixIt(t *testing.T) {
 	const review, open = "| [review the pull request](https://github.test/pull/7) |\n", "| open since 2026-12-01 |\n"
 	path := run.Repositories[0].Scan.Findings[0].Component.Path
 	for _, tt := range []struct {
-		left   []string
-		second string
-	}{{nil, review}, {[]string{"CVE-2026-2"}, open}, {nil, review}} {
-		pull.Open = &proposal.Record{Files: map[string]fix.Effect{path: {Installed: []string{"9.0.0"}, Left: tt.left}}}
+		gone          string // the version that the update replaces
+		left          []string
+		first, second string
+	}{
+		{"1.0.0", nil, review, review},
+		{"1.0.0", []string{"CVE-2026-2"}, review, open},
+		{"1.0.0", nil, review, review},
+		{"0.9.0", nil, open, open}, // somebody has moved the project on since then
+	} {
+		pull.Open = &proposal.Record{Files: map[string]fix.Effect{path: {Installed: []string{"9.0.0"}, Gone: []string{tt.gone}, Left: tt.left}}}
 		sync(t, tracker, run, pull)
-		requireText(t, server.Issues[0].Body, review)
+		requireText(t, server.Issues[0].Body, tt.first)
 		requireText(t, server.Issues[1].Body, tt.second)
 	}
 }
