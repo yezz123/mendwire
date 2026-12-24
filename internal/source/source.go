@@ -12,7 +12,8 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// Source is one advisory feed.
+// Source is one advisory feed. The agent gets the texts of its advisories only
+// when it also has a method Details, as OSV does.
 type Source interface {
 	Name() string
 	// Find returns the advisories that affect the components. An error means
