@@ -254,7 +254,7 @@ func onlyInTools(findings []model.Finding) int {
 // --package, it asks for all of them.
 func (o triageOptions) wants(finding model.Finding) bool {
 	id := len(o.ids) == 0 || slices.ContainsFunc(o.ids, func(id string) bool { return hasID(finding, id) })
-	name := len(o.packages) == 0 || slices.ContainsFunc(o.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
+	name := len(o.packages) == 0 || slices.ContainsFunc(o.packages, func(name string) bool { return model.SameName(finding.Component.Name, name) })
 	return id && name
 }
 

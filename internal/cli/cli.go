@@ -72,7 +72,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.PersistentPreRunE = func(command *cobra.Command, _ []string) error { return refuseEmpty(command.Flags()) }
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
 	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
-	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand())
+	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	err := root.ExecuteContext(ctx)
 	switch {

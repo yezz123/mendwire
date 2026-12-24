@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -40,7 +41,7 @@ func (a *App) compare(expected []triage.Answer, report triageReport) error {
 	same, unsure, wrong, dangerous := 0, 0, 0, 0
 	for _, want := range expected {
 		index := slices.IndexFunc(report.Findings, func(d triage.Decided) bool {
-			return hasID(d.Finding, want.Vulnerability) && sameName(d.Package, want.Package)
+			return hasID(d.Finding, want.Vulnerability) && model.SameName(d.Package, want.Package)
 		})
 		got := triage.Verdict("")
 		if index >= 0 {

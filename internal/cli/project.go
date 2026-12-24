@@ -31,18 +31,11 @@ func checkProject(ctx context.Context, engine *scan.Engine, dir string, options 
 // probably a mistake, and "nothing found" would be a wrong answer to it.
 func checkNames(names []string, components []model.Component) error {
 	for _, name := range names {
-		if !slices.ContainsFunc(components, func(component model.Component) bool { return sameName(name, component.Name) }) {
+		if !slices.ContainsFunc(components, func(component model.Component) bool { return model.SameName(name, component.Name) }) {
 			return fmt.Errorf("%s is not among the packages and runtimes that were checked", name)
 		}
 	}
 	return nil
-}
-
-// sameName compares package names the way people write them: "PyYAML" and
-// "pyyaml", or "typing_extensions" and "typing-extensions".
-func sameName(a, b string) bool {
-	plain := strings.NewReplacer("_", "-", ".", "-")
-	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
 }
 
 // hasID reports whether a finding goes by an ID, which may be another name for

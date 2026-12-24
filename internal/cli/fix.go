@@ -148,7 +148,7 @@ func (o fixOptions) unsure(result scan.Result) error {
 func (o fixOptions) named(result scan.Result) scan.Result {
 	if len(o.packages) > 0 {
 		result.Findings = slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool {
-			return !slices.ContainsFunc(o.packages, func(name string) bool { return sameName(name, finding.Component.Name) })
+			return !slices.ContainsFunc(o.packages, func(name string) bool { return model.SameName(name, finding.Component.Name) })
 		})
 	}
 	return result
