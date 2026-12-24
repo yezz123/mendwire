@@ -30,9 +30,28 @@ const (
 	hereVariable       = access.HereVariable
 	// teamVariable names the folder where a team of agents keeps what it knows.
 	teamVariable = "MENDWIRE_TEAM_MEMORY"
+	// These hold the address of the database for that knowledge, with a user and a
+	// password. The first one is enough to read.
+	memoryReadVariable  = "MENDWIRE_MEMORY_READ_URL"
+	memoryWriteVariable = "MENDWIRE_MEMORY_WRITE_URL"
+	// memoryCAVariable names a file with the certificate of the database's own
+	// authority.
+	memoryCAVariable = "MENDWIRE_MEMORY_CA"
 	// journalVariable names the folder for the journals, or is "off".
 	journalVariable = "MENDWIRE_JOURNAL"
 )
+
+// refuseDatabase fails when this process could reach the database. It is for the
+// commands that run or read the code of projects: that code must not get to the
+// facts about all the other projects.
+func (a *App) refuseDatabase() error {
+	for _, variable := range []string{memoryReadVariable, memoryWriteVariable} {
+		if a.Getenv(variable) != "" {
+			return fmt.Errorf("%s is set: this command handles project code, so keep the address of the database in the jobs of `mendwire memory`", variable)
+		}
+	}
+	return nil
+}
 
 func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
 

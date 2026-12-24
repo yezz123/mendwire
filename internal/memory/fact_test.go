@@ -1,12 +1,15 @@
 package memory
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
 )
 
-const token = "ghp_0123456789abcdefghij"
+// token is made up. It is in two parts, because Gitleaks reports a whole one, and
+// `make public-check` must stay clean.
+const token = "ghp_" + "0123456789abcdefghij"
 
 // stated is a fact in the right form, as an agent states it. uploads is the same
 // one, as it is kept.
@@ -71,6 +74,10 @@ func TestAFactInTheWrongFormIsRefused(t *testing.T) {
 		"no quote and no proof":  {func(f *Fact) { f.Quote = "" }, "the quote is too short"},
 		"a proof that is none":   {func(f *Fact) { f.Proof = "correct-horse-battery" }, "the proof has the wrong form"},
 		"a proof in capitals":    {func(f *Fact) { f.Proof = strings.ToUpper(uploads.Proof) }, "the proof has the wrong form"},
+		"a text with a zero":     {func(f *Fact) { f.Text = "Uploads\x00" }, "the text holds a control character"},
+		"a name with a zero":     {func(f *Fact) { f.File = "a\x00.go" }, "the file's name holds a control character"},
+		"a line that is none":    {func(f *Fact) { f.Proof, f.Line = uploads.Proof, -1 }, "the line has no possible number"},
+		"a line without end":     {func(f *Fact) { f.Proof, f.Line = uploads.Proof, math.MaxInt }, "the line has no possible number"},
 		"everything too long": {func(f *Fact) {
 			long := strings.Repeat("ä", MaxText+1)
 			f.Text, f.File, f.Quote = long, long, long

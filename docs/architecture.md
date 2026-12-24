@@ -2,7 +2,7 @@
 
 ![The run job reads, matches, triages, updates, tests and repairs. The publish job opens pull requests and issues. A person decides.](architecture.svg)
 
-Mendwire is one program without a server or a database. A timed GitHub workflow starts it, the issues keep its state, and a cache file remembers what the agent answered. [How it works](how-it-works.md) follows a run step by step.
+Mendwire is one program and needs no server and no database. A timed GitHub workflow starts it, the issues keep its state, and a cache file remembers what the agent answered. [How it works](how-it-works.md) follows a run step by step.
 
 ## Two jobs
 
@@ -30,6 +30,8 @@ The agent can read and edit files in the checkout, and for triage only read. It 
 
 The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
 
+A [team of agents](team.md) can keep what it learned in [a database](memory-database.md). That takes two jobs more, one before `run` and one after it, with the same idea: the job with project code never gets the address of the database, and what it hands over is checked as untrusted. The jobs with the address run no project code, and cannot write to GitHub.
+
 **What remains:** the tests run in the same job as the read token and the agent's key, and hostile code could look for them. Mendwire stops what a test leaves running, except on Windows, and never uses the token in a folder where tests ran, but hostile code can hide from that. So this token must only read, and the key needs a low spending limit. The write token may reach more, because `publish` runs no project code. Read every pull request before you merge it, above all changes by the agent.
 
 ## What leaves your machine
@@ -44,6 +46,7 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
 | Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](memory.md), and only when it is on. With [a team](team.md), also the facts it learned about the project |
+| Your own [database](memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files |
 
 ## The code
 
@@ -116,6 +119,6 @@ Outside `internal`:
 | `skills` | the instructions for the agent |
 | `team` | the program for [a team of agents](team.md), in TypeScript |
 | `dashboard` | the page of [the dashboard](dashboard.md), in TypeScript |
-| `examples` | a repository that looks after others, and a checked docker build |
-| `scripts` | what `make` and CI run: tests of the images and of updates, and the release |
+| `examples` | a repository that looks after others, the same with a memory in a database, and a checked docker build |
+| `scripts` | what `make` and CI run: tests of the images, of updates and of the memory, and the release |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |

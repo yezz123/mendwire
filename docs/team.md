@@ -62,9 +62,9 @@ Each agent of a later job on the same repository gets up to eight facts, those c
 - The line itself is not kept, only a hash of it. So a password that nobody has noticed yet does not get into the memory with its line. Keys that Mendwire recognizes are also cut out of a fact's text.
 - A fact lives for 90 days, and a repository keeps its newest 200. When a team notes a fact again, its time starts anew.
 - A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
-- Each repository has its own file, and nothing is sent anywhere, except to your model.
+- Each repository has its own file, and nothing is sent anywhere, except to your model, and to your own database if you set one up.
 - `mendwire triage DIR` without `--repository` takes the folder's path as the name. Two projects that take turns in one folder then share their file, and a fact is shown for both when both have its line.
-- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the team starts without facts each time.
+- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the facts in [a database](memory-database.md), or the team starts without facts each time.
 - To forget everything, delete the folder. `memory: false` turns it off. Files there that end in `.db` are from an older version, and nothing reads them.
 
 ## The graph of the code

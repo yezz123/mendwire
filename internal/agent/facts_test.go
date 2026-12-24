@@ -574,7 +574,7 @@ func TestAnOlderProgramStopsAndSaysWhatToInstall(t *testing.T) {
 	host, bodies := teamHost(t, nil)
 	host.Runner = secondVersion{}
 	err := ask(t, host, project(t))
-	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "speaks version 2, and Mendwire version 3: install both from the same release") || len(*bodies) > 0 {
+	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "speaks version 2, and Mendwire version 4: install both from the same release") || len(*bodies) > 0 {
 		t.Errorf("after %d requests: %v", len(*bodies), err)
 	}
 }

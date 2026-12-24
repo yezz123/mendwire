@@ -30,7 +30,7 @@ import (
 const (
 	teamProgram = "mendwire-team"
 	// teamVersion changes when an older program would not understand Mendwire.
-	teamVersion = 3
+	teamVersion = 4
 	// teamGoodbye is how long the program may take to end after the work.
 	teamGoodbye = 15 * time.Second
 	// teamTimeout holds for a job without a limit.

@@ -2,13 +2,13 @@
 
 Thank you for helping. Small fixes can go straight into a pull request. For a larger change, open an issue first, so that nobody works for nothing. Report vulnerabilities [in private](SECURITY.md).
 
-You need Go. Linting and the Docker tests also need Docker, and the [team of agents](team/README.md) and the [dashboard](docs/dashboard.md#change-the-page) need [Bun](https://bun.sh). This lists every command:
+You need Go. Linting, the Docker tests and the test of the memory also need Docker, and the [team of agents](team/README.md) and the [dashboard](docs/dashboard.md#change-the-page) need [Bun](https://bun.sh). This lists every command:
 
 ```bash
 make help
 ```
 
-`make test`, `make test-team`, `make test-dashboard`, `make lint` and `make docker test-docker test-fix` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
+`make test`, `make test-team`, `make test-dashboard`, `make test-memory`, `make lint` and `make docker test-docker test-fix` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
 
 - [Architecture](docs/architecture.md#the-code) says what each package does, and where to start reading.
 - Keep commits small. The first line says what changes, such as `feat(check): read bun.lock`.

@@ -48,6 +48,9 @@ func (a *App) runCommand() *cobra.Command {
 			if a.Getenv(writeTokenVariable) != "" {
 				return fmt.Errorf("%s is set: this command runs project code, so keep the write token in the publish job", writeTokenVariable)
 			}
+			if err := a.refuseDatabase(); err != nil {
+				return err
+			}
 			return a.run(command.Context(), cfg, options)
 		},
 	}

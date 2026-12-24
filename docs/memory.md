@@ -6,7 +6,7 @@ The code does not say everything. So the agents know three more things:
 | --- | --- | --- | --- |
 | **For example** | "every service is behind our login" | "the shop is open to all visitors here" | "uploads come in through `POST /files`" |
 | **Who writes it** | people | people. A tool of yours can make the list of deployments | people write the notes. [A team](team.md#what-it-remembers) of agents learns facts, each with a line of the code |
-| **Where it lives** | in a file beside `mendwire.yml`, so it can be reviewed | in files beside `mendwire.yml` | the notes in a file beside `mendwire.yml`, the facts of a team in [its memory](team.md#what-it-remembers) |
+| **Where it lives** | in a file beside `mendwire.yml`, so it can be reviewed | in files beside `mendwire.yml` | the notes in a file beside `mendwire.yml`, the facts of a team in [its memory](team.md#what-it-remembers), which a workflow can keep in [a database](memory-database.md) |
 | **Who reads it** | every agent, about every repository | triage, about the repositories that run there | every agent that works on this repository |
 | **What it can change** | where the agent looks, and how easy it says the weak spot is to reach | only whether an attacker can reach it in this region | the same as for the organization |
 | **When it changes** | nothing is asked again | the open questions about its repositories are asked again, if the change is about them | new notes ask again. A fact ends when its line changes, or after 90 days |

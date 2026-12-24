@@ -81,6 +81,9 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 	if a.Getenv(writeTokenVariable) != "" {
 		return fmt.Errorf("%s is set: this command shows project code to a model, so keep the write token in the report job", writeTokenVariable)
 	}
+	if err := a.refuseDatabase(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(options.output, 0o750); err != nil {
 		return err
 	}
@@ -185,6 +188,9 @@ func (a *App) evalQuestionsCommand() *cobra.Command {
 		Example: "  mendwire eval questions ./web --output web.json --repository acme/web --config mendwire.yml",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
+			if err := a.refuseDatabase(); err != nil {
+				return err
+			}
 			options.dir = args[0]
 			return a.evalQuestions(command.Context(), options)
 		},

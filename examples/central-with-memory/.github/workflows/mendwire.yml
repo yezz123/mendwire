@@ -1,0 +1,263 @@
+# The workflow of ../central for a team of agents that remembers. The facts live in a
+# database, and two jobs more move them: `memory` before the run and `remember`
+# after it. How to set it up:
+# https://github.com/yezz123/mendwire/blob/main/docs/memory-database.md
+#
+# `mendwire memory` needs a release after v0.2.0. Name the first release that has it
+# in every `setup@` line below; `make release` checks that they all agree.
+name: Mendwire
+
+on:
+  schedule:
+    # GitHub can delay or drop a timed run, so there are two. A run that finds
+    # nothing new changes nothing.
+    - cron: "23 5,14 * * *"
+    - cron: "41 6 * * 1" # the digest; keep it in line with the conditions below
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A waiting run gives way to the next one of its group, and the digest must not.
+concurrency:
+  group: mendwire-${{ github.event.schedule == '41 6 * * 1' && 'digest' || 'run' }}
+
+jobs:
+  # Can read the database, and sees no code of a project. No job with this address
+  # has a token that can write to GitHub.
+  memory:
+    if: github.event.schedule != '41 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # the database gets up to 15, with many repositories
+    outputs:
+      found: ${{ steps.facts.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: mendwire
+        uses: yezz123/mendwire/setup@v0.2.0
+      # No release has the program mendwire-team yet, so this builds it from the
+      # same version as Mendwire. The ref with a `v` only exists when `setup` is
+      # pinned to a release. Delete these three steps in every job when a release
+      # ships it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yezz123/mendwire
+          ref: v${{ steps.mendwire.outputs.version }}
+          path: mendwire-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true # the cache would be shared with the next job
+          bun-version-file: mendwire-source/team/package.json
+      - name: Build mendwire-team
+        working-directory: mendwire-source/team
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build "$RUNNER_TEMP/team/mendwire-team"
+          echo "$RUNNER_TEMP/team" >> "$GITHUB_PATH"
+      - name: Load what the team learned
+        env:
+          MENDWIRE_MEMORY_READ_URL: ${{ secrets.MENDWIRE_MEMORY_READ_URL }}
+          # When the server's certificate is from an authority of its own, save that
+          # one next to mendwire.yml and name it here, and in the job `remember`.
+          # MENDWIRE_MEMORY_CA: database.crt
+        run: mendwire memory pull --output "$RUNNER_TEMP/facts" --summary "$GITHUB_STEP_SUMMARY"
+      # The first run finds nothing, and an artifact cannot be empty.
+      - id: facts
+        run: if [ -n "$(ls "$RUNNER_TEMP/facts")" ]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.facts.outputs.found == 'true'
+        with:
+          name: mendwire-facts
+          path: ${{ runner.temp }}/facts
+          retention-days: 1
+
+  # Runs the projects' own code: installs and tests. So it only gets tokens that
+  # can read, and it shares no cache with the next jobs, which it could fill with
+  # something harmful. It has no address of the database, and refuses to start with
+  # one.
+  run:
+    needs: memory
+    # Also when the database is down. Then the team starts without facts.
+    if: ${{ !cancelled() && github.event.schedule != '41 6 * * 1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      saved: ${{ steps.results.outputs.saved }}
+      learned: ${{ steps.results.outputs.learned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      # Add other tools that your projects need here.
+      # Remembers what the agent answered and which updates it could not solve,
+      # so that it does not pay for the same work every day.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mendwire-memory-
+      - id: mendwire
+        uses: yezz123/mendwire/setup@v0.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yezz123/mendwire
+          ref: v${{ steps.mendwire.outputs.version }}
+          path: mendwire-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+          bun-version-file: mendwire-source/team/package.json
+      - name: Build mendwire-team
+        working-directory: mendwire-source/team
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build "$RUNNER_TEMP/team/mendwire-team"
+          echo "$RUNNER_TEMP/team" >> "$GITHUB_PATH"
+      # The facts never go through the cache: every branch could read them there.
+      - id: load
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.memory.outputs.found == 'true'
+        continue-on-error: true # the run can do without
+        with:
+          name: mendwire-facts
+          path: ${{ runner.temp }}/facts
+      - name: Say that there are no facts
+        if: needs.memory.result != 'success' || steps.load.outcome == 'failure'
+        run: echo "The team starts without the facts of earlier runs, because they could not be loaded. The log says why." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the repositories and prepare updates
+        # At this limit only the step fails, and the projects that are done by then
+        # are still published. At the limit of the job, GitHub skips the steps below.
+        timeout-minutes: 110
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
+          # Or the key of your own provider.
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          MENDWIRE_TEAM_MEMORY: ${{ runner.temp }}/facts
+        # With exec, Mendwire hears when GitHub stops it, and can still save what it
+        # has.
+        run: >-
+          exec mendwire run --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+      # Also after a failure or a timeout: the answers are paid for.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
+      # One unreachable repository fails the step above, but the results of the
+      # others are still good.
+      - id: results
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/results/result.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$(ls "$RUNNER_TEMP/facts" 2>/dev/null)" ]; then echo learned=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.results.outputs.saved == 'true' }}
+        with:
+          name: mendwire-results
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.results.outputs.learned == 'true' }}
+        with:
+          name: mendwire-learned
+          path: ${{ runner.temp }}/facts
+          retention-days: 1
+
+  # Holds the tokens that can write, and runs only Mendwire, built again in this
+  # job. GitHub's built-in token writes the issues here. It cannot reach other
+  # repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
+  publish:
+    needs: run
+    if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mendwire-results
+          path: ${{ runner.temp }}/results
+      - name: Open pull requests and update tracking issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: mendwire publish --input "$RUNNER_TEMP/results"
+
+  # Can write to the database, and to nothing else. It checks every fact again,
+  # because the job before ran project code. It also runs when that one failed or
+  # took too long: what the team learned is paid for.
+  remember:
+    needs: run
+    if: ${{ !cancelled() && needs.run.outputs.learned == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: mendwire
+        uses: yezz123/mendwire/setup@v0.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yezz123/mendwire
+          ref: v${{ steps.mendwire.outputs.version }}
+          path: mendwire-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+          bun-version-file: mendwire-source/team/package.json
+      - name: Build mendwire-team
+        working-directory: mendwire-source/team
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build "$RUNNER_TEMP/team/mendwire-team"
+          echo "$RUNNER_TEMP/team" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mendwire-learned
+          path: ${{ runner.temp }}/facts
+      - name: Store what the team learned
+        env:
+          MENDWIRE_MEMORY_WRITE_URL: ${{ secrets.MENDWIRE_MEMORY_WRITE_URL }}
+          # MENDWIRE_MEMORY_CA: database.crt
+        run: mendwire memory push --input "$RUNNER_TEMP/facts" --summary "$GITHUB_STEP_SUMMARY"
+
+  digest:
+    if: github.event.schedule == '41 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - name: Post the weekly summary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: mendwire digest --post
