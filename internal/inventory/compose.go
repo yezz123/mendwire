@@ -85,6 +85,9 @@ func serviceImages(document ast.Node) ([]composeImage, error) {
 		if err := yaml.NodeToValue(node, &image.reference); err != nil {
 			return nil, err
 		}
+		if settings["build"] != nil && image.expand().open {
+			continue // the image that the service builds, under a name of its own
+		}
 		images = append(images, image)
 	}
 	return images, nil

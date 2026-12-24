@@ -41,6 +41,20 @@ func TestComposeFilesWithoutImages(t *testing.T) {
 	}
 }
 
+func TestComposeServicesThatBuild(t *testing.T) {
+	t.Parallel()
+	for reference, want := range map[string]string{
+		"${REGISTRY}/node:1.0.0": "", "node:${TAG}": "", "node:${TAG:-20.0.0}": "node@20.0.0:04", "node:20.0.0": "node@20.0.0:04",
+	} {
+		for _, build := range []string{"build: .", "build: {context: web}"} {
+			components, err := parseCompose("compose.yaml", []byte("services:\n  web:\n    "+build+"\n    image: "+reference+"\n"))
+			if got := strings.Join(describe(components), " "); err != nil || got != want {
+				t.Errorf("%s with %q: got %q, want %q, error = %v", reference, build, got, want, err)
+			}
+		}
+	}
+}
+
 // Every line merges in the one before it twice. Looking at each of them again
 // would take years.
 func TestComposeFileThatDoubles(t *testing.T) {
