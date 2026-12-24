@@ -53,12 +53,12 @@ func parseGoMod(file string, data []byte) ([]model.Component, error) {
 // reportIndirect adds a notice for each go.mod that leaves out packages which
 // only other packages need. Go lists all of them since version 1.17, and takes a
 // file without a go line for an older one.
-func (r *Result) reportIndirect(root *os.Root) {
-	for _, name := range r.Files {
-		if path.Base(name) != "go.mod" || !leavesOutIndirect(root, name) {
+func (p *project) reportIndirect() {
+	for _, name := range p.Files {
+		if path.Base(name) != "go.mod" || !leavesOutIndirect(p.root, name) {
 			continue
 		}
-		r.Notices = append(r.Notices, model.Notice{
+		p.Notices = append(p.Notices, model.Notice{
 			Title:  "Some indirect dependencies were not checked",
 			Detail: name + " is for Go 1.16 or older and does not list all of them. To add them, run: go mod tidy -go=1.17",
 			Path:   name,

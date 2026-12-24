@@ -59,12 +59,12 @@ var manifests = map[string]manifest{
 
 // reportUnlocked adds a notice for each manifest whose packages no other file
 // pins.
-func (r *Result) reportUnlocked(root *os.Root, names []string, present map[string]bool) {
-	for _, name := range names {
-		if hasLockfile(name, present) || isCompiled(root, name, r.Files) || !asksForPackages(root, name) {
+func (p *project) reportUnlocked() {
+	for _, name := range p.asking {
+		if hasLockfile(name, p.present) || isCompiled(p.root, name, p.Files) || !asksForPackages(p.root, name) {
 			continue
 		}
-		r.Notices = append(r.Notices, model.Notice{
+		p.Notices = append(p.Notices, model.Notice{
 			Title:  "Dependencies are not locked",
 			Detail: fmt.Sprintf("%s has no lockfile, so its dependencies were not checked.", name),
 			Path:   name,
