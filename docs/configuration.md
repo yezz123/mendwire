@@ -164,6 +164,8 @@ The deadline counts from the day Mendwire first saw the vulnerability, or from t
 | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
 | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
 
+Gitleaks and zizmor also follow the settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
+
 If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
 
 ## Environment variables
