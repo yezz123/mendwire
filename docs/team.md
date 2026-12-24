@@ -47,7 +47,7 @@ Mendwire sends all requests to the model itself. The program never gets your key
 
 ## What it remembers
 
-The lead can note up to five facts for each job. A fact is one sentence with a line of the code that shows it. Mendwire looks that line up, and refuses the fact when it is not there. A job that changes code adds no facts, because its change may never be merged.
+The lead can note up to five facts for each job. A fact is one sentence with a line of the code that shows it. Mendwire looks that line up, and refuses the fact when it is not there. A job that changes code adds no facts, because its change may never be merged. It also reads none in a public repository, or in one that GitHub does not say is private, because a fact can hold a part of a private text and its pull request is public.
 
 Each agent of a later job on the same repository gets up to eight facts, those closest to its own task:
 

@@ -33,6 +33,9 @@ type worker struct {
 	closed     []string // files that the agent must not see
 	agentWaits bool     // because nobody knows which files these are
 
+	// privacy is what GitHub said about the repository, asked at most once.
+	privacy struct{ asked, private bool }
+
 	testsBefore *testRun // without any update
 	agentRuns   int
 	// places is how many more updates may have a pull request, a new or an open

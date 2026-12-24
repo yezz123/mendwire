@@ -359,8 +359,9 @@ func TestAJobKeepsFiveFactsAtMost(t *testing.T) {
 	}
 }
 
-// What such a job quotes may never be merged.
-func TestAJobThatChangesCodeGetsFactsAndAddsNone(t *testing.T) {
+// What such a job quotes may never be merged. A private repository is the only
+// one where it may read what earlier teams learned.
+func TestAJobThatChangesCodeInAPrivateRepositoryGetsFactsAndAddsNone(t *testing.T) {
 	t.Parallel()
 	var start teamStart
 	var reply teamReply
@@ -374,7 +375,7 @@ func TestAJobThatChangesCodeGetsFactsAndAddsNone(t *testing.T) {
 	host.Trace = &Trace{}
 	store(t, host, "acme/web", time.Now(), called)
 	work := task(t)
-	work.Dir, work.Repository = project(t), "acme/web"
+	work.Dir, work.Repository, work.PrivateRepository = project(t), "acme/web", true
 	if _, err := (&Agent{host}).Run(t.Context(), work); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +387,60 @@ func TestAJobThatChangesCodeGetsFactsAndAddsNone(t *testing.T) {
 	}
 	if got := stored(t, host, "acme/web"); !slices.Equal(got, []string{called.Text}) || len(host.Trace.Runs()[0].Kept) > 0 {
 		t.Errorf("the memory holds %q, and the trace says %+v", got, host.Trace.Runs())
+	}
+}
+
+// Its pull request is public unless GitHub said otherwise, and the lead could
+// repeat a fact there that came from a private text.
+func TestAJobThatChangesCodeGetsNoFactsUnlessTheRepositoryIsPrivate(t *testing.T) {
+	t.Parallel()
+	var starts []teamStart
+	host, _ := teamHost(t, func(p *play) error {
+		starts = append(starts, p.start)
+		p.look()
+		p.ask(teamRequest{Type: "finish", Text: "Done."})
+		return nil
+	})
+	store(t, host, "acme/web", time.Now(), called)
+	for _, private := range []bool{false, true} {
+		repair := task(t)
+		repair.Dir, repair.Repository, repair.PrivateRepository = project(t), "acme/web", private
+		if _, err := (&Agent{host}).Run(t.Context(), repair); err != nil {
+			t.Fatal(err)
+		}
+		workaround := WorkaroundTask{Dir: project(t), Repository: "acme/web", Plan: repair.Plan, PrivateRepository: private}
+		if _, err := (&Agent{host}).Workaround(t.Context(), workaround); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(starts) != 4 {
+		t.Fatalf("%d teams ran, want 4", len(starts))
+	}
+	for i, start := range starts {
+		if got, want := len(start.Facts) > 0, i >= 2; got != want {
+			t.Errorf("team %d got the facts %+v, want them: %t", i, start.Facts, want)
+		}
+		if len(start.Changes) == 0 {
+			t.Errorf("team %d cannot change code", i)
+		}
+	}
+}
+
+// Nothing of a reading job is published, so its repository does not matter.
+func TestAReadingJobGetsFactsInEveryRepository(t *testing.T) {
+	t.Parallel()
+	var start teamStart
+	host, _ := teamHost(t, func(p *play) error {
+		start = p.start
+		p.look()
+		return p.done()
+	})
+	store(t, host, "acme/web", time.Now(), called)
+	if err := ask(t, host, project(t)); err != nil {
+		t.Fatal(err)
+	}
+	if got := textsOf(start.Facts); !slices.Equal(got, []string{called.Text}) || len(start.Changes) > 0 {
+		t.Errorf("the program got the facts %q and the changes %q", got, start.Changes)
 	}
 }
 

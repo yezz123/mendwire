@@ -11,7 +11,7 @@ The code does not say everything. So the agents know three more things:
 | **What it can change** | where the agent looks, and how easy it says the weak spot is to reach | only whether an attacker can reach it in this region | the same as for the organization |
 | **When it changes** | nothing is asked again | the open questions about its repositories are asked again, if the change is about them | new notes ask again. A fact ends when its line changes, or after 90 days |
 
-An agent that changes the code of a public repository gets none of the texts from these files. Everybody can read its pull request, and it could repeat them there.
+An agent that changes the code of a public repository gets none of the texts from these files, and a team of agents none of its facts about that repository. Everybody can read its pull request, and it could repeat them there. GitHub has to say that a repository is private, or it counts as public.
 
 [Configuration](configuration.md#the-organization-and-the-regions) explains the files.
 
