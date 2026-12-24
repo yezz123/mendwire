@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -339,13 +340,13 @@ func TestSync(t *testing.T) {
 		{"pnpm-lock.yaml", map[string]string{"pnpm-workspace.yaml": "packages: [web]\n"}, []string{"pnpm install --recursive --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
 		{"pnpm-lock.yaml", map[string]string{"../pnpm-workspace.yaml": "packages: [web]\n"}, []string{"pnpm install --ignore-workspace --lockfile-only --ignore-scripts --no-frozen-lockfile"}},
 		{"uv.lock", nil, []string{"uv lock"}},
-		{"poetry.lock", nil, []string{"poetry lock --no-interaction"}},
+		{"poetry.lock", nil, []string{"poetry update --no-interaction --lock ui"}},
 		{"pdm.lock", nil, []string{"pdm lock --update-reuse"}},
 		{"go.mod", nil, []string{goEnv + "go mod tidy"}},
 		{"go.mod", map[string]string{"vendor/modules.txt": "# example.com/ui v1.0.0\n"}, []string{goEnv + "go mod tidy", goEnv + "go mod vendor"}},
 		{"Cargo.lock", nil, []string{"cargo update --workspace"}},
 		{"Gemfile.lock", nil, []string{"bundle lock"}},
-		{"composer.lock", nil, []string{"composer update --lock --no-install --no-scripts --no-plugins --no-interaction"}},
+		{"composer.lock", nil, []string{"composer update ui --with-dependencies --no-install --no-scripts --no-plugins --no-interaction"}},
 		{"Dockerfile", nil, nil},
 	}
 	tested := map[string]bool{}
@@ -378,6 +379,37 @@ func TestSync(t *testing.T) {
 			}
 			if !slices.Equal(ran, tt.want) {
 				t.Errorf("ran %q, want %q", ran, tt.want)
+			}
+		})
+	}
+}
+
+// composer.json can ask for another version of a second package too, and then
+// the first command cannot work.
+func TestSyncTriesTheNextWay(t *testing.T) {
+	t.Parallel()
+	const first, second = "composer update acme/ui --with-dependencies", "composer update --minimal-changes"
+	for name, tt := range map[string]struct{ works, ran, reasons int }{
+		"the first works":  {1, 1, 0},
+		"the second works": {2, 2, 0},
+		"none works":       {3, 2, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ran []string
+			tools := &fakeTools{installed: everyProgram, run: func(command execx.Command) (string, error) {
+				ran = append(ran, command.String())
+				if len(ran) < tt.works {
+					return "Your requirements could not be resolved", errors.New("exit status 2")
+				}
+				return "", nil
+			}}
+			err := (&Fixer{Runner: tools}).Sync(t.Context(), t.TempDir(), Plan{Name: "acme/ui", Targets: []Target{{Path: "composer.lock"}}})
+			if len(ran) != tt.ran || !strings.HasPrefix(ran[0], first) || tt.ran > 1 && !strings.HasPrefix(ran[1], second) {
+				t.Errorf("ran %q", ran)
+			}
+			if got := strings.Count(fmt.Sprint(err), "could not be resolved"); got != tt.reasons || (err != nil) != (tt.reasons > 0) {
+				t.Errorf("error = %v", err)
 			}
 		})
 	}

@@ -27,8 +27,9 @@ type tool struct {
 	attempts []step
 	// finish cleans up after an update that worked.
 	finish step
-	// sync rewrites the lockfile after someone edited the manifest.
-	sync step
+	// sync brings the lockfile in line with a manifest that someone edited. The
+	// next one has a turn when the one before it fails.
+	sync []step
 	// env returns the variables for a command.
 	env func(args []string) []string
 }
@@ -40,44 +41,44 @@ var tools = map[string]tool{
 	"pnpm-lock.yaml": {
 		program:  "pnpm",
 		attempts: []step{pnpmInRange, pnpmByVersion},
-		sync:     pnpmSync,
+		sync:     []step{pnpmSync},
 	},
 	"uv.lock": {
 		program:  "uv",
 		attempts: []step{named("lock", "--upgrade-package")},
-		sync:     always("lock"),
+		sync:     []step{always("lock")},
 	},
 	"poetry.lock": {
 		program:  "poetry",
-		attempts: []step{named("update", "--no-interaction", "--lock")},
-		sync:     always("lock", "--no-interaction"),
+		attempts: []step{poetryUpdate},
+		sync:     []step{poetryUpdate}, // Poetry 1 would update every package with "poetry lock"
 	},
 	"pdm.lock": {
 		program:  "pdm",
 		attempts: []step{named("update", "--no-sync")},
-		sync:     always("lock", "--update-reuse"),
+		sync:     []step{always("lock", "--update-reuse")},
 	},
 	"go.mod": {
 		program:  "go",
 		attempts: []step{goGet},
 		finish:   goTidy,
-		sync:     goTidy,
+		sync:     []step{goTidy},
 		env:      goSettings,
 	},
 	"Cargo.lock": {
 		program:  "cargo",
 		attempts: []step{cargoInRange, cargoByVersion},
-		sync:     always("update", "--workspace"),
+		sync:     []step{always("update", "--workspace")},
 	},
 	"Gemfile.lock": {
 		program:  "bundle",
 		attempts: []step{named("lock", "--update")},
-		sync:     always("lock"),
+		sync:     []step{always("lock")},
 	},
 	"composer.lock": {
 		program:  "composer",
 		attempts: []step{composerUpdate},
-		sync:     always("update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"),
+		sync:     []step{composerUpdate, composerSync},
 	},
 }
 
@@ -86,8 +87,19 @@ func toolFor(file string) (tool, bool) {
 	return known, ok
 }
 
+var poetryUpdate = named("update", "--no-interaction", "--lock")
+
+var composerFlags = []string{"--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}
+
 func composerUpdate(r request) ([][]string, error) {
-	return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}, nil
+	return [][]string{append([]string{"update", r.name, "--with-dependencies"}, composerFlags...)}, nil
+}
+
+// composerSync also finds a version for the other packages that composer.json
+// asks for in a new way. "composer update --lock" would only say that the
+// lockfile fits, and leave the old versions in it.
+func composerSync(request) ([][]string, error) {
+	return [][]string{append([]string{"update", "--minimal-changes"}, composerFlags...)}, nil
 }
 
 // Cargo.lock can have several versions of a crate, so the old one is a part of

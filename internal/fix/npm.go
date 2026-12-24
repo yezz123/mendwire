@@ -12,7 +12,7 @@ import (
 var npm = tool{
 	program:  "npm",
 	attempts: []step{npmUpdate, npmInstall},
-	sync:     always(append([]string{"install"}, npmFlags...)...),
+	sync:     []step{always(append([]string{"install"}, npmFlags...)...)},
 }
 
 var npmFlags = []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}

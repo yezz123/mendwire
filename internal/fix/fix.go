@@ -176,17 +176,27 @@ func (f *Fixer) scan(ctx context.Context, dir string) (scan.Result, error) {
 	return result, err
 }
 
-// Sync rewrites the plan's lockfiles after their manifests were edited.
+// Sync brings the plan's lockfiles in line with their manifests after someone
+// edited these.
 func (f *Fixer) Sync(ctx context.Context, dir string, plan Plan) error {
 	for _, target := range plan.Targets {
-		manager, known := toolFor(target.Path)
-		if !known {
-			continue
-		}
-		wanted := request{root: dir, file: target.Path, name: plan.Name}
-		if _, err := f.run(ctx, manager, manager.sync, wanted); err != nil {
+		manager, _ := toolFor(target.Path)
+		if err := f.sync(ctx, manager, request{root: dir, file: target.Path, name: plan.Name}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sync ends with the first step that works.
+func (f *Fixer) sync(ctx context.Context, manager tool, wanted request) error {
+	var problems []error
+	for _, next := range manager.sync {
+		_, err := f.run(ctx, manager, next, wanted)
+		if err == nil {
+			return nil
+		}
+		problems = append(problems, err)
+	}
+	return errors.Join(problems...)
 }
