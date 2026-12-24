@@ -75,6 +75,16 @@ func TestFixWithoutTheListOfExploitedVulnerabilities(t *testing.T) {
 	}
 }
 
+func TestFixSaysWhatAllWouldUpdate(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Endpoints.OSV = osv(t, flaw{id: "GHSA-2", alias: "CVE-2026-2", ecosystem: "npm", name: "left-pad", version: "1.0.0", fixed: "1.0.1"})
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nfail_on: critical\n"})
+	contains(t, app.do(ExitOK, "fix", dir), "Nothing that fails the check has an update. With --all, fix makes 1 less urgent update.")
+	contains(t, app.do(ExitOK, "fix", dir, "--all"), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new")
+	contains(t, app.do(ExitOK, "fix", dir), "Nothing to update.")
+}
+
 func TestFixLeavesFilesItCannotUpdate(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{"yarn.lock": "left-pad@^1.0.0:\n  version \"1.0.0\"\n"})

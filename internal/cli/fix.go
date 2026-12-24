@@ -70,7 +70,7 @@ func (a *App) fix(ctx context.Context, options fixOptions) error {
 	}
 	plans, unsure := options.plans(cfg, now), options.unsure(now)
 	if len(plans) == 0 && unsure == nil {
-		_, err := fmt.Fprintln(a.Stdout, "Nothing to update.")
+		_, err := fmt.Fprintln(a.Stdout, options.nothing(now))
 		return err
 	}
 	if options.dryRun {
@@ -123,6 +123,15 @@ func (o fixOptions) plans(cfg config.Config, result scan.Result) []fix.Plan {
 		return fix.Plans(result.Findings)
 	}
 	return fix.Plans(result.Failing(cfg.Threshold(), true))
+}
+
+// nothing says that there is no update to make, or only with --all.
+func (o fixOptions) nothing(result scan.Result) string {
+	o.all = true
+	if others := len(o.plans(config.Config{}, result)); others > 0 {
+		return fmt.Sprintf("Nothing that fails the check has an update. With --all, fix makes %s.", report.Count(others, "less urgent update"))
+	}
+	return "Nothing to update."
 }
 
 // unsure returns an error when a list that could ask for more updates could not
