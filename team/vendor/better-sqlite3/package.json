@@ -1,0 +1,8 @@
+{
+  "name": "better-sqlite3",
+  "version": "12.6.2",
+  "description": "Bun's own SQLite under the name that mem0 asks for. The real package needs a compiler and does not run in Bun.",
+  "private": true,
+  "type": "module",
+  "main": "index.js"
+}
