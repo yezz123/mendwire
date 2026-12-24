@@ -159,6 +159,13 @@ func TestAction(t *testing.T) {
 			want:  map[string]string{"result": "error"},
 			log:   "::error title=Mendwire::sarif-file, json-file and markdown-file take a path without a line break",
 		},
+		"one path for two reports": {
+			files: vulnerable,
+			with:  map[string]string{"json-file": "out/report", "markdown-file": "./out/report"},
+			code:  ExitError,
+			want:  map[string]string{"result": "error"},
+			log:   "two reports have the path out/report, so only one would be left",
+		},
 		"misspelled input": {
 			with: map[string]string{"fail_on": "low"},
 			code: ExitError,

@@ -277,9 +277,12 @@ func parseOutputs(values []string) ([]reportFile, error) {
 		if !found || path == "" {
 			return nil, fmt.Errorf("--output %q: use FORMAT=PATH, such as sarif=mendwire.sarif", value)
 		}
-		file, err := newReportFile(format, path)
+		file, err := newReportFile(format, filepath.Clean(path))
 		if err != nil {
 			return nil, err
+		}
+		if slices.ContainsFunc(files, func(other reportFile) bool { return other.path == file.path }) {
+			return nil, fmt.Errorf("two reports have the path %s, so only one would be left", file.path)
 		}
 		files = append(files, file)
 	}

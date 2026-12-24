@@ -14,6 +14,7 @@ import (
 func TestCheckExitCodes(t *testing.T) {
 	t.Parallel()
 	vulnerable := map[string]string{"package-lock.json": lockfile("1.0.0")}
+	report := filepath.Join(t.TempDir(), "report")
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -40,6 +41,7 @@ func TestCheckExitCodes(t *testing.T) {
 		{"unknown severity", vulnerable, []string{"--fail-on", "severe"}, ExitError, "--fail-on"},
 		{"unknown format", vulnerable, []string{"--format", "xml"}, ExitError, "unknown format"},
 		{"bad output", vulnerable, []string{"--output", "sarif"}, ExitError, "FORMAT=PATH"},
+		{"one path for two reports", vulnerable, []string{"--output", "sarif=" + report, "--output", "json=" + report + "/."}, ExitError, "two reports have the path " + report},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

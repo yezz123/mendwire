@@ -129,8 +129,18 @@ func parseInputs(text string) (actionInputs, error) {
 	if err := decoder.Decode(&inputs); err != nil {
 		return inputs, fmt.Errorf("inputs of the action: %w", err)
 	}
-	if strings.ContainsAny(inputs.SARIFFile+inputs.JSONFile+inputs.MarkdownFile, "\r\n") { // no output could hold it
-		return inputs, errors.New("sarif-file, json-file and markdown-file take a path without a line break")
+	seen := map[string]bool{}
+	for _, path := range []string{inputs.SARIFFile, inputs.JSONFile, inputs.MarkdownFile} {
+		if path == "" {
+			continue // it gets one of its own
+		}
+		if strings.ContainsAny(path, "\r\n") { // no output could hold it
+			return inputs, errors.New("sarif-file, json-file and markdown-file take a path without a line break")
+		}
+		if path = filepath.Clean(path); seen[path] {
+			return inputs, fmt.Errorf("two reports have the path %s, so only one would be left", path)
+		}
+		seen[path] = true
 	}
 	return inputs, nil
 }
