@@ -73,6 +73,36 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// The vulnerability is still reported after the merge, until there is an update.
+func TestFindAMergedWorkaround(t *testing.T) {
+	t.Parallel()
+	wanted := fix.Plan{Ecosystem: "npm", Name: "ui", Findings: plan("", "CVE-1").Findings, Workaround: true}
+	other := wanted
+	other.Ecosystem = "PyPI" // a package with the same name, and so the same branch
+	update := wanted
+	update.Workaround = false
+	if ID(wanted) == ID(update) {
+		t.Error("an update cannot be told from a workaround")
+	}
+	body, err := marker.Append("Text", Record{Head: "abc", Plan: ID(wanted)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := time.Now()
+	server := githubtest.New(t)
+	pull := &github.PullRequest{Number: 1, Body: body, State: "closed", MergedAt: &merged}
+	pull.Head.Ref, pull.Head.SHA = Branch(wanted), "abc"
+	server.Pulls = append(server.Pulls, pull)
+	for _, tt := range []struct {
+		plan fix.Plan
+		want Status
+	}{{wanted, Merged}, {other, None}} {
+		if found, err := Find(t.Context(), server.Client(), "acme/web", tt.plan); err != nil || found.Status != tt.want {
+			t.Errorf("%s: status = %v, %v, want %v", tt.plan.Ecosystem, found.Status, err, tt.want)
+		}
+	}
+}
+
 // An update writes the text before it moves the branch, and can stop in between.
 func TestFindAfterAnInterruption(t *testing.T) {
 	t.Parallel()
