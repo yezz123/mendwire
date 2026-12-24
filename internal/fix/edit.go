@@ -108,6 +108,9 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 		if done, err := f.editReference(ctx, lines, index, place); done || err != nil {
 			return err
 		}
+		if done, err := editVariable(lines[index:], place); done || err != nil {
+			return err
+		}
 	}
 	lines[index], _ = replace(line, place.Version, place.to)
 	return nil
@@ -146,6 +149,37 @@ func (f *Fixer) editReference(ctx context.Context, lines []string, index int, pl
 		return true, nil
 	}
 	return false, nil
+}
+
+// editVariable updates the variable that is named like the runtime, when several
+// in an instruction have the same version. It reports false when only one has it,
+// and does not guess when the names do not tell which one is right.
+func editVariable(instruction []string, place change) (bool, error) {
+	variable := regexp.MustCompile(`(\w+)=["']?v?` + regexp.QuoteMeta(place.Version) + `(?:["'\s]|$)`)
+	count, named, index, value := 0, 0, 0, 0
+	for i, line := range instruction {
+		for _, match := range variable.FindAllStringSubmatchIndex(line, -1) {
+			count++
+			start, end := match[2], match[3]
+			if strings.HasPrefix(strings.ToLower(line[start:end]), place.Name) {
+				named++
+				index, value = i, end
+			}
+		}
+		if !strings.HasSuffix(strings.TrimSpace(line), `\`) {
+			break
+		}
+	}
+	switch {
+	case count < 2:
+		return false, nil
+	case named != 1:
+		return false, fmt.Errorf("several variables there have version %s, so the right one must be changed by hand", place.Version)
+	}
+	line := instruction[index]
+	updated, _ := replaceVersion(line[value:], place.Version, place.to)
+	instruction[index] = line[:value] + updated
+	return true, nil
 }
 
 // checkImages looks up the images that a file only names since its edit, because
