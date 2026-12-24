@@ -23,10 +23,7 @@ import (
 const (
 	maxNesting = 50        // lists and tables within each other
 	maxTables  = 1_000_000 // in a TOML file
-
-	// YAML can take more than 200 times the size of its file in memory.
-	maxYAML    = 8 << 20
-	maxTokens  = 3_000_000 // its words and signs
+	maxTokens  = 3_000_000 // the words and signs of a YAML file
 	maxEntries = 50_000    // in one list or table
 	maxMarks   = 10_000    // anchors, tags and aliases
 	maxCopies  = 1_000_000 // of values, made by the aliases
@@ -125,9 +122,6 @@ func tomlString(data []byte) int {
 
 // parseYAML reads the documents of a YAML file.
 func parseYAML(data []byte) (*ast.File, error) {
-	if len(data) > maxYAML {
-		return nil, fmt.Errorf("larger than %d MB, the limit for a YAML file", maxYAML>>20)
-	}
 	tokens := yamlTokens(data)
 	if len(tokens) > maxTokens {
 		return nil, errShape

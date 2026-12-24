@@ -623,7 +623,7 @@ func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	problems := []string{"api/Dockerfile: line 2: FROM names no image", "data/uv.lock: larger than 67108864 bytes", "web/package-lock.json: "}
+	problems := []string{"api/Dockerfile: line 2: FROM names no image", "data/uv.lock: larger than 64 MB, the limit for such a file", "web/package-lock.json: "}
 	if !slices.EqualFunc(result.Problems, problems, strings.HasPrefix) {
 		t.Errorf("problems = %q, want %q", result.Problems, problems)
 	}

@@ -23,7 +23,11 @@ import (
 	"github.com/yezz123/mendwire/internal/version"
 )
 
-const maxFileSize = 64 << 20
+// No real file comes near these limits.
+const (
+	maxFileSize = 64 << 20
+	maxTextSize = 8 << 20
+)
 
 // Result is what a scan of the filesystem found.
 type Result struct {
@@ -248,14 +252,27 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxFileSize+1))
+	limit := sizeLimit(name)
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxFileSize {
-		return nil, fmt.Errorf("larger than %d bytes", maxFileSize)
+	if len(data) > limit {
+		return nil, fmt.Errorf("larger than %d MB, the limit for such a file", limit>>20)
 	}
 	return plainText(data), nil
+}
+
+// sizeLimit returns how many bytes a file can have. Only lockfiles get large. In
+// a file that people write, every second byte can stand for a package, and each
+// of them takes some hundred bytes of memory. YAML is as costly, so that limit
+// is also the one for pnpm-lock.yaml.
+func sizeLimit(name string) int {
+	switch path.Ext(name) {
+	case ".lock", ".json":
+		return maxFileSize
+	}
+	return maxTextSize
 }
 
 // plainText drops a byte order mark, which would hide the first line from the

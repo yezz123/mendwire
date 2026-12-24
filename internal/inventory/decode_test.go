@@ -3,6 +3,7 @@ package inventory
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,14 +39,20 @@ func readOne(t *testing.T, name, text string) Result {
 	return result
 }
 
-func TestAYAMLFileThatIsTooLarge(t *testing.T) {
+func TestAFileThatIsTooLarge(t *testing.T) {
 	t.Parallel()
-	const want = "compose.yaml: larger than 8 MB, the limit for a YAML file"
-	if result := readOne(t, "compose.yaml", strings.Repeat("#", 8<<20)+"\n"); !slices.Equal(result.Problems, []string{want}) {
-		t.Errorf("problems = %q, want %q", result.Problems, want)
-	}
-	if result := readOne(t, "compose.yaml", strings.Repeat("#", 8<<20-1)+"\n"); len(result.Problems) != 0 {
-		t.Errorf("at the limit: problems = %q", result.Problems)
+	for name, text := range map[string]string{"requirements.txt": "", ".tool-versions": "", "pnpm-lock.yaml": "", "yarn.lock": "", "package-lock.json": "{}"} {
+		largest := text + strings.Repeat(" ", maxTextSize-len(text))
+		if result := readOne(t, name, largest); len(result.Problems) != 0 {
+			t.Errorf("%s, at the limit: problems = %q", name, result.Problems)
+		}
+		want := []string{name + ": larger than 8 MB, the limit for such a file"}
+		if ext := path.Ext(name); ext == ".lock" || ext == ".json" { // these can have 64 MB
+			want = nil
+		}
+		if result := readOne(t, name, largest+" "); !slices.Equal(result.Problems, want) {
+			t.Errorf("%s: problems = %q, want %q", name, result.Problems, want)
+		}
 	}
 }
 
