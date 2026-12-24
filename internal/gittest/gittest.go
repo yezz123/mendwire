@@ -56,7 +56,7 @@ func Git(t testing.TB, dir string, args ...string) string {
 	var output, messages strings.Builder
 	// After a commit, git would tidy up in the background. A test that clones the
 	// repository then can fail, because a file vanishes while git copies it.
-	command := exec.Command("git", append([]string{"-c", "maintenance.auto=false"}, args...)...)
+	command := exec.Command("git", append([]string{"-c", "maintenance.auto=false", "-c", "core.excludesFile=" + os.DevNull}, args...)...)
 	command.Dir, command.Stdout, command.Stderr = dir, &output, &messages
 	// When a Git hook runs the tests, GIT_DIR and others name the hook's repository.
 	command.Env = append(execx.SafeEnviron(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",

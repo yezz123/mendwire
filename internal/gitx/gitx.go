@@ -137,7 +137,14 @@ func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]st
 // environment keeps git away from prompts, hooks, personal settings and work in
 // the background.
 func environment(token string) []string {
-	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}, {"maintenance.auto", "false"}}
+	settings := [][2]string{
+		{"core.hooksPath", os.DevNull},
+		{"protocol.ext.allow", "never"},
+		{"maintenance.auto", "false"},
+		// Git reads these two in the home folder without any setting.
+		{"core.excludesFile", os.DevNull},
+		{"core.attributesFile", os.DevNull},
+	}
 	if token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})

@@ -106,6 +106,32 @@ func TestTheProjectCannotChangeWhatGitDoes(t *testing.T) {
 	}
 }
 
+// Git also reads files in the home folder that no setting names. What a developer
+// ignores there still belongs to an update.
+func TestPersonalFilesDecideNothing(t *testing.T) {
+	personal := t.TempDir()
+	gittest.Write(t, personal, "git/ignore", "new.txt\n")
+	gittest.Write(t, personal, "git/attributes", "*.txt -diff\n")
+	t.Setenv("XDG_CONFIG_HOME", personal)
+	repo := clone(t, origin(t, map[string]string{"a.txt": "old\n"}))
+	gittest.Write(t, repo.Dir, "a.txt", "changed\n")
+	gittest.Write(t, repo.Dir, "new.txt", "new\n")
+
+	path := filepath.Join(t.TempDir(), "change.patch")
+	if err := repo.WritePatch(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	patch, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\n-old\n+changed\n", "\n+++ b/new.txt\n"} {
+		if !strings.Contains(string(patch), want) {
+			t.Errorf("missing %q in:\n%s", want, patch)
+		}
+	}
+}
+
 // Reset is for the change, and DeleteIgnored for what tests leave behind.
 func TestWhatIsLeft(t *testing.T) {
 	t.Parallel()
