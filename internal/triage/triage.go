@@ -14,6 +14,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 )
 
@@ -272,7 +273,7 @@ func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err 
 			continue
 		}
 		reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
-		answer := Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: shorten(strings.TrimRight(reason, ".")+".", maxReason)}
+		answer := Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)}
 		t.complete(&answer, item)
 		item.answer = &answer
 		t.save(request.Repository, item, answer)
@@ -324,11 +325,4 @@ func (t *Triager) save(repository string, item *topic, answer Answer) {
 	if t.Memory != nil {
 		t.Memory.SaveAnswer(item.key(repository), answer)
 	}
-}
-
-func shorten(text string, limit int) string {
-	if runes := []rune(text); len(runes) > limit {
-		return string(runes[:limit-1]) + "…"
-	}
-	return text
 }

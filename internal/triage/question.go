@@ -7,6 +7,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/report"
 )
 
 const (
@@ -141,7 +142,7 @@ func (r Request) acceptedIn(component model.Component) []Accepted {
 func describe(item *topic) Vulnerability {
 	advisory := item.finding.Advisory
 	return Vulnerability{
-		ID: advisory.ID, Summary: advisory.Summary, Details: shorten(item.details, maxDetails), OfficialRating: advisory.Severity.String(),
+		ID: advisory.ID, Summary: advisory.Summary, Details: report.Shorten(item.details, maxDetails), OfficialRating: advisory.Severity.String(),
 		FixedIn: item.finding.FixedVersion, UsedByAttackers: Attacked(item.finding),
 	}
 }
