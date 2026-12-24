@@ -86,16 +86,8 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 				s.result.CostUSD = work.budgetUSD // nobody knows what the last request cost
 			}
 			return s.result, context.Cause(ctx)
-		case answer.Message != nil: // the model would say the same again
-			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
-		case turn == 1 && answer.CostUSD == 0:
-			return s.result, fmt.Errorf("%w: %w", ErrUnavailable, err)
-		case httpx.HasStatus(err, http.StatusBadRequest, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity):
-			// The provider took the key and the model before, but not this
-			// conversation, for example because it is too long.
-			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 		default:
-			return s.result, err
+			return s.result, meaning(err, answer, turn == 1)
 		}
 		finished, problem := s.take(answer)
 		if finished {
@@ -109,6 +101,21 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 		}
 	}
 	return s.result, context.Cause(ctx)
+}
+
+// meaning says what a failed request means for the work.
+func meaning(err error, answer llm.Turn, first bool) error {
+	switch {
+	case answer.Message != nil: // the model would say the same again
+		return fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+	case first && answer.CostUSD == 0:
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	case httpx.HasStatus(err, http.StatusBadRequest, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity):
+		// The provider took the key and the model before, but not this
+		// conversation, for example because it is too long.
+		return fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+	}
+	return err
 }
 
 // start prepares the tools and the first messages.
