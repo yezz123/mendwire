@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team test-team fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -25,6 +25,13 @@ build: ## Build bin/mendwire
 test: ## Run the tests with the race detector
 	go vet ./...
 	go test -race ./...
+
+team: ## Build bin/mendwire-team, for a team of agents (needs Bun)
+	cd team && bun install --frozen-lockfile --ignore-scripts && bun run build
+
+test-team: team ## Test the team of agents, alone and together with Mendwire
+	cd team && bun run check && bun test
+	MENDWIRE_TEAM_PROGRAM="$(CURDIR)/bin/mendwire-team" go test -race -count=1 -run '^TestTheProgram' ./internal/agent
 
 fuzz: ## Fuzz the parsers, each for FUZZTIME
 	@go list ./... | while read -r package; do \
