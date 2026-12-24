@@ -109,15 +109,16 @@ func (t *Tracker) AddCost(ctx context.Context, at time.Time, usd float64) error 
 		return err
 	}
 	name := t.Config.Tracker.Repository
-	if issue != nil {
-		return t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{Body: text})
+	if issue == nil {
+		if err := t.GitHub.EnsureLabel(ctx, name, costLabel, labelColor, "What Mendwire's agent costs"); err != nil {
+			return err
+		}
+		created, err := t.GitHub.CreateIssue(ctx, name, costTitle, text, []string{costLabel})
+		if err != nil {
+			return err
+		}
+		issue = &created
 	}
-	if err := t.GitHub.EnsureLabel(ctx, name, costLabel, labelColor, "What Mendwire's agent costs"); err != nil {
-		return err
-	}
-	created, err := t.GitHub.CreateIssue(ctx, name, costTitle, text, []string{costLabel})
-	if err != nil {
-		return err
-	}
-	return t.GitHub.UpdateIssue(ctx, name, created.Number, github.IssueChange{State: "closed", StateReason: "completed"})
+	// An earlier run may have made it and not closed it.
+	return t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{Body: text, State: "closed", StateReason: "completed"})
 }

@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,23 @@ func TestCosts(t *testing.T) {
 		t.Errorf("issues = %d, runs = %+v", len(server.Issues), state.Runs)
 	}
 	requireText(t, server.Issues[0].Body, "Last 30 days: **$0.10**")
+}
+
+// The issue is made first and closed then, and its text says that it is closed.
+func TestTheIssueAboutCostsIsClosedLater(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	server.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPatch }
+	if err := tracker.AddCost(t.Context(), at.now, 1); err == nil {
+		t.Error("nothing was refused")
+	}
+	server.Refuse = nil
+	if err := tracker.AddCost(t.Context(), at.day(1), 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.Issues) != 1 || server.Issues[0].State != "closed" {
+		t.Errorf("%d issues, and the first is %s", len(server.Issues), server.Issues[0].State)
+	}
 }
 
 // Every request in an issue is a run, too.
