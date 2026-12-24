@@ -62,6 +62,7 @@ func (c Config) Validate() error {
 	c.checkProviders(&found)
 	c.checkAgent(&found)
 	c.checkTriage(&found)
+	c.checkTeam(&found)
 	c.checkTracker(&found)
 	return errors.Join(found...)
 }
@@ -151,6 +152,28 @@ func (c Config) checkTriage(p *problems) {
 	}
 	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
 	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
+}
+
+func (c Config) checkTeam(p *problems) {
+	if !c.Team.Enabled {
+		return
+	}
+	p.check(c.Team.Helpers > 0, "team.helpers must be at least 1")
+	p.check(c.Team.Depth > 0, "team.depth must be at least 1")
+	p.check(c.Team.Parallel > 0, "team.parallel must be at least 1")
+	if c.Triage.Mode.Asks() {
+		p.checkMember("triage.model", c, c.Triage.Model)
+	}
+	if c.Agent.Enabled {
+		p.checkMember("agent.model", c, c.Agent.Model)
+	}
+}
+
+// checkMember adds a problem for a model that cannot be in a team.
+func (p *problems) checkMember(setting string, c Config, name string) {
+	if model, err := c.FindModel(name); err == nil {
+		p.check(model.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
+	}
 }
 
 func (c Config) checkTracker(p *problems) {

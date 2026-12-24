@@ -55,6 +55,11 @@ func (m Model) String() string {
 	return m.Provider.Name + "/" + m.ID
 }
 
+// WorksAlone says why a model from Anthropic cannot be in a team of agents.
+func WorksAlone(name string) error {
+	return fmt.Errorf("%s runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/%s", name, name)
+}
+
 // Price returns the price from the configuration, or nil.
 func (m Model) Price() *Price {
 	index := slices.IndexFunc(m.Provider.Prices, func(p Price) bool { return p.Model == m.ID })
