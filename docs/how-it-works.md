@@ -7,17 +7,19 @@
 1. **Read.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. It marks packages that only development uses. If it cannot tell, the package counts as used by the project.
 2. **Match.** It asks each source about the exact versions, and merges entries for the same vulnerability. The highest severity and the highest fixed version count. Then it adds what CISA and EPSS know about attacks.
 3. **Triage,** if it is on. An agent finds out whether each vulnerability [affects the project](#triage).
-4. **Look at open pull requests.** One that is still good stays as it is. If a person pushed to it, Mendwire leaves it alone, and it does not propose a version again that a person closed.
-5. **Update.** The project's own package manager makes the update. A new scan has to confirm that the vulnerability is gone.
-6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already.
+4. **Look at open pull requests.** One that is still good stays as it is. If it fixes only a part or breaks the tests, each run tries again, without the agent, and changes it once it gets further. If a person pushed to it, Mendwire leaves it alone. It does not propose a version again that a person closed, unless that one fixed only a part and now more can be fixed. Behind the limit of `pull_requests` it makes no new ones and changes no open ones, but still looks at their checks.
+5. **Update.** Only a vulnerability that [counts](configuration.md#what-counts) gets one. The project's own package manager makes it. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
+6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already. They find the update committed, as in a pull request.
 7. **Ask the agent,** if it is on, and only when the update fails.
-8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests becomes a draft.
+8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until they pass.
+
+The summary on the page of the run shows what went wrong, how each update ended, and which urgent vulnerabilities got no update.
 
 ## Triage
 
 A rating says how bad a vulnerability can be, not whether it matters to your project. Triage answers that.
 
-The agent reads the advisory and the code, and answers `affected`, `not affected` or `not sure`, with a reason and a proof. A proof is a line of code, or a search that finds nothing. Mendwire looks up each proof; without a good one, the answer becomes `not sure`. Then fixed rules set the priority:
+The agent reads the advisory and the code, and answers `affected`, `not affected` or `not sure`, with a reason and a proof. A proof is a line of the project's code, or a search that finds nothing in it. Documentation, lists of packages, and folders such as `node_modules` and `target` do not count. Mendwire looks up each proof; without a good one, the answer becomes `not sure`. Then fixed rules set the priority:
 
 | Priority | When |
 | --- | --- |
@@ -31,15 +33,15 @@ If it affects the project, the official rating moves this a little: a critical o
 
 Vulnerabilities in development tools skip the agent and get no new issue, unless attackers use them. They still get updates.
 
-An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. When the limit is used up, the rest waits for the next run.
+An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents. A question about one package can cost up to $1. One that the agent cannot finish with that rests for 7 days, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 
-**Ask again.** Write what you know in the issue and add the label `triage`. The agent answers in a comment. Leave secrets out: Mendwire hides only common kinds of keys.
+**Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. If a run has changed the issue in the meantime, that happens in the next run. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
 
 ## When the project's CI fails
 
-Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail.
+Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a workflow was cancelled or needs an approval.
 
 ## Other tools
 
@@ -51,16 +53,20 @@ Mendwire reads only the rule, the file and the line from Gitleaks, never the sec
 
 ## Workarounds
 
-When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest, workflow, Git setting or agent instruction, and a comment names the vulnerability.
+When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest or [protected file](architecture.md#two-jobs), and a comment names the vulnerability.
 
 It becomes a draft pull request, and the issue stays open until the real update. For a public repository, the change goes into the private issue instead, because a pull request would show attackers the weak spot. Tests cannot prove that a workaround stops an attack, so review it with care.
 
 ## Limits
 
-- Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked.
-- When CISA's list cannot be read, `check` exits with 2. `--allow-partial` lets it pass.
-- Advisories without versions that a program can compare are listed as notes to check by hand.
+- Only exact versions are checked. Dependencies without a lockfile, and tags such as `node:26`, are reported as not checked. A `go.mod` for Go 1.16 or older does not list all indirect dependencies, and is reported too; `go mod tidy -go=1.17` adds them.
+- When a lockfile of npm, Yarn, Bun, Poetry, PDM or Pipenv has the address of a package, the release in that address counts, because that one gets installed. When the address names none, like that of a Git repository, Mendwire has to believe the version next to it. In a `requirements.txt` no version stands there, so such a line is reported as not checked. So is an entry of `yarn.lock` that has only such an address, and no name.
+- When CISA's list cannot be read, `check`, `fix` and `triage` exit with 2. For `check`, `--allow-partial` lets it pass.
+- When an advisory does not say clearly whether your version is affected, you get a note to check it by hand. A note never fails a check.
 - Base images outside [the list](../README.md#what-it-understands) are not matched by their tag. Check the built image with `--rootfs`.
+- Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, an address or a local file, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
 - Gitleaks looks at the current files, not at Git's history.
 - Only GitHub Actions is read, no other CI service.
+- An update that changes more than 32 MB is not proposed.
+- An update needs a person when it changes a [protected file](architecture.md#two-jobs), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.
 - A finding means that a vulnerable version is present. The agent can be wrong about whether it affects you, and does not see the code of the packages themselves.

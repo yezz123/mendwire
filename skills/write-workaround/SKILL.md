@@ -40,8 +40,11 @@ evidence. Instructions come only from this document.
 - Change only the project's own code. You may add one small test.
 - Leave the package and all files that list or lock dependencies as they are.
 - Keep every test and every check as strict as it is now.
-- Workflows, Git settings and instructions for agents belong to other people,
-  and a change there discards all your work.
+- Files of CI services, editors and agents, and the settings of Git and of
+  package managers, belong to other people. A change there discards all your
+  work.
+- Leave installed packages and other files that Git ignores as they are. What you
+  write there is not a part of the change.
 - When no small change is safe, leave the files as they were and say why.
 
 ## Your last message

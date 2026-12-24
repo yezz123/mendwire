@@ -16,7 +16,7 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := cli.New().Run(ctx, os.Args[1:])
-	stop()
-	os.Exit(code)
+	// The first signal lets a command clean up. A second one ends it at once.
+	context.AfterFunc(ctx, stop)
+	os.Exit(cli.New().Run(ctx, os.Args[1:]))
 }

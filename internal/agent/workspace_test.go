@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const token = "ghp_0123456789abcdefghij"
@@ -21,16 +23,19 @@ func space(t *testing.T, edit bool) (*workspace, string) {
 		"app.py":                   "import yaml\nyaml.load(data)\nyaml.load(data)\nTOKEN = \"" + token + "\"\n",
 		"src/deep/b.py":            "YAML.Load(x)\r\n" + strings.Repeat("x", 5000) + "\n",
 		"node_modules/a/index.js":  "yaml.load(",
+		"services/vendor/pay.ts":   "charge()\n",
 		"package-lock.json":        `{"yaml.load(": 1}`,
 		"package.json":             "{}",
 		".env":                     "PASSWORD=hunter2",
 		".env.example":             "PASSWORD=",
 		"keys/Server.PEM":          "key",
+		"keys/id_rsa":              "hunter2",
 		"keys/old.txt":             "a\n-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\nb\n",
 		"picture.png":              "\x89PNG\x00\x00yaml.load(",
 		".git/hooks/sample":        "yaml.load(",
 		".github/workflows/ci.yml": "on: push",
 		"long.txt":                 strings.Repeat("line\n", 1000),
+		"web/shop.js":              "first = items[0]\n\nsum += $total\nif (a || b) {\n",
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -62,7 +67,7 @@ type in = map[string]any
 
 func TestWorkspaceShowsTheProject(t *testing.T) {
 	t.Parallel()
-	w, _ := space(t, false)
+	w, dir := space(t, false)
 	for _, tt := range []struct {
 		tool  string
 		input in
@@ -70,11 +75,20 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 	}{
 		{listTool, in{"files": "*.py"}, "app.py\nsrc/deep/b.py"},
 		{listTool, in{"files": "./src/**"}, "src/deep/b.py"},
-		{listTool, in{"files": "*.rb"}, "no files"},
+		{listTool, in{"files": "/src/"}, "src/deep/b.py"},
+		{listTool, in{"files": "src//deep/../**/*.py"}, "src/deep/b.py"},
+		{listTool, in{"files": "*.ts"}, "services/vendor/pay.ts"},
 		{searchTool, in{"text": "yaml.load("}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)\nsrc/deep/b.py:1: YAML.Load(x)"},
 		{searchTool, in{"text": `load\(d`, "files": "app.py"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
 		{searchTool, in{"text": "yaml.load(", "files": "package-lock.json"}, `package-lock.json:1: {"yaml.load(": 1}`},
 		{searchTool, in{"text": "unsafe_load"}, "nothing found"},
+		{searchTool, in{"text": "Yaml.load(data)"}, "app.py:2: yaml.load(data)\napp.py:3: yaml.load(data)"},
+		{searchTool, in{"text": "items[0]"}, "web/shop.js:1: first = items[0]"},
+		{searchTool, in{"text": "$total\n"}, "web/shop.js:3: sum += $total"},
+		{searchTool, in{"text": "(a || b)"}, "web/shop.js:4: if (a || b) {"},
+		{searchTool, in{"text": `ITEMS\[\d|= \$T`}, "web/shop.js:1: first = items[0]\nweb/shop.js:3: sum += $total"},
+		{searchTool, in{"text": "(b || c)"}, `error: no line contains "(b || c)", and as an expression it matches even an empty line; search for something more specific`},
+		{searchTool, in{"text": "import yaml\nyaml.load(data)"}, "error: text has several lines; search for one of them"},
 		{readTool, in{"path": "app.py", "from": 2}, "2\tyaml.load(data)\n3\tyaml.load(data)\n4\tTOKEN = \"[removed]\"\n[lines 2 to 4 of 4]"},
 		{readTool, in{"path": ".env.example"}, "1\tPASSWORD=\n"},
 		{readTool, in{"path": "keys/old.txt", "from": 5}, "5\t\n6\tb\n[lines 5 to 6 of 6]"},
@@ -92,6 +106,81 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 	if got := use(w, readTool, in{"path": "src/deep/b.py"}); len(got) > 600 {
 		t.Errorf("a long line is not cut: %d characters", len(got))
 	}
+	names := filepath.Join(dir, strings.Repeat("a", 200), strings.Repeat("b", 200))
+	if err := os.MkdirAll(names, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if err := os.WriteFile(filepath.Join(names, strconv.Itoa(i)+".rb"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := use(w, listTool, in{"files": "*.rb"}); len(got) > maxOutput+1000 || !strings.HasSuffix(got, " of 100 files; ask for fewer with files]") {
+		t.Errorf("long names: %d characters, which end with %q", len(got), got[len(got)-50:])
+	}
+}
+
+// A model would take "nothing found" for an answer, so it has to hear when it
+// looked nowhere.
+func TestWorkspaceSaysWhenNoFileWasSearched(t *testing.T) {
+	t.Parallel()
+	w, _ := space(t, false)
+	for _, everything := range []string{".", "/", "./", " ", "**", "*"} {
+		if got, want := use(w, listTool, in{"files": everything}), use(w, listTool, nil); got != want {
+			t.Errorf("%q does not name all files, but:\n%s", everything, got)
+		}
+	}
+	for files, want := range map[string]string{
+		"*.{py,js}": "no file matches", "*.py,*.js": "no file matches", "*.rb": "no file matches", "../outside.txt": "no file matches",
+		".env": "may hold keys are left out", "node_modules/**": "installed packages", "*-lock.json": "package-lock.json is only searched", "*.png": "picture.png is not a text",
+	} {
+		if got := use(w, searchTool, in{"text": "load", "files": files}); !strings.HasPrefix(got, failed) || !strings.Contains(got, want) {
+			t.Errorf("a search in %q: %s, want %q", files, got, want)
+		}
+	}
+	if got := use(w, searchTool, in{"text": "unsafe_load", "files": "*.py"}); got != "nothing found" {
+		t.Errorf("a search that finds nothing: %s", got)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	empty := &workspace{root: root}
+	if list, found := use(empty, listTool, nil), use(empty, searchTool, in{"text": "a"}); list != "no files" || found != "nothing found" {
+		t.Errorf("an empty project: %s, %s", list, found)
+	}
+}
+
+// A working folder can hold the files of a database that only its server may
+// read.
+func TestWorkspaceSkipsAClosedFolder(t *testing.T) {
+	t.Parallel()
+	w, dir := space(t, false)
+	closed := filepath.Join(dir, "data", "db")
+	if err := os.MkdirAll(closed, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) }) // so that it can be deleted
+	if got := use(w, listTool, in{"files": "*.py"}); got != "app.py\nsrc/deep/b.py" {
+		t.Errorf("a list: %s", got)
+	}
+	if got := use(w, searchTool, in{"text": "import yaml"}); got != "app.py:1: import yaml" {
+		t.Errorf("a search: %s", got)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := use(w, listTool, nil)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getuid() != 0 && !strings.Contains(got, "permission denied") {
+		t.Errorf("a list of a project that cannot be read: %s", got)
+	}
 }
 
 // Whatever a model asks for, it sees no secrets and nothing outside.
@@ -103,9 +192,11 @@ func TestWorkspaceKeepsSecrets(t *testing.T) {
 		"": "not a file of the project", "out": "is a link", "settings.txt": "is a link", "hooks/sample": "is a link",
 		".env": "stays closed", "src/../.ENV": "stays closed", "keys/Server.PEM": "stays closed", ".git/hooks/sample": "stays closed", ".GIT/config": "stays closed",
 		"src": "is a folder", "picture.png": "not a text", "no.py": "there is no file",
+		// macOS and Windows would open these under another name.
+		"App.py": "there is no file", "SRC/deep/b.py": "there is no file", "keys/id_r\u017fa": "there is no file",
 	} {
 		for tool, input := range map[string]in{
-			readTool: {"path": path}, editTool: {"path": path, "old": "a", "new": "b"},
+			readTool: {"path": path}, editTool: {"path": path, "old": "e", "new": "b"},
 		} {
 			if got := use(w, tool, input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, want) {
 				t.Errorf("%s %q: %s, want %q", tool, path, got, want)
@@ -127,6 +218,9 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(dir, name))
 		return string(data)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "data.csv"), make([]byte, triage.MaxFile+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		tool  string
 		input in
@@ -145,6 +239,9 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 		{writeTool, in{"path": ".git/hooks/pre-commit", "content": "x"}, "stays closed"},
 		{writeTool, in{"path": "../new.txt", "content": "x"}, "not a file of the project"},
 		{writeTool, in{"path": "app.py/x", "content": "x"}, "cannot be"},
+		{writeTool, in{"path": "picture.png", "content": "x"}, "picture.png is not a text"},
+		{writeTool, in{"path": "data.csv", "content": "x"}, "data.csv is too large"},
+		{writeTool, in{"path": "src", "content": "x"}, "src is a folder"},
 		{"run_command", in{"command": "id"}, "there is no tool"},
 	} {
 		if got := use(w, tt.tool, tt.input); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, tt.want) {
@@ -166,5 +263,44 @@ func TestWorkspaceChangesOnlyTheProjectsCode(t *testing.T) {
 	reader, _ := space(t, false)
 	if got := use(reader, writeTool, in{"path": "a.txt", "content": "x"}); !strings.Contains(got, "there is no tool") || strings.Contains(names(reader.tools()), "write") {
 		t.Errorf("a reader may write: %s", got)
+	}
+}
+
+// read_file does not show how a line ends, so a model cannot copy it.
+func TestWorkspaceKeepsLineEnds(t *testing.T) {
+	t.Parallel()
+	const windows = "first()\r\nsecond()\r\nthird()\r\n"
+	w, dir := space(t, true)
+	for i, tt := range []struct {
+		before, tool string
+		input        in
+		after        string
+	}{
+		{windows, editTool, in{"old": "first()\nsecond()", "new": "first()\nnew()\nsecond()"}, "first()\r\nnew()\r\nsecond()\r\nthird()\r\n"},
+		{windows, editTool, in{"old": "third()", "new": "third()\nfourth()"}, windows + "fourth()\r\n"},
+		{windows, editTool, in{"old": "\nsecond()\n", "new": "\n"}, "first()\r\nthird()\r\n"},
+		{windows, editTool, in{"old": "second()\r\nthird()\r\n", "new": "\r\n"}, "first()\r\n\r\n"},
+		{windows, writeTool, in{"content": "first()\nlast()\n"}, "first()\r\nlast()\r\n"},
+		{"a\nb\n", editTool, in{"old": "a\r\nb", "new": "a\r\nc"}, "a\nc\n"},
+		{"a\nb\n", writeTool, in{"content": "a\r\nc\r\n"}, "a\nc\n"},
+		{"", writeTool, in{"content": "a\r\nc\r\n"}, "a\r\nc\r\n"},
+		{"a\r\nb\nc\nd\n", editTool, in{"old": "a\nb\nc", "new": "a\nc"}, "a\nc\nd\n"},
+		{"a\r\nb\nc\nd\n", editTool, in{"old": "d", "new": "e"}, "a\r\nb\nc\ne\n"},
+	} {
+		name := "ends" + strconv.Itoa(i) + ".py"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(tt.before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tt.input["path"] = name
+		said := use(w, tt.tool, tt.input)
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != tt.after {
+			t.Errorf("%s %q in %q: %s\n%q, want\n%q, %v", tt.tool, tt.input, tt.before, said, data, tt.after, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "twice.py"), []byte("a\r\nb\r\na\nb\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := use(w, editTool, in{"path": "twice.py", "old": "a\nb", "new": "c"}); !strings.Contains(got, "2 times") {
+		t.Errorf("a text that is there twice: %s", got)
 	}
 }

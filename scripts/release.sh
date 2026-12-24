@@ -19,8 +19,8 @@ git fetch --quiet --tags origin main
 if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then fail "$tag exists already"; fi
 
 if [[ $version != *-* ]]; then
-  old=$(grep -rhoE 'yezz123/mendwire(/setup)?@v[0-9][0-9A-Za-z.-]*' README.md docs examples | grep -vE "@$tag\$" | sort -u || true)
-  [ -z "$old" ] || fail "the docs and examples still name $old"
+  old=$(grep -roE 'yezz123/mendwire(/setup)?@v[0-9][0-9A-Za-z.-]*' README.md docs examples | grep -vE "@$tag\$" | sort -u || true)
+  [ -z "$old" ] || fail "these files still name another version:"$'\n'"$old"
 fi
 
 result=$(gh run list --repo "$repository" --workflow ci.yml --branch main --commit "$(git rev-parse HEAD)" --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')

@@ -10,12 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 const (
@@ -25,6 +29,8 @@ const (
 	maxRetryDelay   = 30 * time.Second
 	maxErrorMessage = 300
 )
+
+var errTooLarge = fmt.Errorf("larger than %d bytes", maxResponseSize)
 
 // Client sends JSON requests. Create one with New.
 type Client struct {
@@ -59,8 +65,8 @@ type Request struct {
 	Header http.Header
 	// Body is encoded as JSON when it is not nil.
 	Body any
-	// Repeatable marks a POST that is safe to send twice, such as a query.
-	// GET and HEAD requests always are.
+	// Repeatable marks a request that is safe to send twice, such as a query, or
+	// a change that sets a value. GET and HEAD requests always are.
 	Repeatable bool
 }
 
@@ -83,16 +89,8 @@ func (e *StatusError) Error() string {
 
 // HasStatus reports whether err is a StatusError with one of the codes.
 func HasStatus(err error, codes ...int) bool {
-	var status *StatusError
-	if !errors.As(err, &status) {
-		return false
-	}
-	for _, code := range codes {
-		if status.Code == code {
-			return true
-		}
-	}
-	return false
+	status, ok := errors.AsType[*StatusError](err)
+	return ok && slices.Contains(codes, status.Code)
 }
 
 // JSON sends the request and decodes a successful response into out, which may
@@ -107,11 +105,11 @@ func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Heade
 		payload = encoded
 	}
 	header, body, err := c.do(ctx, request, payload)
-	if err != nil || out == nil || len(body) == 0 {
+	if err != nil || out == nil {
 		return header, err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return header, fmt.Errorf("decode response from %s: %w", redact(request.URL), err)
+		return header, fmt.Errorf("decode response from %s: %w", publicURL(request.URL), err)
 	}
 	return header, nil
 }
@@ -127,6 +125,10 @@ func (c *Client) Bytes(ctx context.Context, request Request) ([]byte, error) {
 func (c *Client) do(ctx context.Context, request Request, payload []byte) (http.Header, []byte, error) {
 	if request.Method == "" {
 		request.Method = http.MethodGet
+	}
+	address, err := url.Parse(request.URL)
+	if err != nil || address.Host == "" || address.Scheme != "http" && address.Scheme != "https" {
+		return nil, nil, errors.New("the address is not a valid HTTP URL") // quoting it could show a password
 	}
 	for attempt := 1; ; attempt++ {
 		header, body, err := c.send(ctx, request, payload)
@@ -148,9 +150,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 	if err != nil {
 		return nil, nil, fmt.Errorf("build request: %w", err)
 	}
-	for name, values := range request.Header {
-		message.Header[name] = values
-	}
+	maps.Copy(message.Header, request.Header)
 	message.Header.Set("User-Agent", c.userAgent)
 	if message.Header.Get("Accept") == "" {
 		message.Header.Set("Accept", "application/json")
@@ -161,27 +161,26 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 
 	response, err := c.http.Do(message)
 	if err != nil {
-		var urlError *url.Error
-		if errors.As(err, &urlError) {
+		if urlError, ok := errors.AsType[*url.Error](err); ok {
 			err = urlError.Err // the wrapper repeats the full URL
 		}
-		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, redact(request.URL), err)
+		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, publicURL(request.URL), err)
 	}
 	defer response.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
 	if err != nil {
-		return response.Header, nil, fmt.Errorf("read response from %s: %w", redact(request.URL), err)
+		return response.Header, nil, fmt.Errorf("read response from %s: %w", publicURL(request.URL), err)
 	}
 	if len(body) > maxResponseSize {
-		return response.Header, nil, fmt.Errorf("response from %s is larger than %d bytes", redact(request.URL), maxResponseSize)
+		return response.Header, nil, fmt.Errorf("response from %s is %w", publicURL(request.URL), errTooLarge)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return response.Header, nil, &StatusError{
 			Method:  request.Method,
-			URL:     redact(request.URL),
+			URL:     publicURL(request.URL),
 			Code:    response.StatusCode,
-			Message: errorMessage(body),
+			Message: errorMessage(body, credential(request.Header)),
 		}
 	}
 	return response.Header, body, nil
@@ -189,9 +188,11 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 
 // retryDelay decides whether a failure is worth repeating, and how long to wait.
 func retryDelay(request Request, header http.Header, err error, attempt int) (time.Duration, bool) {
+	if errors.Is(err, errTooLarge) {
+		return 0, false // the next one would be as large
+	}
 	repeatable := request.Repeatable || request.Method == http.MethodGet || request.Method == http.MethodHead
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		switch {
 		case status.Code == http.StatusTooManyRequests:
 			repeatable = true // the server did not process the request
@@ -212,33 +213,52 @@ func retryDelay(request Request, header http.Header, err error, attempt int) (ti
 	return backoff + rand.N(backoff/2), true //nolint:gosec // jitter is not a secret
 }
 
+// credential returns what a request signs in with, or "".
+func credential(header http.Header) string {
+	_, key, _ := strings.Cut(header.Get("Authorization"), " ")
+	return key
+}
+
 // errorMessage extracts the "message" field most APIs use, or the one inside
-// "error" that model providers use. It is shortened so that an HTML error page
-// cannot flood a log.
-func errorMessage(body []byte) string {
+// "error" that model providers use. GitHub lists in "errors" what is wrong with
+// a request. Some repeat the key that they refuse. The text is shortened so that
+// an HTML error page cannot flood a log.
+func errorMessage(body []byte, key string) string {
 	var decoded struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
+		Errors  any    `json:"errors"` // other services use other shapes
 	}
 	if json.Unmarshal(body, &decoded) != nil {
 		return ""
 	}
-	message := decoded.Message
-	switch inner := decoded.Error.(type) {
-	case string:
-		message = cmp.Or(message, inner)
-	case map[string]any:
-		text, _ := inner["message"].(string)
-		message = cmp.Or(message, text)
+	message := cmp.Or(decoded.Message, errorText(decoded.Error))
+	if list, _ := decoded.Errors.([]any); len(list) > 0 {
+		message = strings.Trim(message+": "+errorText(list[0]), ": ")
 	}
+	message = redact.Key(message, key) // before cutting, which could split it
 	if len(message) > maxErrorMessage {
 		return strings.ToValidUTF8(message[:maxErrorMessage], "") + "…"
 	}
 	return message
 }
 
-// redact drops the query and user info, where credentials tend to hide.
-func redact(raw string) string {
+// errorText reads an error that is a text, or an object with a "message".
+// Instead of a message, GitHub may name a "field" and a "code".
+func errorText(value any) string {
+	object, ok := value.(map[string]any)
+	if !ok {
+		text, _ := value.(string)
+		return text
+	}
+	message, _ := object["message"].(string)
+	field, _ := object["field"].(string)
+	code, _ := object["code"].(string)
+	return cmp.Or(message, strings.TrimSpace(field+" "+code))
+}
+
+// publicURL drops the query and user info, where credentials tend to hide.
+func publicURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return "(invalid URL)"

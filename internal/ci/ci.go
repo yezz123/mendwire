@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // Status sums up the checks of one commit.
@@ -47,22 +47,35 @@ const (
 // Look reads the checks of a commit. A job that also fails for the base commit
 // does not count, because the change did not break it.
 func Look(ctx context.Context, client *github.Client, repository, commit, base string) (Result, error) {
-	failing, status, err := failures(ctx, client, repository, commit)
-	if err != nil || status != Failed {
-		return Result{Status: status}, err
+	runs, err := client.WorkflowRuns(ctx, repository, commit)
+	if err != nil || len(runs) == 0 {
+		return Result{}, err
 	}
-	if base != "" {
-		before, _, err := failures(ctx, client, repository, base)
-		if err != nil {
+	ended, running := latest(runs)
+	if len(running) > 0 {
+		return Result{Status: Waiting}, nil
+	}
+	failing, err := failures(ctx, client, repository, ended)
+	if err != nil {
+		return Result{}, err
+	}
+	certain := true
+	if base != "" && len(failing) > 0 {
+		if failing, certain, err = newSince(ctx, client, repository, base, failing); err != nil {
 			return Result{}, err
 		}
-		failing = slices.DeleteFunc(failing, func(job failure) bool {
-			return slices.ContainsFunc(before, func(old failure) bool { return old.workflow == job.workflow && old.Name == job.Name })
-		})
 	}
-	if len(failing) == 0 {
+	switch {
+	case !certain, len(failing) == 0 && slices.ContainsFunc(ended, undecided):
+		return Result{Status: Waiting}, nil
+	case len(failing) == 0:
 		return Result{Status: Passed}, nil
 	}
+	return describe(ctx, client, repository, failing), ctx.Err()
+}
+
+// describe names the failing jobs and quotes the logs of the first ones.
+func describe(ctx context.Context, client *github.Client, repository string, failing []failure) Result {
 	result := Result{Status: Failed}
 	var logs []string
 	for i, job := range failing {
@@ -75,50 +88,88 @@ func Look(ctx context.Context, client *github.Client, repository, commit, base s
 		}
 	}
 	result.Log = strings.Join(logs, "\n\n")
-	return result, ctx.Err()
+	return result
 }
 
+// latest returns the newest run of each workflow that has ended or is held, and
+// newer ones that still run.
+func latest(runs []github.WorkflowRun) (ended, running []github.WorkflowRun) {
+	seen := map[string]bool{}
+	for _, run := range runs {
+		key := run.Path + "\x00" + run.Event
+		switch {
+		case seen[key]: // a newer run of the same workflow counts
+		case run.Status == "completed" || held(run):
+			seen[key] = true
+			ended = append(ended, run)
+		default:
+			running = append(running, run)
+		}
+	}
+	return ended, running
+}
+
+// held reports whether a run waits for an approval, which can take weeks. The
+// jobs that need none have ended.
+func held(run github.WorkflowRun) bool {
+	return run.Status == "waiting" || run.Conclusion == "action_required"
+}
+
+// undecided reports whether a run says neither that the checks pass nor that they
+// fail: it waits for a person, or it was stopped.
+func undecided(run github.WorkflowRun) bool {
+	return held(run) || slices.Contains([]string{"cancelled", "stale", "startup_failure"}, run.Conclusion)
+}
+
+// newSince leaves out the jobs that also fail for the base commit. That is not
+// certain while the first run of their workflow goes on there.
+func newSince(ctx context.Context, client *github.Client, repository, base string, failing []failure) (fresh []failure, certain bool, err error) {
+	runs, err := client.WorkflowRuns(ctx, repository, base)
+	if err != nil {
+		return nil, false, err
+	}
+	ended, running := latest(runs)
+	before, err := failures(ctx, client, repository, ended)
+	if err != nil {
+		return nil, false, err
+	}
+	fresh = slices.DeleteFunc(failing, func(job failure) bool { return slices.ContainsFunc(before, job.same) })
+	return fresh, !slices.ContainsFunc(fresh, func(job failure) bool {
+		return slices.ContainsFunc(running, job.isIn) && !slices.ContainsFunc(ended, job.isIn)
+	}), nil
+}
+
+// failure is a failing job of a workflow.
 type failure struct {
 	github.Job
 	workflow string
 }
 
-func failures(ctx context.Context, client *github.Client, repository, commit string) ([]failure, Status, error) {
-	runs, err := client.WorkflowRuns(ctx, repository, commit)
-	if err != nil || len(runs) == 0 {
-		return nil, None, err
-	}
+func (f failure) same(other failure) bool {
+	return f.workflow == other.workflow && f.Name == other.Name
+}
+
+func (f failure) isIn(run github.WorkflowRun) bool { return f.workflow == run.Path }
+
+func failures(ctx context.Context, client *github.Client, repository string, runs []github.WorkflowRun) ([]failure, error) {
 	var failed []failure
-	status := Passed
-	seen := map[string]bool{}
 	for _, run := range runs {
-		key := run.Path + "\x00" + run.Event
-		if seen[key] {
-			continue // a newer run of the same workflow counts
-		}
-		seen[key] = true
-		switch {
-		case slices.Contains([]string{"queued", "in_progress", "requested", "pending"}, run.Status):
-			return nil, Waiting, nil
-		case run.Conclusion != "failure" && run.Conclusion != "timed_out":
+		if !held(run) && run.Conclusion != "failure" && run.Conclusion != "timed_out" {
 			continue
 		}
 		jobs, err := client.Jobs(ctx, repository, run.ID)
 		if err != nil {
-			return nil, None, err
+			return nil, err
 		}
 		for _, job := range jobs {
-			if job.Conclusion != "failure" && job.Conclusion != "timed_out" {
-				continue
-			}
+			found := failure{job, run.Path}
 			// One workflow can run for a push and for the pull request.
-			if !slices.ContainsFunc(failed, func(f failure) bool { return f.workflow == run.Path && f.Name == job.Name }) {
-				failed = append(failed, failure{job, run.Path})
+			if (job.Conclusion == "failure" || job.Conclusion == "timed_out") && !slices.ContainsFunc(failed, found.same) {
+				failed = append(failed, found)
 			}
-			status = Failed
 		}
 	}
-	return failed, status, nil
+	return failed, nil
 }
 
 var (
@@ -139,6 +190,6 @@ func excerpt(log string) string {
 			log = log[:end+line]
 		}
 	}
-	log = triage.Redact(strings.TrimSpace(log)) // before cutting, which could split a key
+	log = redact.Text(strings.TrimSpace(log)) // before cutting, which could split a key
 	return strings.ToValidUTF8(log[max(0, len(log)-maxLog):], "")
 }

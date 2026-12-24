@@ -26,21 +26,24 @@ sources:
 # several popular ones, such as Next.js, React, Django and FastAPI.
 watch:
   - repository: acme/sdk
-    ecosystem: npm      # as OSV writes it: npm, PyPI, Go, crates.io, RubyGems, Packagist
+    ecosystem: npm      # or PyPI, Go, crates.io, RubyGems, Packagist, written like this
     packages: ["@acme/sdk", "@acme/sdk-*"]
 
 # Names that are never sent to an outside service. They are not checked.
 private_packages: ["@acme/internal-*"]
 
+# Paths to leave out, from the root of the project and without ./. Installed packages
+# and built files, such as those in node_modules, are always left out.
 exclude_paths: ["examples/**"]
 
-# uv dependency groups that you deploy. All others count as development, like
-# devDependencies in npm, pnpm, Bun and Yarn.
+# Groups of development packages that you deploy. All others count as development.
+# The names are those of the dependency groups in uv and Poetry, devDependencies for
+# npm, pnpm, Bun and Yarn, dev-packages for Pipenv, and require-dev for Composer.
 production_groups: [worker]
 
 ignore:
   - id: CVE-2026-12345
-    package: lodash     # optional
+    package: lodash     # optional, only for vulnerabilities
     repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
@@ -51,14 +54,14 @@ ignore:
 repositories:
   - name: acme/web
     branch: main        # default: the repository's default branch
-    test: [npm ci, npm test]
+    test: [npm ci, npm test] # what a command leaves running is stopped when it ends
     owner: sam          # GitHub user who gets the new issues
     notes: notes/web.md # facts for the agent; see "Notes about a project"
     exclude_paths: []
     production_groups: []
 
 limits:
-  pull_requests: 5      # open or new, per repository
+  pull_requests: 5      # per repository, the most urgent first; older ones stay open
   agent_runs: 3         # per repository and run
   parallel: 4           # repositories at once
   test_timeout: 15m     # per command
@@ -99,11 +102,15 @@ scanners:               # other tools for `mendwire run`; they need Docker
   zizmor: false         # unsafe GitHub Actions workflows
 ```
 
-A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when CISA or Zero Wire says that attackers use it.
+### What counts
+
+A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, when CISA says that attackers use it, or when Zero Wire calls it urgent. With `ignore_unfixed`, one that has no fix never fails it.
+
+In a run, only such findings get an update or an issue. The [agent's answers](#triage) can add some that affect the project. The summary counts all others.
 
 ### Only what a change adds
 
-`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In GitHub Actions, `only-new: "true"` does this for pull requests.
+`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
 
 ```bash
 git worktree add ../before main
@@ -126,6 +133,8 @@ An answer never hides a vulnerability: one that is "not affected" still gets its
 
 The label `triage` on an issue works in every mode, also `off`, as soon as the key of a model is there. Each use has its own limit of `max_budget_usd`.
 
+`mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limit, but not raise it above $2. `--max-cost` and a file that you name with `--config` can.
+
 ## Notes about a project
 
 Write down what the code does not say, and name the file in `notes`:
@@ -145,13 +154,15 @@ mendwire triage path/to/web --config mendwire.yml --repository acme/web
 
 ## Owners and deadlines
 
-The `owner` of a project gets its new issues, and needs access to `tracker.repository`. If a person changes the assignment, it stays that way.
+The `owner` of a project gets its new issues, and needs access to `tracker.repository`. Until then, each run tries again. If a person changes the assignment later, it stays that way.
 
-The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. It never moves back.
+The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. If the priority goes down, there is more time, counted from the first day.
+
+An issue that a person closes opens again only for something new: another project or file is affected, attackers begin to use the vulnerability, or there is one more secret or unsafe setting. To accept something, add it to `ignore`.
 
 ## Other tools
 
-`scanners` starts these tools in each timed run:
+`scanners` starts these tools in every `mendwire run`:
 
 | Tool | Finds | Its results |
 | --- | --- | --- |
@@ -159,18 +170,21 @@ The deadline counts from the day Mendwire first saw the vulnerability, or from t
 | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
 | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
 
+Gitleaks and zizmor also follow the settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
+
 If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
 
 ## Environment variables
 
 | Variable | Used by | For |
 | --- | --- | --- |
-| `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `run` | a higher rate limit; needs no permissions |
+| `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `triage`, `run` | a higher rate limit; needs no permissions |
 | the same | `publish`, `digest`, `triage --issue` | the issues in `tracker.repository` |
-| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests, and issues when `tracker.repository` is another repository; `run` refuses to start when it is set |
+| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests; `run` refuses to start when it is set |
+| the same | `publish`, `digest`, `triage --issue` | the issues, on a computer or in a workflow of another repository than `tracker.repository`; then it also has to be allowed to write issues there |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and their CI |
-| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic |
-| `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
-| your own, from `providers` | `run`, `triage` | the models of that provider |
+| `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
+| `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
+| your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
 
 [Setup](setup.md) explains how to create the tokens.

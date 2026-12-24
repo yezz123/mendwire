@@ -1,5 +1,5 @@
 // docker buildx bake                 build both images for this machine
-// docker buildx bake check           run the linter and the tests
+// docker buildx bake lint            run golangci-lint
 // VERSION=1.2.3 docker buildx bake release --push
 
 variable "VERSION" { default = "dev" }
@@ -19,16 +19,10 @@ function "tags" {
 }
 
 group "default" { targets = ["mendwire", "runner"] }
-group "check" { targets = ["lint", "test"] }
 group "release" { targets = ["mendwire-release", "runner-release"] }
 
 target "lint" {
   target = "lint"
-  output = ["type=cacheonly"]
-}
-
-target "test" {
-  target = "test"
   output = ["type=cacheonly"]
 }
 

@@ -24,20 +24,29 @@ func Append(text string, record any) (string, error) {
 }
 
 // Read finds the record in a text. Anything unreadable counts as no record.
-// The last one counts, because Append writes at the end.
 func Read(text string, record any) bool {
-	start := strings.LastIndex(text, prefix)
-	if start < 0 {
-		return false
-	}
-	data, _, found := strings.Cut(text[start+len(prefix):], suffix)
+	data, found := find(text)
 	return found && json.Unmarshal([]byte(data), record) == nil
 }
 
-// Strip returns a text without its record.
+// Same reports whether two texts hold the same record.
+func Same(a, b string) bool {
+	first, found := find(a)
+	second, also := find(b)
+	return found && also && first == second
+}
+
+// find returns the record of a text as it is written. The last one counts,
+// because Append writes at the end.
+func find(text string) (data string, found bool) {
+	_, rest, _ := strings.CutLast(text, prefix)
+	data, _, found = strings.Cut(rest, suffix)
+	return data, found
+}
+
+// Strip returns a text without its record. It keeps what people wrote below.
 func Strip(text string) string {
-	if start := strings.LastIndex(text, prefix); start >= 0 {
-		return text[:start]
-	}
-	return text
+	above, rest, _ := strings.CutLast(text, prefix)
+	_, below, _ := strings.Cut(rest, suffix)
+	return above + strings.TrimLeft(below, "\r\n")
 }

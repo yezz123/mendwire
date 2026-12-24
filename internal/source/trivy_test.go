@@ -20,6 +20,8 @@ const trivyReport = `{"SchemaVersion":2,"Results":[
   {"VulnerabilityID":"CVE-2026-3","PkgName":"idna","InstalledVersion":"3.10","Severity":"LOW"}]},
  {"Target":"go.mod","Class":"lang-pkgs","Type":"gomod","Vulnerabilities":[
   {"VulnerabilityID":"CVE-2023-45288","PkgName":"golang.org/x/net","InstalledVersion":"v0.17.0","FixedVersion":"0.23.0","Severity":"MEDIUM"}]},
+ {"Target":"usr/local/go/bin/go","Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-6","PkgName":"stdlib","InstalledVersion":"v1.27.1","FixedVersion":"1.26.9, 1.27.2","Severity":"HIGH"}]},
  {"Target":"pom.xml","Class":"lang-pkgs","Type":"pom","Vulnerabilities":[
   {"VulnerabilityID":"CVE-2026-4","PkgName":"org.example:lib","InstalledVersion":"1.0","Severity":"CRITICAL","Locations":[{"StartLine":12}]}]},
  {"Target":"app (alpine 3.23.1)","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[
@@ -45,6 +47,8 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 		pypi("idna", "3.10", "examples/uv.lock"),
 		openssl,
 		{Kind: model.KindPackage, Ecosystem: model.EcosystemGo, Name: "golang.org/x/net", Version: "0.17.0", Path: "go.mod", Line: 5},
+		{Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: "go", Version: "1.27.1", Path: "usr/local/go/bin/go"},
+		{Kind: model.KindPackage, Ecosystem: model.EcosystemNPM, Name: "zope-interface", Version: "7.0", Path: "package-lock.json"},
 	}
 	result, err := trivy.Find(t.Context(), components)
 	if err != nil {
@@ -54,11 +58,14 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 	for _, match := range result.Matches {
 		got[match.Advisory.ID] = match
 	}
-	if len(result.Matches) != 6 || slices.ContainsFunc(result.Matches, func(match Match) bool { return !match.Report }) {
-		t.Errorf("got %d matches, want 6 marked as a report (an entry without an ID is skipped)", len(result.Matches))
+	if len(result.Matches) != 7 {
+		t.Errorf("got %d matches, want 7 (an entry without an ID is skipped)", len(result.Matches))
 	}
 	if goModule := got["CVE-2023-45288"]; goModule.Component != components[6] || goModule.Fixed != "0.23.0" {
 		t.Errorf("the v of a Go module must not keep it from its component: %+v", goModule)
+	}
+	if library := got["CVE-2026-6"]; library.Component != components[7] || library.Fixed != "1.27.2" {
+		t.Errorf("Go's standard library must join the runtime: %+v", library)
 	}
 
 	starlette := got["CVE-2026-48710"]
@@ -102,13 +109,19 @@ func TestNearestFix(t *testing.T) {
 		{model.KindPackage, "0.40.0, 1.0.1, 0.50.2", "0.49.3", "0.50.2"},
 		{model.KindPackage, "", "1.0", ""},
 		{model.KindPackage, " , 2.0", "1.0", "2.0"},
+		{model.KindPackage, "1.0, 1.0.1", "0.9", "1.0"},
 		{model.KindPackage, "v0.23.0", "0.17.0", "0.23.0"},
-		// Trivy says these are affected; a fix it names is never dropped.
 		{model.KindOS, "2.36.1-8+deb12u1", "2.36.1-8", "2.36.1-8+deb12u1"},
+		{model.KindOS, "2.36-9+deb12u10, 2.36-9+deb12u4", "2.36-9+deb12u3", "2.36-9+deb12u4"},
+		// The advisories about gems have signs: CVE-2020-8184 and CVE-2022-21831.
+		{model.KindPackage, "~> 2.1.4, >= 2.2.3", "2.1.0", "2.1.4"},
+		{model.KindPackage, "~> 2.1.4, >= 2.2.3", "2.2.2", "2.2.3"},
+		{model.KindPackage, "~> 6.0.4, >= 6.0.4.7, ~> 6.1.4, >= 6.1.4.7, >= 7.0.2.3", "6.1.3", "6.1.4.7"},
+		// Trivy says these are affected; a fix it names is never dropped.
 		{model.KindPackage, "1.0.1, 0.9", "1.0.1", "1.0.1"},
 	}
 	for _, tt := range tests {
-		if got := nearestFix(tt.kind, tt.fixed, tt.installed); got != tt.want {
+		if got := nearestFix(model.Component{Kind: tt.kind, Ecosystem: "debian", Version: tt.installed}, tt.fixed); got != tt.want {
 			t.Errorf("nearestFix(%q, %q) = %q, want %q", tt.fixed, tt.installed, got, tt.want)
 		}
 	}
@@ -171,5 +184,42 @@ func TestTrivyAfterAChange(t *testing.T) {
 		if err != nil || strings.Join(ids, " ") != tt.want {
 			t.Errorf("%s: %v, %v", tt.name, ids, err)
 		}
+	}
+}
+
+func TestTrivyAboutAnotherVersion(t *testing.T) {
+	t.Parallel()
+	trivy, err := NewTrivy([]byte(`{"SchemaVersion":2,"Results":[
+		{"Target":"uv.lock","Class":"lang-pkgs","Type":"uv","Vulnerabilities":[
+			{"VulnerabilityID":"CVE-1","PkgName":"Foo_Bar","InstalledVersion":"1.0"},
+			{"VulnerabilityID":"CVE-2","PkgName":"other","InstalledVersion":"1.0"}]},
+		{"Target":"pom.xml","Class":"lang-pkgs","Type":"pom","Vulnerabilities":[{"VulnerabilityID":"CVE-3","PkgName":"org.x:y","InstalledVersion":"1.0"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(report *Trivy, components ...model.Component) string {
+		t.Helper()
+		result, err := report.Find(t.Context(), components)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all []string
+		for _, match := range result.Matches {
+			all = append(all, match.Advisory.ID)
+		}
+		return strings.Join(all, " ")
+	}
+	same := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "foo-bar", Version: "1.0", Path: "uv.lock"}
+	newer := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "other", Version: "1.1", Path: "uv.lock"}
+	if got := ids(trivy.About([]model.Component{same, newer}), same, newer); got != "CVE-1" {
+		t.Errorf("about the other version: %q", got)
+	}
+	left, right := same, same // where they were before two projects moved
+	left.Path, right.Path = "a/uv.lock", "b/uv.lock"
+	if got := ids(trivy.About([]model.Component{left, right})); got != "CVE-1" {
+		t.Errorf("about the version with other folders: %q", got)
+	}
+	if got := ids(trivy, same); got != "CVE-1 CVE-2 CVE-3" {
+		t.Errorf("the report itself has changed: %q", got)
 	}
 }

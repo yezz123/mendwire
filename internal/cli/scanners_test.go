@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -60,39 +59,28 @@ const cleanTrivy = `{"SchemaVersion":2,"Results":[]}`
 // Everything Mendwire writes is searched for the secret that a scanner found.
 func TestASecretIsNeverPrinted(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	tools := &fakeDocker{trivy: `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
 		{"VulnerabilityID":"CVE-2026-7777","PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Title":"Only Trivy knows this","Severity":"CRITICAL"}]}]}`}
 	app.Runner = tools
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
 	app.Endpoints.GitHub = hub.URL()
-	dir := project(t, map[string]string{
-		"mendwire.yml": "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, gitleaks: true, zizmor: true}\n",
-	})
-	settings, results, summary := filepath.Join(dir, "mendwire.yml"), filepath.Join(dir, "results"), filepath.Join(dir, "summary.md")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, gitleaks: true, zizmor: true}\n")
+	dir := filepath.Dir(config)
+	results, summary := filepath.Join(dir, "results"), filepath.Join(dir, "summary.md")
+	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
 	var printed strings.Builder
 	do := func(want int, args ...string) string {
 		t.Helper()
-		stdout.Reset()
-		stderr.Reset()
-		if got := app.Run(context.Background(), append(args, "--config", settings)); got != want {
-			t.Fatalf("%v: exit %d, want %d\n%s%s", args, got, want, stdout.String(), stderr.String())
-		}
-		printed.WriteString(stdout.String() + stderr.String())
-		return stdout.String() + stderr.String()
+		text := app.do(want, append(args, "--config", config)...)
+		printed.WriteString(text)
+		return text
 	}
-	reader := func(name string) string { return map[string]string{readTokenVariable: githubtest.Token}[name] }
-	writer := func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
 
 	app.Getenv = reader
 	text := do(ExitOK, "run", "--output", results, "--summary", summary)
-	for _, want := range []string{"gitleaks/stripe-access-token", "[zizmor/artipacked](https://docs.zizmor.sh/audits/#artipacked)", "| `left-pad` | `1.0.1` | fixed |"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("no %q in:\n%s", want, text)
-		}
-	}
+	contains(t, text, "gitleaks/stripe-access-token", "[zizmor/artipacked](https://docs.zizmor.sh/audits/#artipacked)", "| `left-pad` | `1.0.1` | fixed |")
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
 	titles := map[string]*githubtest.Issue{}
@@ -106,16 +94,12 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	if !strings.Contains(secrets.Body, "index.js#L1)") || !strings.Contains(secrets.Body, "Revoke it") || len(secrets.Assignees) != 1 {
 		t.Errorf("assignees %v, issue:\n%s", secrets.Assignees, secrets.Body)
 	}
-	if text := do(ExitOK, "digest"); !strings.Contains(text, "Leaked secrets in acme/web") {
-		t.Errorf("digest:\n%s", text)
-	}
+	contains(t, do(ExitOK, "digest"), "Leaked secrets in acme/web")
 
 	// A tool that fails closes nothing, and the run says that it is incomplete.
 	tools.trivy, tools.broken = "", true
 	app.Getenv = reader
-	if text := do(ExitError, "run", "--output", results); !strings.Contains(text, "trivy could not run") || !strings.Contains(text, "could not fully check: acme/web") {
-		t.Errorf("run printed:\n%s", text)
-	}
+	contains(t, do(ExitError, "run", "--output", results), "trivy could not run", "could not fully check: acme/web")
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
 	if titles["CVE-2026-7777 in left-pad (critical)"].State != "open" || secrets.State != "open" {

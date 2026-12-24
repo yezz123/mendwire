@@ -7,23 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/agent"
-	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/pipeline"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
-	"github.com/yezz123/mendwire/internal/scanner"
-	"github.com/yezz123/mendwire/internal/source"
-	"github.com/yezz123/mendwire/internal/tracker"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -35,7 +29,7 @@ type triageOptions struct {
 	ids        []string
 	format     string
 	expect     string
-	maxCost    float64
+	maxCost    *float64 // nil when the configuration decides
 	repository string
 	issue      int
 	memory     string
@@ -44,6 +38,7 @@ type triageOptions struct {
 
 func (a *App) triageCommand() *cobra.Command {
 	var options triageOptions
+	var maxCost float64
 	command := &cobra.Command{
 		Use:   "triage [DIR]",
 		Short: "Ask an agent which vulnerabilities really affect a project",
@@ -53,7 +48,8 @@ func (a *App) triageCommand() *cobra.Command {
 			"`mendwire models` lists the models. Those from Anthropic run in Claude Code, with\n" +
 			agent.KeyVariable + " or the login of the claude command. All others need the key of\n" +
 			"their provider, for example LLM_GATEWAY_API_KEY.\n" +
-			"What only development tools use is left out, unless attackers use the vulnerability.",
+			"What only development tools use is left out, unless attackers use the vulnerability or\n" +
+			"you name it with --id or --package.",
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
 			"  mendwire triage --model llmgateway/glm-5.4\n" +
@@ -65,8 +61,19 @@ func (a *App) triageCommand() *cobra.Command {
 			if len(args) == 1 {
 				options.dir = args[0]
 			}
+			if command.Flags().Changed("max-cost") {
+				options.maxCost = &maxCost
+			}
 			if options.issue != 0 {
+				if len(args) > 0 {
+					return errors.New("--issue takes no folder: it looks at the configured repositories")
+				}
 				return a.triageIssue(command.Context(), options)
+			}
+			for _, name := range []string{"memory", "output"} {
+				if command.Flags().Changed(name) {
+					return fmt.Errorf("--%s works only with --issue", name)
+				}
 			}
 			return a.triage(command.Context(), options)
 		},
@@ -79,14 +86,16 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
 	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its notes and ignore entries")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
-	flags.IntVar(&options.issue, "issue", 0, "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
+	flags.Var((*issueNumber)(&options.issue), "issue", "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
-	command.MarkFlagsMutuallyExclusive("issue", "repository")
-	command.MarkFlagsMutuallyExclusive("issue", "expect")
-	command.MarkFlagsMutuallyExclusive("issue", "package")
-	command.MarkFlagsMutuallyExclusive("issue", "id")
-	flags.Float64Var(&options.maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd)")
+	for _, name := range []string{"repository", "expect", "package", "id", "format"} {
+		command.MarkFlagsMutuallyExclusive("issue", name)
+	}
+	for _, name := range []string{"package", "id"} { // the file with the answers says what to ask
+		command.MarkFlagsMutuallyExclusive("expect", name)
+	}
+	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
 	return command
 }
 
@@ -94,33 +103,18 @@ type triageReport struct {
 	Findings []triage.Decided `json:"findings"`
 	CostUSD  float64          `json:"cost_usd"`
 	Waiting  int              `json:"waiting"`
-	Problems []string         `json:"problems,omitempty"`
+	// Note says why the agent was not asked about something.
+	Note     string   `json:"note,omitempty"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 func (a *App) triage(ctx context.Context, options triageOptions) error {
 	if options.format != "text" && options.format != "json" {
 		return fmt.Errorf("unknown format %q (use text or json)", options.format)
 	}
-	cfg, path, err := loadConfig(options.configPath, options.dir)
-	if err != nil {
-		return err
-	}
-	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
-	if options.configPath == "" {
-		if err := safeProvider(cfg, path, cfg.Triage.Model); err != nil {
-			return err
-		}
-	}
-	repository := config.Repository{}
-	if options.repository != "" {
-		known := slices.IndexFunc(cfg.Repositories, func(r config.Repository) bool { return r.Name == options.repository })
-		if known < 0 {
-			return fmt.Errorf("%s is not in the configuration", options.repository)
-		}
-		repository = cfg.Repositories[known]
-	}
 	var expected []triage.Answer
 	if options.expect != "" {
+		var err error
 		if expected, err = readExpected(options.expect); err != nil {
 			return err
 		}
@@ -129,43 +123,15 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 			options.packages = append(options.packages, answer.Package)
 		}
 	}
-	if options.maxCost > 0 {
-		cfg.Triage.MaxBudgetUSD = options.maxCost
-	}
-	reader := &agent.Reader{Host: a.host(cfg)}
-	if err := reader.Ready(); err != nil {
-		return err
-	}
-	found, err := inventory.Project(options.dir, cfg.Reading(repository))
+	answered, err := a.askAgent(ctx, options)
 	if err != nil {
 		return err
 	}
-	engine := a.engine(cfg)
-	engine.Ignore = cfg.IgnoredIn(options.repository)
-	result := engine.Scan(ctx, found)
-	if !result.Complete() {
-		return fmt.Errorf("the check is incomplete: %s", strings.Join(result.Problems, "; "))
-	}
-	findings := slices.DeleteFunc(result.Findings, func(finding model.Finding) bool {
-		wrongID := len(options.ids) > 0 && !slices.ContainsFunc(options.ids, func(id string) bool { return hasID(finding, id) })
-		return wrongID || len(options.packages) > 0 && !slices.ContainsFunc(options.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
-	})
-	answers, err := a.triager(cfg, engine, reader, nil).Run(ctx, triage.Request{
-		Repository: options.repository, Dir: options.dir, Findings: findings, Notes: repository.Facts, Accepted: result.Ignored,
-	})
-	if err != nil {
-		return err
-	}
-	answered := triageReport{triage.Decisions(findings, answers.Answers), answers.CostUSD, answers.Waiting, answers.Problems}
+	write := writeDecisions
 	if options.format == "json" {
-		encoder := json.NewEncoder(a.Stdout)
-		encoder.SetIndent("", "  ")
-		encoder.SetEscapeHTML(false)
-		err = encoder.Encode(answered)
-	} else {
-		err = writeDecisions(a.Stdout, answered)
+		write = writeJSON
 	}
-	if err != nil {
+	if err := write(a.Stdout, answered); err != nil {
 		return err
 	}
 	if len(answered.Problems) > 0 {
@@ -177,162 +143,142 @@ func (a *App) triage(ctx context.Context, options triageOptions) error {
 	return nil
 }
 
-// triageIssue looks at what an issue asks, and saves the results for publish.
-// It only reads from GitHub. A failure is saved too, so that publish can say so
-// under the issue, because nobody watches the workflow.
-func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
-	cfg, err := centralConfig(options.configPath, nil)
+// askAgent checks the project and asks about what the command line wants.
+func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport, error) {
+	cfg, repository, err := options.settings()
 	if err != nil {
-		return err
-	}
-	if cfg.Tracker.Repository == "" {
-		return errors.New("--issue needs tracker.repository in the configuration")
-	}
-	cfg.Triage.Model = cmp.Or(options.model, cfg.Triage.Model)
-	if options.maxCost > 0 {
-		cfg.Triage.MaxBudgetUSD = options.maxCost
-	}
-	issues, err := a.tracker(cfg)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(options.output, 0o750); err != nil {
-		return err
-	}
-	request, err := issues.Request(ctx, options.issue)
-	if err != nil {
-		return err
-	}
-	results := bundle.Bundle{StartedAt: time.Now().UTC()}
-	results.Repositories, err = a.look(ctx, cfg, request, options.memory)
-	if err != nil {
-		results.Repositories = nil
-		for _, name := range request.Repositories {
-			results.Repositories = append(results.Repositories, bundle.Repository{Name: name, Error: err.Error()})
-		}
-	}
-	results.FinishedAt = time.Now().UTC()
-	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
-		return err
-	}
-	cost := 0.0
-	for _, repository := range results.Repositories {
-		cost += repository.Triage.CostUSD
-	}
-	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `mendwire publish --issue %d` writes the answer.\n", options.issue, cost, options.issue)
-	return err
-}
-
-func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory string) ([]bundle.Repository, error) {
-	reader := &agent.Reader{Host: a.host(cfg)}
-	if err := reader.Ready(); err != nil {
-		return nil, fmt.Errorf("the agent cannot run: %w", err)
+		return triageReport{}, err
 	}
 	engine := a.engine(cfg)
-	remembered := pipeline.LoadMemory(memory)
-	runner := &pipeline.Pipeline{
-		Config: cfg, Engine: engine, Tools: a.Runner, Triager: a.triager(cfg, engine, reader, remembered),
-		Scanner:  &scanner.Scanner{Tools: a.Runner, Config: cfg.Scanners},
-		CloneURL: a.cloneURL, ReadToken: a.Getenv(readTokenVariable), Log: a.logger(),
+	engine.Ignore = cfg.IgnoredIn(repository.Name)
+	triager, err := a.triager(cfg, engine, nil)
+	if err != nil {
+		return triageReport{}, err
 	}
-	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })
-	results, err := runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
-	if err == nil && memory != "" {
-		err = remembered.Save(memory)
+	result, err := checkProject(ctx, engine, options.dir, cfg.Reading(repository))
+	if err != nil {
+		return triageReport{}, err
 	}
-	return results, err
+	if err := checkNames(options.packages, result.Found); err != nil {
+		return triageReport{}, err
+	}
+	wanted := slices.DeleteFunc(slices.Clone(result.Findings), func(finding model.Finding) bool { return !options.wants(finding) })
+	if len(wanted) > 0 && len(result.Undecided) > 0 { // attackers may use one of them, which decides more than any answer
+		return triageReport{}, incomplete(result.Undecided)
+	}
+	answers, err := triager.Run(ctx, triage.Request{
+		Repository: repository.Name, Dir: options.dir, Findings: wanted, Asked: options.asks(),
+		Notes: repository.Facts, Accepted: result.Ignored,
+	})
+	if err != nil {
+		return triageReport{}, err
+	}
+	return triageReport{
+		Findings: triage.Decisions(wanted, answers.Answers), CostUSD: answers.CostUSD, Waiting: answers.Waiting,
+		Note: options.note(result, wanted), Problems: answers.Problems,
+	}, nil
 }
 
-// triager connects the agent to the advisories and to the answers of earlier
-// runs.
-func (a *App) triager(cfg config.Config, engine *scan.Engine, asker triage.Asker, memory triage.Memory) *triage.Triager {
-	triager := &triage.Triager{Asker: asker, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD), Memory: memory, Now: time.Now}
-	triager.Details = source.Details(engine.Sources)
-	return triager
+// settings returns the configuration, and the repository that DIR is a checkout
+// of, if one was named.
+func (o triageOptions) settings() (config.Config, config.Repository, error) {
+	cfg, path, err := loadConfig(o.configPath, o.dir)
+	if err != nil {
+		return cfg, config.Repository{}, err
+	}
+	if o.configPath == "" { // whoever wrote the file does not pay
+		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
+	}
+	o.apply(&cfg)
+	if o.configPath == "" {
+		if err := safeProvider(cfg, path, cfg.Triage.Model); err != nil {
+			return cfg, config.Repository{}, err
+		}
+	}
+	repository, known := cfg.Repository(o.repository)
+	if o.repository != "" && !known {
+		return cfg, repository, fmt.Errorf("%s is not in the configuration", o.repository)
+	}
+	return cfg, repository, nil
 }
 
-func writeDecisions(w io.Writer, report triageReport) error {
+// apply puts what the command line says over the configuration.
+func (o triageOptions) apply(cfg *config.Config) {
+	cfg.Triage.Model = cmp.Or(o.model, cfg.Triage.Model)
+	if o.maxCost != nil {
+		cfg.Triage.MaxBudgetUSD = *o.maxCost
+	}
+}
+
+// asks reports whether the command line names what to look at.
+func (o triageOptions) asks() bool { return len(o.ids)+len(o.packages) > 0 }
+
+// note says why the agent is not asked about something, or returns "".
+func (o triageOptions) note(result scan.Result, wanted []model.Finding) string {
+	tools := onlyInTools(wanted)
+	switch {
+	case tools > 0 && !o.asks():
+		return fmt.Sprintf("Not asked about %s that only development tools have. Use --id or --package to ask anyway.", report.Count(tools, "vulnerability"))
+	case len(wanted) > 0:
+		return ""
+	case len(result.Findings) > 0:
+		return "No known vulnerability matches --id and --package."
+	case len(result.Ignored) > 0:
+		return fmt.Sprintf("No known vulnerabilities, apart from %s accepted in the configuration.", report.Count(len(result.Ignored), "finding"))
+	default:
+		return "No known vulnerabilities."
+	}
+}
+
+// onlyInTools counts the vulnerabilities that the agent is only asked about when
+// a person wants it. One that also runs with the project is not among them.
+func onlyInTools(findings []model.Finding) int {
+	tools, project := map[string]bool{}, map[string]bool{}
+	for _, finding := range findings {
+		found := project
+		if triage.OnlyInTools(finding) {
+			found = tools
+		}
+		found[strings.Join([]string{finding.Component.Ecosystem, finding.Component.Name, finding.Advisory.ID}, " ")] = true
+	}
+	maps.DeleteFunc(tools, func(key string, _ bool) bool { return project[key] })
+	return len(tools)
+}
+
+// wants reports whether the command line asks for a finding. Without --id and
+// --package, it asks for all of them.
+func (o triageOptions) wants(finding model.Finding) bool {
+	id := len(o.ids) == 0 || slices.ContainsFunc(o.ids, func(id string) bool { return hasID(finding, id) })
+	name := len(o.packages) == 0 || slices.ContainsFunc(o.packages, func(name string) bool { return sameName(finding.Component.Name, name) })
+	return id && name
+}
+
+func writeJSON(w io.Writer, answered triageReport) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(answered)
+}
+
+func writeDecisions(w io.Writer, answered triageReport) error {
 	var out strings.Builder
-	for _, item := range report.Findings {
-		fmt.Fprintf(&out, "%s  %s in %s %s\n", strings.ToUpper(item.Priority.String()), item.Vulnerability, item.Package, strings.Join(item.Versions, ", "))
-		fmt.Fprintf(&out, "  %s: %s\n  %s\n", item.Verdict, item.Why, item.Reason)
+	line := func(start, text string) { out.WriteString(start + report.Plain(text) + "\n") }
+	for _, item := range answered.Findings {
+		line(strings.ToUpper(item.Priority.String())+"  ", fmt.Sprintf("%s in %s %s", item.Vulnerability, item.Package, strings.Join(item.Versions, ", ")))
+		line("  ", fmt.Sprintf("%s: %s", item.Verdict, item.Why))
+		line("  ", item.Reason)
 		for _, proof := range item.Proof {
-			fmt.Fprintf(&out, "  proof: %s\n", proof)
+			line("  proof: ", proof.String())
 		}
 		out.WriteString("\n")
 	}
-	for _, problem := range report.Problems {
-		fmt.Fprintf(&out, "problem: %s\n", problem)
+	for _, problem := range answered.Problems {
+		line("problem: ", problem)
 	}
-	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(report.Findings), report.Waiting, report.CostUSD)
+	if answered.Note != "" {
+		line("", answered.Note)
+	}
+	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings), answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())
 	return err
-}
-
-func readExpected(path string) ([]triage.Answer, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var file struct {
-		Findings []triage.Answer `json:"findings"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if len(file.Findings) == 0 {
-		return nil, fmt.Errorf("%s has no findings", path)
-	}
-	for i, answer := range file.Findings {
-		if err := answer.Validate(); err != nil {
-			return nil, fmt.Errorf("%s: findings[%d] (%s): %w", path, i, answer.Vulnerability, err)
-		}
-	}
-	return file.Findings, nil
-}
-
-// hasID reports whether a finding goes by an ID, which may be another name for
-// the same vulnerability.
-func hasID(finding model.Finding, id string) bool {
-	return slices.ContainsFunc(finding.Advisory.IDs(), func(known string) bool { return strings.EqualFold(known, id) })
-}
-
-// sameName compares package names the way people write them: "PyYAML" and
-// "pyyaml", or "typing_extensions" and "typing-extensions".
-func sameName(a, b string) bool {
-	plain := strings.NewReplacer("_", "-", ".", "-")
-	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
-}
-
-// compare holds the agent's answers against a person's. "Not sure" is safe,
-// because Mendwire then treats the project as affected. Calling an affected
-// project "not affected" is the mistake that must never happen.
-func (a *App) compare(expected []triage.Answer, report triageReport) error {
-	same, unsure, wrong, dangerous := 0, 0, 0, 0
-	for _, want := range expected {
-		index := slices.IndexFunc(report.Findings, func(d triage.Decided) bool {
-			return hasID(d.Finding, want.Vulnerability) && sameName(d.Package, want.Package)
-		})
-		got := triage.Verdict("no answer")
-		if index >= 0 {
-			got = report.Findings[index].Verdict
-		}
-		switch got {
-		case want.Verdict:
-			same++
-			continue
-		case triage.NotAffected:
-			dangerous++
-		case triage.NotSure:
-			unsure++
-		default:
-			wrong++
-		}
-		fmt.Fprintf(a.Stderr, "%s in %s: expected %q, got %q\n", want.Vulnerability, want.Package, want.Verdict, got)
-	}
-	fmt.Fprintf(a.Stderr, "Compared with %d expected answers: %d the same, %d unsure, %d different, %d wrongly \"not affected\".\n", len(expected), same, unsure, wrong, dangerous)
-	if wrong+dangerous > 0 {
-		return errors.New("the agent's answers differ from the expected ones")
-	}
-	return nil
 }

@@ -3,10 +3,13 @@ package pipeline
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -16,35 +19,156 @@ import (
 func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
-		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(1e9), cfg.Mode)
-	out.WriteString("| Repository | Critical | High | Medium | Low | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(time.Second), cfg.Mode)
+	out.WriteString("| Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, repository := range results.Repositories {
 		if repository.Error != "" && len(repository.Scan.Findings) == 0 {
-			fmt.Fprintf(&out, "| %s | could not be checked | | | | | |\n", report.Escape(repository.Name))
+			fmt.Fprintf(&out, "| %s | could not be checked | | | | | | |\n", report.Escape(repository.Name))
 			continue
 		}
-		counts := map[model.Severity]int{}
-		for _, finding := range repository.Scan.Findings {
-			counts[finding.Advisory.Severity]++
-		}
+		counts := repository.Scan.Severities()
 		ready := 0
 		for _, item := range repository.Fixes {
 			if item.Patch != "" {
 				ready++
 			}
 		}
-		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
-			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow],
-			len(repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)), ready)
+		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
+			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow], counts[model.SeverityUnknown],
+			len(urgent(cfg, repository, cfg.IgnoreUnfixed)), ready)
 	}
 	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
 	}
 	for _, repository := range results.Repositories {
-		writeDetails(&out, cfg, repository)
+		out.WriteString(details(cfg, repository))
 	}
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// details explains one repository. It is empty when there is nothing to say.
+func details(cfg config.Config, repository bundle.Repository) string {
+	parts := []string{
+		problemList(repository),
+		weaknessTable(repository),
+		triageTable(repository),
+		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
+		updateTable(repository.Fixes),
+		left("Left for a later run", repository.Postponed, "update"),
+		findingList(withoutUpdate(urgent(cfg, repository, cfg.IgnoreUnfixed), repository.Fixes)),
+	}
+	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
+	if len(parts) == 0 {
+		return ""
+	}
+	// A table right after a list would be a part of it.
+	return fmt.Sprintf("\n### %s\n\n%s", report.Escape(repository.Name), strings.Join(parts, "\n"))
+}
+
+// left counts what the run did not get to.
+func left(what string, count int, noun string) string {
+	if count == 0 {
+		return ""
+	}
+	return what + ": " + report.Count(count, "more "+noun) + ".\n"
+}
+
+// problemList says what went wrong, and what could not be added to the findings.
+func problemList(repository bundle.Repository) string {
+	problems := slices.Concat(repository.Scan.Problems, repository.Weaknesses.Problems)
+	if reason := repository.Error; reason != "" {
+		// After an incomplete scan, the error names the problems of the scan itself.
+		problems = slices.DeleteFunc(problems, func(problem string) bool { return strings.Contains(reason, problem) })
+		problems = slices.Insert(problems, 0, reason)
+	}
+	var out strings.Builder
+	for _, problem := range problems {
+		fmt.Fprintf(&out, "- **Problem:** %s\n", report.Escape(problem))
+	}
+	for _, gap := range repository.Scan.Gaps {
+		fmt.Fprintf(&out, "- **Not added:** %s\n", report.Escape(gap))
+	}
+	for _, problem := range repository.Triage.Problems {
+		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
+	}
+	return out.String()
+}
+
+func weaknessTable(repository bundle.Repository) string {
+	found := repository.Weaknesses.Found
+	if len(found) == 0 {
+		return ""
+	}
+	return "In the project's own files:\n\n" + report.Weaknesses(repository.Name, repository.Commit, found)
+}
+
+// triageTable lists the agent's answers, the most urgent first.
+func triageTable(repository bundle.Repository) string {
+	const limit = 100
+	decided := triage.Decisions(repository.Scan.Findings, repository.Triage.Answers)
+	if len(decided) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("| Priority | Vulnerability | Affects the project | Why |\n| --- | --- | --- | --- |\n")
+	verdicts := map[triage.Verdict]string{triage.Affected: "yes", triage.NotAffected: "no, not confirmed", triage.NotSure: "not sure"}
+	for _, item := range decided[:min(len(decided), limit)] {
+		advisory := item.Finding.Advisory
+		fmt.Fprintf(&out, "| %s | %s in %s | %s | %s |\n", item.Priority,
+			report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdicts[item.Verdict], report.Escape(item.Reason))
+	}
+	if more := len(decided) - limit; more > 0 {
+		fmt.Fprintf(&out, "\nIn the run's artifact: %s.\n", report.Count(more, "more answer"))
+	}
+	return out.String()
+}
+
+func updateTable(fixes []bundle.Fix) string {
+	if len(fixes) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")
+	for _, item := range fixes {
+		out.WriteString(updateRow(item))
+	}
+	return out.String()
+}
+
+func updateRow(item bundle.Fix) string {
+	to := item.Outcome.Version(item.Plan)
+	switch {
+	case item.Plan.Workaround:
+		to = "workaround for " + item.Plan.Findings[0].Advisory.ID
+	case item.Outcome.Status == fix.StatusFailed:
+		to = strings.Join(item.Plan.Wanted(), ", ") // the old version is still installed
+	}
+	tests := " " + testResult(item.Tests)
+	if item.Skipped != "" { // nothing was tested
+		tests = ""
+	}
+	return fmt.Sprintf("| %s | %s | %s |%s |\n", report.Code(item.Plan.Name), report.Code(to), updateResult(item), tests)
+}
+
+// updateResult says how an update ended, and why it or the agent did not get
+// further.
+func updateResult(item bundle.Fix) string {
+	result, record := string(item.Outcome.Status), item.Agent
+	if item.Patch != "" && record != nil && record.Changed && !item.Plan.Workaround {
+		result += ", with changes by the agent"
+	}
+	switch {
+	case item.Skipped != "":
+		result = report.Escape(item.Skipped)
+	case item.Patch == "" || item.Outcome.Detail != "": // an update can work and still leave something to do
+		result += ": " + report.Escape(item.Reason())
+	}
+	if record != nil && record.Error != "" {
+		problem, _, _ := strings.Cut(record.Error, "\n")
+		result += ". The agent's last attempt failed: " + report.Escape(problem)
+	}
+	return result
 }
 
 func testResult(tests bundle.Tests) string {
@@ -54,101 +178,51 @@ func testResult(tests bundle.Tests) string {
 	return string(tests.After)
 }
 
-func writeDetails(out *strings.Builder, cfg config.Config, repository bundle.Repository) {
-	if repository.Error != "" {
-		fmt.Fprintf(out, "\n### %s\n\n**Problem:** %s\n", report.Escape(repository.Name), report.Escape(repository.Error))
-		return
+// withoutUpdate leaves out the findings that an update in the table is for.
+func withoutUpdate(findings []model.Finding, fixes []bundle.Fix) []model.Finding {
+	type place struct {
+		component model.Component
+		advisory  string
 	}
-	failing := repository.Scan.Failing(cfg.Threshold(), cfg.IgnoreUnfixed)
-	if len(failing)+len(repository.Fixes)+len(repository.Scan.Problems)+len(repository.Scan.Gaps)+len(repository.Triage.Answers)+len(repository.Triage.Problems)+
-		len(repository.Weaknesses.Found)+len(repository.Weaknesses.Problems) == 0 {
-		return
-	}
-	fmt.Fprintf(out, "\n### %s\n\n", report.Escape(repository.Name))
-	for _, problem := range repository.Scan.Problems {
-		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
-	}
-	for _, problem := range repository.Weaknesses.Problems {
-		fmt.Fprintf(out, "- **Problem:** %s\n", report.Escape(problem))
-	}
-	for _, gap := range repository.Scan.Gaps {
-		fmt.Fprintf(out, "- **Not added:** %s\n", report.Escape(gap))
-	}
-	if len(repository.Weaknesses.Found) > 0 {
-		fmt.Fprintf(out, "In the project's own files:\n\n%s\n", report.Weaknesses(repository.Name, repository.Commit, repository.Weaknesses.Found))
-	}
-	writeTriage(out, repository)
-	if len(repository.Fixes) > 0 {
-		out.WriteString("| Update | To | Result | Tests |\n| --- | --- | --- | --- |\n")
-		for _, item := range repository.Fixes {
-			result := string(item.Outcome.Status)
-			if item.Agent != nil && item.Agent.Error == "" && item.Patch != "" && !item.Plan.Workaround {
-				result += ", with changes by the agent"
-			}
-			to := item.Outcome.Version(item.Plan)
-			if item.Plan.Workaround {
-				to = "workaround for " + item.Plan.Findings[0].Advisory.ID
-			}
-			if item.Skipped != "" {
-				fmt.Fprintf(out, "| %s | %s | %s | |\n", report.Code(item.Plan.Name), report.Code(to), report.Escape(item.Skipped))
-				continue
-			}
-			if item.Patch == "" {
-				reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
-				result += ": " + report.Escape(reason)
-			}
-			fmt.Fprintf(out, "| %s | %s | %s | %s |\n", report.Code(item.Plan.Name), report.Code(to), result, testResult(item.Tests))
+	key := func(finding model.Finding) place { return place{finding.Component, finding.Advisory.ID} }
+	covered := map[place]bool{}
+	for _, item := range fixes {
+		for _, finding := range item.Plan.Findings {
+			covered[key(finding)] = true
 		}
-		if repository.Postponed > 0 {
-			fmt.Fprintf(out, "\n%d more updates wait for a later run.\n", repository.Postponed)
-		}
-		return
+	}
+	return slices.DeleteFunc(findings, func(finding model.Finding) bool { return covered[key(finding)] })
+}
+
+// findingList names each finding once, whatever the number of files it is in,
+// but names every file that only a person can change.
+func findingList(findings []model.Finding) string {
+	if len(findings) == 0 {
+		return ""
 	}
 	const limit = 15
-	seen := map[string]bool{}
-	for _, finding := range failing {
-		line := fmt.Sprintf("- %s %s in %s", finding.Advisory.Severity, report.Link(finding.Advisory.ID, finding.Advisory.URL), report.Code(finding.Component.String()))
+	var lines []string
+	for _, finding := range findings {
+		advisory := finding.Advisory
+		line := fmt.Sprintf("- %s %s in %s", advisory.Severity, report.Link(advisory.ID, advisory.URL), report.Code(finding.Component.String()))
 		if finding.FixedVersion != "" {
 			line += ", fixed in " + report.Code(finding.FixedVersion)
 		}
-		if finding.Advisory.Briefing != "" {
-			line += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
+		if advisory.Briefing != "" {
+			line += " (" + report.Link("urgent", advisory.Briefing) + ")"
 		}
-		if seen[line] {
+		if finding.FixedVersion != "" && inProtectedFile(finding) {
+			line += "; a person has to change " + report.Code(finding.Component.Path)
+		}
+		line += "\n"
+		if slices.Contains(lines, line) {
 			continue
 		}
-		if len(seen) == limit {
-			out.WriteString("- and more, listed in the run's artifact\n")
+		if len(lines) == limit {
+			lines = append(lines, "- and more, listed in the run's artifact\n")
 			break
 		}
-		seen[line] = true
-		out.WriteString(line + "\n")
+		lines = append(lines, line)
 	}
-}
-
-// writeTriage lists the agent's answers, the most urgent first.
-func writeTriage(out *strings.Builder, repository bundle.Repository) {
-	for _, problem := range repository.Triage.Problems {
-		fmt.Fprintf(out, "- **Triage:** %s\n", report.Escape(problem))
-	}
-	decided := triage.Decisions(repository.Scan.Findings, repository.Triage.Answers)
-	if len(decided) > 0 {
-		out.WriteString("\n| Priority | Vulnerability | Affects the project | Why |\n| --- | --- | --- | --- |\n")
-	}
-	const limit = 100
-	for i, item := range decided {
-		if i == limit {
-			fmt.Fprintf(out, "\nAnd %d more answers, in the run's artifact.\n", len(decided)-i)
-			break
-		}
-		verdict := map[triage.Verdict]string{triage.Affected: "yes", triage.NotAffected: "no, not confirmed", triage.NotSure: "not sure"}[item.Verdict]
-		advisory := item.Finding.Advisory
-		fmt.Fprintf(out, "| %s | %s in %s | %s | %s |\n", item.Priority, report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdict, report.Escape(item.Reason))
-	}
-	if repository.Triage.Waiting > 0 {
-		fmt.Fprintf(out, "\n%d more vulnerabilities have no answer yet, so their official rating counts.\n", repository.Triage.Waiting)
-	}
-	if len(decided)+repository.Triage.Waiting > 0 {
-		out.WriteString("\n")
-	}
+	return "Needs action, without an update in this run:\n\n" + strings.Join(lines, "")
 }

@@ -16,7 +16,6 @@ type WorkflowRun struct {
 	Event      string `json:"event"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
-	HeadSHA    string `json:"head_sha"`
 }
 
 // Job is one job of a run.

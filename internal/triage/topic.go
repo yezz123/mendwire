@@ -1,0 +1,88 @@
+package triage
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+// onlySummary marks the basis of an answer that had to do without the full text
+// of the advisory, because it could not be loaded.
+const onlySummary = "-summary"
+
+// topic is one vulnerability in one package, wherever the project declares it.
+type topic struct {
+	finding  model.Finding
+	versions []string
+	uses     []Use
+	details  string
+	short    bool // whether the full text of the advisory could not be loaded
+	basis    string
+	answer   *Answer
+	waits    string // why nobody asks about it today, although it has no answer
+	refused  string // why the agent's last answer did not count
+}
+
+func (t *topic) key(repository string) string {
+	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")
+}
+
+// text is everything the advisory says.
+func (t *topic) text() string { return t.finding.Advisory.Summary + "\n" + t.details }
+
+func (t *topic) files() []string {
+	files := make([]string, len(t.uses))
+	for i, use := range t.uses {
+		files[i] = use.File
+	}
+	return files
+}
+
+// topicsOf groups the findings by package and vulnerability, most urgent first.
+func topicsOf(request Request) []*topic {
+	findings := slices.Clone(request.Findings)
+	sortByPriority(findings, nil)
+	var topics []*topic
+	index := map[string]*topic{}
+	for _, finding := range findings {
+		component := finding.Component
+		if OnlyInTools(finding) && !request.Asked {
+			continue
+		}
+		item := &topic{finding: finding}
+		if known := index[item.key("")]; known != nil {
+			item = known
+		} else {
+			index[item.key("")] = item
+			topics = append(topics, item)
+		}
+		if !slices.Contains(item.versions, component.Version) {
+			item.versions = append(item.versions, component.Version)
+			slices.Sort(item.versions)
+		}
+		item.uses = append(item.uses, Use{component.Version, component.Path, component.Scope})
+	}
+	return topics
+}
+
+// basis stands for all that an answer rests on, apart from the code. When it
+// changes, the agent looks again.
+func (r Request) basis(item *topic) string {
+	facts := []string{strings.Join(item.versions, " "), item.text()}
+	if r.Notes != "" {
+		facts = append(facts, r.Notes)
+	}
+	for _, accepted := range r.acceptedIn(item.finding.Component) {
+		facts = append(facts, accepted.Vulnerability, accepted.Reason)
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
+	basis := hex.EncodeToString(sum[:8])
+	if item.short {
+		basis += onlySummary
+	}
+	return basis
+}

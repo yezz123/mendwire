@@ -1,10 +1,7 @@
 package inventory
 
 import (
-	"bufio"
-	"bytes"
 	"debug/buildinfo"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,21 +16,6 @@ import (
 
 // virtualDirectories hold no installed software.
 var virtualDirectories = map[string]bool{"proc": true, "sys": true, "dev": true}
-
-var (
-	installedNodeModule = regexp.MustCompile(`(^|/)node_modules/((@[^/]+/)?[^/@.][^/]*)/package\.json$`)
-	installedPython     = regexp.MustCompile(`\.dist-info/METADATA$`)
-	nodeHeader          = regexp.MustCompile(`(^|/)include/node/node_version\.h$`)
-	pythonHeader        = regexp.MustCompile(`(^|/)include/python3[^/]*/patchlevel\.h$`)
-	phpHeader           = regexp.MustCompile(`(^|/)include/php/main/php_version\.h$`)
-
-	nodeNumber    = regexp.MustCompile(`#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)`)
-	pythonNumber  = regexp.MustCompile(`#define PY_VERSION\s+"([^"+]+)\+?"`)
-	phpNumber     = regexp.MustCompile(`#define PHP_VERSION "(\d[^"]*)"`)
-	javaNumber    = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d[^"]*)"`)
-	nodeInBinary  = regexp.MustCompile(`node-v(\d+\.\d+\.\d+)-headers\.tar\.gz`)
-	debianPackage = regexp.MustCompile(`^(\S+)(?: \(([^)]+)\))?$`)
-)
 
 // RootFS reads what is installed in a container filesystem: distribution
 // packages, runtimes, Python and Node.js packages, and Go binaries.
@@ -64,7 +46,7 @@ func RootFS(dir string) (Result, error) {
 		}
 		if entry.Type().IsRegular() && name != self {
 			if err := result.readInstalled(root, name, entry); err != nil {
-				result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
+				result.problem(name, err)
 			}
 		}
 		return nil
@@ -110,78 +92,84 @@ func (r *Result) readEnvironment() {
 	}
 }
 
+// installedFiles recognise installed software by one file of it. Of several rows
+// that match, the first counts.
+var installedFiles = []struct {
+	name *regexp.Regexp
+	read func(name string, data []byte) (model.Component, bool)
+}{
+	{regexp.MustCompile(`(^|/)node_modules/((@[^/]+/)?[^/@.][^/]*)/package\.json$`), installedNodeModule},
+	{regexp.MustCompile(`\.dist-info/METADATA$`), installedPythonPackage},
+	{regexp.MustCompile(`(^|/)include/node/node_version\.h$`), installedNode},
+	{regexp.MustCompile(`(^|/)include/python3[^/]*/patchlevel\.h$`), installedRuntime("python", `#define PY_VERSION\s+"([^"+]+)\+?"`)},
+	{regexp.MustCompile(`(^|/)include/php/main/php_version\.h$`), installedRuntime("php", `#define PHP_VERSION "(\d[^"]*)"`)},
+	{regexp.MustCompile(`(^|/)release$`), installedRuntime("java", `(?m)^JAVA_VERSION="(\d[^"]*)"`)},
+}
+
+func installedNodeModule(name string, data []byte) (model.Component, bool) {
+	var manifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if decodeJSON(data, &manifest) != nil { // test fixtures are often not valid
+		return model.Component{}, false
+	}
+	return pkg(model.EcosystemNPM, manifest.Name, manifest.Version, name, 0)
+}
+
+func installedPythonPackage(name string, data []byte) (model.Component, bool) {
+	fields := headerFields(data)
+	return pkg(model.EcosystemPyPI, normalizePython(fields["Name"]), fields["Version"], name, 0)
+}
+
+var nodeNumber = regexp.MustCompile(`#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)`)
+
+func installedNode(name string, data []byte) (model.Component, bool) {
+	var parts []string
+	for _, number := range nodeNumber.FindAllSubmatch(data, -1) {
+		parts = append(parts, string(number[2]))
+	}
+	return runtime("node", strings.Join(parts, "."), name, 0, 3), len(parts) == 3
+}
+
+// installedRuntime returns a reader for a file that has the version where the
+// pattern has its group.
+func installedRuntime(runtimeName, pattern string) func(string, []byte) (model.Component, bool) {
+	number := regexp.MustCompile(pattern)
+	return func(name string, data []byte) (model.Component, bool) {
+		match := number.FindSubmatch(data)
+		if match == nil {
+			return model.Component{}, false
+		}
+		return runtime(runtimeName, string(match[1]), name, 0, 1), true // Java 17 is exact here
+	}
+}
+
 // readInstalled recognises one installed file. Files that merely look
 // interesting are skipped without an error.
 func (r *Result) readInstalled(root *os.Root, name string, entry fs.DirEntry) error {
-	add := func(component model.Component, ok bool) {
-		if ok {
+	for _, kind := range installedFiles {
+		if !kind.name.MatchString(name) {
+			continue
+		}
+		data, err := readFile(root, name)
+		if err != nil {
+			return err
+		}
+		if component, ok := kind.read(name, data); ok {
 			r.Components = append(r.Components, component)
 			r.Files = append(r.Files, name)
 		}
+		return nil
 	}
-	match := func(pattern *regexp.Regexp, data []byte) string {
-		if found := pattern.FindSubmatch(data); found != nil {
-			return string(found[1])
-		}
-		return ""
+	info, err := entry.Info()
+	if err != nil || info.Mode().Perm()&0o111 == 0 {
+		return err
 	}
-
-	switch {
-	case installedNodeModule.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		var manifest struct{ Name, Version string }
-		if json.Unmarshal(data, &manifest) == nil { // test fixtures are often not valid
-			add(pkg(model.EcosystemNPM, manifest.Name, manifest.Version, name, 0))
-		}
-	case installedPython.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		fields := headerFields(data)
-		add(pkg(model.EcosystemPyPI, normalizePython(fields["Name"]), fields["Version"], name, 0))
-	case nodeHeader.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		var parts []string
-		for _, number := range nodeNumber.FindAllSubmatch(data, -1) {
-			parts = append(parts, string(number[2]))
-		}
-		if len(parts) == 3 {
-			add(runtime("node", strings.Join(parts, "."), name, 0, 3), true)
-		}
-	case pythonHeader.MatchString(name), phpHeader.MatchString(name):
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		if value := match(pythonNumber, data); value != "" {
-			add(runtime("python", value, name, 0, 3), true)
-		} else if value := match(phpNumber, data); value != "" {
-			add(runtime("php", value, name, 0, 3), true)
-		}
-	case path.Base(name) == "release":
-		data, err := readFile(root, name)
-		if err != nil {
-			return err
-		}
-		if value := match(javaNumber, data); value != "" {
-			add(runtime("java", value, name, 0, 3), true)
-		}
-	default:
-		info, err := entry.Info()
-		if err != nil || info.Mode().Perm()&0o111 == 0 {
-			return err
-		}
-		return r.readBinary(root, name)
-	}
-	return nil
+	return r.readBinary(root, name)
 }
+
+var nodeInBinary = regexp.MustCompile(`node-v(\d+\.\d+\.\d+)-headers\.tar\.gz`)
 
 // readBinary looks for the module list Go embeds in its binaries, and for the
 // release Node.js was built from.
@@ -209,7 +197,7 @@ func (r *Result) readBinary(root *os.Root, name string) error {
 		return nil // not a Go binary
 	}
 	value, _, _ := strings.Cut(strings.TrimPrefix(info.GoVersion, "go"), " ")
-	r.Components = append(r.Components, runtime("go", value, name, 0, 3))
+	r.Components = append(r.Components, runtime("go", value, name, 0, 1)) // so is Go 1.20
 	r.Files = append(r.Files, name)
 	for _, module := range info.Deps {
 		if module.Replace != nil {
@@ -241,169 +229,4 @@ func findInStream(reader io.Reader, pattern *regexp.Regexp, overlap int) (string
 		}
 		kept = copy(buffer, window[max(0, len(window)-overlap):])
 	}
-}
-
-// readPackageDatabases reads the distribution's own list of packages.
-func (r *Result) readPackageDatabases(root *os.Root) {
-	release := osRelease(root)
-	for _, name := range []string{"lib/apk/db/installed", "usr/lib/apk/db/installed"} {
-		if data, err := readFile(root, name); err == nil {
-			r.addDistribution(name, release, parseApk(name, data))
-			break // the two paths are the same file on a merged /usr
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
-		}
-	}
-
-	databases := []string{"var/lib/dpkg/status"}
-	if entries, err := fs.ReadDir(root.FS(), "var/lib/dpkg/status.d"); err == nil {
-		for _, entry := range entries { // distroless images use one file per package
-			if entry.Type().IsRegular() && !strings.HasSuffix(entry.Name(), ".md5sums") {
-				databases = append(databases, "var/lib/dpkg/status.d/"+entry.Name())
-			}
-		}
-	}
-	for _, name := range databases {
-		if data, err := readFile(root, name); err == nil {
-			r.addDistribution(name, release, parseDpkg(name, data))
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", name, plainError(err)))
-		}
-	}
-
-	for _, name := range []string{"var/lib/rpm", "usr/lib/sysimage/rpm"} {
-		if entries, err := fs.ReadDir(root.FS(), name); err == nil && len(entries) > 0 {
-			r.Problems = append(r.Problems, name+": RPM packages are not supported, so they were not checked")
-			break
-		}
-	}
-}
-
-// addDistribution records a package database, or a problem when OSV has no
-// data for the distribution.
-func (r *Result) addDistribution(name string, release map[string]string, components []model.Component) {
-	if len(components) == 0 {
-		return
-	}
-	ecosystem := distribution(release)
-	if ecosystem == "" {
-		r.Problems = append(r.Problems, fmt.Sprintf(
-			"%s: no advisory data for distribution %q version %q", name, release["ID"], release["VERSION_ID"]))
-		return
-	}
-	for i := range components {
-		components[i].Ecosystem = ecosystem
-	}
-	r.Files = append(r.Files, name)
-	r.Components = append(r.Components, components...)
-}
-
-// distribution returns the OSV ecosystem for an os-release file.
-func distribution(release map[string]string) string {
-	id := release["VERSION_ID"]
-	switch release["ID"] {
-	case "alpine":
-		if parts := strings.Split(id, "."); len(parts) >= 2 {
-			return "Alpine:v" + parts[0] + "." + parts[1]
-		}
-	case "debian":
-		if id != "" {
-			return "Debian:" + id
-		}
-	case "ubuntu":
-		year, month, found := strings.Cut(id, ".")
-		if !found {
-			return ""
-		}
-		if month == "04" && strings.ContainsAny(year[len(year)-1:], "02468") {
-			return "Ubuntu:" + id + ":LTS"
-		}
-		return "Ubuntu:" + id
-	case "wolfi":
-		return "Wolfi"
-	case "chainguard":
-		return "Chainguard"
-	}
-	return ""
-}
-
-func osRelease(root *os.Root) map[string]string {
-	values := map[string]string{}
-	for _, name := range []string{"etc/os-release", "usr/lib/os-release"} {
-		data, err := readFile(root, name)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if key, value, found := strings.Cut(line, "="); found {
-				values[key] = strings.Trim(strings.TrimSpace(value), `"'`)
-			}
-		}
-		break
-	}
-	return values
-}
-
-// osPackage builds a distribution package. Advisories are filed under the
-// source package, which may have several binary packages.
-func osPackage(name, value, file string) model.Component {
-	return model.Component{Kind: model.KindOS, Name: name, Version: value, Path: file}
-}
-
-func parseApk(file string, data []byte) []model.Component {
-	var components []model.Component
-	for _, record := range strings.Split(string(data), "\n\n") {
-		fields := map[byte]string{}
-		for _, line := range strings.Split(record, "\n") {
-			if len(line) > 2 && line[1] == ':' {
-				fields[line[0]] = line[2:]
-			}
-		}
-		name := fields['o'] // the source package
-		if name == "" {
-			name = fields['P']
-		}
-		if name != "" && fields['V'] != "" {
-			components = append(components, osPackage(name, fields['V'], file))
-		}
-	}
-	return components
-}
-
-func parseDpkg(file string, data []byte) []model.Component {
-	var components []model.Component
-	for _, record := range bytes.Split(data, []byte("\n\n")) {
-		fields := headerFields(record)
-		name, value := fields["Package"], fields["Version"]
-		if status := fields["Status"]; name == "" || value == "" || status != "" && !strings.HasSuffix(status, " installed") {
-			continue
-		}
-		if match := debianPackage.FindStringSubmatch(fields["Source"]); match != nil {
-			name = match[1]
-			if match[2] != "" {
-				value = match[2]
-			}
-		}
-		components = append(components, osPackage(name, value, file))
-	}
-	return components
-}
-
-// headerFields reads "Name: value" lines up to the first blank line, skipping
-// continuation lines.
-func headerFields(data []byte) map[string]string {
-	fields := map[string]string{}
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(nil, maxFileSize)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
-			break
-		}
-		name, value, found := strings.Cut(line, ":")
-		if _, seen := fields[name]; found && !seen && line[0] != ' ' && line[0] != '\t' {
-			fields[name] = strings.TrimSpace(value)
-		}
-	}
-	return fields
 }

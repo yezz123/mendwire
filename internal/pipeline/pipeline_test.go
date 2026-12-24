@@ -2,20 +2,23 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
-	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
@@ -42,6 +45,7 @@ func (fakeSource) Find(_ context.Context, components []model.Component) (source.
 // tools runs git and sh for real, and replaces npm and claude.
 type tools struct {
 	npm, claude func(dir string) (string, error)
+	fails       func(git execx.Command) bool // which commands of git end with an error
 	mu          sync.Mutex
 	prompts     []string
 }
@@ -56,20 +60,14 @@ func (f *tools) Run(ctx context.Context, command execx.Command) (string, error) 
 		f.mu.Lock()
 		f.prompts = append(f.prompts, command.Stdin)
 		f.mu.Unlock()
-		return f.claude(command.Dir)
+		reply, err := f.claude(command.Dir)
+		_, _ = io.WriteString(command.Stdout, reply)
+		return "", err
 	default:
+		if command.Name == "git" && f.fails != nil && f.fails(command) {
+			return "out of luck", errors.New("exit status 128")
+		}
 		return execx.System{}.Run(ctx, command)
-	}
-}
-
-func put(t *testing.T, dir, name, text string) {
-	t.Helper()
-	full := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -77,31 +75,16 @@ func lock(version string) string {
 	return `{"packages":{"node_modules/ui":{"version":"` + version + `"}}}` + "\n"
 }
 
-func command(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	command := exec.Command("git", args...)
-	command.Dir = dir
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %v\n%s", args, err, output)
-	}
-}
-
-func commit(t *testing.T, dir string) {
-	t.Helper()
-	command(t, dir, "add", "--all")
-	command(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "change")
+// lockBoth is a lock file with a second package, zip.
+func lockBoth(version string) string {
+	return `{"packages":{"node_modules/ui":{"version":"` + version + `"},"node_modules/zip":{"version":"` + version + `"}}}` + "\n"
 }
 
 // project creates a repository whose test passes while code.txt names the
 // installed major version of ui.
 func project(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	put(t, dir, "package-lock.json", lock("1.0.0"))
-	put(t, dir, "code.txt", "uses ui 1\n")
-	command(t, dir, "init", "--quiet", "--initial-branch", "main")
-	commit(t, dir)
-	return dir
+	return gittest.Repository(t, map[string]string{"package-lock.json": lock("1.0.0"), "code.txt": "uses ui 1\n", ".gitattributes": "* text=auto\n"})
 }
 
 const (
@@ -124,14 +107,17 @@ func runWith(t *testing.T, fake *tools, change func(*config.Config), adjust func
 		change(&cfg)
 	}
 	if fake.npm == nil {
-		fake.npm = func(dir string) (string, error) { put(t, dir, "package-lock.json", lock("2.0.0")); return "", nil }
+		fake.npm = func(dir string) (string, error) {
+			gittest.Write(t, dir, "package-lock.json", lock("2.0.0"))
+			return "", nil
+		}
 	}
 	origin := project(t)
 	pipeline := &Pipeline{
-		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{fakeSource{}}}, Tools: fake,
-		Agent:    &agent.Agent{Host: agent.Host{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }}},
+		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{fakeSource{}}}, Runner: fake,
+		Agent:    &agent.Agent{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }},
 		CloneURL: func(name string) string { return map[string]string{"acme/web": origin}[name] },
-		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log:      slog.New(slog.NewTextHandler(t.Output(), nil)), // go test shows it when the test fails
 	}
 	adjust(pipeline)
 	out := t.TempDir()
@@ -161,88 +147,106 @@ func patch(t *testing.T, dir string, fixed bundle.Fix) string {
 func TestReportModeOnlyScans(t *testing.T) {
 	t.Parallel()
 	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Mode = config.ModeReport })
-	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || got.Branch != "main" || len(got.Commit) != 40 {
+	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || len(got.Commit) != 40 {
 		t.Errorf("result = %+v", got)
 	}
 }
 
-func TestPlainUpdateNeedsNoAgent(t *testing.T) {
+func TestTheConfigurationNamesTheBranch(t *testing.T) {
 	t.Parallel()
-	fake := &tools{}
-	got, dir := run(t, fake, nil)
-	fixed := got.Fixes[0]
-	if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.Before != bundle.TestsPassed || fixed.Tests.After != bundle.TestsPassed || fixed.Agent != nil {
-		t.Errorf("fix = %+v", fixed)
-	}
-	if text := patch(t, dir, fixed); !strings.Contains(text, `+{"packages":{"node_modules/ui":{"version":"2.0.0"}}}`) || strings.Contains(text, "leftover") {
-		t.Errorf("patch:\n%s", text)
-	}
-	if len(fake.prompts) != 0 {
-		t.Error("the agent ran for nothing")
+	var release string
+	got, _ := runWith(t, &tools{}, func(cfg *config.Config) { cfg.Repositories[0].Branch = "release" }, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		gittest.Git(t, origin, "switch", "--quiet", "--create", "release")
+		release = gittest.Commit(t, origin)
+		gittest.Git(t, origin, "switch", "--quiet", "main")
+	})
+	if got.Commit != release {
+		t.Errorf("checked %s, but the branch is at %s", got.Commit, release)
 	}
 }
 
-func TestAgentAdaptsTheCode(t *testing.T) {
+// down is a source that does not answer.
+type down struct{}
+
+func (down) Name() string { return "down" }
+
+func (down) Find(context.Context, []model.Component) (source.Result, error) {
+	return source.Result{}, errors.New("503")
+}
+
+func TestAnIncompleteScanGetsNoUpdates(t *testing.T) {
 	t.Parallel()
-	fake := &tools{claude: func(dir string) (string, error) {
-		put(t, dir, "code.txt", "uses ui 2\n")
-		return `{"result":"Moved to the new API.","total_cost_usd":0.25}`, nil
+	got, _ := runWith(t, &tools{}, nil, func(p *Pipeline) { p.Engine.Sources = append(p.Engine.Sources, down{}) })
+	if len(got.Scan.Findings) != 1 || len(got.Fixes) != 0 || !strings.HasPrefix(got.Error, "the scan is incomplete, so no updates were made: down: 503") {
+		t.Errorf("result = %+v", got)
+	}
+}
+
+// GitHub stops a run that takes too long. What is done by then is still good.
+func TestAStoppedRunSavesWhatItHas(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	memory := filepath.Join(t.TempDir(), "memory.json")
+	fake := &tools{claude: func(checkout string) (string, error) {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(checkout), "0")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the checkout of the first repository is still there: %v", err)
+		}
+		stop()
+		return "", errors.New("killed")
 	}}
-	got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
-	fixed := got.Fixes[0]
-	if fixed.Tests.After != bundle.TestsPassed || fixed.Agent == nil || fixed.Agent.CostUSD != 0.25 || fixed.Agent.Summary != "Moved to the new API." {
-		t.Fatalf("fix = %+v, agent = %+v", fixed, fixed.Agent)
-	}
-	if text := patch(t, dir, fixed); !strings.Contains(text, "+uses ui 2") || !strings.Contains(text, "2.0.0") || strings.Contains(text, "leftover") {
-		t.Errorf("patch:\n%s", text)
-	}
-	if !strings.Contains(fake.prompts[0], "ui 2 has no foo()") {
-		t.Errorf("the agent did not see the failure:\n%s", fake.prompts[0])
-	}
+	runWith(t, fake, func(cfg *config.Config) {
+		cfg.Limits.Parallel = 1
+		cfg.Repositories = []config.Repository{{Name: "acme/api", Test: []string{alwaysPasses}}, {Name: "acme/web", Test: []string{needsNewCode}}}
+	}, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		p.CloneURL = func(string) string { return origin }
+		p.Memory = LoadMemory(memory)
+		out := t.TempDir()
+		if _, err := p.Run(ctx, out); !errors.Is(err, context.Canceled) {
+			t.Errorf("the stopped run ends with %v", err)
+		}
+		saved, err := bundle.Read(out)
+		if err != nil || len(saved.Repositories) != 2 || saved.FinishedAt.IsZero() {
+			t.Fatalf("results = %+v, %v", saved, err)
+		}
+		done, cut := saved.Repositories[0], saved.Repositories[1]
+		if done.Error != "" || len(done.Fixes) != 1 || !strings.Contains(patch(t, out, done.Fixes[0]), `"2.0.0"`) {
+			t.Errorf("the finished repository = %+v", done)
+		}
+		if cut.Name != "acme/web" || cut.Error != "the run was stopped before this repository was finished" || len(cut.Fixes) != 0 {
+			t.Errorf("the other repository = %+v", cut)
+		}
+		if _, err := os.Stat(memory); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
-func TestAgentWorkIsDiscardedWhenItBreaksTheRules(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name  string
-		edit  func(t *testing.T, dir string)
-		error string
-		runs  int
-	}{
-		{"touches CI", func(t *testing.T, dir string) { put(t, dir, ".github/workflows/x.yml", "on: push") }, "protected files", 1},
-		{"undoes the update", func(t *testing.T, dir string) { put(t, dir, "package-lock.json", lock("1.0.0")) }, "", 2},
+// mistaken is a source that crashes when a project uses one package.
+type mistaken struct{ fakeSource }
+
+func (m mistaken) Find(ctx context.Context, components []model.Component) (source.Result, error) {
+	if slices.ContainsFunc(components, func(component model.Component) bool { return component.Name == "odd" }) {
+		panic("nobody thought of this")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			locked := false
-			fake := &tools{claude: func(dir string) (string, error) {
-				tt.edit(t, dir)
-				locked = true
-				return `{"result":"Done.","total_cost_usd":0.1}`, nil
-			}}
-			fake.npm = func(dir string) (string, error) {
-				if !locked { // the sync after the agent keeps what it finds
-					put(t, dir, "package-lock.json", lock("2.0.0"))
-				}
-				return "", nil
-			}
-			got, dir := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{needsNewCode} })
-			fixed := got.Fixes[0]
-			if fixed.Outcome.Status != fix.StatusFixed || fixed.Tests.After != bundle.TestsFailed || !strings.Contains(fixed.Agent.Error, tt.error) || fixed.Agent.Attempts != tt.runs {
-				t.Errorf("fix = %+v, agent = %+v", fixed, fixed.Agent)
-			}
-			if text := patch(t, dir, fixed); !strings.Contains(text, "+"+strings.TrimSpace(lock("2.0.0"))) || strings.Contains(text, ".github") {
-				t.Errorf("patch:\n%s", text)
-			}
-		})
-	}
+	return m.fakeSource.Find(ctx, components)
 }
 
 func TestFailuresStayWithTheirRepository(t *testing.T) {
 	t.Parallel()
-	got, dir := run(t, &tools{}, func(cfg *config.Config) {
-		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}}, cfg.Repositories...)
+	odd := gittest.Repository(t, map[string]string{"package-lock.json": `{"packages": {"node_modules/odd": {"version": "1.0.0"}}}`})
+	got, dir := runWith(t, &tools{}, func(cfg *config.Config) {
+		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}, {Name: "acme/odd"}}, cfg.Repositories...)
+	}, func(p *Pipeline) {
+		clone := p.CloneURL
+		p.CloneURL = func(name string) string {
+			if name == "acme/odd" {
+				return odd
+			}
+			return clone(name)
+		}
+		p.Engine = &scan.Engine{Sources: []source.Source{mistaken{}}}
 	})
 	if got.Name != "acme/web" || got.Error != "" || len(got.Fixes) != 1 {
 		t.Errorf("result = %+v", got)
@@ -251,12 +255,45 @@ func TestFailuresStayWithTheirRepository(t *testing.T) {
 	if saved.Repositories[0].Error == "" {
 		t.Error("the missing repository has no error")
 	}
+	if crashed := saved.Repositories[1]; crashed.Name != "acme/odd" || crashed.Error != "a crash of Mendwire: nobody thought of this" {
+		t.Errorf("the crash is in the results as %+v", crashed)
+	}
 }
 
-func TestLimits(t *testing.T) {
+// counting is a source that knows how many repositories are scanned at once.
+type counting struct {
+	mu            sync.Mutex
+	running, most int
+}
+
+func (*counting) Name() string { return "counting" }
+
+func (c *counting) Find(context.Context, []model.Component) (source.Result, error) {
+	c.add(1)
+	time.Sleep(50 * time.Millisecond) // long enough for another one to start
+	c.add(-1)
+	return source.Result{}, nil
+}
+
+func (c *counting) add(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.running += n
+	c.most = max(c.most, c.running)
+}
+
+func TestTheLimitOfRepositoriesAtOnce(t *testing.T) {
 	t.Parallel()
-	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Limits.PullRequests = 0 })
-	if got.Postponed != 1 || len(got.Fixes) != 0 {
-		t.Errorf("postponed = %d, fixes = %d", got.Postponed, len(got.Fixes))
+	feed := &counting{}
+	runWith(t, &tools{}, func(cfg *config.Config) {
+		cfg.Limits.Parallel = 1
+		cfg.Repositories = append(cfg.Repositories, config.Repository{Name: "acme/api"}, config.Repository{Name: "acme/app"})
+	}, func(p *Pipeline) {
+		origin := p.CloneURL("acme/web")
+		p.CloneURL = func(string) string { return origin }
+		p.Engine = &scan.Engine{Sources: []source.Source{feed}}
+	})
+	if feed.most != 1 {
+		t.Errorf("%d repositories at once", feed.most)
 	}
 }

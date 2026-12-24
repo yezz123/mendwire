@@ -1,0 +1,139 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/report"
+)
+
+func (a *App) publishCommand() *cobra.Command {
+	var configPath, input string
+	var issue int
+	command := &cobra.Command{
+		Use:   "publish",
+		Short: "Open pull requests and update tracking issues from the results of a run",
+		Long: "Publish reads the folder that `mendwire run` wrote. In pull-request mode it opens or\n" +
+			"updates one pull request per update, and never merges them. When tracker.repository is\n" +
+			"set it also keeps one issue per vulnerability. It runs no project code.\n\n" +
+			"Pull requests need a personal access token in " + writeTokenVariable + ". For the issues,\n" +
+			"the GITHUB_TOKEN that GitHub gives every workflow is enough.\n\n" +
+			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.",
+		Args: cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			cfg, err := centralConfig(configPath, nil)
+			if err != nil {
+				return err
+			}
+			if issue != 0 {
+				return a.reply(command.Context(), cfg, input, issue)
+			}
+			return a.publish(command.Context(), cfg, input)
+		},
+	}
+	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
+	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
+	command.Flags().Var((*issueNumber)(&issue), "issue", "only answer this issue in tracker.repository")
+	return command
+}
+
+// maxAge is how old the results of a run can be. GitHub can repeat the job that
+// publishes them for 30 days. By then a newer run knows more, and an issue only
+// tells that when the run has changed it. The runs of the example are at least
+// nine hours apart.
+const maxAge = 8 * time.Hour
+
+// readResults loads the results of a run. They come from a job that handled
+// other people's code, so they cannot add repositories. They cannot begin in the
+// future either, or they would count as the newest ones until then.
+func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
+	results, err := bundle.Read(input)
+	if err != nil {
+		return results, err
+	}
+	for _, repository := range results.Repositories {
+		if _, known := cfg.Repository(repository.Name); !known {
+			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
+		}
+	}
+	if now := time.Now().UTC(); results.StartedAt.After(now) {
+		results.StartedAt = now
+	}
+	return results, nil
+}
+
+func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+	results, err := readResults(cfg, input)
+	if err != nil {
+		return err
+	}
+	if results.Issue != 0 {
+		return fmt.Errorf("the results in %s are only about issue %d: add --issue %d", input, results.Issue, results.Issue)
+	}
+	if age := time.Since(results.FinishedAt); age > maxAge {
+		return fmt.Errorf("the results in %s are %d hours old, and a newer run may know more: start a new one", input, int(age.Hours()))
+	}
+	if cfg.Mode == config.ModeReport && cfg.Tracker.Repository == "" {
+		_, err := fmt.Fprintln(a.Stdout, "Nothing to publish: report mode is on and no tracker is configured.")
+		return err
+	}
+	var problems []error
+	published, err := a.publishUpdates(ctx, cfg, input, results)
+	if err != nil {
+		problems = append(problems, err) // the issues are still worth updating
+	}
+	for _, result := range published {
+		fmt.Fprintln(a.Stdout, report.Plain(fmt.Sprintf("%s %s: %s %s %s", result.Repository, result.Package, result.Status, result.URL, result.Reason)))
+		if result.Status == publish.StatusFailed {
+			problems = append(problems, fmt.Errorf("%s %s: %s", result.Repository, result.Package, result.Reason))
+		}
+	}
+	if cfg.Tracker.Repository != "" {
+		if err := a.track(ctx, cfg, results, published); err != nil {
+			problems = append(problems, fmt.Errorf("tracker: %w", err))
+		}
+	}
+	if len(problems) > 0 { // the agent's work in them was paid for
+		problems = append(problems, fmt.Errorf("the same results can be published again within %d hours after the run", int(maxAge.Hours())))
+	}
+	return errors.Join(problems...)
+}
+
+func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input string, results bundle.Bundle) ([]publish.Result, error) {
+	if cfg.Mode != config.ModePullRequest {
+		return nil, nil
+	}
+	token := a.Getenv(writeTokenVariable)
+	if token == "" {
+		return nil, fmt.Errorf("no pull requests were opened, because %s is not set; docs/setup.md explains how to create it", writeTokenVariable)
+	}
+	publisher := &publish.Publisher{
+		GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Runner: a.Runner, CloneURL: a.cloneURL, Token: token, Log: a.logger(),
+	}
+	return publisher.Publish(ctx, input, results)
+}
+
+func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, published []publish.Result) error {
+	issues, err := a.tracker(cfg)
+	if err != nil {
+		return err
+	}
+	if err := issues.Check(ctx); err != nil { // or both steps below would say the same
+		return err
+	}
+	summary, err := issues.Sync(ctx, results, published)
+	fmt.Fprintf(a.Stdout, "Tracking issues: %d created, %d updated, %d closed, %d waiting for a later run.\n",
+		summary.Created, summary.Updated, summary.Closed, summary.Waiting)
+	if summary.OnlyInTools > 0 {
+		fmt.Fprintf(a.Stdout, "No issue for %s that only development tools have.\n", report.Count(summary.OnlyInTools, "more vulnerability"))
+	}
+	return errors.Join(err, issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
+}

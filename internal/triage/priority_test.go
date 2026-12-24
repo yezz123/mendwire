@@ -30,10 +30,12 @@ func TestDecide(t *testing.T) {
 		{"nobody rated it, unsure", unknown, false, false, answer(NotSure, ReachUnknown), high},
 		{"easy raises medium", medium, false, false, easy, high},
 		{"easy raises low a little", low, false, false, easy, medium},
+		{"easy keeps high", high, false, false, easy, high},
 		{"easy keeps critical", critical, false, false, easy, critical},
 		{"easy and unrated", unknown, false, false, easy, high},
 		{"hard lowers high", high, false, false, hard, medium},
 		{"hard lowers critical", critical, false, false, hard, high},
+		{"hard keeps medium", medium, false, false, hard, medium},
 		{"hard keeps low", low, false, false, hard, low},
 		{"hard and unrated", unknown, false, false, hard, medium},
 		{"affected, reach unknown", high, false, false, answer(Affected, ReachUnknown), high},
@@ -76,7 +78,7 @@ func TestSortPutsAttackedFirst(t *testing.T) {
 		tool, entry("medium", model.SeverityMedium, 0.9), entry("quiet", model.SeverityHigh, 0.1), entry("likely", model.SeverityHigh, 0.7),
 		entry("denied", model.SeverityCritical, 0.9), entry("critical", model.SeverityCritical, 0.9), attacked,
 	}
-	Sort(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
+	sortByPriority(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
 	want := []string{"attacked", "critical", "likely", "quiet", "medium", "denied", "tool"}
 	for i, finding := range findings {
 		if finding.Advisory.ID != want[i] {

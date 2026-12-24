@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# GitHub starts a run for each new label, and a waiting run gives way to the next
+# one of its group. So another label must not be in the same group.
 concurrency:
-  group: triage-${{ github.event.issue.number }}
+  group: triage-${{ github.event.issue.number }}-${{ github.event.label.name }}
 
 jobs:
   # Reads the issue and the projects, and asks the agent. It shares a cache with
@@ -22,6 +24,10 @@ jobs:
     if: github.event.label.name == 'triage'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # A workflow that an issue starts can only read caches otherwise, and the next
+    # run would not know the answers. This job runs no code of the projects. On
+    # GitHub Enterprise Server, delete this line if GitHub does not know it.
+    cache-mode: write
     permissions:
       contents: read
       issues: read
@@ -41,22 +47,33 @@ jobs:
         if: env.HAS_CLAUDE == 'true'
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # The same file as in mendwire.yml, so the next run knows the answers.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/memory.json
-          key: mendwire-memory-${{ github.run_id }}
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
       - uses: yezz123/mendwire/setup@v0.2.0
       - name: Look into the issue
+        # At this limit only the step fails, and the answers that are there by then
+        # are still written. At the limit of the job, GitHub skips the steps below.
+        timeout-minutes: 40
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
           ISSUE: ${{ github.event.issue.number }}
+        # With exec, Mendwire hears when GitHub stops it, and can still save what it
+        # has.
         run: >-
-          mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
+          exec mendwire triage --issue "$ISSUE" --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json"
+      # Also after a failure or a timeout: the answers are paid for.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
       - id: results
         if: ${{ !cancelled() }}
         run: if [ -f "$RUNNER_TEMP/results/result.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi

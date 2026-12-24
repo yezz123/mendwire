@@ -2,7 +2,6 @@ package llm
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -65,45 +64,70 @@ func TestCostIsAlwaysKnown(t *testing.T) {
 	for name, tt := range map[string]struct {
 		model, usage string
 		want         float64
-		unknown      bool
+		problem      string
 	}{
-		"reported":              {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, false},
-		"from the price":        {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, false},
-		"free":                  {"free", `null`, 0, false},
-		"nobody says":           {"other", `{"prompt_tokens":1000}`, 0, true},
-		"priced, but no tokens": {"priced", `null`, 0, true},
+		"reported":                {"priced", `{"prompt_tokens":1000,"cost":0.5}`, 0.5, ""},
+		"from the price":          {"priced", `{"prompt_tokens":100000,"completion_tokens":1000}`, 0.21, ""},
+		"free":                    {"free", `null`, 0, ""},
+		"free, and counted":       {"free", `{"prompt_tokens":1000}`, 0, ""},
+		"reported as free":        {"other", `{"prompt_tokens":1000,"cost":0}`, 0, ""},
+		"nobody says":             {"other", `{"prompt_tokens":1000}`, 0, "other: the provider does not say what the model costs; add its price"},
+		"less than nothing":       {"other", `{"prompt_tokens":1000,"cost":-1}`, 0, "add its price"},
+		"priced, but no usage":    {"priced", `null`, 0, "priced: the provider does not say how many tokens"},
+		"priced, but no tokens":   {"priced", `{}`, 0, "how many tokens"},
+		"your own key":            {"other", `{"cost":0,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, ""},
+		"your own key, and a fee": {"other", `{"cost":0.02,"cost_details":{"upstream_inference_cost":0.4}}`, 0.4, ""},
+		"your own key, silently":  {"priced", `{"prompt_tokens":100000,"completion_tokens":1000,"cost":0}`, 0.21, ""},
+		"the gateway's key":       {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":null}}`, 0.5, ""},
+		"named as a part":         {"other", `{"cost":0.5,"cost_details":{"upstream_inference_cost":0.4}}`, 0.5, ""},
+		"other details":           {"other", `{"cost":0.5,"cost_details":"none"}`, 0.5, ""},
 	} {
 		client, model, _, _ := server(t, `{`+message+`,"usage":`+tt.usage+`}`)
 		model.ID = tt.model
 		turn, err := client.Start(model, nil, User("go")).Next(t.Context())
-		if turn.CostUSD != tt.want || errors.Is(err, ErrCost) != tt.unknown || !tt.unknown && err != nil {
-			t.Errorf("%s: %+v, %v", name, turn, err)
+		if turn.CostUSD != tt.want || (err == nil) != (tt.problem == "") || err != nil && !strings.Contains(err.Error(), tt.problem) {
+			t.Errorf("%s: %+v, %v, want %q", name, turn, err, tt.problem)
 		}
 	}
 }
 
 func TestNextReportsWhatWentWrong(t *testing.T) {
 	t.Parallel()
+	const silent, broken = "m sent no answer", "m stopped in the middle of its answer" // the provider failed
 	for answer, want := range map[string]string{
-		`{"error":{"message":"No credits left"},"usage":{"cost":0}}`:                                                                     "sent no answer: No credits left",
-		`{"choices":[{"message":{"refusal":"I cannot help"}}],"usage":{"cost":0.1}}`:                                                     "refused to answer: I cannot help",
-		`{"choices":[{"message":{"content":""},"finish_reason":"content_filter"}],"usage":{"cost":0.1}}`:                                 "refused to answer",
-		`{"choices":[{"message":{"content":"half a sent"},"finish_reason":"length"}],"usage":{"cost":0.1}}`:                              "was cut off",
-		`{"choices":[{"message":"what"}],"usage":{"cost":0.1}}`:                                                                          "could not be read",
-		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":{"a":1}}}]}}],"usage":{"cost":0.1}}`:         "",
-		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"1","function":{"name":"x","arguments":""}}]}}],"usage":{"cost":0.1}}`: "",
+		`{"error":{"message":"No credits left","code":402}}`: silent + ": No credits left",
+		`{"error":"Wrong key ghp_abcdefghijklmnopqrst"}`:     silent + ": Wrong key [removed]",
+		`{"error":{"message":"Wrong key sk-secret"}}`:        silent + ": Wrong key [removed]",
+		`{"choices":[],"usage":{"cost":0.1}}`:                silent,
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error","error":{"message":"No room"}}]}`:                   broken + ": No room",
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error"}],"error":{"message":"No room"}}`:                   broken + ": No room",
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error"}],"usage":{"cost":0.1}}`:                            broken,
+		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":null,"error":{"message":"No room"}}],"usage":{"cost":0.1}}`: broken + ": No room",
+		`{"choices":[{"message":{"refusal":"I cannot help"}}],"usage":{"cost":0.1}}`:                                                           "refused to answer: I cannot help",
+		`{"choices":[{"message":{"content":""},"finish_reason":"content_filter"}],"usage":{"cost":0.1}}`:                                       "refused to answer",
+		`{"choices":[{"message":{"content":"half a sent"},"finish_reason":"length"}],"usage":{"cost":0.1}}`:                                    "was cut off",
+		`{"choices":[{"message":"what"}],"usage":{"cost":0.1}}`:                                                                                "could not be read",
+		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x","arguments":{"a":1}}}]}}],"usage":{"cost":0.1}}`:               "",
+		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"1","function":{"name":"x","arguments":""}}]}}],"usage":{"cost":0.1}}`:       "",
+		`{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":"x"}}]},"error":null}],"error":null,"usage":{"cost":0.1}}`:         "",
 	} {
 		client, model, _, _ := server(t, answer)
 		talk := client.Start(model, nil, User("go"))
 		turn, err := talk.Next(t.Context())
+		if strings.Contains(answer, `"cost":0.1`) != (turn.CostUSD == 0.1) {
+			t.Errorf("%s: it cost $%v", answer, turn.CostUSD)
+		}
 		if want == "" {
 			if err != nil || len(turn.Calls) != 1 || !json.Valid([]byte(turn.Calls[0].Arguments)) || len(talk.Messages) != 2 {
 				t.Errorf("%s: %+v, %v", answer, turn, err)
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), want) || len(talk.Messages) != 1 {
+		if err == nil || !strings.HasSuffix(err.Error(), want) && !strings.Contains(err.Error(), want+": ") || len(talk.Messages) != 1 {
 			t.Errorf("%s: %v, want %q", answer, err, want)
+		}
+		if failed := strings.HasPrefix(want, silent) || strings.HasPrefix(want, broken); failed != (turn.Message == nil) {
+			t.Errorf("%s: the message is %s", answer, turn.Message)
 		}
 	}
 }
@@ -116,7 +140,7 @@ func TestOffersLeaveOutWhatCannotWork(t *testing.T) {
 		{"id":"router-style","supported_parameters":["tools"],"pricing":{"prompt":"-1","completion":"?"}},
 		{"id":"no-tools","providers":[{"tools":false}],"supported_parameters":["tools"]},
 		{"id":"text-and-pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["text","image"]}},
-		{"id":"tiny","context_length":8000,"providers":[{"tools":true}]},
+		{"id":"small","context_length":100000,"providers":[{"tools":true}]},
 		{"id":"pictures","providers":[{"tools":true}],"architecture":{"output_modalities":["image"]}},
 		{"id":"gone","providers":[{"tools":true}],"deactivated_at":"2026-01-01T00:00:00.000Z"},
 		{"id":"leaving","providers":[{"tools":true}],"deactivated_at":"2027-01-01T00:00:00.000Z"}]}`)

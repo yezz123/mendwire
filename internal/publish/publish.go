@@ -7,33 +7,25 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
-	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/gitx"
-	"github.com/yezz123/mendwire/internal/httpx"
-	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/triage"
 )
-
-const maxCommitSize = 32 << 20
 
 // Publisher opens and updates pull requests.
 type Publisher struct {
 	GitHub   *github.Client
 	Config   config.Config
-	Tools    execx.Runner
+	Runner   execx.Runner
 	CloneURL func(name string) string
 	Token    string
 	Log      *slog.Logger
@@ -41,19 +33,39 @@ type Publisher struct {
 
 // Result says what happened to one update.
 type Result struct {
-	Repository string `json:"repository"`
-	Package    string `json:"package"`
-	Ecosystem  string `json:"ecosystem"`
-	Status     Status `json:"status"`
-	URL        string `json:"url,omitempty"`
-	Reason     string `json:"reason,omitempty"`
+	Repository string
+	Package    string
+	Ecosystem  string
+	Status     Status
+	URL        string
+	Reason     string
+	// Closed says that nobody has to review the last pull request any more: a
+	// person closed it, or it is merged and there is a newer fix.
+	Closed bool
+	// Open is the record of an open pull request, unless a person has changed it
+	// and nobody can tell what it fixes.
+	Open *proposal.Record
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
-	Workaround string `json:"workaround,omitempty"`
+	Workaround string
 	// Change is the text of a workaround that got no pull request.
-	Change string `json:"change,omitempty"`
+	Change string
 	// ChecksFail says that the project's own CI fails on the pull request.
-	ChecksFail bool `json:"checks_fail,omitempty"`
+	ChecksFail bool
+}
+
+// show takes over the last pull request, whose link only helps when it is about
+// the same version.
+func (r *Result) show(last proposal.Proposal) {
+	if last.Status != proposal.None {
+		r.URL = last.PullRequest.URL
+	}
+	r.Open, r.ChecksFail = nil, false
+	if last.Status == proposal.Open {
+		r.Open, r.ChecksFail = &last.Record, last.Record.Told == last.Record.Head
+	}
+	inUse := r.Workaround != "" && last.PullRequest.MergedAt != nil
+	r.Closed = last.PullRequest.State == "closed" && !inUse
 }
 
 // Status is the result of publishing one update.
@@ -68,61 +80,84 @@ const (
 	StatusFailed    Status = "failed"
 )
 
+// origin is the run that updates come from.
+type origin struct {
+	dir     string // with its patches
+	started time.Time
+}
+
 // Publish handles every update in the bundle. Problems with one update are
 // recorded in its result and do not stop the others.
 func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bundle) ([]Result, error) {
 	if p.Config.Mode != config.ModePullRequest {
 		return nil, nil
 	}
-	// The configuration comes from the repository's own checkout. The bundle
-	// comes from a job that ran other people's code, so it cannot add targets.
-	allowed := map[string]config.Repository{}
-	for _, repository := range p.Config.Repositories {
-		allowed[repository.Name] = repository
-	}
 	var all []Result
 	for _, repository := range results.Repositories {
-		configured, ok := allowed[repository.Name]
-		if !ok {
+		// The configuration comes from the repository's own checkout. The bundle
+		// comes from a job that ran other people's code, so it cannot add targets.
+		configured, known := p.Config.Repository(repository.Name)
+		if !known {
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
-		ready := 0
-		private := p.private(ctx, repository)
-		var answers []triage.Answer
-		if private && p.Config.Triage.Mode.Shows() {
-			answers = repository.Triage.Answers
-		}
-		for _, item := range repository.Fixes {
-			if item.Patch != "" {
-				ready++
-			}
-			result := Result{Repository: repository.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
-			if item.Plan.Workaround {
-				result.Workaround = item.Plan.Findings[0].Advisory.ID
-			}
-			if ready > p.Config.Limits.PullRequests {
-				result.Status, result.Reason = StatusSkipped, "over the limit for one run"
-			} else if item.Plan.Workaround && item.Patch != "" && !private {
-				result.Status, result.Reason = StatusSkipped, "the repository is public, so the workaround is only in the tracking issue"
-				result.Change = p.change(dir, item)
-			} else if err := p.publish(ctx, dir, configured, item, answers, &result); err != nil {
-				result.Status, result.Reason = StatusFailed, err.Error()
-			}
-			if err := ctx.Err(); err != nil {
-				return all, err
-			}
-			p.Log.Info("published", "repository", result.Repository, "package", result.Package,
-				"status", result.Status, "url", result.URL, "reason", result.Reason)
-			all = append(all, result)
+		made, err := p.updates(ctx, origin{dir, results.StartedAt}, configured, repository)
+		all = append(all, made...)
+		if err != nil {
+			return all, err
 		}
 	}
 	return all, nil
 }
 
-// private reports whether pull requests may show how a vulnerability affects the
-// project. In a public repository that would tell attackers how to get in, so
-// there the answers and workarounds only appear in the tracking issues.
-func (p *Publisher) private(ctx context.Context, repository bundle.Repository) bool {
+// updates handles one repository, up to the limit of pull requests.
+func (p *Publisher) updates(ctx context.Context, from origin, configured config.Repository, found bundle.Repository) ([]Result, error) {
+	mayExplain := p.mayExplain(ctx, found)
+	var answers []triage.Answer
+	if mayExplain && p.Config.Triage.Mode.Shows() {
+		answers = found.Triage.Answers
+	}
+	var made []Result
+	seen := map[string]bool{} // the branches, which have one pull request each
+	ready := 0
+	for _, item := range found.Fixes {
+		branch := proposal.Branch(item.Plan)
+		again := seen[branch]
+		seen[branch] = true
+		if item.Patch != "" {
+			ready++
+		}
+		result := Result{Repository: found.Name, Package: item.Plan.Name, Ecosystem: item.Plan.Ecosystem}
+		if item.Plan.Workaround {
+			result.Workaround = item.Plan.Findings[0].Advisory.ID
+		}
+		var err error
+		switch {
+		case again:
+			result.Status, result.Reason = StatusSkipped, "another result of this run has the same branch"
+		case ready > p.Config.Limits.PullRequests && item.Patch != "":
+			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
+		case item.Plan.Workaround && item.Patch != "" && !mayExplain:
+			err = p.hide(from.dir, item.Patch, &result)
+		default:
+			err = p.publish(ctx, from, configured, item, answers, &result)
+		}
+		if err != nil {
+			result.Status, result.Reason = StatusFailed, err.Error()
+		}
+		if err := ctx.Err(); err != nil {
+			return made, err
+		}
+		p.Log.Info("published", "repository", result.Repository, "package", result.Package,
+			"status", result.Status, "url", result.URL, "reason", result.Reason)
+		made = append(made, result)
+	}
+	return made, nil
+}
+
+// mayExplain reports whether pull requests may show how a vulnerability affects
+// the project. In a public repository that would tell attackers how to get in,
+// so there the answers and workarounds only appear in the tracking issues.
+func (p *Publisher) mayExplain(ctx context.Context, repository bundle.Repository) bool {
 	if len(repository.Triage.Answers) == 0 {
 		return false // there is nothing to show
 	}
@@ -134,46 +169,57 @@ func (p *Publisher) private(ctx context.Context, repository bundle.Repository) b
 	return found.Private
 }
 
-// change returns the text of a patch, if an issue has room for it.
-func (p *Publisher) change(dir string, item bundle.Fix) string {
+// hide keeps a workaround out of a public repository, and says where it is. The
+// tracking issue shows it, if there is one and it has room.
+func (p *Publisher) hide(dir, name string, result *Result) error {
 	const maxChange = 10_000
-	path, err := bundle.PatchPath(dir, item.Patch)
-	if err != nil {
-		return ""
-	}
-	patch, err := os.ReadFile(path)
-	if err != nil || len(patch) > maxChange {
-		return ""
-	}
-	return strings.ToValidUTF8(string(patch), "")
-}
-
-func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
-	name, branch := repository.Name, proposal.Branch(item.Plan)
-	existing, err := proposal.Find(ctx, p.GitHub, name, item.Plan)
+	path, err := bundle.PatchPath(dir, name)
 	if err != nil {
 		return err
 	}
-	result.URL = existing.PullRequest.URL
+	patch, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	result.Status = StatusSkipped
 	switch {
-	case existing.Status == proposal.Edited:
-		result.Status, result.Reason = StatusSkipped, "someone else has worked on this pull request"
-		return nil
-	case existing.Status == proposal.Declined:
-		result.Status, result.Reason = StatusSkipped, "a pull request for this version was closed"
-		return nil
-	case existing.Status == proposal.Merged:
-		result.Status, result.Reason = StatusSkipped, "the workaround is in the project already"
-		return nil
-	case item.Patch == "" && item.Skipped != "" && existing.Status == proposal.Open:
-		result.Status = StatusUnchanged
-		return p.tell(ctx, name, item, existing, result)
-	case item.Patch == "":
-		result.Status, result.Reason = StatusSkipped, nothingToPropose(item)
+	case p.Config.Tracker.Repository == "":
+		result.Reason = "the repository is public, so the workaround is only in the results of the run"
+	case len(patch) > maxChange:
+		result.Reason = "the repository is public, and the workaround is too long for the tracking issue, so it is only in the results of the run"
+	default:
+		result.Reason = "the repository is public, so the workaround is only in the tracking issue"
+		result.Change = strings.ToValidUTF8(string(patch), "")
+	}
+	return nil
+}
+
+// publish decides what to do about one update, and does it.
+func (p *Publisher) publish(ctx context.Context, from origin, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
+	existing, err := proposal.Find(ctx, p.GitHub, repository.Name, item.Plan)
+	if err != nil {
+		return err
+	}
+	result.show(existing)
+	if last := existing.Record.Run; last.After(from.started) && last.Before(time.Now()) { // else its clock was wrong
+		result.Status, result.Reason = StatusSkipped, "a newer run has already changed the pull request"
 		return nil
 	}
+	next := proposal.Next(item)
+	existing.Record.Run, next.Run = from.started, from.started
+	if reason := leaveAlone(item, existing, next); reason != "" {
+		result.Status, result.Reason = StatusSkipped, reason
+		return nil
+	}
+	if item.Patch == "" { // the pull request is up to date, but its checks may have news
+		result.Status = StatusUnchanged
+		return p.tell(ctx, repository.Name, item, existing, result)
+	}
+	if err := checkWords(item); err != nil {
+		return err
+	}
 
-	path, err := bundle.PatchPath(dir, item.Patch)
+	path, err := bundle.PatchPath(from.dir, item.Patch)
 	if err != nil {
 		return err
 	}
@@ -182,160 +228,34 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	digest := sha256.Sum256(patch)
-	next := proposal.Record{To: item.Plan.To(), Plan: proposal.ID(item.Plan), Patch: hex.EncodeToString(digest[:])}
+	next.Patch = hex.EncodeToString(digest[:])
 	isOpen := existing.Status == proposal.Open
-	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan {
+	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan && !existing.Behind(next) {
 		result.Status = StatusUnchanged
-		return nil
+		return p.tell(ctx, repository.Name, item, existing, result)
 	}
 
 	commit, base, err := p.prepare(ctx, repository, path)
 	if err != nil {
 		return err
 	}
-	commit.Repository, commit.Message = name, commitMessage(item)
+	commit.Repository, commit.Message = repository.Name, commitMessage(item)
 	next.Base = commit.Parent
-	repair := isOpen && item.Checks != nil
-	if repair {
-		next.Repairs = existing.Record.Repairs + 1
-	}
-	if next.Head, err = p.push(ctx, commit, branch, isOpen); err != nil {
-		return err
-	}
-	text, err := marker.Append(body(item, answers), next)
-	if err != nil {
-		return err
-	}
 	if isOpen {
-		result.Status = StatusUpdated
-		if err := p.GitHub.UpdatePullRequest(ctx, name, existing.PullRequest.Number, title(item), text); err != nil {
-			return err
-		}
-		if existing.Record.Drafted { // the checks start again, so this is a new chance
-			p.setDraft(ctx, name, existing.PullRequest, false)
-		}
-		if repair {
-			_, err = p.GitHub.CreateComment(ctx, name, existing.PullRequest.Number, repairedText(item))
-		}
-		return err
+		return p.update(ctx, commit, item, answers, existing, next, result)
 	}
-	request := github.NewPullRequest{
-		Title: title(item), Body: text, Head: branch, Base: base,
-		Draft: item.Plan.Workaround || item.Tests.After == bundle.TestsFailed && item.Tests.Before != bundle.TestsFailed,
-	}
-	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
-	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-		request.Draft = false // drafts need a paid plan in private repositories
-		created, err = p.GitHub.CreatePullRequest(ctx, name, request)
-	}
-	if err != nil {
-		return err
-	}
-	result.Status, result.URL = StatusCreated, created.URL
-	return nil
+	return p.open(ctx, commit, base, item, answers, next, result)
 }
 
-func nothingToPropose(item bundle.Fix) string {
-	if item.Skipped != "" {
-		return item.Skipped
-	}
-	reason, _, _ := strings.Cut(item.Outcome.Detail, "\n")
-	if reason == "" {
-		reason = "the update did not resolve the vulnerabilities"
+// leaveAlone says why there is nothing to do for an update, or returns an empty
+// text when there is.
+func leaveAlone(item bundle.Fix, existing proposal.Proposal, next proposal.Record) string {
+	reason := existing.Status.Settled()
+	switch {
+	case item.Patch != "" && existing.Behind(next):
+		return ""
+	case reason == "" && item.Patch == "" && (item.Skipped == "" || existing.Status != proposal.Open):
+		return item.Reason()
 	}
 	return reason
-}
-
-// prepare applies the patch to the current state of the base branch and
-// collects the files to commit.
-func (p *Publisher) prepare(ctx context.Context, repository config.Repository, patch string) (github.Commit, string, error) {
-	work, err := os.MkdirTemp("", "mendwire-publish-")
-	if err != nil {
-		return github.Commit{}, "", err
-	}
-	defer os.RemoveAll(work)
-	repo, err := gitx.Clone(ctx, p.Tools, p.CloneURL(repository.Name), repository.Branch, p.Token, filepath.Join(work, "repo"))
-	if err != nil {
-		return github.Commit{}, "", err
-	}
-	commit := github.Commit{Files: map[string][]byte{}}
-	if commit.Parent, err = repo.Head(ctx); err != nil {
-		return github.Commit{}, "", err
-	}
-	base, err := repo.Branch(ctx)
-	if err != nil {
-		return github.Commit{}, "", err
-	}
-	if err := repo.Apply(ctx, patch); err != nil {
-		return github.Commit{}, "", fmt.Errorf("the project changed since the run, so the next run will try again: %w", err)
-	}
-	files, err := repo.Changed(ctx)
-	if err != nil {
-		return github.Commit{}, "", err
-	}
-	if touched := bundle.Protected(files); len(touched) > 0 {
-		return github.Commit{}, "", fmt.Errorf("the change touches protected files: %s", strings.Join(touched, ", "))
-	}
-	if modes, err := repo.ModeChanges(ctx); err != nil {
-		return github.Commit{}, "", err
-	} else if len(modes) > 0 {
-		return github.Commit{}, "", fmt.Errorf("the change alters file types or permissions: %s", strings.Join(modes, ", "))
-	}
-
-	root, err := os.OpenRoot(repo.Dir)
-	if err != nil {
-		return github.Commit{}, "", err
-	}
-	defer root.Close()
-	size := 0
-	for _, file := range files {
-		data, err := root.ReadFile(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			commit.Deleted = append(commit.Deleted, file)
-			continue
-		}
-		if err != nil {
-			return github.Commit{}, "", err
-		}
-		commit.Files[file] = data
-		size += len(data)
-	}
-	if size > maxCommitSize {
-		return github.Commit{}, "", fmt.Errorf("the change is larger than %d MB", maxCommitSize>>20)
-	}
-	return commit, base, nil
-}
-
-// push creates the commit on a temporary branch and then points the pull
-// request's branch at it. Resetting that branch first would make GitHub close
-// the pull request.
-func (p *Publisher) push(ctx context.Context, commit github.Commit, branch string, exists bool) (id string, err error) {
-	temporary := branch + "-next"
-	name := commit.Repository
-	if err := p.GitHub.CreateBranch(ctx, name, temporary, commit.Parent); err != nil {
-		if !httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-			return "", fmt.Errorf("create branch: %w", err)
-		}
-		// Left behind by an interrupted run.
-		if err := p.GitHub.MoveBranch(ctx, name, temporary, commit.Parent); err != nil {
-			return "", fmt.Errorf("reset branch: %w", err)
-		}
-	}
-	defer func() {
-		if cleanup := p.GitHub.DeleteBranch(context.WithoutCancel(ctx), name, temporary); cleanup != nil {
-			p.Log.Warn("could not delete a temporary branch", "repository", name, "branch", temporary, "error", cleanup)
-		}
-	}()
-	commit.Branch = temporary
-	if id, err = p.GitHub.CreateCommit(ctx, commit); err != nil {
-		return "", err
-	}
-	if !exists {
-		err = p.GitHub.CreateBranch(ctx, name, branch, id)
-		if err == nil || !httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-			return id, err
-		}
-		// The branch of an earlier pull request that is closed or merged.
-	}
-	return id, p.GitHub.MoveBranch(ctx, name, branch, id)
 }

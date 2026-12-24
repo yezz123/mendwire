@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -9,9 +10,9 @@ import (
 	"github.com/yezz123/mendwire/internal/version"
 )
 
-// Merge turns matches into findings, joining reports of the same vulnerability
+// merge turns matches into findings, joining reports of the same vulnerability
 // that carry different IDs, and marks those with a briefing.
-func Merge(matches []source.Match, briefings map[string]string) []model.Finding {
+func merge(matches []source.Match, briefings map[string]string) []model.Finding {
 	type place struct {
 		key, path string
 		line      int
@@ -22,8 +23,7 @@ func Merge(matches []source.Match, briefings map[string]string) []model.Finding 
 		at := place{component.Key(), component.Path, component.Line}
 		byPlace[at] = append(byPlace[at], match)
 	}
-	var findings []model.Finding
-	var unconfirmed []int // findings that only a report from another tool knows
+	var confirmed, reported []model.Finding // only a report from another tool knows the reported ones
 	for _, group := range byPlace {
 		for _, same := range groupReports(group) {
 			finding := combine(same)
@@ -32,13 +32,16 @@ func Merge(matches []source.Match, briefings map[string]string) []model.Finding 
 					finding.Advisory.Briefing = url
 				}
 			}
-			if !slices.ContainsFunc(same, func(match source.Match) bool { return !match.Report }) {
-				unconfirmed = append(unconfirmed, len(findings))
+			if slices.ContainsFunc(same, func(match source.Match) bool { return !match.Report }) {
+				confirmed = append(confirmed, finding)
+			} else {
+				reported = append(reported, finding)
 			}
-			findings = append(findings, finding)
 		}
 	}
-	describeFromFeeds(findings, unconfirmed)
+	slices.SortFunc(confirmed, model.CompareFindings)
+	describeFromFeeds(reported, confirmed)
+	findings := slices.Concat(confirmed, reported)
 	slices.SortFunc(findings, model.CompareFindings)
 	return findings
 }
@@ -47,14 +50,7 @@ func Merge(matches []source.Match, briefings map[string]string) []model.Finding 
 // joins every group it shares an ID with, but never joins two groups into one,
 // so an untrusted report cannot hide one vulnerability behind another.
 func groupReports(matches []source.Match) [][]source.Match {
-	var feeds, reports, loose []source.Match
-	for _, match := range matches {
-		if match.Report {
-			reports = append(reports, match)
-		} else {
-			feeds = append(feeds, match)
-		}
-	}
+	feeds, reports := splitReports(matches)
 	groups := groupByAlias(feeds)
 	known := make([]map[string]bool, len(groups))
 	for i, group := range groups {
@@ -65,6 +61,7 @@ func groupReports(matches []source.Match) [][]source.Match {
 			}
 		}
 	}
+	var loose []source.Match
 	for _, report := range reports {
 		joined := false
 		for i := range groups {
@@ -78,6 +75,18 @@ func groupReports(matches []source.Match) [][]source.Match {
 		}
 	}
 	return append(groups, groupByID(loose)...)
+}
+
+// splitReports separates what the feeds say from what other tools reported.
+func splitReports(matches []source.Match) (feeds, reports []source.Match) {
+	for _, match := range matches {
+		if match.Report {
+			reports = append(reports, match)
+		} else {
+			feeds = append(feeds, match)
+		}
+	}
+	return feeds, reports
 }
 
 // groupByID groups matches that carry the same primary ID.
@@ -97,16 +106,17 @@ func groupByID(matches []source.Match) [][]source.Match {
 
 // describeFromFeeds gives a finding that only a report knows the summary and
 // link that a feed gave the same vulnerability elsewhere, so a report cannot
-// rewrite them. Its own IDs stay, and its severity never drops.
-func describeFromFeeds(findings []model.Finding, unconfirmed []int) {
+// rewrite them. The first confirmed finding counts. The reported one keeps its
+// own IDs, and its severity never drops.
+func describeFromFeeds(reported, confirmed []model.Finding) {
 	trusted := map[string]model.Advisory{}
-	for i, finding := range findings {
-		if !slices.Contains(unconfirmed, i) {
+	for _, finding := range confirmed {
+		if _, known := trusted[finding.Advisory.ID]; !known {
 			trusted[finding.Advisory.ID] = finding.Advisory
 		}
 	}
-	for _, i := range unconfirmed {
-		advisory := &findings[i].Advisory
+	for i := range reported {
+		advisory := &reported[i].Advisory
 		if feed, ok := trusted[advisory.ID]; ok {
 			advisory.Summary, advisory.URL = feed.Summary, feed.URL
 			advisory.Severity = max(advisory.Severity, feed.Severity)
@@ -153,26 +163,13 @@ func groupByAlias(matches []source.Match) [][]source.Match {
 // report from another tool is untrusted: when a feed also reports the
 // vulnerability, the report only adds its name to the sources.
 func combine(matches []source.Match) model.Finding {
-	var feeds, reports []source.Match
-	for _, match := range matches {
-		if match.Report {
-			reports = append(reports, match)
-		} else {
-			feeds = append(feeds, match)
-		}
+	matches, reports := splitReports(matches)
+	if len(matches) == 0 {
+		matches, reports = reports, nil
 	}
-	if len(feeds) > 0 {
-		matches = feeds
-	} else {
-		reports = nil
-	}
-	slices.SortStableFunc(matches, func(a, b source.Match) int {
-		if order := preference(a.Advisory.ID) - preference(b.Advisory.ID); order != 0 {
-			return order
-		}
-		return strings.Compare(a.Advisory.ID, b.Advisory.ID)
-	})
+	slices.SortStableFunc(matches, func(a, b source.Match) int { return compareIDs(a.Advisory.ID, b.Advisory.ID) })
 	finding := model.Finding{Component: matches[0].Component, Advisory: matches[0].Advisory}
+	compare := version.Order(finding.Component)
 	merged := &finding.Advisory
 	merged.Sources = nil
 	var ids []string
@@ -190,16 +187,11 @@ func combine(matches []source.Match) model.Finding {
 		if merged.Published.IsZero() || !advisory.Published.IsZero() && advisory.Published.Before(merged.Published) {
 			merged.Published = advisory.Published
 		}
-		if version.Compare(match.Fixed, finding.FixedVersion) > 0 || finding.FixedVersion == "" {
+		if finding.FixedVersion == "" || compare(match.Fixed, finding.FixedVersion) > 0 {
 			finding.FixedVersion = match.Fixed
 		}
 	}
-	slices.SortFunc(ids, func(a, b string) int {
-		if order := preference(a) - preference(b); order != 0 {
-			return order
-		}
-		return strings.Compare(a, b)
-	})
+	slices.SortFunc(ids, compareIDs)
 	ids = slices.Compact(ids)
 	merged.ID, merged.Aliases = ids[0], ids[1:]
 	for _, report := range reports {
@@ -208,6 +200,11 @@ func combine(matches []source.Match) model.Finding {
 	slices.Sort(merged.Sources)
 	merged.Sources = slices.Compact(merged.Sources)
 	return finding
+}
+
+// compareIDs puts the ID that most people understand first.
+func compareIDs(a, b string) int {
+	return cmp.Or(preference(a)-preference(b), strings.Compare(a, b))
 }
 
 // preference ranks ID schemes by how widely they are understood.

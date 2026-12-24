@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +45,19 @@ func (t *Trivy) Without(skip func(path string) bool) *Trivy {
 // counts once that component is gone.
 func (t *Trivy) After(before []model.Component) *Trivy {
 	return &Trivy{results: t.results, before: before}
+}
+
+// About keeps only the entries about these components. It says what a report
+// means for another version of the project, one that Trivy has not seen: only
+// what both versions have is known to be vulnerable in both.
+func (t *Trivy) About(components []model.Component) *Trivy {
+	results, known := slices.Clone(t.results), byRelease(components)
+	for i, report := range results {
+		results[i].Vulnerabilities = slices.DeleteFunc(slices.Clone(report.Vulnerabilities), func(entry trivyVulnerability) bool {
+			return len(known[releaseOf(report.component(entry))]) == 0
+		})
+	}
+	return &Trivy{results: results, before: t.before}
 }
 
 type trivyResult struct {
@@ -94,22 +106,19 @@ func (*Trivy) Name() string { return "trivy" }
 // component of its own, never dropped.
 func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, error) {
 	var result Result
+	now, before := byRelease(components), byRelease(t.before)
 	for _, report := range t.results {
-		ecosystem, kind := trivyEcosystem(report)
 		for _, entry := range report.Vulnerabilities {
 			if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Name) == "" {
 				continue
 			}
-			name, installed := trivyName(ecosystem, entry.Name), trivyVersion(kind, entry.InstalledVersion)
-			component, found := trivyComponent(components, kind, ecosystem, name, installed, report.Target)
-			if _, known := trivyComponent(t.before, kind, ecosystem, name, installed, report.Target); known && !found {
+			wanted := report.component(entry)
+			component, found := sameComponent(now, wanted)
+			if _, known := sameComponent(before, wanted); known && !found {
 				continue
 			}
 			if !found {
-				component = model.Component{Kind: kind, Ecosystem: ecosystem, Name: name, Version: installed, Path: report.Target}
-				if len(entry.Locations) > 0 && entry.Locations[0].StartLine > 0 {
-					component.Line = entry.Locations[0].StartLine
-				}
+				component = wanted
 			}
 			severity, _ := model.ParseSeverity(entry.Severity)
 			advisory := model.Advisory{
@@ -120,7 +129,7 @@ func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, e
 				advisory.Published = published.UTC()
 			}
 			result.Matches = append(result.Matches, Match{
-				Component: component, Advisory: advisory, Fixed: nearestFix(kind, entry.FixedVersion, installed), Report: true,
+				Component: component, Advisory: advisory, Fixed: nearestFix(wanted, entry.FixedVersion),
 			})
 		}
 	}
@@ -140,52 +149,62 @@ func oneToOne(ids []string) []string {
 	return kept
 }
 
-// trivyEcosystem returns the ecosystem and kind of the packages in a result.
-func trivyEcosystem(report trivyResult) (string, model.Kind) {
-	if report.Class == "os-pkgs" {
-		return report.Type, model.KindOS
+// component describes the package of an entry the way the inventory does.
+func (r trivyResult) component(entry trivyVulnerability) model.Component {
+	kind, ecosystem := model.KindPackage, cmp.Or(trivyEcosystems[r.Type], r.Type)
+	if r.Class == "os-pkgs" {
+		kind, ecosystem = model.KindOS, r.Type
 	}
-	if ecosystem, known := trivyEcosystems[report.Type]; known {
-		return ecosystem, model.KindPackage
+	name := model.PackageName(ecosystem, strings.TrimSpace(entry.Name))
+	if ecosystem == model.EcosystemGo && name == "stdlib" { // it comes with Go, which the inventory lists as a runtime
+		kind, ecosystem, name = model.KindRuntime, model.EcosystemRuntime, "go"
 	}
-	return report.Type, model.KindPackage
-}
-
-var pythonSeparators = regexp.MustCompile(`[-_.]+`)
-
-// trivyName writes a package name the way the inventory does.
-func trivyName(ecosystem, name string) string {
-	name = strings.TrimSpace(name)
-	if ecosystem == model.EcosystemPyPI {
-		return strings.ToLower(pythonSeparators.ReplaceAllString(name, "-"))
+	component := model.Component{
+		Kind: kind, Ecosystem: ecosystem, Name: name, Version: trivyVersion(kind, entry.InstalledVersion), Path: r.Target,
 	}
-	return name
+	if len(entry.Locations) > 0 {
+		component.Line = max(0, entry.Locations[0].StartLine)
+	}
+	return component
 }
 
 // trivyVersion writes a version the way the inventory does: Trivy keeps the
 // "v" of Go modules, which the inventory drops.
 func trivyVersion(kind model.Kind, value string) string {
 	value = strings.TrimSpace(value)
-	if kind == model.KindPackage {
-		return strings.TrimPrefix(value, "v")
+	if kind == model.KindOS {
+		return value
 	}
-	return value
+	return strings.TrimPrefix(value, "v")
 }
 
-// trivyComponent finds the inventory's component for an entry: the one in the
-// same file, or else the only one with that name and version. Trivy names
-// distributions differently, so operating system packages are matched by name
-// and version alone.
-func trivyComponent(components []model.Component, kind model.Kind, ecosystem, name, installed, target string) (model.Component, bool) {
-	var candidates []model.Component
-	for _, component := range components {
-		sameEcosystem := component.Ecosystem == ecosystem || kind == model.KindOS
-		if component.Kind == kind && sameEcosystem && component.Name == name && component.Version == installed {
-			candidates = append(candidates, component)
-		}
+// release is one version of a package, in whatever file.
+type release struct{ ecosystem, name, version string }
+
+// releaseOf leaves the ecosystem out for packages of the operating system,
+// because Trivy names distributions differently.
+func releaseOf(component model.Component) release {
+	if component.Kind == model.KindOS {
+		return release{name: component.Name, version: component.Version}
 	}
-	slices.SortFunc(candidates, model.CompareComponents)
-	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == target }); index >= 0 {
+	return release{component.Ecosystem, component.Name, component.Version}
+}
+
+// byRelease groups the components of the inventory for sameComponent.
+func byRelease(components []model.Component) map[release][]model.Component {
+	groups := map[release][]model.Component{}
+	for _, component := range components {
+		key := releaseOf(component)
+		groups[key] = append(groups[key], component)
+	}
+	return groups
+}
+
+// sameComponent finds the inventory's component for the one in a report: the
+// one in the same file, or else the only one with that name and version.
+func sameComponent(components map[release][]model.Component, wanted model.Component) (model.Component, bool) {
+	candidates := components[releaseOf(wanted)]
+	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == wanted.Path }); index >= 0 {
 		return candidates[index], true
 	}
 	if len(candidates) == 1 {
@@ -195,24 +214,28 @@ func trivyComponent(components []model.Component, kind model.Kind, ecosystem, na
 }
 
 // nearestFix picks, from Trivy's comma-separated fixed versions, the lowest one
-// above the installed version. Trivy compares versions the way each
-// distribution does, so when none looks higher here, as with Debian's
-// "+deb12u1", the highest one Trivy named is kept rather than none.
-func nearestFix(kind model.Kind, fixed, installed string) string {
-	nearest, highest := "", ""
+// above the installed version. Trivy knows more ways to compare versions, so
+// when none looks higher here, the highest one Trivy named is kept rather than
+// none.
+func nearestFix(component model.Component, fixed string) string {
+	var fixes []string
+	// A gem has one fix written as "~> 6.1.4, >= 6.1.4.7". Its first half only
+	// names the release line, and 6.1.4 itself is vulnerable.
+	onlyLine := false
 	for candidate := range strings.SplitSeq(fixed, ",") {
-		candidate = trivyVersion(kind, candidate)
-		if candidate == "" {
+		fix := trivyVersion(component.Kind, strings.TrimLeft(candidate, "~>= "))
+		if fix == "" {
 			continue
 		}
-		if highest == "" || version.Compare(candidate, highest) > 0 {
-			highest = candidate
+		if last := len(fixes) - 1; onlyLine && strings.HasPrefix(fix, fixes[last]+".") {
+			fixes = fixes[:last]
 		}
-		if version.Compare(candidate, installed) > 0 && (nearest == "" || version.Compare(candidate, nearest) < 0) {
-			nearest = candidate
-		}
+		fixes, onlyLine = append(fixes, fix), strings.Contains(candidate, "~>")
 	}
-	return cmp.Or(nearest, highest)
+	if len(fixes) == 0 {
+		return ""
+	}
+	return cmp.Or(version.NearestFix(component, fixes), slices.MaxFunc(fixes, version.Order(component)))
 }
 
 // httpsURL returns the address when it is an absolute HTTPS URL, or "".

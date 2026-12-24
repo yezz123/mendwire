@@ -41,7 +41,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # After the binaries, so that `latest` never names a release that failed.
   images:
+    needs: binaries
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

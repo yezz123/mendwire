@@ -1,26 +1,31 @@
 package cli
 
 import (
-	"bytes"
 	"context"
+	"fmt"
+	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 )
 
 // fakeNPM runs git for real and lets npm always install left-pad 1.0.1.
-type fakeNPM struct{ execx.System }
+type fakeNPM struct{ localTools }
 
 func (fakeNPM) Available(string) bool { return true }
 
 func (f fakeNPM) Run(ctx context.Context, command execx.Command) (string, error) {
 	if command.Name != "npm" {
-		return f.System.Run(ctx, command)
+		return f.localTools.Run(ctx, command)
 	}
 	return "", os.WriteFile(filepath.Join(command.Dir, "package-lock.json"), []byte(lockfile("1.0.1")), 0o600)
 }
@@ -29,65 +34,36 @@ func (f fakeNPM) Run(ctx context.Context, command execx.Command) (string, error)
 // that holds it, in the layout of a Git host.
 func origin(t *testing.T) string {
 	t.Helper()
+	return repository(t, map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
+}
+
+// repository commits files into acme/web, and returns the base of its address.
+func repository(t *testing.T, files map[string]string) string {
+	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme", "web.git")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for name, text := range map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`, "package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, args := range [][]string{
-		{"init", "--quiet", "--initial-branch", "main"},
-		{"add", "--all"},
-		{"-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "first"},
-	} {
-		command := exec.Command("git", args...)
-		command.Dir = dir
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, output)
-		}
-	}
+	writeFiles(t, dir, files)
+	gittest.Init(t, dir)
 	return base
 }
 
 func TestRunPublishDigest(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	app.Runner = fakeNPM{}
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
-	settings := filepath.Join(project(t, map[string]string{
-		"mendwire.yml": "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"grep -q 1.0.1 package-lock.json\"]\ntracker: {repository: acme/security}\n",
-	}), "mendwire.yml")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"grep -q 1.0.1 package-lock.json\"]\ntracker: {repository: acme/security}\n")
 	results := filepath.Join(t.TempDir(), "results")
+	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
 
-	do := func(want int, args ...string) string {
-		t.Helper()
-		stdout.Reset()
-		stderr.Reset()
-		if got := app.Run(context.Background(), append(args, "--config", settings)); got != want {
-			t.Fatalf("%v: exit %d, want %d\n%s%s", args, got, want, stdout.String(), stderr.String())
-		}
-		return stdout.String() + stderr.String()
-	}
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "| `left-pad` | `1.0.1` | fixed | passed |")
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "MENDWIRE_WRITE_TOKEN is not set", "no token for the issues")
 
-	if text := do(ExitOK, "run", "--output", results); !strings.Contains(text, "| `left-pad` | `1.0.1` | fixed | passed |") {
-		t.Errorf("run printed:\n%s", text)
-	}
-	if text := do(ExitError, "publish", "--input", results); !strings.Contains(text, "MENDWIRE_WRITE_TOKEN is not set") || !strings.Contains(text, "no token for the issues") {
-		t.Errorf("publish without a token printed:\n%s", text)
-	}
-
-	app.Getenv = func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
-	if text := do(ExitError, "run", "--output", results); !strings.Contains(text, "keep the write token in the publish job") {
-		t.Errorf("run with a write token printed:\n%s", text)
-	}
+	app.Getenv = writer
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results), "keep the write token in the publish job")
 	app.Endpoints.GitHub = hub.URL()
-	do(ExitOK, "publish", "--input", results)
+	app.do(ExitOK, "publish", "-c", config, "-i", results)
 	if len(hub.Pulls) != 1 || !strings.Contains(hub.Pulls[0].Body, "Tests pass with this update. They failed without it.") {
 		t.Fatalf("pull requests: %+v", hub.Pulls)
 	}
@@ -97,25 +73,58 @@ func TestRunPublishDigest(t *testing.T) {
 
 	// The next day, the open pull request is left alone and keeps its place in
 	// the tracking issue.
-	app.Getenv = func(name string) string { return map[string]string{readTokenVariable: githubtest.Token}[name] }
-	if text := do(ExitOK, "run", "--output", results, "--memory", filepath.Join(results, "memory.json")); !strings.Contains(text, "| `left-pad` | `1.0.1` | a pull request is open | |") {
-		t.Errorf("the second run printed:\n%s", text)
-	}
-	app.Getenv = func(name string) string { return map[string]string{writeTokenVariable: githubtest.Token}[name] }
+	app.Getenv = reader
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results, "--memory", filepath.Join(results, "memory.json")), "| `left-pad` | `1.0.1` | a pull request is open | |")
+	app.Getenv = writer
 	head, body := hub.Pulls[0].Head.SHA, hub.Issues[0].Body
-	if text := do(ExitOK, "publish", "--input", results); !strings.Contains(text, "left-pad: unchanged "+hub.Pulls[0].URL) {
-		t.Errorf("the second publish printed:\n%s", text)
-	}
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "left-pad: unchanged "+hub.Pulls[0].URL)
 	if len(hub.Pulls) != 1 || hub.Pulls[0].Head.SHA != head || hub.Issues[0].Body != body {
 		t.Error("the second run changed something")
 	}
 
-	if text := do(ExitOK, "digest"); !strings.Contains(text, "| Waiting for a review | 1 |") {
-		t.Errorf("digest:\n%s", text)
-	}
-	if do(ExitOK, "digest", "--post"); len(hub.Issues) != 2 {
+	contains(t, app.do(ExitOK, "digest", "-c", config), "| Waiting for a review | 1 |")
+	hub.Issues = append(hub.Issues, &githubtest.Issue{Number: 2, Title: "Mendwire week 1999-W01", State: "open", Names: []string{"mendwire-digest"}})
+	hub.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPatch }
+	if text := app.do(ExitError, "digest", "-c", config, "--post"); len(hub.Issues) != 3 {
 		t.Errorf("%d issues after posting the digest", len(hub.Issues))
+	} else {
+		contains(t, text, hub.Issues[2].URL+"\n", "close the earlier summary: ")
 	}
+}
+
+// noDocker is a computer that cannot run the other scanners.
+type noDocker struct{ localTools }
+
+func (noDocker) Available(name string) bool { return name != "docker" }
+
+// The exit code is all that makes a workflow red.
+func TestARunFailsWhenItCouldNotCheckEverything(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ lockfile, scanners string }{
+		"a file that nobody can read": {"{", "{}"},
+		"a scanner that cannot run":   {lockfile("1.0.0"), "{gitleaks: true}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			app.Runner, app.Endpoints.Clone = noDocker{}, repository(t, map[string]string{"package-lock.json": tt.lockfile})+"/"
+			config := settings(t, "version: 1\nmode: report\nsources: {vendor: false}\nscanners: "+tt.scanners+"\nrepositories:\n  - name: acme/web\n")
+			contains(t, app.do(ExitError, "run", "-c", config, "-o", filepath.Join(t.TempDir(), "results")), "could not fully check: acme/web")
+		})
+	}
+}
+
+func TestPublishFailsWhenGitHubRefusesAnUpdate(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Runner, app.Endpoints.Clone = fakeNPM{}, origin(t)+"/"
+	hub := githubtest.New(t)
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Getenv, app.Endpoints.GitHub = environment(map[string]string{writeTokenVariable: githubtest.Token}), hub.URL()
+	hub.Refuse = func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/graphql") }
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "left-pad: failed")
 }
 
 // The token that GitHub gives every workflow is enough for the issues in the
@@ -130,82 +139,196 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}{
 		{"own repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "Acme/security"}, ExitOK, "1 created"},
 		{"on a computer", map[string]string{"GITHUB_TOKEN": githubtest.Token}, ExitOK, "1 created"},
+		{"on a computer, personal token", map[string]string{"GH_TOKEN": "wrong", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
+		{"own repository, personal token", map[string]string{hereVariable: "acme/security", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
+		{"own repository, both tokens", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "acme/security", writeTokenVariable: "wrong"}, ExitOK, "1 created"},
 		{"another repository", map[string]string{"GITHUB_TOKEN": githubtest.Token, hereVariable: "acme/web"}, ExitError, "no token for the issues in acme/security"},
 		{"another repository, personal token", map[string]string{"GITHUB_TOKEN": "wrong", hereVariable: "acme/web", writeTokenVariable: githubtest.Token}, ExitOK, "1 created"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var stdout, stderr bytes.Buffer
-			app := newApp(t, &stdout, &stderr)
+			app := newApp(t)
 			app.Endpoints.Clone = origin(t) + "/"
 			hub := githubtest.New(t)
-			settings := filepath.Join(project(t, map[string]string{
-				"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
-			}), "mendwire.yml")
+			config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
 			results := filepath.Join(t.TempDir(), "results")
-			if got := app.Run(context.Background(), []string{"run", "-c", settings, "-o", results}); got != ExitOK {
-				t.Fatalf("run: exit %d\n%s", got, stderr.String())
-			}
-			app.Endpoints.GitHub = hub.URL()
-			app.Getenv = func(name string) string { return tt.env[name] }
-			got := app.Run(context.Background(), []string{"publish", "-c", settings, "-i", results})
-			if text := stdout.String() + stderr.String(); got != tt.want || !strings.Contains(text, tt.text) || len(hub.Pulls) != 0 {
-				t.Errorf("exit %d, want %d with %q in:\n%s", got, tt.want, tt.text, text)
+			app.do(ExitOK, "run", "-c", config, "-o", results)
+			app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(tt.env)
+			contains(t, app.do(tt.want, "publish", "-c", config, "-i", results), tt.text)
+			if len(hub.Pulls) != 0 {
+				t.Errorf("pull requests: %+v", hub.Pulls)
 			}
 		})
 	}
 }
 
-func TestResultsCannotAddRepositories(t *testing.T) {
+// Nobody notices that a token may not write before the agent did its work.
+func TestRefusedResultsCanBePublishedAgain(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
-	hub := githubtest.New(t)
-	app.Endpoints.GitHub = hub.URL()
-	app.Getenv = func(name string) string { return map[string]string{"GITHUB_TOKEN": githubtest.Token}[name] }
+	app, hub := newApp(t), githubtest.New(t)
+	app.Runner = fakeNPM{}
+	app.Endpoints.Clone = origin(t) + "/"
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"true\"]\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{writeTokenVariable: githubtest.Token})
+
+	hub.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPost }
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "403", "the same results can be published again within 8 hours after the run")
+	hub.Refuse = nil
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "left-pad: created")
+}
+
+func TestAStoppedPublishFails(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	app.Endpoints.Clone = origin(t) + "/"
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if code := app.Run(stopped, []string{"publish", "-c", config, "-i", results}); code != ExitError {
+		t.Errorf("exit %d without a word about the issues", code)
+	}
+}
+
+// GitHub can repeat a job of last week. What was found since then would look as
+// if it were resolved. An answer to a question is still an answer, but the state
+// of Mendwire's own issue can be newer.
+func TestOldResultsAreRefused(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
+	save := func(age time.Duration, issue int) string {
+		dir := t.TempDir()
+		if err := bundle.Write(dir, bundle.Bundle{Issue: issue, FinishedAt: time.Now().UTC().Add(-age), Repositories: []bundle.Repository{{Name: "acme/web"}}}); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	app.do(ExitOK, "publish", "-c", config, "-i", save(7*time.Hour, 0))
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", save(50*time.Hour, 0)), "are 50 hours old, and a newer run may know more: start a new one")
+
+	known := `Known. <!-- mendwire {"id":"CVE-2026-1","severity":"high","projects":[{"repository":"acme/web","component":"left-pad@1.0.0","path":"package-lock.json"}]} -->`
+	hub.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: known, State: "open", Names: []string{"mendwire"}}}
+	for _, tt := range []struct {
+		age   time.Duration
+		state string
+	}{{50 * time.Hour, "open"}, {7 * time.Hour, "closed"}} {
+		app.do(ExitOK, "publish", "--issue", "1", "-c", config, "-i", save(tt.age, 1))
+		contains(t, hub.Issues[0].Comments[0].Body, "I looked in acme/web and found no")
+		if hub.Issues[0].State != tt.state || (hub.Issues[0].Body == known) != (tt.state == "open") {
+			t.Errorf("after an answer of %s, the issue is %s:\n%s", tt.age, hub.Issues[0].State, hub.Issues[0].Body)
+		}
+	}
+}
+
+func TestTheSummaryFitsOnThePageOfARun(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "summary.md")
+	broken := bundle.Repository{Name: "acme/web", Error: strings.Repeat("no network ", 10)}
+	if err := writeSummary(path, config.Default(), bundle.Bundle{Repositories: slices.Repeat([]bundle.Repository{broken}, 10_000)}); err != nil {
+		t.Fatal(err)
+	}
+	if text := read(t, path); len(text) > maxSummary+100 || !strings.HasPrefix(text, "## Mendwire run") || !strings.HasSuffix(text, "GitHub does not show longer summaries.\n") {
+		t.Errorf("%d bytes, ending with %q", len(text), text[max(0, len(text)-100):])
+	}
+}
+
+func TestRunOnlySomeRepositories(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Endpoints.Clone = origin(t) + "/" // it has no acme/api
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n  - name: acme/api\n")
+	results := filepath.Join(t.TempDir(), "results")
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results), "acme/api")
+	for _, name := range []string{"acme/web", "Acme/Web"} { // GitHub takes both
+		text := app.do(ExitOK, "run", "-c", config, "-o", results, "--repository", name)
+		contains(t, text, "acme/web")
+		if strings.Contains(text, "acme/api") {
+			t.Error(text)
+		}
+	}
+	contains(t, app.do(ExitError, "run", "-c", config, "-o", results, "--repository", "acme/app"), "acme/app is not in the configuration")
+	contains(t, app.do(ExitError, "run", "-c", settings(t, "version: 1\n"), "-o", results), "the configuration lists no repositories")
+}
+
+// Without a folder for the checkouts there is nothing to sum up.
+func TestARunThatCannotStart(t *testing.T) {
+	app, dir := newApp(t), t.TempDir()
+	config := settings(t, "version: 1\nrepositories: [{name: acme/web}]\n")
+	t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+	text := app.do(ExitError, "run", "-c", config, "-o", filepath.Join(dir, "results"), "--summary", filepath.Join(dir, "summary.md"))
+	if strings.Count(text, "\n") != 1 || !strings.Contains(text, "no such file or directory") || read(t, filepath.Join(dir, "summary.md")) != "" {
+		t.Errorf("output:\n%s", text)
+	}
+}
+
+func TestIssuesNeedATracker(t *testing.T) {
+	t.Parallel()
+	config := settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")
+	for _, args := range [][]string{{"digest"}, {"publish", "--issue", "1"}, {"triage", "--issue", "1"}} {
+		contains(t, newApp(t).do(ExitError, append(args, "-c", config)...), "this needs tracker.repository in the configuration")
+	}
+	contains(t, newApp(t).do(ExitOK, "digest", "--post", "-c", config), "Nothing to post: no tracker is configured.")
+}
+
+func TestAPublicTrackerIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	hub.Private = false
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
 	dir := project(t, map[string]string{
 		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
-		"result.json":  `{"version":1,"repositories":[{"name":"evil/repo"}]}`,
+		"result.json":  fmt.Sprintf(`{"version":1,"finished_at":%q,"repositories":[{"name":"acme/web","triage":{"cost_usd":1}}]}`, time.Now().Format(time.RFC3339)),
 	})
-	got := app.Run(context.Background(), []string{"publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir})
-	if got != ExitError || !strings.Contains(stderr.String(), "evil/repo, which is not in the configuration") || hub.Writes != 0 {
-		t.Errorf("exit %d, %d writes\n%s", got, hub.Writes, stderr.String())
+	text := app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir)
+	if strings.Count(text, "is public") != 1 || strings.Contains(text, "0 created") {
+		t.Error(text)
+	}
+}
+
+func TestResultsCannotAddRepositories(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	hub := githubtest.New(t)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	dir := project(t, map[string]string{
+		"mendwire.yml": "version: 1\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n",
+		"result.json":  fmt.Sprintf(`{"version":1,"finished_at":%q,"repositories":[{"name":"evil/repo"}]}`, time.Now().Format(time.RFC3339)),
+	})
+	contains(t, app.do(ExitError, "publish", "-c", filepath.Join(dir, "mendwire.yml"), "-i", dir), "evil/repo, which is not in the configuration")
+	if hub.Writes != 0 {
+		t.Errorf("%d writes", hub.Writes)
 	}
 }
 
 func TestReportModeWritesNothing(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
+	app := newApp(t)
 	app.Endpoints.Clone = origin(t) + "/"
-	settings := filepath.Join(project(t, map[string]string{"mendwire.yml": "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n"}), "mendwire.yml")
+	config := settings(t, "version: 1\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n")
 	results := filepath.Join(t.TempDir(), "results")
-	if got := app.Run(context.Background(), []string{"run", "-c", settings, "-o", results}); got != ExitOK || !strings.Contains(stdout.String(), "fixed in `1.0.1`") {
-		t.Fatalf("run: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if got := app.Run(context.Background(), []string{"publish", "-c", settings, "-i", results}); got != ExitOK || !strings.Contains(stdout.String(), "Nothing to publish") {
-		t.Errorf("publish: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
+	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "fixed in `1.0.1`")
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "Nothing to publish")
 }
 
-func TestFix(t *testing.T) {
+// With a wrong clock in the other job, these results would be the newest ones for
+// years, and nothing would change any more.
+func TestResultsCannotComeFromTheFuture(t *testing.T) {
 	t.Parallel()
-	var stdout, stderr bytes.Buffer
-	app := newApp(t, &stdout, &stderr)
-	app.Runner = fakeNPM{}
-	dir := filepath.Join(origin(t), "acme", "web.git")
-	lock := filepath.Join(dir, "package-lock.json")
-	if got := app.Run(context.Background(), []string{"fix", dir, "--dry-run"}); got != ExitOK || !strings.Contains(stdout.String(), "left-pad: 1.0.0, needs 1.0.1 or later") {
-		t.Errorf("dry run: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.0") {
-		t.Error("the dry run changed the lockfile")
-	}
-	if got := app.Run(context.Background(), []string{"fix", dir}); got != ExitOK || !strings.Contains(stdout.String(), "fixed, now 1.0.1: 1 resolved, 0 left, 0 new") {
-		t.Errorf("fix: exit %d\n%s%s", got, stdout.String(), stderr.String())
-	}
-	if data, _ := os.ReadFile(lock); string(data) != lockfile("1.0.1") {
-		t.Errorf("lockfile = %s", data)
+	dir, now := t.TempDir(), time.Now().UTC()
+	for _, started := range []time.Time{now.Add(-time.Hour), now.AddDate(9, 0, 0)} {
+		if err := bundle.Write(dir, bundle.Bundle{StartedAt: started}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readResults(config.Default(), dir)
+		if past := started.Before(now); err != nil || got.StartedAt.After(time.Now()) || got.StartedAt.Equal(started) != past {
+			t.Errorf("%s: %s, %v", started, got.StartedAt, err)
+		}
 	}
 }

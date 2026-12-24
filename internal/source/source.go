@@ -2,12 +2,17 @@
 package source
 
 import (
+	"cmp"
 	"context"
+	"net/http"
 
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 )
 
-// Source is one advisory feed.
+// Source is one advisory feed. The agent gets the texts of its advisories only
+// when it also has a method Details, as OSV does.
 type Source interface {
 	Name() string
 	// Find returns the advisories that affect the components. An error means
@@ -23,13 +28,39 @@ type Result struct {
 	Briefings map[string]string
 }
 
+// add appends the matches and notices of another answer.
+func (r *Result) add(other Result) {
+	r.Matches = append(r.Matches, other.Matches...)
+	r.Notices = append(r.Notices, other.Notices...)
+}
+
+// each asks the questions with the numbers 0 to n-1, some at the same time. An
+// answer that does not exist is an error, but leaves the other questions alone.
+// Any other failure stops them, so that an outage ends soon.
+func each(ctx context.Context, n, limit int, ask func(ctx context.Context, i int) error) error {
+	missing := make([]error, n)
+	err := parallel.Run(ctx, n, limit, func(ctx context.Context, i int) error {
+		err := ask(ctx, i)
+		if httpx.HasStatus(err, http.StatusNotFound) {
+			missing[i] = err
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return cmp.Or(missing...) // the first by number, so that every run names the same
+}
+
 // Match says that one source considers a component affected.
 type Match struct {
 	Component model.Component
 	Advisory  model.Advisory
 	Fixed     string
 	// Report marks a match read from another tool's report. When a feed
-	// reports the same vulnerability, the report only adds its name.
+	// reports the same vulnerability, the report only adds its name. The scan
+	// sets it.
 	Report bool
 }
 

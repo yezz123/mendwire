@@ -37,16 +37,21 @@ func (f fakeImages) Digest(_ context.Context, image, tag string) (string, bool, 
 	return digest, ok, nil
 }
 
-// vulnerable reports every named component below a version.
+// vulnerable reports every named component below a version. A name with several
+// versions, such as "1.1.0 2.0.4", has a fix for each major version.
 func vulnerable(fixes map[string]string) func(context.Context, string) (scan.Result, error) {
 	return func(_ context.Context, dir string) (scan.Result, error) {
 		found, err := inventory.Project(dir, inventory.Options{})
-		result := scan.Result{Files: found.Files, Problems: found.Problems}
+		result := scan.Result{Files: found.Files, Problems: found.Problems, Found: found.Components}
 		for _, component := range found.Components {
-			if fixed := fixes[component.Name]; fixed != "" && !component.Floating && version.Compare(component.Version, fixed) < 0 {
-				result.Findings = append(result.Findings, model.Finding{
-					Component: component, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
-				})
+			versions := strings.Fields(fixes[component.Name])
+			for _, fixed := range versions {
+				ownLine := len(versions) == 1 || version.Major(fixed) == version.Major(component.Version)
+				if ownLine && !component.Floating && version.Compare(component.Version, fixed) < 0 {
+					result.Findings = append(result.Findings, model.Finding{
+						Component: component, FixedVersion: fixed, Advisory: model.Advisory{ID: "CVE-" + component.Name, Severity: model.SeverityHigh},
+					})
+				}
 			}
 		}
 		return result, err
@@ -116,6 +121,56 @@ func TestNpmFallsBackToAnExactInstall(t *testing.T) {
 	}
 }
 
+// Cargo refuses to update a version that is not in the lockfile any more.
+func TestEachAttemptStartsFromTheLockfile(t *testing.T) {
+	t.Parallel()
+	crates := func(versions string) string {
+		var out strings.Builder
+		for value := range strings.FieldsSeq(versions) {
+			out.WriteString(strings.Replace(cargoLock, "1.0.0", value, 1))
+		}
+		return out.String()
+	}
+	for _, tt := range []struct {
+		name  string
+		works map[string]string // the versions after each command that works
+		ran   []string
+		told  int // failed commands that people hear about
+	}{
+		{"the first update is not enough", map[string]string{
+			"ui@1.0.0":                 "1.0.5 2.0.0",
+			"ui@2.0.0":                 "1.0.5 2.0.4",
+			"ui@1.0.5 --precise 1.1.0": "1.1.0 2.0.4",
+		}, []string{"ui@1.0.0", "ui@2.0.0", "ui@1.0.5 --precise 1.1.0"}, 0},
+		{"one update removes the other version", map[string]string{"ui@1.0.0": "1.1.0"}, []string{"ui@1.0.0", "ui@2.0.0"}, 0},
+		{"no update works", nil, []string{"ui@1.0.0", "ui@2.0.0", "ui@1.0.0 --precise 1.1.0", "ui@2.0.0 --precise 2.0.4"}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "Cargo.lock", crates("1.0.0 2.0.0"))
+			var ran []string
+			tools := &fakeTools{installed: []string{"cargo"}, run: func(command execx.Command) (string, error) {
+				crate := strings.TrimPrefix(command.String(), "cargo update --package ")
+				ran = append(ran, crate)
+				versions, ok := tt.works[crate]
+				if !ok {
+					return "error: package ID specification did not match any packages", errors.New("exit status 101")
+				}
+				write(t, dir, "Cargo.lock", crates(versions))
+				return "", nil
+			}}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0 2.0.4"})}, dir)
+			if fixed := outcome.Status == StatusFixed; fixed != (tt.told == 0) || !slices.Equal(ran, tt.ran) {
+				t.Errorf("status %s, ran %q", outcome.Status, ran)
+			}
+			if told := strings.Count(outcome.Detail, "exit status 101"); told != tt.told {
+				t.Errorf("detail = %q", outcome.Detail)
+			}
+		})
+	}
+}
+
 func TestOutcomes(t *testing.T) {
 	t.Parallel()
 	uv := func(versions ...string) string {
@@ -156,139 +211,82 @@ func TestOutcomes(t *testing.T) {
 	}
 }
 
-func TestALostLockfileIsNotAFix(t *testing.T) {
+// An update can work although a later command fails. People hear about it then.
+func TestFailedCommandsAreTold(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	write(t, dir, "package-lock.json", lock("16.0.1"))
-	tools := &fakeTools{installed: []string{"npm"}, run: func(execx.Command) (string, error) {
-		return "", os.Remove(filepath.Join(dir, "package-lock.json"))
-	}}
-	fixer := &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"next": "16.0.9"})}
-	before, _ := fixer.Scan(context.Background(), dir)
-	if outcome, err := fixer.Apply(context.Background(), dir, Plans(before.Findings)[0], before); err == nil {
-		t.Errorf("outcome = %+v", outcome)
-	}
-}
-
-func TestNewFindingsAreReported(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	write(t, dir, "package-lock.json", lock("16.0.1"))
-	tools := &fakeTools{installed: []string{"npm"}, run: func(execx.Command) (string, error) {
-		write(t, dir, "package-lock.json", `{"packages":{"node_modules/next":{"version":"16.0.9"},"node_modules/new":{"version":"1.0.0"}}}`)
-		return "", nil
-	}}
-	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"next": "16.0.9", "new": "2.0.0"})}, dir)
-	if len(outcome.Introduced) != 1 || outcome.Introduced[0].Component.Name != "new" {
-		t.Errorf("introduced = %+v", outcome.Introduced)
-	}
-}
-
-func TestEditsKeepTheRestOfTheFile(t *testing.T) {
-	t.Parallel()
-	old, fresh := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-	images := fakeImages{"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh}
-	tests := []struct{ name, file, before, after, detail string }{
-		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS a\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS a\nRUN echo 26.14.0\n", ""},
-		{"tag and digest", "Dockerfile", "FROM docker.io/library/node:26.14.0-slim@" + old + "\n", "FROM docker.io/library/node:26.15.1-slim@" + fresh + "\n", ""},
-		{"build argument", "Dockerfile", "ARG NODE=26.14.0\n\nFROM node:${NODE}\n", "ARG NODE=26.15.1\n\nFROM node:${NODE}\n", ""},
-		{"continued line", "Dockerfile", "FROM \\\n  node:26.14.0-alpine\n", "FROM \\\n  node:26.15.1-alpine\n", ""},
-		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
-		{"missing image", "Dockerfile", "FROM node:26.14.0-bookworm\n", "", "node:26.15.1-bookworm does not exist"},
-		{"compose", "compose.yml", "services:\n  web:\n    image: \"node:26.14.0-alpine\"\n", "services:\n  web:\n    image: \"node:26.15.1-alpine\"\n", ""},
-		{"nvmrc without a final newline", ".nvmrc", "v26.14.0", "v26.15.1", ""},
-		{"windows line endings", ".tool-versions", "nodejs 26.14.0\r\nterraform 1.0\r\n", "nodejs 26.15.1\r\nterraform 1.0\r\n", ""},
-		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
-		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
-	}
-	for _, tt := range tests {
+	const get, tidy = "go get example.com/ui@v1.1.0", "go mod tidy"
+	for _, tt := range []struct {
+		name, fails string
+		ran         []string
+		want        Status
+		detail      string
+	}{
+		{"everything works", "", []string{get, tidy}, StatusFixed, ""},
+		{"the update fails", get, []string{get}, StatusFailed, get + ": exit status 1\ngo: key [removed]"},
+		{"the clean-up fails", tidy, []string{get, tidy}, StatusFixed, tidy + ": exit status 1\ngo: key [removed]"},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "26.15.1", "requests": "2.33.0"})}
-			outcome := apply(t, fixer, dir)
-			if tt.detail != "" {
-				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {
-					t.Errorf("outcome = %+v, file = %q", outcome, read(t, dir, tt.file))
+			write(t, dir, "go.mod", goMod)
+			tools := &fakeTools{installed: []string{"go"}, run: func(command execx.Command) (string, error) {
+				if command.String() == tt.fails {
+					return "go: key ghp_" + strings.Repeat("a", 36), errors.New("exit status 1")
 				}
-				return
-			}
-			if got := read(t, dir, tt.file); got != tt.after || outcome.Status != StatusFixed {
-				t.Errorf("status %s %s, file:\n%q\nwant\n%q", outcome.Status, outcome.Detail, got, tt.after)
+				write(t, dir, "go.mod", strings.Replace(goMod, "v1.0.0", "v1.1.0", 1))
+				return "", nil
+			}}
+			outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"example.com/ui": "1.1.0"})}, dir)
+			if outcome.Status != tt.want || outcome.Detail != tt.detail || !slices.Equal(tools.ran, tt.ran) {
+				t.Errorf("status %s, detail %q, ran %q", outcome.Status, outcome.Detail, tools.ran)
 			}
 		})
 	}
 }
 
-func TestPlansGroupAndSkip(t *testing.T) {
+// A second attempt without a command does not hide why the first one failed.
+func TestTheOnlyCommandFails(t *testing.T) {
 	t.Parallel()
-	finding := func(kind model.Kind, name, version, path, id, fixed string) model.Finding {
-		return model.Finding{Component: model.Component{Kind: kind, Ecosystem: "npm", Name: name, Version: version, Path: path}, Advisory: model.Advisory{ID: id}, FixedVersion: fixed}
-	}
-	plans := Plans([]model.Finding{
-		finding(model.KindPackage, "b", "1.0.0", "x/package-lock.json", "1", "1.2.0"),
-		finding(model.KindPackage, "a", "1.0.0", "package-lock.json", "2", ""),
-		finding(model.KindOS, "openssl", "3.0", "lib/apk/db/installed", "3", "3.1"),
-		finding(model.KindPackage, "b", "1.0.0", "x/package-lock.json", "4", "2.0.0"),
-		finding(model.KindPackage, "b", "0.9.0", "y/package-lock.json", "1", "1.2.0"),
-	})
-	if len(plans) != 1 || len(plans[0].Targets) != 2 {
-		t.Fatalf("plans = %+v", plans)
-	}
-	plan := plans[0]
-	if plan.Targets[0].To != "2.0.0" || plan.Targets[1].To != "1.2.0" || plan.To() != "2.0.0" || len(plan.Targets[0].Places) != 1 {
-		t.Errorf("plan = %+v", plan)
-	}
-	for versions, want := range map[string]bool{"": false, "1.9.0": false, "0.9.9,1.2.0": false, "1.2.0,3.0.0": true} {
-		if got := plan.CrossesMajor(strings.Split(versions, ",")); versions != "" && got != want {
-			t.Errorf("CrossesMajor(%s) = %v", versions, got)
-		}
+	dir := t.TempDir()
+	write(t, dir, "package.json", `{"dependencies":{"other":"1.0.0"}}`)
+	write(t, dir, "package-lock.json", npmLock)
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return "no network", errors.New("exit status 1") }}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}, dir)
+	if len(tools.ran) != 1 || !strings.Contains(outcome.Detail, "no network") {
+		t.Errorf("detail %q, ran %q", outcome.Detail, tools.ran)
 	}
 }
 
-func TestInstalledVersions(t *testing.T) {
+// Nobody knows the outcome of an update that was stopped.
+func TestStoppedUpdate(t *testing.T) {
 	t.Parallel()
-	found := func(versions ...string) scan.Result {
-		result := scan.Result{Found: []model.Component{
-			{Ecosystem: "npm", Name: "b", Version: "9.0.0", Path: "other/package-lock.json"},
-			{Ecosystem: "npm", Name: "c", Version: "9.0.0", Path: "package-lock.json"},
-		}}
-		for _, value := range versions {
-			result.Found = append(result.Found, model.Component{Ecosystem: "npm", Name: "b", Version: value, Path: "package-lock.json"})
-		}
-		return result
+	dir := t.TempDir()
+	write(t, dir, "uv.lock", tomlLock)
+	ctx, cancel := context.WithCancel(t.Context())
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) {
+		cancel()
+		return "", errors.New("signal: killed")
+	}}
+	fixer := &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}
+	before, err := fixer.Scan(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	plan := Plan{Ecosystem: "npm", Name: "b", Targets: []Target{{Path: "package-lock.json", To: "1.2.0"}}}
-	for _, tt := range []struct {
-		name   string
-		before scan.Result
-		after  scan.Result
-		want   string
-	}{
-		{"newer than needed", found("1.0.0"), found("1.10.0"), "1.10.0"},
-		{"one of two", found("1.0.0", "2.0.0"), found("1.2.0", "2.0.0"), "1.2.0"},
-		{"several", found("1.0.0"), found("1.10.0", "1.9.0"), "1.9.0, 1.10.0"},
-		{"only removed", found("1.0.0", "2.0.0"), found("2.0.0"), "2.0.0"},
-		{"unknown", scan.Result{}, scan.Result{}, "1.2.0"},
-	} {
-		outcome := Outcome{Installed: installed(plan, tt.before, tt.after)}
-		plan := plan
-		plan.Findings = []model.Finding{{FixedVersion: "1.2.0"}}
-		if got := outcome.Version(plan); got != tt.want {
-			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
-		}
+	if outcome, err := fixer.Apply(ctx, dir, Plans(before.Findings)[0], before); !errors.Is(err, context.Canceled) {
+		t.Errorf("outcome %+v, error %v", outcome, err)
 	}
 }
 
-func TestReplaceVersion(t *testing.T) {
+// Only the last lines are shown. They must not hold the rest of a key whose
+// first line is cut off.
+func TestLongKeyIsHidden(t *testing.T) {
 	t.Parallel()
-	for text, want := range map[string]string{
-		"node:1.2-alpine": "node:9.9-alpine", "1.2.3 11.2 1.2": "1.2.3 11.2 9.9", "v1.2": "v9.9", "3.1.2": "", "1.2.x": "9.9.x", "1.20": "",
-	} {
-		got, ok := replaceVersion(text, "1.2", "9.9")
-		if ok != (want != "") || ok && got != want {
-			t.Errorf("replaceVersion(%q) = %q, %v, want %q", text, got, ok, want)
-		}
+	dir := t.TempDir()
+	write(t, dir, "uv.lock", tomlLock)
+	output := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("c2VjcmV0\n", 40) + "-----END PRIVATE KEY-----\nno network\n"
+	tools := &fakeTools{installed: everyProgram, run: func(execx.Command) (string, error) { return output, errors.New("exit status 1") }}
+	outcome := apply(t, &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.1.0"})}, dir)
+	if strings.Contains(outcome.Detail, "c2VjcmV0") || !strings.Contains(outcome.Detail, "no network") {
+		t.Errorf("detail = %q", outcome.Detail)
 	}
 }

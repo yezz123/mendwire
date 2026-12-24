@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ const (
 func TestWeaknesses(t *testing.T) {
 	t.Parallel()
 	tools := &docker{reports: map[string]string{Gitleaks: leaks, Zizmor: audits}}
-	got := (&Scanner{Tools: tools, Config: all}).Weaknesses(context.Background(), t.TempDir())
+	got := (&Scanner{Runner: tools, Config: all}).Weaknesses(context.Background(), t.TempDir())
 	if files := got.Secrets(); !slices.Equal(files, []string{"app/settings.py", "tests/fixtures/key.pem"}) {
 		t.Errorf("files with secrets: %q", files)
 	}
@@ -81,6 +82,9 @@ func TestWeaknesses(t *testing.T) {
 				t.Errorf("no %q in: %s", wanted, line)
 			}
 		}
+		if strings.Contains(line, images[Gitleaks]) && !strings.Contains(line, " --redact=100 ") {
+			t.Errorf("the report would show the secrets: %s", line)
+		}
 	}
 
 	day := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
@@ -97,6 +101,7 @@ func TestWeaknesses(t *testing.T) {
 func TestToolsThatFailAreNeverClean(t *testing.T) {
 	t.Parallel()
 	broken := errors.New("exit status 1")
+	long := strings.Repeat("x", 290) + " ghp_abcdefghijklmnopqrstuvwxyz" // a message ends after 300 characters
 	tests := []struct {
 		name  string
 		tools *docker
@@ -104,32 +109,55 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 	}{
 		{"no docker", &docker{missing: true}, "docker is not installed"},
 		{"crash", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Gitleaks: "one\nbad key: ghp_abcdefghijklmnopqrstuvwxyz\n"}}, "could not run: exit status 1"},
+		{"crash with a long message", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Zizmor: long, Trivy: long}}, "could not run: exit status 1"},
 		{"no report", &docker{}, "report"},
 		{"broken report", &docker{reports: map[string]string{Gitleaks: `{"Secret":"` + secret, Zizmor: secret, Trivy: `{"SchemaVersion":9}`}}, "report"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			scanner := &Scanner{Tools: tt.tools, Config: all}
+			scanner := &Scanner{Runner: tt.tools, Config: all}
 			got := scanner.Weaknesses(context.Background(), t.TempDir())
 			if len(got.Problems) != 2 || len(got.Checked) != 0 || !strings.Contains(got.Problems[0], tt.want) {
 				t.Errorf("got %+v", got)
 			}
 			scanner.Prepare(context.Background(), t.TempDir())
-			if report, err := scanner.Vulnerabilities(context.Background(), t.TempDir(), nil); err == nil || report != nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("trivy: %v, %v", report, err)
+			report, err := scanner.Vulnerabilities(context.Background(), t.TempDir(), nil)
+			if err == nil || report != nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("trivy: %v, %v", report, err)
 			}
-			if text := strings.Join(got.Problems, " "); strings.Contains(text, secret) || strings.Contains(text, "ghp_") {
+			if text := strings.Join(append(got.Problems, err.Error()), " "); strings.Contains(text, secret) || strings.Contains(text, "ghp_") {
 				t.Errorf("a secret is in: %s", text)
 			}
 		})
 	}
 }
 
+// endless is a real program that prints more than a report may hold.
+type endless struct{}
+
+func (endless) Available(string) bool { return true }
+
+func (endless) Run(ctx context.Context, command execx.Command) (string, error) {
+	if command.Stdout == nil { // to stop the container
+		return "", nil
+	}
+	command.Name, command.Args = "head", []string{"-c", strconv.Itoa(maxReport + 1), "/dev/zero"}
+	return execx.System{}.Run(ctx, command)
+}
+
+func TestAReportHasALimit(t *testing.T) {
+	t.Parallel()
+	got := (&Scanner{Runner: endless{}, Config: config.Scanners{Zizmor: true}}).Weaknesses(t.Context(), t.TempDir())
+	if want := "zizmor could not run: its report is larger than 64 MB"; len(got.Checked) != 0 || !slices.Equal(got.Problems, []string{want}) {
+		t.Errorf("got %+v, want %q", got, want)
+	}
+}
+
 func TestAContainerIsStopped(t *testing.T) {
 	t.Parallel()
 	tools := &docker{errors: map[string]error{Zizmor: errors.New("docker: timed out after 10m0s")}}
-	(&Scanner{Tools: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(context.Background(), t.TempDir())
+	(&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(context.Background(), t.TempDir())
 	name := regexp.MustCompile(`--name (mendwire-zizmor-\w+) `).FindStringSubmatch(tools.ran[0])
 	if len(tools.ran) != 2 || name == nil || tools.ran[1] != "docker rm --force "+name[1] {
 		t.Errorf("ran %q", tools.ran)
@@ -139,7 +167,7 @@ func TestAContainerIsStopped(t *testing.T) {
 func TestNothingToDo(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	for _, scanner := range []*Scanner{nil, {Tools: &docker{missing: true}}} {
+	for _, scanner := range []*Scanner{nil, {Runner: &docker{missing: true}}} {
 		scanner.Prepare(ctx, t.TempDir())
 		report, err := scanner.Vulnerabilities(ctx, ".", nil)
 		if got := scanner.Weaknesses(ctx, "."); report != nil || err != nil || len(got.Checked)+len(got.Problems) != 0 {
@@ -147,7 +175,7 @@ func TestNothingToDo(t *testing.T) {
 		}
 	}
 	tools := &docker{errors: map[string]error{Zizmor: errors.New("exit status 3")}, messages: map[string]string{Zizmor: "error\n    no inputs collected\n"}}
-	got := (&Scanner{Tools: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(ctx, t.TempDir())
+	got := (&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(ctx, t.TempDir())
 	if !slices.Equal(got.Checked, []string{Zizmor}) || len(got.Problems) != 0 {
 		t.Errorf("a project without workflows: %+v", got)
 	}

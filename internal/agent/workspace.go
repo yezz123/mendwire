@@ -8,24 +8,23 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/glob"
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
 const (
-	maxFile    = 2 << 20 // larger files are data or generated
-	maxFiles   = 300     // names in one list
-	maxMatches = 100     // lines in one search
-	maxLines   = 400     // of a file at once
-	maxLine    = 400     // characters of a line; the rest is hardly code
-	maxOutput  = 30_000  // characters of one answer
+	maxFiles   = 300    // names in one list
+	maxMatches = 100    // lines in one search
+	maxLines   = 400    // of a file at once
+	maxLine    = 400    // characters of a line; the rest is hardly code
+	maxOutput  = 30_000 // characters of one answer
 )
 
 // workspace is everything a model can do with a checkout. Links cannot lead it
@@ -48,7 +47,7 @@ const failed = "error: "
 
 func (w *workspace) tools() []llm.Tool {
 	tools := []llm.Tool{
-		{Name: listTool, Description: "List the project's files. Code of other projects, such as node_modules, is left out.", Parameters: json.RawMessage(
+		{Name: listTool, Description: "List the project's files. Installed packages, such as node_modules, and built files are left out.", Parameters: json.RawMessage(
 			`{"type":"object","properties":{"files":{"type":"string","description":"Which files, for example \"src/**\" or \"*.py\". Without it: all."}}}`)},
 		{Name: searchTool, Description: "Find lines in the project's files. Upper and lower case count as the same. Lockfiles are only searched when files names them.", Parameters: json.RawMessage(
 			`{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"A text or a regular expression."},"files":{"type":"string","description":"Which files, for example \"src/**\" or \"*.py\". Without it: all."}}}`)},
@@ -99,94 +98,100 @@ func (w *workspace) do(call llm.Call) string {
 	return output
 }
 
-// private lists files that usually hold passwords or keys. They are not in a
-// good repository, but may lie in a folder on somebody's computer.
-var private = []string{
-	"**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa", "**/id_ed25519", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/.git",
-}
-
-var harmless = []string{"**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist"}
-
-func hidden(name string) bool {
-	name = strings.ToLower(name)
-	return glob.MatchAny(private, name) && !glob.MatchAny(harmless, name)
-}
-
-// inside cleans up a path that the model gave. It refuses links, which could
-// lead to a file that has another name for a reason.
-func (w *workspace) inside(name string) (string, error) {
-	clean := path.Clean(filepath.ToSlash(strings.TrimSpace(name)))
-	if name == "" || clean == "." || !filepath.IsLocal(clean) {
-		return "", fmt.Errorf("%q is not a file of the project; paths start at its top folder, for example src/app.py", name)
-	}
-	if hidden(clean) {
-		return "", fmt.Errorf("%s may hold passwords or keys, so it stays closed", clean)
-	}
-	for part := clean; part != "."; part = path.Dir(part) {
-		if info, err := w.root.Lstat(part); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-			return "", fmt.Errorf("%s is a link; use the file it points to", part)
-		}
-	}
-	return clean, nil
-}
-
-// each calls visit for every file that the pattern names.
-func (w *workspace) each(pattern string, visit func(name string) error) error {
-	if pattern = strings.TrimPrefix(strings.TrimSpace(pattern), "./"); !strings.Contains(pattern, "/") {
+// each calls visit for every file that the pattern in files matches. When there
+// is none, or visit could not use any, it says why: a model would take an empty
+// result for an answer.
+func (w *workspace) each(files string, visit func(name string) error) error {
+	pattern := path.Clean(strings.TrimSpace(files))
+	switch {
+	case pattern == "." || pattern == "/":
+		pattern = "**"
+	case !strings.Contains(pattern, "/"):
 		pattern = "**/" + pattern // "*.py" means all of them
 	}
-	return fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+	pattern = strings.TrimPrefix(pattern, "/") // "/src" starts at the project's top folder
+	used := false
+	problem := fmt.Errorf("no file matches %q; a pattern only knows *, ** and ?, and installed packages, built files and files that may hold keys are left out", files)
+	err := fs.WalkDir(w.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		switch {
+		case errors.Is(err, fs.ErrPermission) && name != ".":
+			return fs.SkipDir // such as the files of a database, which are no code
 		case err != nil:
 			return err
-		case entry.IsDir() && triage.SkipFolder(entry.Name()):
+		case entry.IsDir() && inventory.Installed(w.root.FS(), name):
 			return fs.SkipDir
-		case !entry.Type().IsRegular() || hidden(name) || pattern != "**/" && !glob.Match(pattern, name):
+		case !entry.Type().IsRegular() || hidden(name) || !glob.Match(pattern, name):
 			return nil
 		}
-		return visit(name)
+		if err := visit(name); err != nil {
+			problem = err
+		} else {
+			used = true
+		}
+		return nil
 	})
+	if err != nil || used || pattern == "**" {
+		return err
+	}
+	return problem
 }
 
 func (w *workspace) list(pattern string) (string, error) {
-	var names []string
+	var out strings.Builder
+	found, shown := 0, 0
 	err := w.each(pattern, func(name string) error {
-		names = append(names, name)
+		if found++; found <= maxFiles && out.Len() < maxOutput {
+			fmt.Fprintln(&out, name)
+			shown++
+		}
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if len(names) == 0 {
+	if found == 0 {
 		return "no files", nil
 	}
-	text := strings.Join(names[:min(len(names), maxFiles)], "\n")
-	if len(names) > maxFiles {
-		text += fmt.Sprintf("\n[%d of %d files; ask for fewer with files]", maxFiles, len(names))
+	if shown < found {
+		fmt.Fprintf(&out, "[%d of %d files; ask for fewer with files]", shown, found)
 	}
-	return text, nil
+	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
+// matcher finds the lines that contain a text, or match it as an expression. Code
+// can look like either: "items[0]" is an expression that does not match itself,
+// and "yaml.load(" is none. One that matches even an empty line, such as
+// "(a || b)", is useless.
+func matcher(text string) (lines *regexp.Regexp, useless bool) {
+	literal := "(?i)" + regexp.QuoteMeta(text)
+	lines, err := regexp.Compile(literal + "|" + text)
+	if err == nil && !lines.MatchString("") {
+		return lines, false
+	}
+	return regexp.MustCompile(literal), err == nil
 }
 
 func (w *workspace) search(text, pattern string) (string, error) {
-	if strings.TrimSpace(text) == "" {
+	text = strings.Trim(text, "\r\n")
+	switch {
+	case strings.TrimSpace(text) == "":
 		return "", errors.New("text is empty")
+	case strings.Contains(text, "\n"):
+		return "", errors.New("text has several lines; search for one of them")
 	}
-	expression, err := regexp.Compile("(?i)" + text)
-	if err != nil { // "yaml.load(" is a text, not an expression
-		expression = regexp.MustCompile("(?i)" + regexp.QuoteMeta(text))
-	}
+	expression, useless := matcher(text)
 	var out strings.Builder
 	found, files := 0, 0
-	err = w.each(pattern, func(name string) error {
+	err := w.each(pattern, func(name string) error {
 		if triage.Lockfile(name) && !strings.Contains(pattern, path.Base(name)) {
-			return nil
+			return fmt.Errorf("%s is only searched under its full name", name)
 		}
 		data, err := w.load(name)
 		if err != nil {
-			return nil //nolint:nilerr // too large, or not a text
+			return err
 		}
 		before := found
-		for i, line := range strings.Split(triage.Redact(data), "\n") {
+		for i, line := range strings.Split(redact.Text(data), "\n") {
 			if !expression.MatchString(line) {
 				continue
 			}
@@ -202,7 +207,10 @@ func (w *workspace) search(text, pattern string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if found == 0 {
+	switch {
+	case found == 0 && useless:
+		return "", fmt.Errorf("no line contains %q, and as an expression it matches even an empty line; search for something more specific", text)
+	case found == 0:
 		return "nothing found", nil
 	}
 	if shown := strings.Count(out.String(), "\n"); shown < found {
@@ -220,7 +228,7 @@ func (w *workspace) read(name string, from int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(strings.TrimSuffix(triage.Redact(data), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(redact.Text(data), "\n"), "\n")
 	first := max(from, 1)
 	if first > len(lines) {
 		return "", fmt.Errorf("%s has only %d lines", name, len(lines))
@@ -246,7 +254,7 @@ func (w *workspace) load(name string) (string, error) {
 		return "", fmt.Errorf("%s cannot be read", name)
 	case info.IsDir():
 		return "", fmt.Errorf("%s is a folder; use %s with files %q", name, listTool, name+"/**")
-	case !info.Mode().IsRegular() || info.Size() > maxFile:
+	case !info.Mode().IsRegular() || info.Size() > triage.MaxFile:
 		return "", fmt.Errorf("%s is too large to read", name)
 	}
 	data, err := w.root.ReadFile(name)
@@ -259,68 +267,6 @@ func (w *workspace) load(name string) (string, error) {
 	return string(data), nil
 }
 
-func (w *workspace) replace(name, old, replacement string) (string, error) {
-	name, err := w.changeable(name)
-	if err != nil {
-		return "", err
-	}
-	data, err := w.load(name)
-	if err != nil {
-		return "", err
-	}
-	switch count := strings.Count(data, old); {
-	case old == "":
-		return "", errors.New("old is empty")
-	case old == replacement:
-		return "", errors.New("old and new are the same")
-	case count == 0:
-		return "", fmt.Errorf("%s does not contain the old text; read the file and copy the text exactly", name)
-	case count > 1:
-		return "", fmt.Errorf("%s contains the old text %d times; add lines around it until it is unique", name, count)
-	}
-	return w.save(name, data, strings.Replace(data, old, replacement, 1))
-}
-
-func (w *workspace) write(name, content string) (string, error) {
-	name, err := w.changeable(name)
-	if err != nil {
-		return "", err
-	}
-	before, _ := w.load(name) // empty for a new file
-	if err := w.root.MkdirAll(path.Dir(name), 0o750); err != nil {
-		return "", fmt.Errorf("the folder of %s cannot be created", name)
-	}
-	return w.save(name, before, content)
-}
-
-func (w *workspace) save(name, before, content string) (string, error) {
-	switch {
-	case len(content) > maxFile:
-		return "", errors.New("the text is too long")
-	case strings.Count(content, triage.Removed) > strings.Count(before, triage.Removed):
-		return "", fmt.Errorf("%s stands for a key that you cannot see, and saving it would delete the key; use %s around it", triage.Removed, editTool)
-	}
-	if err := w.root.WriteFile(name, []byte(content), 0o600); err != nil {
-		return "", fmt.Errorf("%s cannot be written", name)
-	}
-	return "saved " + name, nil
-}
-
-// changeable refuses files that would only get the whole change discarded.
-func (w *workspace) changeable(name string) (string, error) {
-	name, err := w.inside(name)
-	if err != nil {
-		return "", err
-	}
-	if len(bundle.Protected([]string{name})) > 0 {
-		return "", fmt.Errorf("%s is protected; leave it as it is", name)
-	}
-	if triage.Lockfile(name) {
-		return "", fmt.Errorf("%s is made by a program; change the file it is made from", name)
-	}
-	return name, nil
-}
-
 func cut(line string) string {
 	line = strings.TrimSuffix(strings.ToValidUTF8(line, "?"), "\r")
 	if runes := []rune(line); len(runes) > maxLine {
@@ -328,6 +274,9 @@ func cut(line string) string {
 	}
 	return line
 }
+
+// changes reports whether a tool changes the project. Its output is short.
+func changes(tool string) bool { return tool == editTool || tool == writeTool }
 
 // names returns the tools' names, for messages.
 func names(tools []llm.Tool) string {

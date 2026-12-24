@@ -29,6 +29,7 @@ checksum() { # FILE
 main() {
   releases=https://github.com/yezz123/mendwire/releases
   command -v curl >/dev/null || fail "this script needs curl"
+  command -v sha256sum >/dev/null || command -v shasum >/dev/null || fail "this script needs sha256sum or shasum"
 
   case $(uname -s) in
     Darwin) system=darwin ;;
@@ -56,8 +57,9 @@ main() {
 
   base=${MENDWIRE_BASE_URL:-$releases/download/v$version}
   archive=mendwire_${version}_${system}_${machine}.tar.gz
+  directory=${MENDWIRE_INSTALL_DIR:-$HOME/.local/bin}
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  trap 'rm -rf "$work" "$directory/.mendwire.new"' EXIT
   echo "Downloading mendwire $version for $system/$machine"
   download "$base/checksums.txt" "$work/checksums.txt"
   download "$base/$archive" "$work/$archive"
@@ -66,13 +68,14 @@ main() {
   [ "$(checksum "$work/$archive")" = "$want" ] || fail "the checksum of $archive is wrong; nothing was installed"
   tar -xzf "$work/$archive" -C "$work" mendwire
 
-  directory=${MENDWIRE_INSTALL_DIR:-$HOME/.local/bin}
   mkdir -p "$directory"
-  # A running mendwire can be replaced this way, but not overwritten.
+  # A running mendwire can be replaced this way, but not overwritten. One that
+  # works stays when the new one does not start.
   cp "$work/mendwire" "$directory/.mendwire.new"
   chmod 755 "$directory/.mendwire.new"
+  installed=$("$directory/.mendwire.new" --version) || fail "mendwire $version does not start on this computer; nothing was installed"
   mv -f "$directory/.mendwire.new" "$directory/mendwire"
-  echo "Installed $("$directory/mendwire" --version) in $directory"
+  echo "Installed $installed in $directory"
   case ":$PATH:" in
     *":$directory:"*) ;;
     *) echo "Add $directory to your PATH to run it as \"mendwire\"." ;;

@@ -8,19 +8,16 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
-	"github.com/yezz123/mendwire/internal/agent"
-	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
-	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/httpx"
-	"github.com/yezz123/mendwire/internal/scan"
-	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/report"
 )
 
-// Exit codes. A script can tell a vulnerable project from a check that could
+// Exit codes. A script can tell a vulnerable project from a command that could
 // not finish.
 const (
 	ExitOK       = 0
@@ -28,8 +25,12 @@ const (
 	ExitError    = 2
 )
 
-// errFindings ends a check that worked and found something.
-var errFindings = errors.New("vulnerabilities found")
+var (
+	// errFindings ends a command that worked, while the project is vulnerable.
+	errFindings = errors.New("vulnerabilities found")
+	// errShown ends a command that has already said what went wrong.
+	errShown = errors.New("see the message above")
+)
 
 // App holds what the commands need from the outside world. Tests replace the
 // fields.
@@ -63,16 +64,15 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.SetArgs(args)
+	root.SetArgs(append([]string{}, args...)) // with nil, cobra takes the arguments of the program
 	root.SetOut(a.Stdout)
 	root.SetErr(a.Stderr)
 	root.SetVersionTemplate(versionText())
 	root.CompletionOptions.HiddenDefaultCmd = true
-	root.AddCommand(
-		a.checkCommand(), a.triageCommand(), a.fixCommand(), // for one project
-		a.runCommand(), a.publishCommand(), a.digestCommand(), // for many
-		a.modelsCommand(), a.configCommand(), a.versionCommand(),
-	)
+	root.PersistentPreRunE = func(command *cobra.Command, _ []string) error { return refuseEmpty(command.Flags()) }
+	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
+	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
+	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand())
 
 	err := root.ExecuteContext(ctx)
 	switch {
@@ -80,10 +80,37 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return ExitOK
 	case errors.Is(err, errFindings):
 		return ExitFindings
+	case errors.Is(err, errShown):
+		return ExitError
 	default:
-		fmt.Fprintf(a.Stderr, "mendwire: %v\n", err)
+		fmt.Fprintf(a.Stderr, "mendwire: %s\n", report.Printable(err.Error()))
 		return ExitError
 	}
+}
+
+// refuseEmpty names the flags that were given without a value. A script gives
+// one when its variable is not set, and must not think that the flag worked.
+func refuseEmpty(flags *pflag.FlagSet) error {
+	var problems []error
+	flags.Visit(func(flag *pflag.Flag) {
+		values := []string{flag.Value.String()}
+		if list, ok := flag.Value.(pflag.SliceValue); ok {
+			values = list.GetSlice()
+		}
+		if slices.Contains(values, "") {
+			problems = append(problems, fmt.Errorf("--%s is empty", flag.Name))
+		}
+	})
+	return errors.Join(problems...)
+}
+
+// addGroup adds commands that the help shows together under a title.
+func addGroup(root *cobra.Command, title string, commands ...*cobra.Command) {
+	root.AddGroup(&cobra.Group{ID: title, Title: title})
+	for _, command := range commands {
+		command.GroupID = title
+	}
+	root.AddCommand(commands...)
 }
 
 func (a *App) logger() *slog.Logger {
@@ -92,45 +119,10 @@ func (a *App) logger() *slog.Logger {
 			if attr.Key == slog.TimeKey {
 				return slog.Attr{} // CI logs already have timestamps
 			}
+			if kind := attr.Value.Kind(); kind == slog.KindString || kind == slog.KindAny { // such as a name or an error
+				attr.Value = slog.StringValue(report.Printable(attr.Value.String()))
+			}
 			return attr
 		},
 	}))
-}
-
-func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
-
-// host connects the models of a configuration to the outside world.
-func (a *App) host(cfg config.Config) agent.Host {
-	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv}
-}
-
-// readToken returns the token used to read public advisories, if there is one.
-func (a *App) readToken() string {
-	if token := a.Getenv("GITHUB_TOKEN"); token != "" {
-		return token
-	}
-	return a.Getenv("GH_TOKEN")
-}
-
-// engine builds the scan engine a configuration describes.
-func (a *App) engine(cfg config.Config) *scan.Engine {
-	client := a.http()
-	engine := &scan.Engine{PrivatePackages: cfg.PrivatePackages, Ignore: cfg.IgnoredIn("")}
-	if cfg.Sources.OSV {
-		engine.Sources = append(engine.Sources, source.NewOSV(client, a.Endpoints.OSV))
-	}
-	if cfg.Sources.ZeroWire {
-		engine.Sources = append(engine.Sources, source.NewZeroWire(client, a.Endpoints.ZeroWire, a.Endpoints.CVE))
-	}
-	if cfg.Sources.Vendor {
-		watch := append(append([]config.Watch{}, source.DefaultWatch...), cfg.Watch...)
-		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.readToken()), watch))
-	}
-	if cfg.Sources.KEV {
-		engine.Enrichers = append(engine.Enrichers, source.NewKEV(client, a.Endpoints.KEV))
-	}
-	if cfg.Sources.EPSS {
-		engine.Enrichers = append(engine.Enrichers, source.NewEPSS(client, a.Endpoints.EPSS))
-	}
-	return engine
 }

@@ -21,10 +21,18 @@ type Report struct {
 	scan.Result
 	// Target names what was scanned.
 	Target string `json:"target"`
+	// Folder is where the scanned folder is in its repository, such as
+	// "services/web", or "" for the root and for a folder outside of one.
+	Folder string `json:"-"`
 	// Threshold is the lowest severity that fails the check.
 	Threshold model.Severity `json:"fail_on"`
+	// IgnoreUnfixed is true when findings without a fix do not count.
+	IgnoreUnfixed bool `json:"ignore_unfixed"`
 	// Failing counts the findings that fail the check.
 	Failing int `json:"failing"`
+	// Outcome says how the check ended: "passed", "failed", or "error" when nobody
+	// can tell, and then Failing can be too low.
+	Outcome string `json:"result"`
 	// Tool is the Mendwire version.
 	Tool string `json:"tool_version"`
 }
@@ -50,58 +58,19 @@ func For(format string) (Writer, error) {
 	return nil, fmt.Errorf("unknown format %q: use one of %s", format, strings.Join(Formats(), ", "))
 }
 
-// JSON writes the whole report.
+// JSON writes the whole report. Without files or findings, it writes empty
+// lists, because null breaks a script that loops over them.
 func JSON(w io.Writer, report Report) error {
+	if report.Files == nil {
+		report.Files = []string{}
+	}
 	if report.Findings == nil {
-		report.Findings = []model.Finding{} // consumers can rely on a list
+		report.Findings = []model.Finding{}
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(report)
-}
-
-// summary describes the result in one sentence.
-func summary(report Report) string {
-	counts := map[model.Severity]int{}
-	for _, finding := range report.Findings {
-		counts[finding.Advisory.Severity]++
-	}
-	var parts []string
-	for _, severity := range []model.Severity{
-		model.SeverityCritical, model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown,
-	} {
-		if counts[severity] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[severity], severity))
-		}
-	}
-	checked := count(report.Components, "component") + " in " + count(len(report.Files), "file")
-	switch {
-	case len(parts) > 0:
-		found := count(len(report.Findings), "vulnerability")
-		if report.Known > 0 {
-			found = count(len(report.Findings), "new vulnerability")
-		}
-		return fmt.Sprintf("Found %s in %s: %s.", found, checked, strings.Join(parts, ", "))
-	case !report.Complete():
-		return fmt.Sprintf("The check is incomplete. Nothing was found in the %s that could be checked.", checked)
-	case report.Components == 0:
-		return "Nothing to check: no supported dependency files or packages were found."
-	case report.Known > 0:
-		return fmt.Sprintf("No new vulnerabilities in %s.", checked)
-	default:
-		return fmt.Sprintf("No known vulnerabilities in %s.", checked)
-	}
-}
-
-func count(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	if stem, ok := strings.CutSuffix(noun, "y"); ok {
-		noun = stem + "ie"
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // location renders where a component is declared.
@@ -112,35 +81,21 @@ func location(component model.Component) string {
 	return component.Path
 }
 
-// scopes counts the findings in what the project runs and those only in
-// development, or returns "" when no file told.
-func scopes(findings []model.Finding) string {
-	counts := map[model.Scope]int{}
-	for _, finding := range findings {
-		counts[finding.Component.Scope]++
-	}
-	if counts[model.ScopeRuntime]+counts[model.ScopeDevelopment] == 0 {
-		return ""
-	}
-	line := fmt.Sprintf("%d in what the project runs, %d only in tools for development, tests or docs",
-		counts[model.ScopeRuntime], counts[model.ScopeDevelopment])
-	if counts[""] > 0 {
-		line += fmt.Sprintf(", %d in files that do not say", counts[""])
-	}
-	return line + "."
-}
-
 // threat describes what is known about attacks on an advisory, or returns ""
 // when nothing is.
 func threat(advisory model.Advisory) string {
-	var parts []string
-	if advisory.Exploited != nil {
-		parts = append(parts, "exploited")
+	if advisory.Exploited == nil {
+		return threatScore(advisory)
 	}
-	if advisory.EPSS != nil {
-		parts = append(parts, "EPSS "+percent(advisory.EPSS.Score))
+	return joinNonEmpty(", ", "exploited", threatScore(advisory))
+}
+
+// threatScore formats the EPSS score of an advisory, or returns "".
+func threatScore(advisory model.Advisory) string {
+	if advisory.EPSS == nil {
+		return ""
 	}
-	return strings.Join(parts, ", ")
+	return "EPSS " + percent(advisory.EPSS.Score)
 }
 
 // percent formats a share from 0 to 1.
@@ -155,18 +110,38 @@ func percent(share float64) string {
 	}
 }
 
+// urgent returns one finding for each briefing about an advisory.
+func urgent(findings []model.Finding) []model.Finding {
+	return distinct(findings, func(advisory model.Advisory) string {
+		if advisory.Briefing == "" {
+			return ""
+		}
+		return advisory.ID + " " + advisory.Briefing
+	})
+}
+
 // exploited returns one finding for each advisory that attackers are known to
 // use.
 func exploited(findings []model.Finding) []model.Finding {
-	var listed []model.Finding
-	seen := map[string]bool{}
+	return distinct(findings, func(advisory model.Advisory) string {
+		if advisory.Exploited == nil {
+			return ""
+		}
+		return advisory.ID
+	})
+}
+
+// distinct returns the first finding for each key, and none for an empty key.
+func distinct(findings []model.Finding, key func(model.Advisory) string) []model.Finding {
+	var first []model.Finding
+	seen := map[string]bool{"": true}
 	for _, finding := range findings {
-		if finding.Advisory.Exploited != nil && !seen[finding.Advisory.ID] {
-			seen[finding.Advisory.ID] = true
-			listed = append(listed, finding)
+		if id := key(finding.Advisory); !seen[id] {
+			seen[id] = true
+			first = append(first, finding)
 		}
 	}
-	return listed
+	return first
 }
 
 // row gathers the findings one upgrade would resolve.
@@ -177,6 +152,16 @@ type row struct {
 	// development is true when every place uses the component only in
 	// development.
 	development bool
+}
+
+// severity returns the highest severity of the row. The first finding can have
+// a lower one, because what Zero Wire calls urgent comes first.
+func (r *row) severity() model.Severity {
+	highest := model.SeverityUnknown
+	for _, finding := range r.findings {
+		highest = max(highest, finding.Advisory.Severity)
+	}
+	return highest
 }
 
 // rows groups findings by component, most pressing first.
@@ -199,4 +184,14 @@ func rows(findings []model.Finding) []*row {
 		}
 	}
 	return ordered
+}
+
+func joinNonEmpty(separator string, parts ...string) string {
+	var kept []string
+	for _, part := range parts {
+		if part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, separator)
 }

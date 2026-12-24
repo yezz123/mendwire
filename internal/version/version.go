@@ -3,18 +3,22 @@
 //
 // Ecosystems disagree about version syntax, so this is a tolerant comparison
 // that covers semantic versions, Python versions and the forms runtimes use
-// (8.4.0RC1, 10.6p2, 1.1.1w). OSV.dev does the exact per-ecosystem matching on
-// its side; this package handles the sources that only publish ranges.
+// (8.4.0RC1, 10.6p2, 1.1.1w). The packages of Linux distributions have an order
+// of their own. OSV.dev does the exact per-ecosystem matching on its side; this
+// package handles the sources that only publish ranges.
 package version
 
 import (
 	"cmp"
+	"regexp"
+	"slices"
 	"strings"
 )
 
 // Ranks of the parts that can follow the numeric release.
 const (
-	rankDev = iota - 5
+	rankFirst = iota - 6
+	rankDev
 	rankAlpha
 	rankBeta
 	rankPreview
@@ -46,17 +50,29 @@ var endToken = token{rank: rankEnd}
 func Compare(a, b string) int {
 	epochA, restA := splitEpoch(a)
 	epochB, restB := splitEpoch(b)
-	if order := compareNumbers(epochA, epochB); order != 0 {
-		return order
+	releaseA, suffixA := splitRelease(tokenize(restA))
+	releaseB, suffixB := splitRelease(tokenize(restB))
+	return cmp.Or(compareNumbers(epochA, epochB), compareAll(releaseA, releaseB), compareAll(suffixA, suffixB))
+}
+
+// splitRelease separates the leading numbers from what follows. Comparing them
+// first makes 1.24rc1 and 1.24.0-rc.1 the same version.
+func splitRelease(tokens []token) (release, suffix []token) {
+	end := slices.IndexFunc(tokens, func(part token) bool { return !part.numeric })
+	if end < 0 {
+		return tokens, nil
 	}
-	tokensA, tokensB := tokenize(restA), tokenize(restB)
-	for i := range max(len(tokensA), len(tokensB)) {
+	return tokens[:end], tokens[end:]
+}
+
+func compareAll(a, b []token) int {
+	for i := range max(len(a), len(b)) {
 		left, right := endToken, endToken
-		if i < len(tokensA) {
-			left = tokensA[i]
+		if i < len(a) {
+			left = a[i]
 		}
-		if i < len(tokensB) {
-			right = tokensB[i]
+		if i < len(b) {
+			right = b[i]
 		}
 		if order := compareTokens(left, right); order != 0 {
 			return order
@@ -69,11 +85,9 @@ func Compare(a, b string) int {
 // ["8" "4" "0"].
 func Release(value string) []string {
 	_, rest := splitEpoch(value)
+	parts, _ := splitRelease(tokenize(rest))
 	var release []string
-	for _, part := range tokenize(rest) {
-		if !part.numeric {
-			break
-		}
+	for _, part := range parts {
 		release = append(release, part.number)
 	}
 	return release
@@ -113,8 +127,16 @@ func splitEpoch(value string) (epoch, rest string) {
 	return "0", value
 }
 
+// semanticRelease matches what stands in front of a pre-release. When that is only
+// a number, as in 1.2.4-1, the version stands before the ones with a word, such as
+// 1.2.4-rc.1. Go writes commits that come before a release that way. The commits of
+// a project without any release, 0.0.0-20260101120000-abcdefabcdef, stay behind 0,
+// where the ranges of advisories begin.
+var semanticRelease = regexp.MustCompile(`^\d+\.\d+\.\d+-`)
+
 func tokenize(value string) []token {
 	value, _, _ = strings.Cut(strings.ToLower(value), "+") // build metadata never orders
+	release := semanticRelease.FindString(value)
 	var tokens []token
 	for i := 0; i < len(value); {
 		switch {
@@ -122,6 +144,9 @@ func tokenize(value string) []token {
 			end := i
 			for end < len(value) && isDigit(value[end]) {
 				end++
+			}
+			if i > 0 && i == len(release) && (release != "0.0.0-" || value[i:end] == "0") {
+				tokens = append(tokens, token{rank: rankFirst})
 			}
 			tokens = append(tokens, token{numeric: true, number: trimZeros(value[i:end])})
 			i = end
@@ -134,7 +159,7 @@ func tokenize(value string) []token {
 			rank, known := wordRanks[word]
 			// OpenSSL numbers patches with a bare trailing letter: 1.1.1a is
 			// newer than 1.1.1, whereas 1.1a1 is a Python alpha.
-			lettered := len(word) == 1 && rank < rankEnd && end == len(value) && i > 0 && isDigit(value[i-1])
+			lettered := len(word) == 1 && end == len(value) && i > 0 && isDigit(value[i-1])
 			if !known || lettered {
 				// "-canary" and "~ubuntu" mark something before the release;
 				// a bare letter, as in 1.1.1w, marks something after it.

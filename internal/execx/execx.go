@@ -19,6 +19,9 @@ const (
 	stopGrace      = 5 * time.Second
 )
 
+// ErrTimeout is in the error of a command that Run stopped at its time limit.
+var ErrTimeout = errors.New("timed out")
+
 // Command describes a tool to run.
 type Command struct {
 	Dir  string
@@ -38,7 +41,8 @@ func (c Command) String() string { return strings.Join(append([]string{c.Name}, 
 
 // Runner runs commands. Tests replace it to avoid needing the real tools.
 type Runner interface {
-	// Run returns the combined output, keeping the end when it is too long.
+	// Run returns the output and the messages mixed, and only the end of a long
+	// text. This is for people to read. To read data, set the command's Stdout.
 	Run(ctx context.Context, command Command) (string, error)
 	// Available reports whether the tool is installed.
 	Available(name string) bool
@@ -74,12 +78,16 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	if command.Stdin != "" {
 		process.Stdin = strings.NewReader(command.Stdin)
 	}
-	stopWholeGroup(process)
+	stopLeftovers := ownGroup(process)
 
 	err := process.Run()
+	stopLeftovers()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the tool ended well, and only a leftover kept the output open
+	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return output.String(), fmt.Errorf("%s: timed out after %s", command.Name, timeout)
+		return output.String(), fmt.Errorf("%s: %w after %s", command.Name, ErrTimeout, timeout)
 	case err != nil:
 		return output.String(), fmt.Errorf("%s: %w", command.Name, err)
 	}
@@ -97,6 +105,8 @@ var safeVariables = map[string]bool{
 	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
 	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
 	"GOROOT": true, "GOPATH": true, "GOCACHE": true, "GOMODCACHE": true, "GOPROXY": true, "GOTOOLCHAIN": true,
+	// Without these, go asks public servers about private modules.
+	"GOPRIVATE": true, "GONOPROXY": true, "GONOSUMDB": true, "GOSUMDB": true,
 	"UV_CACHE_DIR": true, "UV_PYTHON_INSTALL_DIR": true, "npm_config_cache": true, "PNPM_HOME": true,
 	"CARGO_HOME": true, "RUSTUP_HOME": true, "JAVA_HOME": true,
 }

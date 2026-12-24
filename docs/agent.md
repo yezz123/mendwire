@@ -4,13 +4,13 @@ The agent does three jobs: it finds out whether a vulnerability affects a projec
 
 ## Choose a model
 
-1. **Look at the list.** It shows what LLM Gateway offers now, with prices, and only models that can do this work. It needs no key.
+1. **Look at the list.** It shows what LLM Gateway offers now, with prices, and only models that can do this work: they use tools and have room for 128,000 tokens. It needs no key.
 
 ```bash
 mendwire models glm
 ```
 
-2. **Test the model.** It gets six triage questions and one broken update, all on small made-up projects with known results. The command fails when the model calls a vulnerable project safe, or cannot do the work.
+2. **Test the model.** It gets six triage questions and one broken update, all on small made-up projects with known results. The command fails when the model calls a vulnerable project safe, or cannot do the work. It needs the key from the table below, here `LLM_GATEWAY_API_KEY`.
 
 ```bash
 mendwire models test llmgateway/glm-5.4
@@ -33,7 +33,13 @@ The name says who runs the model:
 | `llmgateway/glm-5.4` | Mendwire, through [LLM Gateway](https://llmgateway.io) | `LLM_GATEWAY_API_KEY` |
 | `NAME/model` | Mendwire, through your own provider | what you write under `providers` |
 
-The test is small, so a model that passes can still be wrong. To compare models on a real project, write down the right answers first:
+The test is small, so a model that passes can still be wrong. To compare models on a real project, save the answers of one and correct them by hand. `affected` and `not affected` need a proof:
+
+```bash
+mendwire triage path/to/project --format json > answers.json
+```
+
+Then see which answers of another model are different:
 
 ```bash
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
@@ -62,7 +68,7 @@ providers:
         output: 0
 ```
 
-- **Prices** make the cost limits work. Without them, Mendwire stops.
+- **Prices** make the cost limits work. Without them, Mendwire stops, unless the provider reports the cost. A gateway that uses your own key can report $0: then add the price as well.
 - **In the workflows**, add the key next to `LLM_GATEWAY_API_KEY` in `mendwire.yml` and `triage.yml`, in `.github/workflows`.
 - **On your computer**, name the file with `--config`. `mendwire triage` refuses providers from a file that it only found in the project, because a stranger's project could send your key to its author.
 
@@ -70,10 +76,20 @@ Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not files in which [Gitleaks](configuration.md#other-tools) found a secret
+- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows and for `mendwire run` you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed
+
+## What it may cost
+
+You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what each request cost:
+
+- The last request can go a little over a limit, because its cost is only known afterwards.
+- When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
+- An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
+- A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
+- When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
 ## The instructions
 
@@ -87,4 +103,4 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
-The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and protects files.
+The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](architecture.md#two-jobs). When the agent's work on an update breaks a rule or does not help, it is thrown away, and the summary of the run says why.

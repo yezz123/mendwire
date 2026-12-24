@@ -74,7 +74,7 @@ docker run --rm -v "$PWD:/work:ro" ghcr.io/yezz123/mendwire check
 
 | Tag | Contents |
 | --- | --- |
-| `latest`, `1`, `1.2.3` | Mendwire alone, about 20 MB, no shell, not root |
+| `latest`, `1`, `1.2.3` | Mendwire alone, 24 MB, no shell, not root |
 | `runner`, `1-runner`, `1.2.3-runner` | with Git, npm, uv and Go, for `fix` and `run` |
 
 Both are built for amd64 and arm64, and signed. To try a change, build them yourself as `ghcr.io/yezz123/mendwire:dev` and `:dev-runner`:
@@ -83,4 +83,4 @@ Both are built for amd64 and arm64, and signed. To try a change, build them your
 make docker
 ```
 
-The `runner` image contains npm with the packages it bundles, so a check of that image can report vulnerabilities that only a new npm release can fix.
+The `runner` image has no Docker, so the [other tools](configuration.md#other-tools) cannot run in it. It contains npm with the packages that npm bundles, so a check of that image can report vulnerabilities that only a new npm release can fix.

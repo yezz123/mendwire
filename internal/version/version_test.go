@@ -1,7 +1,7 @@
 package version
 
 import (
-	"slices"
+	"strings"
 	"testing"
 )
 
@@ -12,9 +12,13 @@ func TestCompareOrdersVersions(t *testing.T) {
 		"semver":  {"1.0.0-alpha.1", "1.0.0-beta.2", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.2.0", "1.10.0", "2.0.0"},
 		"canary":  {"16.0.0-canary.3", "16.0.0-canary.12", "16.0.0", "16.0.1"},
 		"python":  {"1.0.dev1", "1.0a1", "1.0b2", "1.0rc1", "1.0", "1.0.post1", "1.1", "1!0.1"},
+		"lengths": {"2rc1", "2.0", "2.post2", "2.0.1rc1", "2.0.1"},
 		"php":     {"8.4.0alpha1", "8.4.0RC1", "8.4.0", "8.4.29"},
+		"go":      {"1.23.5", "1.24.0-0", "1.24rc1", "1.24.0-rc.2", "1.24", "1.24.1"},
+		"commits": {"1.2.3", "1.2.4-0.20260101120000-abcdefabcdef", "1.2.4-0.20261201120000-1234567890ab", "1.2.4-1", "1.2.4-2", "1.2.4-rc.1", "1.2.4"},
+		"tagless": {"0.0.0-0", "0", "0.0.0-20220314234659-1baeb1ce4c0b", "0.0.1", "1.0.0-20201130134442-10cb98267c6c", "1.0.0"},
 		"openssh": {"10.6", "10.6p1", "10.6p2", "10.7p1"},
-		"openssl": {"1.1.1", "1.1.1a", "1.1.1w", "1.1.2"},
+		"openssl": {"1.0.2z", "1.0.2za", "1.1.1", "1.1.1a", "1.1.1o", "1.1.1p", "1.1.1q", "1.1.1r", "1.1.1w", "1.1.2"},
 		"alpine":  {"3.3.0-r0", "3.3.3-r0", "3.3.3-r2", "3.3.3-r10"},
 		"debian":  {"3.0.11-1~deb12u1", "3.0.11-1~deb12u2", "3.0.12-1", "1:1.0-1"},
 		"dates":   {"20240101", "20261201"},
@@ -33,146 +37,20 @@ func TestCompareOrdersVersions(t *testing.T) {
 
 func TestCompareTreatsEquivalentFormsAsEqual(t *testing.T) {
 	t.Parallel()
-	for _, pair := range [][2]string{{"1.0", "1.0.0"}, {"v1.2.3", "1.2.3"}, {"1.0.0+build.5", "1.0.0"}, {"1.01", "1.1"}, {"1.0-rc1", "1.0rc1"}} {
+	for _, pair := range [][2]string{{"1.0", "1.0.0"}, {"v1.2.3", "1.2.3"}, {"1.0.0+build.5", "1.0.0"}, {"1.01", "1.1"}, {"1.0-rc1", "1.0rc1"}, {"1.24rc1", "1.24.0-rc.1"}} {
 		if got := Compare(pair[0], pair[1]); got != 0 {
 			t.Errorf("Compare(%q, %q) = %d, want 0", pair[0], pair[1], got)
 		}
 	}
 }
 
-func TestParseRanges(t *testing.T) {
+// A lockfile can hold any version. If each number led back to the start of this
+// one, the test would not end.
+func TestCompareReadsALongVersionOnce(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name, text string
-		inside     []string
-		outside    []string
-	}{
-		{"bounded", ">= 19.0.0, < 19.0.9", []string{"19.0.0", "19.0.8"}, []string{"18.9.9", "19.0.9"}},
-		{"alternatives", "< 1.2 || >= 2.0, < 2.1", []string{"0.1", "2.0.5"}, []string{"1.2", "2.1"}},
-		{"spans separated by commas", ">= 1.0, < 1.2, >= 2.0, < 2.1", []string{"1.1", "2.0"}, []string{"1.5", "2.1"}},
-		{"written backwards", "<=2.0.5,>2", []string{"2.0.1", "2.0.5"}, []string{"1.9", "2", "2.0.6"}},
-		{"semicolons and bare lower bounds", "< 6.28.0; 7.0.0 < 7.29.0; 8.0.0 < 8.9.0", []string{"6.0.0", "7.0.0", "8.8.9"}, []string{"6.28.0", "7.29.0", "8.9.0"}},
-		{"other spellings", "≤ 12.2.0", []string{"12.2.0"}, []string{"12.2.1"}},
-		{"reversed operator", "=< 5.8.1", []string{"5.8.1"}, []string{"5.8.2"}},
-		{"list with a missing comma", "19.1.4, 19.1.5 19.2.0", []string{"19.1.5", "19.2.0"}, []string{"19.1.6"}},
-		{"joined with and", "<14.2.24, >15.0.0 and <15.1.6", []string{"14.2.0", "15.1.5"}, []string{"14.2.24", "15.0.0", "15.1.6"}},
-		{"no spaces", ">=1.0 <1.2", []string{"1.1"}, []string{"0.9", "1.2"}},
-		{"inclusive end", "<= 3.4", []string{"3.4"}, []string{"3.4.1"}},
-		{"exclusive start", "> 1.0, <= 1.2", []string{"1.1", "1.2"}, []string{"1.0", "1.3"}},
-		{"hyphen span", "16.0.0 - 16.4.0", []string{"16.0.0", "16.4.0"}, []string{"16.4.1"}},
-		{"version list", "19.0.0, 19.0.1, 19.1.0", []string{"19.0.1", "19.1.0"}, []string{"19.0.2"}},
-		{"release line", "16.x, 1.9.x", []string{"16.0.0", "16.9.2", "1.9.4"}, []string{"15.9.9", "17.0.0", "1.10.0"}},
-		{"everything", "*", []string{"0.0.1", "99"}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ranges, err := ParseRanges(tt.text)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, value := range tt.inside {
-				if _, ok := ranges.Affected(value); !ok {
-					t.Errorf("%s should be affected by %q", value, tt.text)
-				}
-			}
-			for _, value := range tt.outside {
-				if _, ok := ranges.Affected(value); ok {
-					t.Errorf("%s should not be affected by %q", value, tt.text)
-				}
-			}
-		})
-	}
-}
-
-func TestParseRangesRejectsProse(t *testing.T) {
-	t.Parallel()
-	for _, text := range []string{"", "1.2 and earlier", "versions before the fix", ">= 16.x"} {
-		if ranges, err := ParseRanges(text); err == nil {
-			t.Errorf("ParseRanges(%q) = %v, want an error", text, ranges)
-		}
-	}
-}
-
-// The ranges are the ones F5 published for nginx in CVE-2026-113425.
-func TestAffectedIgnoresOpenRangeOnFixedLines(t *testing.T) {
-	t.Parallel()
-	nginx := Ranges{
-		{Introduced: "1.31.0", Fixed: "1.31.9"},
-		{Introduced: "1.30.0", Fixed: "1.30.7"},
-		{Introduced: "0.5.33"},
-	}
-	for value, want := range map[string]bool{
-		"1.31.8": true, "1.31.9": false,
-		"1.30.0": true, "1.30.7": false, "1.30.8": false,
-		"1.28.0": true, "0.5.0": false,
-	} {
-		if _, got := nginx.Affected(value); got != want {
-			t.Errorf("Affected(%s) = %v, want %v", value, got, want)
-		}
-	}
-}
-
-func TestNearestFixStaysOnTheReleaseLine(t *testing.T) {
-	t.Parallel()
-	fixes := []string{"19.3.1", "19.0.9", "19.1.10", "19.2.9"}
-	for value, want := range map[string]string{
-		"19.0.3": "19.0.9", "19.1.2": "19.1.10", "19.3.0": "19.3.1", "18.2.0": "19.0.9", "19.3.1": "", "20.0.0": "",
-	} {
-		if got := NearestFix(value, fixes); got != want {
-			t.Errorf("NearestFix(%s) = %q, want %q", value, got, want)
-		}
-	}
-}
-
-func TestParseList(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string][]string{
-		"v19.0.9, 19.1.10 || >=19.2.9 and later": {"19.0.9", "19.1.10", "19.2.9"},
-		"16.1.0-canary.17":                       {"16.1.0-canary.17"},
-		">=5.3.6, <5.4.0":                        {"5.3.6"},
-		"6.28.0; 7.29.0":                         {"6.28.0", "7.29.0"},
-		"3.3.2+":                                 {"3.3.2"},
-		"":                                       nil,
-	} {
-		if got, ok := ParseList(text); !ok || !slices.Equal(got, want) {
-			t.Errorf("ParseList(%q) = %v, %v, want %v", text, got, ok, want)
-		}
-	}
-	for _, text := range []string{"16.3.?", "next release", "None"} {
-		if got, ok := ParseList(text); ok {
-			t.Errorf("ParseList(%q) = %v, want it rejected", text, got)
-		}
-	}
-}
-
-// The fixes are the ones Next.js published for GHSA-9qr9-h5gf-34mp and axios
-// for its open ranges.
-func TestPatchedClosesOpenRanges(t *testing.T) {
-	t.Parallel()
-	next := []string{"16.0.9", "15.5.8", "15.4.9", "15.6.0-canary.59"}
-	tests := []struct {
-		value string
-		fixes []string
-		want  bool
-	}{
-		{"16.0.8", next, false},
-		{"16.0.9", next, true},
-		{"16.2.0", next, true},
-		{"15.4.8", next, false},
-		{"15.4.10", next, true},
-		{"15.3.0", next, false},
-		{"15.7.0", next, true},
-		{"14.2.0", next, false},
-		{"17.0.0", next, true},
-		{"1.21.2", []string{"1.16.0"}, true},
-		{"1.15.9", []string{"1.16.0"}, false},
-		{"1.0.0", nil, false},
-	}
-	for _, tt := range tests {
-		if got := Patched(tt.value, tt.fixes); got != tt.want {
-			t.Errorf("Patched(%s, %v) = %v, want %v", tt.value, tt.fixes, got, tt.want)
-		}
+	long := strings.Repeat("1", 1<<19) + ".1.1" + strings.Repeat("-1", 1<<19)
+	if got := Compare(long, long+"2"); got != -1 {
+		t.Errorf("got %d, want -1", got)
 	}
 }
 

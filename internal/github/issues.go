@@ -1,65 +1,100 @@
 package github
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/httpx"
 )
 
-func itoa(number int) string { return strconv.Itoa(number) }
-
 // Issue is an issue.
 type Issue struct {
-	Number    int        `json:"number"`
-	URL       string     `json:"html_url"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	State     string     `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	ClosedAt  *time.Time `json:"closed_at"`
+	Number   int        `json:"number"`
+	URL      string     `json:"html_url"`
+	Title    string     `json:"title"`
+	Body     string     `json:"body"`
+	State    string     `json:"state"`
+	ClosedAt *time.Time `json:"closed_at"`
+	Labels   []Label    `json:"labels"`
 	// PullRequest is set when the issue is really a pull request.
 	PullRequest *struct{} `json:"pull_request"`
 }
 
-// Issues returns every issue with a label, open or closed.
+// Label is a label of an issue.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// Has reports whether the issue has a label. Case makes no difference on GitHub.
+func (i Issue) Has(label string) bool {
+	return slices.ContainsFunc(i.Labels, func(l Label) bool { return strings.EqualFold(l.Name, label) })
+}
+
+// Issues returns the issues with a label, the newest first: every open one, and
+// the 2,000 closed ones that changed last. More and more of those pile up.
 func (c *Client) Issues(ctx context.Context, repository, label string) ([]Issue, error) {
-	all, err := list[Issue](ctx, c, "/repos/"+repository+"/issues", url.Values{"labels": {label}, "state": {"all"}})
-	issues := all[:0]
-	for _, issue := range all {
-		if issue.PullRequest == nil {
-			issues = append(issues, issue)
-		}
+	const closedPages = 20
+	path := "/repos/" + repository + "/issues"
+	open, more, err := pages[Issue](ctx, c, path, url.Values{"labels": {label}, "state": {"open"}}, maxPages)
+	if err != nil {
+		return nil, err
 	}
-	return issues, err
+	if more {
+		return nil, fmt.Errorf("%s has more than %d open issues with the label %q; close those that nobody will work on, or give some projects another tracker", repository, maxPages*pageSize, label)
+	}
+	query := url.Values{"labels": {label}, "state": {"closed"}, "sort": {"updated"}, "direction": {"desc"}}
+	closed, _, err := pages[Issue](ctx, c, path, query, closedPages)
+	if err != nil {
+		return nil, err
+	}
+	// Somebody may close an issue between the two answers. Then it is in both,
+	// and what the later one says counts.
+	issues := slices.Concat(closed, open)
+	issues = slices.DeleteFunc(issues, func(i Issue) bool { return i.PullRequest != nil })
+	slices.SortStableFunc(issues, func(a, b Issue) int { return cmp.Compare(b.Number, a.Number) })
+	return slices.CompactFunc(issues, func(a, b Issue) bool { return a.Number == b.Number }), nil
 }
 
 // Issue returns one issue.
 func (c *Client) Issue(ctx context.Context, repository string, number int) (Issue, error) {
 	var issue Issue
-	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/issues/"+itoa(number), nil, nil, &issue)
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/issues/"+strconv.Itoa(number), nil, nil, &issue)
 	return issue, err
 }
 
 // Comment is a comment on an issue.
 type Comment struct {
 	ID   int64  `json:"id"`
-	URL  string `json:"html_url"`
 	Body string `json:"body"`
+	// Association is what the author is to the repository, such as "MEMBER".
+	Association string `json:"author_association"`
+	User        struct {
+		Type string `json:"type"`
+	} `json:"user"`
+}
+
+// Trusted reports whether an app, or somebody who belongs to the repository,
+// wrote the comment. In a public repository anyone can write one.
+func (c Comment) Trusted() bool {
+	return c.User.Type == "Bot" || slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, c.Association)
 }
 
 // Comments returns the comments on an issue, oldest first.
 func (c *Client) Comments(ctx context.Context, repository string, number int) ([]Comment, error) {
-	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil)
+	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", nil)
 }
 
 // CreateComment writes a comment.
 func (c *Client) CreateComment(ctx context.Context, repository string, number int, body string) (Comment, error) {
 	var created Comment
-	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/comments", nil, map[string]string{"body": body}, &created)
+	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", nil, map[string]string{"body": body}, &created)
 	return created, err
 }
 
@@ -71,7 +106,7 @@ func (c *Client) UpdateComment(ctx context.Context, repository string, id int64,
 // RemoveLabel takes a label off an issue. It does nothing when the issue does
 // not have it.
 func (c *Client) RemoveLabel(ctx context.Context, repository string, number int, label string) error {
-	err := c.call(ctx, http.MethodDelete, "/repos/"+repository+"/issues/"+itoa(number)+"/labels/"+url.PathEscape(label), nil, nil, nil)
+	err := c.call(ctx, http.MethodDelete, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/labels/"+url.PathEscape(label), nil, nil, nil)
 	if httpx.HasStatus(err, http.StatusNotFound) {
 		return nil
 	}
@@ -86,20 +121,20 @@ func (c *Client) CreateIssue(ctx context.Context, repository, title, body string
 	return created, err
 }
 
-// Assign adds people to an issue. GitHub leaves out those who cannot see the
-// repository, without an error, so Assign returns who is assigned now.
-func (c *Client) Assign(ctx context.Context, repository string, number int, users []string) ([]string, error) {
-	var issue struct {
-		Assignees []struct {
-			Login string `json:"login"`
-		} `json:"assignees"`
+// CanAssign reports whether issues can be assigned to somebody. That takes access
+// to the repository.
+func (c *Client) CanAssign(ctx context.Context, repository, user string) (bool, error) {
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/assignees/"+url.PathEscape(user), nil, nil, nil)
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return false, nil
 	}
-	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, &issue)
-	var assigned []string
-	for _, user := range issue.Assignees {
-		assigned = append(assigned, user.Login)
-	}
-	return assigned, err
+	return err == nil, err
+}
+
+// Assign adds people to an issue. GitHub leaves out those without access to the
+// repository, and says nothing about it.
+func (c *Client) Assign(ctx context.Context, repository string, number int, users []string) error {
+	return c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, nil)
 }
 
 // IssueChange lists the fields to change. Empty fields stay as they are.
@@ -112,7 +147,7 @@ type IssueChange struct {
 
 // UpdateIssue changes an issue.
 func (c *Client) UpdateIssue(ctx context.Context, repository string, number int, change IssueChange) error {
-	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/issues/"+itoa(number), nil, change, nil)
+	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/issues/"+strconv.Itoa(number), nil, change, nil)
 }
 
 // EnsureLabel creates a label unless it exists.

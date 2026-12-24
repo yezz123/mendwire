@@ -14,60 +14,81 @@ type Decision struct {
 	Why      string         `json:"why"`
 }
 
+// affected is the priority of a vulnerability that affects the project, by how
+// easy it is to reach and by its official rating.
+var affected = map[Reach]map[model.Severity]model.Severity{
+	ReachEasy: {
+		model.SeverityCritical: model.SeverityCritical,
+		model.SeverityHigh:     model.SeverityHigh,
+		model.SeverityMedium:   model.SeverityHigh,
+		model.SeverityLow:      model.SeverityMedium,
+		model.SeverityUnknown:  model.SeverityHigh,
+	},
+	ReachHard: {
+		model.SeverityCritical: model.SeverityHigh,
+		model.SeverityHigh:     model.SeverityMedium,
+		model.SeverityMedium:   model.SeverityMedium,
+		model.SeverityLow:      model.SeverityLow,
+		model.SeverityUnknown:  model.SeverityMedium,
+	},
+}
+
 // Decide works out how urgent a finding is. The rules are fixed, so a text that
 // tricks the agent can change an answer, but not what follows from it. The
 // answer may be nil.
-//
-// Without a person's word, an answer never makes a vulnerability that attackers
-// already use less than high.
 func Decide(finding model.Finding, answer *Answer) Decision {
-	rating := finding.Advisory.Severity
-	danger := ""
-	switch {
-	case finding.Advisory.Exploited != nil:
-		danger = "attackers already use it"
-	case finding.Advisory.Briefing != "":
-		danger = "Cloudflare lists it as an urgent threat"
+	if answer == nil {
+		answer = &Answer{Verdict: NotSure}
 	}
-	development := finding.Component.Scope == model.ScopeDevelopment
-	denied := answer != nil && answer.Verdict == NotAffected
-
+	if danger := attacks(finding.Advisory); danger != "" {
+		return decideAttacked(finding, answer, danger)
+	}
+	rating := finding.Advisory.Severity
 	switch {
-	case danger != "" && development:
-		return Decision{model.SeverityHigh, danger + ", but only development tools have it"}
-	case danger != "" && denied:
-		return Decision{model.SeverityHigh, danger + ", so a person has to confirm that it does not affect the project"}
-	case danger != "":
-		return Decision{model.SeverityCritical, danger}
-	case development:
+	case finding.Component.Scope == model.ScopeDevelopment:
 		return Decision{model.SeverityLow, "only development tools have it"}
-	case denied:
+	case answer.Verdict == NotAffected:
 		return Decision{model.SeverityLow, "it does not seem to affect the project, but nobody has confirmed that yet"}
-	case answer != nil && answer.Verdict == Affected && answer.Reach == ReachEasy:
-		priority := max(rating, model.SeverityHigh)
-		if rating == model.SeverityLow {
-			priority = model.SeverityMedium
-		}
-		return Decision{priority, "it affects the project, and an attacker can reach it"}
-	case answer != nil && answer.Verdict == Affected && answer.Reach == ReachHard:
-		priority := min(rating, model.SeverityMedium)
-		if rating == model.SeverityCritical {
-			priority = model.SeverityHigh
-		}
-		return Decision{cmp.Or(priority, model.SeverityMedium), "it affects the project, but it is hard to reach"}
+	case answer.Verdict == Affected && answer.Reach == ReachEasy:
+		return Decision{affected[ReachEasy][rating], "it affects the project, and an attacker can reach it"}
+	case answer.Verdict == Affected && answer.Reach == ReachHard:
+		return Decision{affected[ReachHard][rating], "it affects the project, but it is hard to reach"}
 	case rating == model.SeverityUnknown:
 		return Decision{model.SeverityHigh, "nobody has rated it yet"}
-	case answer != nil && answer.Verdict == Affected:
+	case answer.Verdict == Affected:
 		return Decision{rating, "it affects the project, and this is the official rating"}
 	default:
 		return Decision{rating, "this is the official rating"}
 	}
 }
 
-// Attacked reports whether attackers are known to use the vulnerability.
-func Attacked(finding model.Finding) bool {
-	return finding.Advisory.Exploited != nil || finding.Advisory.Briefing != ""
+// decideAttacked is for a vulnerability that attackers already use. Without a
+// person's word, an answer never makes it less than high.
+func decideAttacked(finding model.Finding, answer *Answer, danger string) Decision {
+	switch {
+	case finding.Component.Scope == model.ScopeDevelopment:
+		return Decision{model.SeverityHigh, danger + ", but only development tools have it"}
+	case answer.Verdict == NotAffected:
+		return Decision{model.SeverityHigh, danger + ", so a person has to confirm that it does not affect the project"}
+	default:
+		return Decision{model.SeverityCritical, danger}
+	}
 }
+
+// attacks says what is known about attacks, or returns "".
+func attacks(advisory model.Advisory) string {
+	switch {
+	case advisory.Exploited != nil:
+		return "attackers already use it"
+	case advisory.Briefing != "":
+		return "Cloudflare lists it as an urgent threat"
+	default:
+		return ""
+	}
+}
+
+// Attacked reports whether attackers are known to use the vulnerability.
+func Attacked(finding model.Finding) bool { return attacks(finding.Advisory) != "" }
 
 // OnlyInTools reports whether a finding can wait, because only development
 // tools have it and attackers are not known to use it.
@@ -94,8 +115,8 @@ func Compare(a, b model.Finding, first, second model.Severity) int {
 	return cmp.Or(cmp.Compare(second, first), rank(b)-rank(a), cmp.Compare(chance(b), chance(a)), model.CompareFindings(a, b))
 }
 
-// Sort puts the most urgent findings first.
-func Sort(findings []model.Finding, answers []Answer) {
+// sortByPriority puts the most urgent findings first.
+func sortByPriority(findings []model.Finding, answers []Answer) {
 	type rated struct {
 		finding  model.Finding
 		priority model.Severity
@@ -131,7 +152,7 @@ func Urgent(result scan.Result, answers []Answer, threshold model.Severity, igno
 			urgent = append(urgent, finding)
 		}
 	}
-	Sort(urgent, answers)
+	sortByPriority(urgent, answers)
 	return urgent
 }
 
@@ -155,7 +176,7 @@ type Decided struct {
 // Decisions lists the answers with their priorities, the most urgent first.
 func Decisions(findings []model.Finding, answers []Answer) []Decided {
 	findings = slices.Clone(findings)
-	Sort(findings, answers)
+	sortByPriority(findings, answers)
 	decided := []Decided{}
 	seen := map[*Answer]bool{}
 	for _, finding := range findings {

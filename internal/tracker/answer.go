@@ -13,8 +13,12 @@ import (
 // acceptedFor is how long a suggested ignore entry lasts, in months.
 const acceptedFor = 6
 
-// describe explains one answer, with links to its proofs.
+// describe explains one answer, with links to its proofs. In a long issue, only
+// the verdict is left.
 func describe(found answer) string {
+	if found.Reason == "" {
+		return fmt.Sprintf("%s: %s.\n", report.Escape(found.Repository), found.Verdict)
+	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "### %s: %s\n\n%s\n", report.Escape(found.Repository), found.Verdict, report.Escape(found.Reason))
 	var proofs []string

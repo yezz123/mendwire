@@ -5,12 +5,18 @@
 package bundle
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/ci"
@@ -24,14 +30,18 @@ import (
 const (
 	formatVersion = 1
 	resultFile    = "result.json"
+	maxResultSize = 256 << 20
 	maxPatchSize  = 32 << 20
 )
 
 // Bundle is the outcome of one run.
 type Bundle struct {
-	Version      int          `json:"version"`
-	StartedAt    time.Time    `json:"started_at"`
-	FinishedAt   time.Time    `json:"finished_at"`
+	Version    int       `json:"version"`
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at"`
+	// Issue is the number of the issue that asked for these results. It is 0 for
+	// those of a whole run.
+	Issue        int          `json:"issue,omitempty"`
 	Repositories []Repository `json:"repositories"`
 }
 
@@ -52,9 +62,8 @@ func (b Bundle) CostUSD() float64 {
 // Repository is the outcome for one project.
 type Repository struct {
 	Name   string `json:"name"`
-	Branch string `json:"branch,omitempty"`
 	Commit string `json:"commit,omitempty"`
-	// Error says why the project could not be checked at all.
+	// Error says why the project could not be checked, or why it got no updates.
 	Error  string        `json:"error,omitempty"`
 	Scan   scan.Result   `json:"scan"`
 	Triage triage.Result `json:"triage,omitzero"`
@@ -65,6 +74,10 @@ type Repository struct {
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`
 }
+
+// Complete reports whether the run read everything that the project uses. It can
+// still be unknown how attackers use that, as Scan.Undecided says.
+func (r Repository) Complete() bool { return r.Error == "" && r.Scan.Complete() }
 
 // Fix is one attempted update.
 type Fix struct {
@@ -77,11 +90,17 @@ type Fix struct {
 	Skipped string `json:"skipped,omitempty"`
 	// Patch is the file name of the change, or empty when there is nothing to
 	// propose.
-	Patch string   `json:"patch,omitempty"`
-	Files []string `json:"files,omitempty"`
+	Patch string `json:"patch,omitempty"`
 	// Checks is set when the project's own CI has news about the open pull
 	// request.
 	Checks *Checks `json:"checks,omitempty"`
+}
+
+// Reason says in one line why there is nothing to propose, or what a person has
+// to look at in an update that worked.
+func (f Fix) Reason() string {
+	reason, _, _ := strings.Cut(f.Outcome.Detail, "\n")
+	return cmp.Or(f.Skipped, reason, "the update did not resolve the vulnerabilities")
 }
 
 // Checks says what the project's CI found on an open pull request.
@@ -101,6 +120,9 @@ type Tests struct {
 	Output string `json:"output,omitempty"`
 }
 
+// Broken reports whether the update breaks tests that did not fail before.
+func (t Tests) Broken() bool { return t.After == TestsFailed && t.Before != TestsFailed }
+
 // TestStatus is the result of one test run.
 type TestStatus string
 
@@ -117,14 +139,29 @@ type Agent struct {
 	Model    string  `json:"model,omitempty"`
 	Attempts int     `json:"attempts"`
 	CostUSD  float64 `json:"cost_usd"`
-	Summary  string  `json:"summary,omitempty"`
-	Error    string  `json:"error,omitempty"`
+	// Changed says that the patch holds work of the agent, which Summary then
+	// describes. Work that was no better than the update alone is thrown away.
+	Changed bool   `json:"changed,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	// Error says why the last attempt ended early. The patch can still hold work
+	// of the attempts before it.
+	Error string `json:"error,omitempty"`
 }
 
 var (
 	patchName = regexp.MustCompile(`^[0-9a-f]{16}\.patch$`)
 	commitID  = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 )
+
+// PatchName returns the file name for the change that a plan makes.
+func PatchName(repository string, plan fix.Plan) string {
+	name := repository + "\x00" + plan.Ecosystem + "\x00" + plan.Name
+	if plan.Workaround {
+		name += "\x00" + plan.Findings[0].Advisory.ID
+	}
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:8]) + ".patch"
+}
 
 // PatchPath returns the path of a patch inside the bundle directory. It refuses
 // names that Mendwire would not have chosen.
@@ -133,6 +170,18 @@ func PatchPath(dir, name string) (string, error) {
 		return "", fmt.Errorf("invalid patch name %q", name)
 	}
 	return filepath.Join(dir, name), nil
+}
+
+// Prepare makes the folder for a bundle. It removes the description of an earlier
+// one, because publish must not take that for the result of a run that stopped.
+func Prepare(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, resultFile)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Write saves the bundle's description. Patches are written separately.
@@ -147,7 +196,11 @@ func Write(dir string, bundle Bundle) error {
 
 // Read loads a bundle and checks its structure.
 func Read(dir string) (Bundle, error) {
-	data, err := os.ReadFile(filepath.Join(dir, resultFile))
+	path := filepath.Join(dir, resultFile)
+	if err := checkFile(path, maxResultSize); err != nil {
+		return Bundle{}, err
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -159,41 +212,76 @@ func Read(dir string) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
 	var problems []error
+	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {
-		if !config.ValidRepository(repository.Name) {
-			problems = append(problems, fmt.Errorf("invalid repository name %q", repository.Name))
+		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web
+		if seen[name] {                          // the limits count for each entry
+			problems = append(problems, fmt.Errorf("%q is in the bundle twice", repository.Name))
 		}
-		if repository.Commit != "" && !commitID.MatchString(repository.Commit) {
-			problems = append(problems, fmt.Errorf("invalid commit %q", repository.Commit))
-		}
-		for _, answer := range repository.Triage.Answers {
-			if err := answer.Validate(); err != nil {
-				problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
-			}
-		}
-		for _, item := range repository.Fixes {
-			if len(item.Plan.Findings) == 0 && item.Plan.Workaround {
-				problems = append(problems, errors.New("a workaround names no vulnerability"))
-			}
-			if item.Checks != nil && !commitID.MatchString(item.Checks.Commit) {
-				problems = append(problems, fmt.Errorf("invalid commit %q", item.Checks.Commit))
-			}
-			if item.Patch == "" {
-				continue
-			}
-			path, err := PatchPath(dir, item.Patch)
-			if err != nil {
-				problems = append(problems, err)
-				continue
-			}
-			info, err := os.Lstat(path)
-			switch {
-			case err != nil:
-				problems = append(problems, err)
-			case !info.Mode().IsRegular() || info.Size() > maxPatchSize:
-				problems = append(problems, fmt.Errorf("%s is not a regular file below %d MB", item.Patch, maxPatchSize>>20))
-			}
-		}
+		seen[name] = true
+		problems = append(problems, repository.check(dir))
 	}
 	return bundle, errors.Join(problems...)
+}
+
+func (r Repository) check(dir string) error {
+	var problems []error
+	if !config.ValidRepository(r.Name) {
+		problems = append(problems, fmt.Errorf("invalid repository name %q", r.Name))
+	}
+	if r.Commit != "" && !commitID.MatchString(r.Commit) {
+		problems = append(problems, fmt.Errorf("invalid commit %q", r.Commit))
+	}
+	for _, answer := range r.Triage.Answers {
+		if err := answer.Validate(); err != nil {
+			problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
+		}
+	}
+	for i, tool := range r.Weaknesses.Checked { // each one can get an issue
+		if tool != scanner.Gitleaks && tool != scanner.Zizmor || slices.Contains(r.Weaknesses.Checked[:i], tool) {
+			problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
+		}
+	}
+	for _, item := range r.Fixes {
+		problems = append(problems, item.check(dir))
+	}
+	return errors.Join(problems...)
+}
+
+func (f Fix) check(dir string) error {
+	var problems []error
+	if f.Plan.Workaround && len(f.Plan.Findings) == 0 {
+		problems = append(problems, errors.New("a workaround names no vulnerability"))
+	}
+	if f.Checks != nil && !commitID.MatchString(f.Checks.Commit) {
+		problems = append(problems, fmt.Errorf("invalid commit %q", f.Checks.Commit))
+	}
+	if f.Patch != "" {
+		problems = append(problems, CheckPatch(dir, f.Patch))
+	}
+	return errors.Join(problems...)
+}
+
+// CheckPatch says why Read would refuse a patch, and the whole bundle with it.
+func CheckPatch(dir, name string) error {
+	path, err := PatchPath(dir, name)
+	if err != nil {
+		return err
+	}
+	return checkFile(path, maxPatchSize)
+}
+
+// checkFile refuses links and files that are too large.
+func checkFile(path string, limit int64) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if info.Size() > limit {
+		return fmt.Errorf("%s is larger than %d MB", filepath.Base(path), limit>>20)
+	}
+	return nil
 }

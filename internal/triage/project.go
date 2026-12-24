@@ -11,48 +11,64 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/yezz123/mendwire/internal/inventory"
 )
 
-const (
-	maxFile = 2 << 20   // larger files are data or generated, so they are not searched
-	maxCode = 128 << 20 // for all files of a project together
+// MaxFile is the size up to which a file counts as code. Larger ones are data or
+// generated: the agent does not see them, and no proof can be in them.
+const MaxFile = 2 << 20
+
+const maxCode = 128 << 20 // for all files of a project together
+
+// Texts about the code have one of these types, or one of these names with no
+// type or .txt.
+var (
+	textTypes = map[string]bool{".md": true, ".mdx": true, ".markdown": true, ".rst": true, ".adoc": true, ".asciidoc": true, ".svg": true}
+	textNames = map[string]bool{"readme": true, "changelog": true, "changes": true, "license": true}
 )
 
-// skippedFolders hold code of other projects.
-var skippedFolders = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".venv": true, "venv": true, "site-packages": true}
+// describes reports whether a file is a text about the code. Such a text often
+// names features that the code does not use.
+func describes(name string) bool {
+	base := strings.ToLower(path.Base(name))
+	return textTypes[path.Ext(base)] || textNames[strings.TrimSuffix(base, ".txt")]
+}
 
-// SkipFolder reports whether a folder holds code of other projects, or Git's own
-// files.
-func SkipFolder(name string) bool { return skippedFolders[name] }
-
-// skippedTypes are texts about the code. They often name features that the code
-// does not use.
-var skippedTypes = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true}
-
+// Dependency files, in lower case.
 var (
 	lockfiles = map[string]bool{
-		"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "go.sum": true, "bun.lockb": true,
+		"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "bun.lockb": true, "go.sum": true, "go.work.sum": true,
 	}
 	manifests = map[string]bool{
-		"package.json": true, "pyproject.toml": true, "Pipfile": true, "go.mod": true, "Cargo.toml": true, "Gemfile": true, "composer.json": true,
+		"package.json": true, "pnpm-workspace.yaml": true, "pyproject.toml": true, "setup.cfg": true, "pipfile": true,
+		"go.mod": true, "go.work": true, "cargo.toml": true, "gemfile": true, "composer.json": true,
 	}
 )
 
 // Lockfile reports whether a file lists the exact versions of all packages.
 func Lockfile(name string) bool {
-	return lockfiles[path.Base(name)] || path.Ext(name) == ".lock"
+	base := strings.ToLower(path.Base(name))
+	return lockfiles[base] || path.Ext(base) == ".lock"
 }
 
 // Declares reports whether a file only shows that a package is installed, not
 // how the project uses it.
 func Declares(name string) bool {
-	base := path.Base(name)
-	return Lockfile(name) || manifests[base] || strings.HasPrefix(base, "requirements") && path.Ext(base) == ".txt"
+	name = strings.ToLower(name)
+	if list, found := strings.CutSuffix(name, ".in"); found { // pip-compile makes a .txt file of it
+		name = list + ".txt"
+	}
+	return Lockfile(name) || manifests[path.Base(name)] || inventory.RequirementsFile(name)
 }
 
-// Project looks up proofs in a checkout. Links cannot lead it out of there.
+// Project is a checkout that a model looks at or changes. Mendwire looks up the
+// proofs in it. Links cannot lead out of it.
 type Project struct {
-	root *os.Root
+	root   *os.Root
+	closed map[string]closedFile
 
 	once sync.Once
 	code []codeFile
@@ -61,20 +77,27 @@ type Project struct {
 
 type codeFile struct {
 	name string
-	text []byte // in lower case
+	text []byte // squeezed
 }
 
-// Open returns the project in dir. Close it after use.
-func Open(dir string) (*Project, error) {
+// Open returns the project in dir. The files with secrets stay closed for models
+// until Close, so open it once for all models that work on it.
+func Open(dir string, secrets []string) (*Project, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &Project{root: root}, nil
+	project := &Project{root: root, closed: map[string]closedFile{}}
+	for _, name := range secrets {
+		if err := project.closeFile(name); err != nil {
+			return nil, errors.Join(fmt.Errorf("%s holds a secret and could not be closed: %w", name, err), project.Close())
+		}
+	}
+	return project, nil
 }
 
-// Close releases the folder.
-func (p *Project) Close() error { return p.root.Close() }
+// Close puts the files with secrets back and releases the folder.
+func (p *Project) Close() error { return errors.Join(p.reopenFiles(), p.root.Close()) }
 
 // line finds the line a proof quotes, and corrects its number: the text is what
 // counts, and it may have moved since.
@@ -88,10 +111,10 @@ func (p *Project) line(proof Proof) (Proof, error) {
 		return proof, fmt.Errorf("the proof in %s does not quote the line", name)
 	}
 	info, err := p.root.Stat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxFile {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
-	data, err := p.root.ReadFile(name)
+	data, err := p.load(name)
 	if err != nil {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
@@ -109,9 +132,43 @@ func (p *Project) line(proof Proof) (Proof, error) {
 
 func distance(a, b int) int { return max(a-b, b-a) }
 
-// absent confirms that no code contains a text, in upper or lower case.
+// squeeze leaves out what can differ between two ways to write the same code:
+// quotation marks, upper or lower case, and all spaces but one between two words.
+// Letters that nobody can see go too, because a text that was copied from a
+// website may hold some.
+func squeeze(text []byte) []byte {
+	out := make([]byte, 0, len(text))
+	space, last := false, rune(0)
+	for _, letter := range string(text) {
+		switch {
+		case unicode.IsSpace(letter):
+			space = true
+			continue
+		case strings.ContainsRune("\"'`", letter), !unicode.IsPrint(letter):
+			continue
+		case space && inWord(last) && inWord(letter):
+			out = append(out, ' ')
+		}
+		space, last = false, letter
+		out = utf8.AppendRune(out, unicode.ToLower(letter))
+	}
+	return out
+}
+
+func inWord(letter rune) bool {
+	return letter == '_' || unicode.IsLetter(letter) || unicode.IsDigit(letter)
+}
+
+// names reports whether a squeezed text holds what somebody searches for. Two
+// words of a search can be one name in the text. The other way round, they are
+// something else: "static files" in a comment is not a use of StaticFiles.
+func names(text, wanted []byte) bool {
+	return bytes.Contains(text, wanted) || bytes.Contains(text, bytes.ReplaceAll(wanted, []byte(" "), nil))
+}
+
+// absent confirms that no code contains a text, however it is written.
 func (p *Project) absent(text string) error {
-	wanted := strings.ToLower(strings.TrimSpace(text))
+	wanted := squeeze([]byte(text))
 	if len(wanted) < 4 {
 		return fmt.Errorf("the search text %q is too short to mean anything", text)
 	}
@@ -122,7 +179,7 @@ func (p *Project) absent(text string) error {
 		return errors.New("the project has no code to search")
 	}
 	for _, file := range p.code {
-		if bytes.Contains(file.text, []byte(wanted)) {
+		if names(file.text, wanted) {
 			return fmt.Errorf("the search for %q does find something, in %s", text, file.name)
 		}
 	}
@@ -138,74 +195,99 @@ func (p *Project) read() ([]codeFile, error) {
 		case err != nil:
 			return err
 		case entry.IsDir():
-			if skippedFolders[entry.Name()] {
+			if inventory.Installed(p.root.FS(), name) {
 				return fs.SkipDir
 			}
 			return nil
-		case !entry.Type().IsRegular() || skippedTypes[strings.ToLower(path.Ext(name))] || Lockfile(name):
+		case !entry.Type().IsRegular() || describes(name) || Lockfile(name):
 			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		if info.Size() > maxFile {
+		if info.Size() > MaxFile {
 			return nil
 		}
-		data, err := p.root.ReadFile(name)
+		data, err := p.load(name)
 		if err != nil {
 			return err
 		}
-		if bytes.IndexByte(data, 0) >= 0 { // not a text
+		if len(data) > MaxFile || bytes.IndexByte(data, 0) >= 0 { // large behind its notice, or not a text
 			return nil
 		}
 		if size += len(data); size > maxCode {
 			return errors.New("the project is too large to search")
 		}
-		code = append(code, codeFile{name, bytes.ToLower(data)})
+		code = append(code, codeFile{name, squeeze(data)})
 		return nil
 	})
 	return code, err
 }
 
+// look looks up one proof, and corrects the number of its line.
+func (p *Project) look(proof Proof) (Proof, error) {
+	if proof.Search != "" {
+		return Proof{Search: strings.TrimSpace(proof.Search)}, p.absent(proof.Search)
+	}
+	return p.line(proof)
+}
+
+// relevant reports whether a proof that holds says anything about a
+// vulnerability, given its advisory and the files that declare the package.
+func (p *Project) relevant(proof Proof, advisory string, declaredIn []string) bool {
+	if proof.Search != "" {
+		return names(squeeze([]byte(advisory)), squeeze([]byte(proof.Search)))
+	}
+	return p.shows(proof.File) && !slices.Contains(declaredIn, proof.File)
+}
+
+// shows reports whether a line of a file can show how the project uses a package.
+func (p *Project) shows(name string) bool {
+	for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+		if inventory.Installed(p.root.FS(), folder) {
+			return false
+		}
+	}
+	return !describes(name) && !Declares(name)
+}
+
+// holding returns the proofs that hold, of as many as an answer may have.
+func (p *Project) holding(proofs []Proof) []Proof {
+	var held []Proof
+	for _, proof := range proofs[:min(len(proofs), maxProof)] {
+		if found, err := p.look(proof); err == nil {
+			held = append(held, found)
+		}
+	}
+	return held
+}
+
 // verify looks up every proof of an answer and returns the answer with the
-// lines corrected. The advisory's text and the files that declare the package
-// show whether a proof says anything about this vulnerability.
+// lines corrected. At least one proof has to be relevant.
 func (p *Project) verify(answer Answer, advisory string, declaredIn []string) (Answer, error) {
+	if answer.Verdict == NotSure {
+		answer.Proof = p.holding(answer.Proof) // it needs none, so a wrong one changes nothing
+		return answer, answer.Validate()
+	}
 	if err := answer.Validate(); err != nil {
 		return answer, err
 	}
-	var proofs []Proof
-	shown, searched, relevant := false, false, false
-	for _, proof := range answer.Proof {
-		if proof.Search != "" {
-			if err := p.absent(proof.Search); err != nil {
-				return answer, err
-			}
-			searched = true
-			relevant = relevant || strings.Contains(strings.ToLower(advisory), strings.ToLower(strings.TrimSpace(proof.Search)))
-			proofs = append(proofs, Proof{Search: strings.TrimSpace(proof.Search)})
-			continue
-		}
-		found, err := p.line(proof)
+	proofs := make([]Proof, len(answer.Proof))
+	for i, proof := range answer.Proof {
+		found, err := p.look(proof)
 		if err != nil {
-			if answer.Verdict == NotSure {
-				continue // it decides nothing
-			}
 			return answer, err
 		}
-		if !Declares(found.File) && !slices.Contains(declaredIn, found.File) {
-			shown = true
-		}
-		proofs = append(proofs, found)
-	}
-	switch {
-	case answer.Verdict == NotSure:
-	case searched && !shown && !relevant:
-		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
-	case !searched && !shown:
-		return answer, errors.New("a file that lists the package only proves that it is installed, not how it is used")
+		proofs[i] = found
 	}
 	answer.Proof = proofs
-	return answer, nil
+	switch {
+	case slices.ContainsFunc(proofs, func(proof Proof) bool { return p.relevant(proof, advisory, declaredIn) }):
+		return answer, nil
+	case slices.ContainsFunc(proofs, func(proof Proof) bool { return proof.Search != "" }):
+		return answer, errors.New("none of the texts searched for is named in the advisory, so finding nothing proves nothing")
+	default:
+		return answer, errors.New("documentation, installed packages and files that list the package do not show how the code uses it")
+	}
 }

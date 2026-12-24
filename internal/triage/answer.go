@@ -1,23 +1,16 @@
-// Package triage finds out which findings matter to a project, and how urgent
-// they are.
-//
-// An agent reads the project's code and answers whether a vulnerability affects
-// it. Nothing it says is taken on trust: Mendwire looks up every proof in the
-// project itself, and works out the priority with fixed rules. An answer never
-// hides a finding. Only a person can do that, in the configuration.
 package triage
 
 import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 // Verdict says whether a vulnerability affects a project.
@@ -55,6 +48,9 @@ type Answer struct {
 	Model string    `json:"model,omitempty"`
 	// Basis identifies the versions and the advisory text the answer is about.
 	Basis string `json:"basis,omitempty"`
+	// Unfinished marks an entry in the memory that is no answer: the agent did
+	// not finish, so the question rests for a while.
+	Unfinished bool `json:"unfinished,omitempty"`
 }
 
 // Proof is something in the project that Mendwire can look up: a line of a
@@ -83,23 +79,6 @@ const (
 	maxProof  = 8
 )
 
-// secret matches well-known kinds of credentials. The agent is told not to
-// repeat any, and this catches the obvious ones.
-var secret = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|` +
-	`\b(?:sk-ant-|sk_live_|gh[pousr]_|github_pat_|AKIA|xox[abpr]-)[A-Za-z0-9_-]{10,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
-
-// Redact hides well-known kinds of credentials in a text, such as a log.
-//
-// The number of lines stays the same.
-func Redact(text string) string {
-	return secret.ReplaceAllStringFunc(text, func(found string) string {
-		return Removed + strings.Repeat("\n", strings.Count(found, "\n"))
-	})
-}
-
-// Removed stands in the place of a credential.
-const Removed = "[removed]"
-
 // Validate checks the form of an answer. It is also used on answers that were
 // saved, because the file could have been changed.
 func (a Answer) Validate() error {
@@ -112,7 +91,7 @@ func (a Answer) Validate() error {
 		return errors.New("the reason is missing or too short")
 	case utf8.RuneCountInString(a.Reason) > maxReason:
 		return fmt.Errorf("the reason is longer than %d characters", maxReason)
-	case secret.MatchString(a.Reason):
+	case redact.Text(a.Reason) != a.Reason:
 		return errors.New("the reason contains something that looks like a password or key")
 	case len(a.Proof) > maxProof:
 		return fmt.Errorf("there are more than %d proofs", maxProof)
@@ -126,7 +105,7 @@ func (a Answer) Validate() error {
 		if proof.File != "" && !filepath.IsLocal(proof.File) {
 			return fmt.Errorf("%s is not inside the project", proof.File)
 		}
-		if proof.Search != "" && a.Verdict != NotAffected {
+		if proof.Search != "" && a.Verdict == Affected {
 			return fmt.Errorf("a search that finds nothing cannot prove %q", a.Verdict)
 		}
 	}

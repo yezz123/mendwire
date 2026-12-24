@@ -18,8 +18,8 @@ const maxVendorDetails = 20000
 
 // Details returns a lookup that asks every source with advisory texts, in the
 // given order, and returns the first text. It is nil when no source has texts.
-// A source that fails is skipped, and its error only shows when no other source
-// has a text.
+// A source that fails is skipped. Its error comes back too, also next to the text
+// of another source, because that text may say less.
 func Details(sources []Source) func(context.Context, model.Advisory) (string, error) {
 	type describer interface {
 		Details(context.Context, model.Advisory) (string, error)
@@ -38,7 +38,7 @@ func Details(sources []Source) func(context.Context, model.Advisory) (string, er
 		for _, feed := range feeds {
 			details, err := feed.Details(ctx, advisory)
 			if details != "" {
-				return details, nil
+				return details, failure
 			}
 			if failure == nil {
 				failure = err
@@ -86,7 +86,7 @@ func (v *Vendor) Details(ctx context.Context, advisory model.Advisory) (string, 
 	if repository == "" {
 		return "", nil
 	}
-	advisories, err := v.cache.get(repository, func() ([]github.SecurityAdvisory, error) {
+	advisories, err := v.cache.get(ctx, repository, func() ([]github.SecurityAdvisory, error) {
 		return v.github.SecurityAdvisories(ctx, repository)
 	})
 	if err != nil {

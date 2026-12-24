@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
@@ -41,15 +45,15 @@ type reader struct {
 	mu    sync.Mutex
 	asked int
 	err   error
-	// closed is what the agent must not see.
+	// closed lists the files that the agent could not see.
 	closed []string
 }
 
-func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ float64) (triage.Reply, error) {
+func (r *reader) Ask(_ context.Context, dir string, question triage.Question, _ float64) (triage.Reply, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.asked++
-	r.closed = question.Closed
+	r.closed = closedIn(dir)
 	if r.err != nil {
 		return triage.Reply{CostUSD: 0.01}, r.err
 	}
@@ -65,6 +69,19 @@ func (r *reader) Ask(_ context.Context, _ string, question triage.Question, _ fl
 	return reply, nil
 }
 
+// closedIn lists the files that hold a notice instead of their text.
+func closedIn(dir string) []string {
+	var closed []string
+	_ = filepath.WalkDir(dir, func(path string, _ fs.DirEntry, _ error) error {
+		if data, err := os.ReadFile(path); err == nil && strings.HasPrefix(string(data), "Mendwire closed this file") {
+			name, _ := filepath.Rel(dir, path)
+			closed = append(closed, filepath.ToSlash(name))
+		}
+		return nil
+	})
+	return closed
+}
+
 func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.Config)) bundle.Repository {
 	t.Helper()
 	return runTriageWith(t, asker, memory, change, func(*Pipeline) {})
@@ -72,7 +89,6 @@ func runTriage(t *testing.T, asker *reader, memory *Memory, change func(*config.
 
 func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*config.Config), adjust func(*Pipeline)) bundle.Repository {
 	t.Helper()
-	both := `{"packages":{"node_modules/ui":{"version":"1.0.0"},"node_modules/zip":{"version":"1.0.0"}}}`
 	fake := &tools{npm: func(string) (string, error) { return "", errors.New("offline") }}
 	got, _ := runWith(t, fake, change, func(p *Pipeline) {
 		p.Engine = &scan.Engine{Sources: []source.Source{sources{}}}
@@ -80,8 +96,8 @@ func runTriageWith(t *testing.T, asker *reader, memory *Memory, change func(*con
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)
-			put(t, dir, "package-lock.json", both)
-			commit(t, dir)
+			gittest.Write(t, dir, "package-lock.json", lockBoth("1.0.0"))
+			gittest.Commit(t, dir)
 			return dir
 		}
 		adjust(p)
@@ -117,7 +133,7 @@ func TestTriageInReportMode(t *testing.T) {
 	if len(got.Triage.Answers) != 2 || got.Triage.CostUSD != 0.2 || asker.asked != 2 {
 		t.Fatalf("triage = %+v after %d questions", got.Triage, asker.asked)
 	}
-	if err := memory.Save(path); err != nil {
+	if err := memory.Save(); err != nil {
 		t.Fatal(err)
 	}
 	if again := runTriage(t, asker, LoadMemory(path), report); len(again.Triage.Answers) != 2 || asker.asked != 2 || again.Triage.CostUSD != 0 {
@@ -137,10 +153,29 @@ func TestTriageInReportMode(t *testing.T) {
 	}
 }
 
+// Someone who asks gets an answer, also about a package that only development
+// tools use. The agent hears nothing about the other findings.
+func TestAPersonAsks(t *testing.T) {
+	t.Parallel()
+	origin, asker := project(t), &reader{}
+	gittest.Write(t, origin, "package-lock.json", `{"packages":{"node_modules/ui":{"version":"1.0.0","dev":true},"node_modules/zip":{"version":"1.0.0"}}}`)
+	gittest.Commit(t, origin)
+	pipeline := &Pipeline{
+		Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Runner: &tools{}, Log: slog.New(slog.DiscardHandler),
+		Triager:  &triage.Triager{Asker: asker, Budget: triage.NewBudget(5), Now: time.Now},
+		CloneURL: func(string) string { return origin },
+	}
+	got, err := pipeline.Look(t.Context(), []config.Repository{{Name: "acme/web"}}, "Is ui a problem?",
+		func(finding model.Finding) bool { return finding.Component.Name == "ui" })
+	if err != nil || len(got) != 1 || got[0].Error != "" || len(got[0].Triage.Answers) != 1 || asker.asked != 1 {
+		t.Errorf("%d questions, %+v, %v", asker.asked, got, err)
+	}
+}
+
 func TestTriageFailuresDoNotStopTheRun(t *testing.T) {
 	t.Parallel()
 	got := runTriage(t, &reader{err: errors.New("overloaded")}, LoadMemory(""), func(cfg *config.Config) { cfg.Triage.Mode, cfg.Agent.Enabled = config.TriageLead, false })
-	if got.Error != "" || packages(got) != "zip" || got.Triage.Waiting != 2 || len(got.Triage.Problems) != 2 {
+	if got.Error != "" || packages(got) != "zip" || got.Triage.Waiting != 2 || len(got.Triage.Problems) != 1 {
 		t.Errorf("result = %+v", got)
 	}
 }

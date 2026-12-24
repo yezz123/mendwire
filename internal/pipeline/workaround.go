@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -20,70 +21,99 @@ import (
 // the project and that no update resolves: there is none yet, or it failed.
 // Without tests nothing could show that such a change is harmless, so then
 // there are none.
-func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository, limit int) ([]bundle.Fix, error) {
-	if len(w.repository.Test) == 0 {
+func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bundle.Fix, error) {
+	settings := w.pipeline.Config
+	if !settings.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
 		return nil, nil
 	}
-	answers := outcome.Triage.Answers
 	var made []bundle.Fix
-	for _, plan := range workaroundPlans(outcome, w.pipeline.Config.Threshold()) {
-		if limit <= 0 || w.agentRuns >= w.pipeline.Config.Limits.AgentRuns {
-			break
+	plans := workaroundPlans(found, settings.Threshold())
+	for i, plan := range plans {
+		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
+			older, _, err := w.lookAfter(ctx, plans[i:])
+			return append(made, older...), err
 		}
-		decided := w.decided(ctx, plan)
-		key := w.repository.Name + " " + proposal.ID(plan)
-		if decided.reason == "" && w.pipeline.Memory.gaveUp(key) {
-			decided.reason = "the agent worked on this less than a week ago"
-		}
-		if decided.reason != "" {
-			result, err := w.followUp(ctx, plan, decided)
-			if err != nil {
-				return made, err
-			}
-			made = append(made, result)
-			if decided.occupied {
-				limit--
-			}
-			continue
-		}
-		prepared, err := w.workaround(ctx, plan, triage.Find(answers, plan.Findings[0]))
-		if ctx.Err() != nil {
-			return made, ctx.Err()
-		}
+		result, err := w.workaround(ctx, plan, triage.Find(found.Triage.Answers, plan.Findings[0]))
 		if err != nil {
-			if err := w.discard(prepared.Patch); err != nil {
-				return made, err
-			}
-			prepared.Patch, prepared.Files = "", nil
-			prepared.Outcome = fix.Outcome{Status: fix.StatusFailed, Remaining: plan.Findings, Detail: err.Error()}
+			return made, err
 		}
-		if prepared.Agent != nil {
-			w.pipeline.Memory.giveUp(key) // an open pull request is found before this counts
-		}
-		if prepared.Patch != "" {
-			limit--
-		}
-		made = append(made, prepared)
+		made = append(made, result)
 	}
 	return made, nil
 }
 
+// workaround looks after a workaround that is settled already, or tries to make
+// one.
+func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
+	known := w.settled(ctx, plan)
+	if known.reason == "" {
+		known.reason = w.rests(ctx, plan)
+	}
+	if known.reason != "" {
+		return w.followUp(ctx, plan, known)
+	}
+	result, err := w.tryWorkaround(ctx, plan, answer)
+	if err != nil {
+		if result, err = w.drop(ctx, result, fix.StatusFailed, err); err != nil {
+			return result, err
+		}
+	}
+	w.tried(w.memoryKey(plan), result.Agent) // an open pull request is found before this counts
+	if result.Patch != "" {
+		w.pipeline.Memory.keepWorkaround(w.memoryKey(plan))
+		w.places--
+	}
+	return result, nil
+}
+
+// rests says why the agent leaves a workaround alone for now. One for a public
+// repository never gets a pull request, so a later run cannot find it there.
+func (w *worker) rests(ctx context.Context, plan fix.Plan) string {
+	written, recent := false, false
+	for _, named := range proposal.Names(plan) {
+		key := w.memoryKey(named)
+		written = written || w.pipeline.Memory.hasWorkaround(key)
+		recent = recent || w.pipeline.Memory.gaveUp(key)
+	}
+	switch {
+	case written && w.isPublic(ctx):
+		return "the agent wrote a workaround less than 30 days ago"
+	case written && recent: // GitHub refused to publish it
+		return "the agent wrote a workaround less than a week ago, but it has no pull request"
+	case recent:
+		return "the agent worked on this less than a week ago"
+	default:
+		return ""
+	}
+}
+
+func (w *worker) isPublic(ctx context.Context) bool {
+	if w.pipeline.GitHub == nil {
+		return false
+	}
+	found, err := w.pipeline.GitHub.Repository(ctx, w.repository.Name)
+	if err != nil {
+		w.pipeline.Log.Warn("could not tell whether the repository is public", "repository", w.repository.Name, "error", err)
+	}
+	return err == nil && !found.Private
+}
+
 // workaroundPlans returns one plan for each vulnerability, the most urgent
 // first.
-func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.Plan {
+func workaroundPlans(found bundle.Repository, threshold model.Severity) []fix.Plan {
 	failed := map[string]bool{}
-	for _, item := range outcome.Fixes {
-		if item.Patch == "" && item.Skipped == "" {
+	for _, item := range found.Fixes {
+		if status := item.Outcome.Status; status == fix.StatusFailed || status == fix.StatusUnsupported {
 			failed[item.Plan.Ecosystem+"\x00"+item.Plan.Name] = true
 		}
 	}
 	var plans []fix.Plan
 	index := map[string]int{}
-	answers := outcome.Triage.Answers
-	for _, finding := range triage.Urgent(outcome.Scan, answers, threshold, false) {
+	answers := found.Triage.Answers
+	for _, finding := range triage.Urgent(found.Scan, answers, threshold, false) {
 		component := finding.Component
 		answer := triage.Find(answers, finding)
-		possible := finding.FixedVersion != "" && !failed[component.Ecosystem+"\x00"+component.Name]
+		possible := scan.HasUpdate(finding) && !failed[component.Ecosystem+"\x00"+component.Name]
 		if possible || component.Kind != model.KindPackage || answer == nil || answer.Verdict != triage.Affected ||
 			triage.Decide(finding, answer).Priority < model.SeverityHigh {
 			continue
@@ -99,32 +129,29 @@ func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.
 	return plans
 }
 
-// workaround lets the agent change the code, and keeps the change only when it
-// follows the rules and the tests pass.
-func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
+// tryWorkaround lets the agent change the code, and keeps the change only when
+// it follows the rules and the tests pass.
+func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
-	baseline, err := w.testBaseline(ctx)
+	tests, err := w.testBefore(ctx)
 	if err != nil {
 		return result, err
 	}
-	result.Tests.Before = baseline.status
-	if baseline.status != bundle.TestsPassed {
+	result.Tests.Before = tests.status
+	if tests.status != bundle.TestsPassed {
 		return result, errors.New("the tests fail without any change, so they could not check a workaround")
 	}
 
-	limits := w.pipeline.Config
-	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
+	settings := w.pipeline.Config
+	record := bundle.Agent{Model: settings.Agent.Model}
 	result.Agent = &record
 	failure := ""
-	for record.Attempts < limits.Agent.Attempts && w.agentRuns < limits.Limits.AgentRuns {
+	for record.Attempts < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns {
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
 			return result, err
 		}
-		w.agentRuns++
-		record.Attempts++
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure})
-		record.CostUSD += reply.CostUSD
-		record.Summary = reply.Summary
+		w.count(&record, reply, err)
 		if err != nil {
 			return result, err
 		}
@@ -147,6 +174,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 			return result, err
 		}
 		if result.Tests.After == bundle.TestsPassed {
+			record.Changed, record.Summary = true, reply.Summary
 			return result, nil
 		}
 		failure = result.Tests.Output
@@ -169,25 +197,9 @@ func onlyCode(plan fix.Plan, files []string) error {
 	return nil
 }
 
-// discard deletes a patch that was refused, so nobody applies it by mistake.
-func (w *worker) discard(patch string) error {
-	if patch == "" {
-		return nil
-	}
-	path, err := bundle.PatchPath(w.bundleDir, patch)
-	if err != nil {
-		return err
-	}
-	return os.Remove(path)
-}
-
 // explained checks that a comment in the change names the vulnerability.
 func (w *worker) explained(result bundle.Fix) error {
-	path, err := bundle.PatchPath(w.bundleDir, result.Patch)
-	if err != nil {
-		return err
-	}
-	patch, err := os.ReadFile(path)
+	patch, err := os.ReadFile(w.patchFile(result.Plan))
 	if err != nil {
 		return err
 	}

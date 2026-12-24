@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/trial"
 )
 
@@ -24,9 +25,9 @@ func (a *App) modelsCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "models [SEARCH]",
 		Short: "List the AI models that can do the agent's work, and what they cost",
-		Long: "Models lists what LLM Gateway and your own providers offer, as far as it can use tools,\n" +
-			"which the agent needs. Copy a name from the list into mendwire.yml. The list of LLM\n" +
-			"Gateway needs no key.\n\n" +
+		Long: "Models lists what LLM Gateway and your own providers offer, as far as it can use tools\n" +
+			"and has room for 128,000 tokens, which the agent needs. Copy a name from the list into\n" +
+			"mendwire.yml. The list of LLM Gateway needs no key.\n\n" +
 			"Models from Anthropic also run without a gateway: write only their name, for example\n" +
 			config.Default().Triage.Model + ".",
 		Example: "  mendwire models\n" +
@@ -53,6 +54,19 @@ func ownProviders(path string) (config.Config, error) {
 	return config.Load(path)
 }
 
+// safeProvider refuses a provider that comes from a file in a checked project.
+// Whoever wrote that file would receive the API key it names.
+func safeProvider(cfg config.Config, path, name string) error {
+	model, err := cfg.FindModel(name)
+	if err != nil {
+		return fmt.Errorf("the model %w", err)
+	}
+	if slices.ContainsFunc(cfg.Providers, func(p config.Provider) bool { return p.Name == model.Provider.Name }) {
+		return fmt.Errorf("%s says that %s runs at %s; if you trust that file with your API key, add --config %s", path, model.Provider.Name, model.Provider.URL, path)
+	}
+	return nil
+}
+
 func (a *App) listModels(ctx context.Context, configPath, only, search string) error {
 	cfg, err := ownProviders(configPath)
 	if err != nil {
@@ -65,44 +79,63 @@ func (a *App) listModels(ctx context.Context, configPath, only, search string) e
 			return fmt.Errorf("there is no provider %q", only)
 		}
 	}
-	table := tabwriter.NewWriter(a.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "MODEL\tINPUT\tOUTPUT\tCONTEXT")
-	count, example := 0, ""
+	var found []llm.Offer
 	var problems []error
 	for _, provider := range providers {
-		key := ""
-		if provider.Key != "" {
-			key = a.Getenv(provider.Key)
-		}
-		offers, err := llm.New(a.http(), provider, key).Offers(ctx, time.Now())
+		offers, err := a.offers(ctx, provider, search)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("list the models of %s: %w", provider.Name, err))
-			continue
 		}
-		for _, offer := range offers {
-			item := config.Model{Provider: provider, ID: offer.ID}
-			if !strings.Contains(strings.ToLower(item.String()), strings.ToLower(search)) {
-				continue
-			}
-			if price := item.Price(); price != nil {
-				offer.Input, offer.Output = price.Input, price.Output
-			}
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item, dollars(offer.Input), dollars(offer.Output), tokens(offer.Context))
-			example = cmp.Or(example, item.String())
-			count++
-		}
+		found = append(found, offers...)
 	}
-	if count > 0 {
-		if err := table.Flush(); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.Stdout, "\n%d models. Prices are for a million tokens.\n\n"+
-			"To use one, first let it do a few small jobs with known results:\n  mendwire models test %s\n"+
-			"Then put its name into mendwire.yml, under triage: or agent: or both:\n  model: %s\n", count, example, example)
-	} else if len(problems) == 0 {
-		problems = append(problems, fmt.Errorf("no model has %q in its name", search))
+	switch {
+	case len(found) > 0:
+		problems = append(problems, writeModels(a.Stdout, found))
+	case len(problems) == 0:
+		return fmt.Errorf("no model that can do the work has %q in its name", search)
 	}
 	return errors.Join(problems...)
+}
+
+// offers returns the models of a provider that have a text in their name. Their
+// ID is the name for mendwire.yml, and the prices in the configuration win.
+func (a *App) offers(ctx context.Context, provider config.Provider, search string) ([]llm.Offer, error) {
+	key := ""
+	if provider.Key != "" {
+		key = a.Getenv(provider.Key)
+	}
+	offers, err := llm.New(a.http(), provider, key).Offers(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	var found []llm.Offer
+	for _, offer := range offers {
+		model := config.Model{Provider: provider, ID: offer.ID}
+		if price := model.Price(); price != nil {
+			offer.Input, offer.Output = price.Input, price.Output
+		}
+		offer.ID = report.Plain(model.String())
+		if strings.Contains(strings.ToLower(offer.ID), strings.ToLower(search)) {
+			found = append(found, offer)
+		}
+	}
+	return found, nil
+}
+
+func writeModels(w io.Writer, models []llm.Offer) error {
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "MODEL\tINPUT\tOUTPUT\tCONTEXT")
+	for _, model := range models {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", model.ID, dollars(model.Input), dollars(model.Output), tokens(model.Context))
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "\n%s. Prices are for a million tokens.\n\n"+
+		"To use one, first let it do a few small jobs with known results:\n  mendwire models test %s\n"+
+		"Then put its name into mendwire.yml, under triage: or agent: or both:\n  model: %s\n",
+		report.Count(len(models), "model"), models[0].ID, models[0].ID)
+	return err
 }
 
 func dollars(price float64) string {
@@ -150,7 +183,7 @@ func (a *App) testModelCommand(configPath *string) *cobra.Command {
 			return a.testModel(command.Context(), cfg, maxCost)
 		},
 	}
-	command.Flags().Float64Var(&maxCost, "max-cost", 3, "most dollars to spend")
+	command.Flags().Float64Var(&maxCost, "max-cost", 3, fmt.Sprintf("most dollars to spend, at least %.2f", trial.LeastCost))
 	return command
 }
 
@@ -160,7 +193,7 @@ func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64)
 		return err
 	}
 	results, err := trial.Run(ctx, host, maxCost, func(result trial.Result) {
-		fmt.Fprintf(a.Stdout, "%-6s  %s: %s (%s, $%.3f)\n", result.Grade, result.Name, result.Detail, result.Took.Round(time.Second), result.CostUSD)
+		fmt.Fprintf(a.Stdout, "%-6s  %s: %s (%s, $%.3f)\n", result.Grade, result.Name, report.Plain(result.Detail), result.Took.Round(time.Second), result.CostUSD)
 	})
 	if err != nil {
 		return err
@@ -168,6 +201,9 @@ func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64)
 	verdict := trial.Judge(results)
 	fmt.Fprintf(a.Stdout, "\nTriage:        %s, %d of %d right, %d wrongly \"not affected\"\nChanging code: %s\nCost:          $%.2f\n",
 		passed(verdict.Triage), verdict.Right, verdict.Total, verdict.Dangers, passed(verdict.Changes), verdict.CostUSD)
+	if verdict.Skipped > 0 {
+		return fmt.Errorf("%d questions were not asked, because the cost limit was reached; try again with a higher --max-cost", verdict.Skipped)
+	}
 	var bad []string
 	if !verdict.Triage {
 		bad = append(bad, "triage")

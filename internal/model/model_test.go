@@ -30,6 +30,18 @@ func TestScoreCVSS3(t *testing.T) {
 	}
 }
 
+func TestSeverityFromScore(t *testing.T) {
+	t.Parallel()
+	for score, want := range map[float64]Severity{
+		0: SeverityUnknown, 0.1: SeverityLow, 3.9: SeverityLow, 4: SeverityMedium, 6.9: SeverityMedium,
+		7: SeverityHigh, 8.9: SeverityHigh, 9: SeverityCritical, 10: SeverityCritical,
+	} {
+		if got := SeverityFromScore(score); got != want {
+			t.Errorf("SeverityFromScore(%v) = %v, want %v", score, got, want)
+		}
+	}
+}
+
 func TestSeverityRoundTrip(t *testing.T) {
 	t.Parallel()
 	for severity := SeverityUnknown; severity <= SeverityCritical; severity++ {
@@ -53,14 +65,19 @@ func TestSeverityRoundTrip(t *testing.T) {
 	}
 }
 
-func TestAdvisoryCVEPrefersCVE(t *testing.T) {
+func TestPackageName(t *testing.T) {
 	t.Parallel()
-	advisory := Advisory{ID: "GHSA-aaaa-bbbb-cccc", Aliases: []string{"PYSEC-2026-1", "CVE-2026-1000"}}
-	if got := advisory.CVE(); got != "CVE-2026-1000" {
-		t.Errorf("CVE() = %q", got)
+	tests := []struct{ ecosystem, name, want string }{
+		{EcosystemPyPI, "Foo_Bar", "foo-bar"},
+		{EcosystemPyPI, "zope.interface", "zope-interface"},
+		{EcosystemPyPI, "a-_.b", "a-b"},
+		{EcosystemNPM, "lodash.template", "lodash.template"}, // not lodash-template
+		{EcosystemGo, "github.com/Masterminds/semver", "github.com/Masterminds/semver"},
 	}
-	if got := (Advisory{ID: "GHSA-aaaa-bbbb-cccc"}).CVE(); got != "GHSA-aaaa-bbbb-cccc" {
-		t.Errorf("CVE() without a CVE = %q", got)
+	for _, tt := range tests {
+		if got := PackageName(tt.ecosystem, tt.name); got != tt.want {
+			t.Errorf("PackageName(%s, %s) = %q, want %q", tt.ecosystem, tt.name, got, tt.want)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -23,16 +24,14 @@ func sample() Report {
 	urgent := model.Advisory{ID: "CVE-2026-3", Summary: "Third", Severity: model.SeverityCritical, Briefing: "https://zw.test/3"}
 	return Report{
 		Target: "demo", Threshold: model.SeverityHigh, Failing: 3, Tool: "1.0.0",
-		Result: scan.Result{
-			Components: 9, Files: []string{"a", "b"},
-			Findings: []model.Finding{
-				{Component: node, Advisory: urgent, FixedVersion: "26.15.1"},
-				{Component: next, Advisory: advisory, FixedVersion: "16.0.9"},
-				{Component: elsewhere, Advisory: advisory, FixedVersion: "16.0.9"},
-				{Component: next, Advisory: other, FixedVersion: "16.1.0"},
-			},
-			Notices: []model.Notice{{Title: hostile, Detail: "Look", URL: "https://zw.test/notice"}},
+		Components: 9, Files: []string{"a", "b"},
+		Findings: []model.Finding{
+			{Component: node, Advisory: urgent, FixedVersion: "26.15.1"},
+			{Component: next, Advisory: advisory, FixedVersion: "16.0.9"},
+			{Component: elsewhere, Advisory: advisory, FixedVersion: "16.0.9"},
+			{Component: next, Advisory: other, FixedVersion: "16.1.0"},
 		},
+		Notices: []model.Notice{{Title: hostile, Detail: "Look", URL: "https://zw.test/notice"}},
 	}
 }
 
@@ -60,8 +59,12 @@ func requireContains(t *testing.T, text string, wanted ...string) {
 
 func TestTable(t *testing.T) {
 	t.Parallel()
-	text := render(t, "table", sample())
+	report := sample()
+	report.Findings[0].Advisory.Briefing += "\x1b[2J"
+	report.Findings[3].Advisory.Summary = strings.Repeat("a", maxSummary+1)
+	text := render(t, "table", report)
 	requireContains(t, text,
+		"  "+strings.Repeat("a", maxSummary-1)+"…\n",
 		"next@16.0.1  web/package-lock.json, docs/package-lock.json\n",
 		"node@26.14.0  Dockerfile:3\n! critical  CVE-2026-3  fixed in 26.15.1  Third",
 		"Found 4 vulnerabilities in 9 components in 2 files: 1 critical, 2 high, 1 low.",
@@ -75,24 +78,39 @@ func TestTable(t *testing.T) {
 	}
 }
 
+// Trivy can name the fix of an older release line. That is worth knowing, but
+// nobody should go back to it.
+func TestNoReportAdvisesAnOlderVersion(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings = report.Findings[1:2]
+	report.Findings[0].FixedVersion = "15.4.8"
+	requireContains(t, render(t, "table", report), "fixed in 15.4.8")
+	requireContains(t, render(t, "markdown", report), "| no fix yet |")
+	if text := render(t, "sarif", report); strings.Contains(text, "Update to") {
+		t.Errorf("code scanning advises it:\n%s", text)
+	}
+}
+
 func TestScopes(t *testing.T) {
 	t.Parallel()
 	component := func(name, path string, scope model.Scope) model.Component {
 		return model.Component{Kind: model.KindPackage, Ecosystem: "PyPI", Name: name, Version: "1.0", Path: path, Scope: scope}
 	}
 	advisory := model.Advisory{ID: "CVE-2026-9", Severity: model.SeverityHigh}
-	report := Report{Result: scan.Result{Components: 3, Files: []string{"uv.lock", "examples/uv.lock"}, Findings: []model.Finding{
+	report := Report{Components: 3, Files: []string{"uv.lock", "examples/uv.lock"}, Findings: []model.Finding{
 		{Component: component("starlette", "uv.lock", model.ScopeRuntime), Advisory: advisory},
 		{Component: component("mkdocs", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("jinja2", "examples/uv.lock", model.ScopeRuntime), Advisory: advisory},
+		{Component: component("jinja2", "docs/uv.lock", model.ScopeDevelopment), Advisory: advisory},
 		{Component: component("idna", "requirements.txt", ""), Advisory: advisory},
-	}}}
+	}}
 	table := render(t, "table", report)
 	requireContains(t, table,
 		"mkdocs@1.0  uv.lock  (development only)\n",
-		"jinja2@1.0  uv.lock, examples/uv.lock\n",
-		"2 in what the project runs, 2 only in tools for development, tests or docs, 1 in files that do not say.",
+		"jinja2@1.0  uv.lock, examples/uv.lock, docs/uv.lock\n",
+		"2 in what the project runs, 3 only in tools for development, tests or docs, 1 in files that do not say.",
 	)
 	if strings.Count(table, "development only") != 1 {
 		t.Errorf("only mkdocs is development only:\n%s", table)
@@ -125,6 +143,7 @@ func TestAttackData(t *testing.T) {
 		t.Error("an advisory in two places is listed twice")
 	}
 	requireContains(t, render(t, "markdown", report),
+		"| [CVE-2026-1](https://osv.dev/1) (exploited, EPSS 74%), CVE-2026-2 (EPSS &lt;0.1%) |",
 		"### Used by attackers, according to CISA\n\n- [CVE-2026-1](https://osv.dev/1) in `next@16.0.1`: ",
 		"(listed 2026-09-02, EPSS 74%)",
 		"### Not added\n\n- epss: GET https://epss.test: 503",
@@ -138,9 +157,55 @@ func TestAttackData(t *testing.T) {
 			t.Errorf("rule %s has tags %v", rule.ID, rule.Properties.Tags)
 		}
 	}
+	for i, want := range []string{
+		"node@26.14.0 is affected by CVE-2026-3. Update to 26.15.1 or later.",
+		"next@16.0.1 is affected by CVE-2026-1. Update to 16.0.9 or later. Known about attacks: exploited, EPSS 74%.",
+		"next@16.0.1 is affected by CVE-2026-1. Update to 16.0.9 or later. Known about attacks: exploited, EPSS 74%.",
+		"next@16.0.1 is affected by CVE-2026-2. Update to 16.1.0 or later. Known about attacks: EPSS <0.1%.",
+	} {
+		if got := log.Runs[0].Results[i].Message.Text; got != want {
+			t.Errorf("result %d says %q, want %q", i, got, want)
+		}
+	}
 	if text := render(t, "table", sample()); strings.Contains(text, "EPSS") || strings.Contains(text, "exploited") {
 		t.Errorf("attack data appeared without any:\n%s", text)
 	}
+}
+
+func TestEveryBriefingIsListedOnce(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	for i := range report.Findings {
+		report.Findings[i].Advisory = report.Findings[0].Advisory
+	}
+	// Other aliases can lead to another briefing for the same advisory.
+	report.Findings[2].Advisory.Briefing = "https://zw.test/4"
+	report.Findings[3].Advisory.ID = "CVE-2026-5"
+	for format, want := range map[string][]string{
+		"table": {"  CVE-2026-3 https://zw.test/3\n", "  CVE-2026-3 https://zw.test/4\n", "  CVE-2026-5 https://zw.test/3\n"},
+		"markdown": {
+			"- [CVE-2026-3](https://zw.test/3): Third\n", "- [CVE-2026-3](https://zw.test/4): Third\n", "- [CVE-2026-5](https://zw.test/3): Third\n",
+		},
+	} {
+		text := render(t, format, report)
+		for _, line := range want {
+			if strings.Count(text, line) != 1 {
+				t.Errorf("%s does not have %q once:\n%s", format, line, text)
+			}
+		}
+	}
+}
+
+func TestCountWithoutUnfixed(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings[1].FixedVersion = ""
+	report.Failing, report.IgnoreUnfixed = 2, true
+	const counted = "2 of them count against this check (high or worse, unrated, or urgent; only with a fix)."
+	for _, text := range []string{render(t, "table", report), render(t, "markdown", report), Verdict(report)} {
+		requireContains(t, text, counted)
+	}
+	requireContains(t, render(t, "json", report), `"ignore_unfixed": true`)
 }
 
 func TestUnreadListOfExploitedVulnerabilities(t *testing.T) {
@@ -175,18 +240,33 @@ func TestPercent(t *testing.T) {
 	}
 }
 
-func TestMarkdownDefusesOutsideText(t *testing.T) {
+func TestMarkdownRowShowsTheHighestSeverity(t *testing.T) {
 	t.Parallel()
-	text := render(t, "markdown", sample())
-	requireContains(t, text,
-		"| critical | `node@26.14.0` | `26.15.1` |",
-		"| high | `next@16.0.1` | `16.1.0` | [CVE-2026-1](https://osv.dev/1), CVE-2026-2 |",
-		"[CVE-2026-3](https://zw.test/3)",
-	)
-	for _, bad := range []string{"<img", "@octocat", "[click](", " #1", "\x1b"} {
-		if strings.Contains(text, bad) {
-			t.Errorf("%q survived in:\n%s", bad, text)
-		}
+	report := sample()
+	report.Findings[0].Advisory.Severity = model.SeverityMedium // still first, because Zero Wire calls it urgent
+	worse := report.Findings[0]
+	worse.Advisory = model.Advisory{ID: "CVE-2026-4", Severity: model.SeverityCritical}
+	report.Findings = append(report.Findings, worse)
+	requireContains(t, render(t, "markdown", report), "| critical | `node@26.14.0` | `26.15.1` | CVE-2026-3, CVE-2026-4 |")
+}
+
+func TestMarkdownStaysShort(t *testing.T) {
+	t.Parallel()
+	finding := sample().Findings[0]
+	var report Report
+	for i := range maxMarkdownRows + 2 {
+		finding.Component.Name = fmt.Sprintf("package-%d", i)
+		report.Findings = append(report.Findings, finding)
+	}
+	for i := range 6 {
+		finding.Advisory.ID, finding.Component.Path = fmt.Sprintf("CVE-2026-%d", 10+i), fmt.Sprintf("a/long/path/to/project-%d/Dockerfile", i)
+		finding.Component.Name = "package-0"
+		report.Findings = append(report.Findings, finding)
+	}
+	text := render(t, "markdown", report)
+	requireContains(t, text, "CVE-2026-13, and 2 more | Dockerfile:3, a/long/path/to/project-0/Dockerfile:3, ", "… |\n", "\n2 more components are left out here.\n")
+	if rows := strings.Count(text, "\n| critical |"); rows != maxMarkdownRows {
+		t.Errorf("got %d rows, want %d", rows, maxMarkdownRows)
 	}
 }
 
@@ -206,41 +286,64 @@ func TestJSONRoundTrips(t *testing.T) {
 	if decoded.Target != "demo" || decoded.FailOn != "high" || len(decoded.Findings) != 4 || decoded.Findings[0].Advisory.Severity != "critical" {
 		t.Errorf("decoded = %+v", decoded)
 	}
-	if text := render(t, "json", Report{}); !strings.Contains(text, `"findings": []`) {
-		t.Errorf("no findings must be an empty list: %s", text)
-	}
+	requireContains(t, render(t, "json", Report{}), `"files": []`, `"findings": []`)
 }
 
-func TestSARIF(t *testing.T) {
+func TestFootnotesFitEveryFormat(t *testing.T) {
 	t.Parallel()
-	var log sarifLog
-	if err := json.Unmarshal([]byte(render(t, "sarif", sample())), &log); err != nil {
-		t.Fatal(err)
-	}
-	run := log.Runs[0]
-	if len(run.Tool.Driver.Rules) != 3 || len(run.Results) != 4 {
-		t.Fatalf("got %d rules and %d results", len(run.Tool.Driver.Rules), len(run.Results))
-	}
-	first := run.Results[0]
-	if first.Level != "error" || first.Locations[0].Physical.Region.StartLine != 3 || first.Message.Text != "node@26.14.0 is affected by CVE-2026-3. Update to 26.15.1 or later." {
-		t.Errorf("first result = %+v", first)
-	}
-	if run.Results[1].Locations[0].Physical.Region.StartLine != 1 {
-		t.Error("a result without a line must point at line 1")
+	report := sample()
+	report.Problems, report.Gaps = []string{"osv: down"}, []string{"epss: down"}
+	report.Known, report.Private, report.Ignored = 2, 3, make([]scan.Ignored, 1)
+	for _, format := range []string{"table", "markdown"} {
+		text := render(t, format, report)
+		requireContains(t, text,
+			"2 vulnerabilities in the baseline too, and not listed here.",
+			"1 finding accepted in the configuration.",
+			"3 packages skipped as private.",
+			"The check is incomplete because of the problems in this report.",
+			`Some findings may lack what is known about attacks on them. See "not added" in this report.`,
+		)
+		if strings.Contains(text, "above") {
+			t.Errorf("in Markdown, the lists are below:\n%s", text)
+		}
 	}
 }
 
 func TestSummaryNeverCallsAnIncompleteScanClean(t *testing.T) {
 	t.Parallel()
-	incomplete := Report{Result: scan.Result{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}}
+	incomplete := Report{Components: 3, Files: []string{"a"}, Problems: []string{"osv: down"}}
 	for _, format := range []string{"table", "markdown"} {
 		text := render(t, format, incomplete)
 		if strings.Contains(text, "No known vulnerabilities") || !strings.Contains(text, "incomplete") {
 			t.Errorf("%s calls it clean:\n%s", format, text)
 		}
 	}
-	requireContains(t, render(t, "table", Report{Result: scan.Result{Components: 1, Files: []string{"a"}}}), "No known vulnerabilities in 1 component in 1 file.")
-	requireContains(t, render(t, "table", Report{}), "Nothing to check")
+	clean := render(t, "table", Report{Components: 1, Files: []string{"a"}, Gaps: []string{"epss: down"}})
+	if want := "not added: epss: down\n\nNo known vulnerabilities in 1 component in 1 file.\n"; clean != want {
+		t.Errorf("without findings, there is nothing to explain:\n%s", clean)
+	}
+}
+
+func TestVerdictSaysWhatWasChecked(t *testing.T) {
+	t.Parallel()
+	files, finding := []string{"a", "b"}, model.Finding{Advisory: model.Advisory{ID: "CVE-1", Severity: model.SeverityHigh}}
+	for want, report := range map[string]Report{
+		"No known vulnerabilities in 3 components in 2 files.":                                              {Components: 3, Files: files},
+		"No new vulnerabilities in 3 components in 2 files.":                                                {Components: 3, Files: files, Known: 1},
+		"Found 1 vulnerability in 3 components in 2 files: 1 high.":                                         {Components: 3, Files: files, Findings: []model.Finding{finding}},
+		"Found 1 new vulnerability in 3 components in 2 files: 1 high.":                                     {Components: 3, Files: files, Known: 1, Findings: []model.Finding{finding}},
+		"The check is incomplete. Nothing was found in 3 components in 2 files.":                            {Components: 3, Files: files, Problems: []string{"osv: down"}},
+		"The check is incomplete. Nothing could be checked.":                                                {Files: files, Problems: []string{"a: broken"}},
+		"Nothing was checked in 2 files.":                                                                   {Files: files},
+		"Nothing to check: no supported dependency files or packages were found.":                           {},
+		"Found 1 vulnerability: 1 high.":                                                                    {Reports: 1, Findings: []model.Finding{finding}},
+		"No new vulnerabilities.":                                                                           {Reports: 1, Known: 1},
+		"No known vulnerabilities in the report of the other tool. Mendwire itself found nothing to check.": {Reports: 1, Files: files},
+	} {
+		if got, _, _ := strings.Cut(Verdict(report), " 0 of them"); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
 }
 
 func TestUnknownFormat(t *testing.T) {

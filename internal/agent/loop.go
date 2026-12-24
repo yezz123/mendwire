@@ -3,14 +3,16 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
 
@@ -19,14 +21,22 @@ const (
 	requestTimeout = 11 * time.Minute
 	maxTurns       = 60
 	maxTalk        = 400_000 // characters, about 100,000 tokens
+	maxTurnOutput  = 100_000 // characters that the tools return in one turn
 	closingTurns   = 3       // how many more turns a model gets to finish
 	maxReminders   = 2
 )
 
 const submitTool = "submit_answer"
 
+// refused starts what the model hears about an answer that does not count.
+const refused = failed + "the answer was not accepted: "
+
 // notLooked refuses an answer that can only be a guess.
 const notLooked = "You have not looked at the project yet. Search and read its files with your tools first."
+
+// noRoom keeps one turn from filling the conversation, and the conversation from
+// growing without end.
+const noRoom = failed + "there is no room left for this; ask again, for less at once, or finish with what you know"
 
 // toolNote tells a model how to work here. The skills leave that out, because
 // it differs between programs.
@@ -39,91 +49,156 @@ use several tools at once. Work without asking, because nobody can answer.
 %s
 `
 
+// session is one conversation with a model that uses Mendwire's own tools.
+type session struct {
+	work   job
+	space  *workspace
+	talk   *llm.Conversation
+	ending string // how the model ends the work
+
+	result    Result
+	looked    bool // whether the model has seen a part of the project
+	reminders int
+	left      int // how many turns are left, once a limit is near
+}
+
 // runLoop lets a model work with Mendwire's own tools until it is done.
-func (h Host) runLoop(ctx context.Context, model config.Model, work job) (result, error) {
+func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result, error) {
 	root, err := os.OpenRoot(work.dir)
 	if err != nil {
-		return result{}, err
+		return Result{}, err
 	}
 	defer root.Close()
 	if work.timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, work.timeout)
+		late := fmt.Errorf("%w: it ran out of time after %s", triage.ErrUnfinished, work.timeout)
+		ctx, cancel = context.WithTimeoutCause(ctx, work.timeout, late)
 		defer cancel()
 	}
-	space := &workspace{root: root, edit: work.edit}
-	tools, ending := space.tools(), "When you are done, write your last message without using a tool."
+	s := h.start(model, work, root)
+	for turn := 1; ctx.Err() == nil; turn++ {
+		answer, err := s.talk.Next(ctx)
+		s.result.CostUSD += answer.CostUSD
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			if !llm.Free(model) {
+				s.result.CostUSD = work.budgetUSD // nobody knows what the last request cost
+			}
+			return s.result, context.Cause(ctx)
+		case answer.Message != nil: // the model would say the same again
+			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+		case turn == 1 && answer.CostUSD == 0:
+			return s.result, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		case httpx.HasStatus(err, http.StatusBadRequest, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity):
+			// The provider took the key and the model before, but not this
+			// conversation, for example because it is too long.
+			return s.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+		default:
+			return s.result, err
+		}
+		finished, problem := s.take(answer)
+		if finished {
+			return s.result, nil
+		}
+		if err := s.remind(problem); err != nil {
+			return s.result, err
+		}
+		if err := s.limit(turn, answer.CostUSD); err != nil {
+			return s.result, err
+		}
+	}
+	return s.result, context.Cause(ctx)
+}
+
+// start prepares the tools and the first messages.
+func (h Host) start(model config.Model, work job, root *os.Root) *session {
+	s := &session{work: work, space: &workspace{root: root, edit: work.edit}}
+	s.ending = "When you are done, write your last message without using a tool."
+	tools := s.space.tools()
 	if work.schema != "" {
+		s.ending = "When you are done, hand in your answer with " + submitTool + "."
 		tools = append(tools, llm.Tool{Name: submitTool, Description: "Hand in your answer. This ends the work.", Parameters: json.RawMessage(work.schema)})
-		ending = "When you are done, hand in your answer with " + submitTool + "."
 	}
 	key := ""
 	if model.Provider.Key != "" {
 		key = h.Getenv(model.Provider.Key)
 	}
-	talk := llm.New(h.HTTP.WithTimeout(requestTimeout), model.Provider, key).Start(
+	s.talk = llm.New(h.HTTP.WithTimeout(requestTimeout), model.Provider, key).Start(
 		model, tools,
-		llm.System(skills.Text(work.skill)+fmt.Sprintf(toolNote, names(tools), ending)), llm.User(work.task()),
+		llm.System(skills.Text(work.skill)+fmt.Sprintf(toolNote, names(tools), s.ending)), llm.User(work.task()),
 	)
-	done := result{}
-	left, reminders, looked := 0, 0, false
-	for turn := 1; ; turn++ {
-		answer, err := talk.Next(ctx)
-		done.costUSD += answer.CostUSD
-		if err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				err = errors.New("the agent ran out of time")
-			}
-			return done, err
-		}
-		finished, problem := false, ""
-		looks := false // the model sees the outputs only in its next turn
-		for _, call := range answer.Calls {
-			if work.schema == "" || call.Name != submitTool {
-				output := space.do(call)
-				looks = looks || !strings.HasPrefix(output, failed)
-				talk.Messages = append(talk.Messages, llm.Output(call, output))
-				continue
-			}
-			err := work.accept(json.RawMessage(call.Arguments))
-			switch {
-			case !looked:
-				problem = notLooked
-				err = errors.New("nothing was read yet")
-			case err == nil:
-				return done, nil
-			}
-			talk.Messages = append(talk.Messages, llm.Output(call, failed+"the answer was not accepted: "+err.Error()))
-		}
-		if len(answer.Calls) == 0 {
-			finished, problem = work.finish(answer.Text)
-			if finished && !looked {
-				finished, problem = false, notLooked
-			}
-		}
-		looked = looked || looks
-		if finished {
-			done.text = answer.Text
-			return done, nil
-		}
-		if problem != "" {
-			if reminders++; reminders > maxReminders {
-				return done, errors.New("the agent did not work as it should: " + problem)
-			}
-			talk.Messages = append(talk.Messages, llm.User(problem))
-		}
+	return s
+}
+
+// take carries out what the model asks for in one turn. It reports whether the
+// work is done, or else what the model has to hear.
+func (s *session) take(answer llm.Turn) (finished bool, problem string) {
+	if len(answer.Calls) == 0 {
+		finished, problem = s.work.finish(answer.Text)
 		switch {
-		case done.costUSD >= work.budgetUSD:
-			return done, fmt.Errorf("the agent reached its cost limit of $%.2f", work.budgetUSD)
-		case left > 1:
-			left--
-		case left == 1:
-			return done, errors.New("the agent did not finish within its limits")
-		case turn >= maxTurns-closingTurns || done.costUSD+2*answer.CostUSD >= work.budgetUSD || size(talk.Messages) > maxTalk:
-			left = closingTurns
-			talk.Messages = append(talk.Messages, llm.User("You have almost reached the limit for this work. Finish now with what you know. "+ending))
+		case finished && !s.looked:
+			return false, notLooked
+		case finished:
+			s.result.Summary = answer.Text
 		}
+		return finished, problem
 	}
+	looked := s.looked // the model sees the outputs only in its next turn
+	room := min(maxTurnOutput, maxTalk-size(s.talk.Messages))
+	for _, call := range answer.Calls { // each of them needs an output
+		submits := s.work.schema != "" && call.Name == submitTool
+		var output string
+		switch {
+		case submits && !s.looked:
+			output, problem = refused+"nothing was read yet", notLooked
+		case submits:
+			err := s.work.accept(json.RawMessage(call.Arguments))
+			if err == nil {
+				return true, ""
+			}
+			output = refused + err.Error()
+		case room <= 0 && !changes(call.Name): // half a repair is worse than a long conversation
+			output = noRoom
+		default:
+			output = s.space.do(call)
+			room -= len(output)
+			looked = looked || !strings.HasPrefix(output, failed)
+		}
+		s.talk.Messages = append(s.talk.Messages, llm.Output(call, output))
+	}
+	s.looked = looked
+	return false, problem
+}
+
+// remind tells the model what is wrong, but not for ever.
+func (s *session) remind(problem string) error {
+	if problem == "" {
+		return nil
+	}
+	if s.reminders++; s.reminders > maxReminders {
+		return fmt.Errorf("%w: it gave no usable answer after %d tries; it was told last: %q", triage.ErrUnfinished, s.reminders, problem)
+	}
+	s.talk.Messages = append(s.talk.Messages, llm.User(problem))
+	return nil
+}
+
+// limit asks the model to finish when a limit is near, and ends the work when
+// one is reached. Every turn sends all earlier ones again, so the next one may
+// cost more than the last.
+func (s *session) limit(turn int, lastUSD float64) error {
+	switch {
+	case s.result.CostUSD >= s.work.budgetUSD:
+		return fmt.Errorf("%w: it reached its cost limit of $%.2f", triage.ErrUnfinished, s.work.budgetUSD)
+	case s.left > 1:
+		s.left--
+	case s.left == 1:
+		return fmt.Errorf("%w: it went on after it was told to finish", triage.ErrUnfinished)
+	case turn >= maxTurns-closingTurns || s.result.CostUSD+2*lastUSD >= s.work.budgetUSD || size(s.talk.Messages) > maxTalk:
+		s.left = closingTurns
+		s.talk.Messages = append(s.talk.Messages, llm.User("You have almost reached the limit for this work. Finish now with what you know. "+s.ending))
+	}
+	return nil
 }
 
 // finish looks at a message without calls. It is the end of the work, or else

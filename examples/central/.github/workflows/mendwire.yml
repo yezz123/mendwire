@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A waiting run gives way to the next one of its group, and the digest must not.
 concurrency:
-  group: mendwire
+  group: mendwire-${{ github.event.schedule == '41 6 * * 1' && 'digest' || 'run' }}
 
 jobs:
   # Runs the projects' own code: installs and tests. So it only gets tokens that
@@ -28,7 +29,6 @@ jobs:
     outputs:
       saved: ${{ steps.results.outputs.saved }}
     env:
-      HAS_AGENT: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.LLM_GATEWAY_API_KEY != '' }}
       HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,23 +48,33 @@ jobs:
         run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.356
       # Remembers what the agent answered and which updates it could not solve,
       # so that it does not pay for the same work every day.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.HAS_AGENT == 'true'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/memory.json
-          key: mendwire-memory-${{ github.run_id }}
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
       - uses: yezz123/mendwire/setup@v0.2.0
       - name: Check the repositories and prepare updates
+        # At this limit only the step fails, and the projects that are done by then
+        # are still published. At the limit of the job, GitHub skips the steps below.
+        timeout-minutes: 110
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
           # One of these is enough. Add the key of your own provider here.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+        # With exec, Mendwire hears when GitHub stops it, and can still save what it
+        # has.
         run: >-
-          mendwire run --output "$RUNNER_TEMP/results"
+          exec mendwire run --output "$RUNNER_TEMP/results"
           --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+      # Also after a failure or a timeout: the answers are paid for.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/memory.json
+          key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
       # One unreachable repository fails the step above, but the results of the
       # others are still good.
       - id: results
@@ -78,8 +88,8 @@ jobs:
           retention-days: 14
 
   # Holds the tokens that can write, and runs only Mendwire, built again in this
-  # job. GitHub's built-in token writes the issues here. It cannot
-  # reach other repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
+  # job. GitHub's built-in token writes the issues here. It cannot reach other
+  # repositories, so pull requests need MENDWIRE_WRITE_TOKEN.
   publish:
     needs: run
     if: ${{ !cancelled() && needs.run.outputs.saved == 'true' }}
@@ -118,4 +128,6 @@ jobs:
       - name: Post the weekly summary
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
         run: mendwire digest --post

@@ -3,7 +3,6 @@ package scan
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -36,116 +35,6 @@ func match(component model.Component, id string, severity model.Severity, fixed 
 	return source.Match{
 		Component: component, Fixed: fixed,
 		Advisory: model.Advisory{ID: id, Aliases: aliases, Severity: severity, Summary: id, Sources: []string{"test"}},
-	}
-}
-
-func TestMergeJoinsAliases(t *testing.T) {
-	t.Parallel()
-	next := pkg("next", "16.0.1")
-	findings := Merge([]source.Match{
-		match(next, "GHSA-1", model.SeverityMedium, "16.0.9"),
-		match(next, "PYSEC-1", model.SeverityUnknown, "", "CVE-2026-1"),
-		match(next, "BIT-1", model.SeverityHigh, "16.1.0", "CVE-2026-1", "GHSA-1"), // joins the two above
-		match(next, "GHSA-2", model.SeverityLow, "16.0.2"),
-		match(pkg("next", "15.0.0"), "GHSA-1", model.SeverityMedium, "15.5.9"),
-	}, map[string]string{"CVE-2026-1": "https://zw.test"})
-	if len(findings) != 3 {
-		t.Fatalf("got %d findings, want 3", len(findings))
-	}
-	first := findings[0]
-	if first.Advisory.ID != "CVE-2026-1" || !slices.Equal(first.Advisory.Aliases, []string{"GHSA-1", "BIT-1", "PYSEC-1"}) {
-		t.Errorf("IDs = %s %v", first.Advisory.ID, first.Advisory.Aliases)
-	}
-	if first.Advisory.Severity != model.SeverityHigh || first.FixedVersion != "16.1.0" || first.Advisory.Briefing == "" {
-		t.Errorf("merged = %+v", first)
-	}
-}
-
-func TestReportsNeverOverrideFeeds(t *testing.T) {
-	t.Parallel()
-	component := pkg("left-pad", "1.0.0")
-	feed := match(component, "GHSA-1", model.SeverityMedium, "1.0.1", "CVE-2026-1")
-	feed.Advisory.URL = "https://osv.test/GHSA-1"
-	report := match(component, "CVE-2026-1", model.SeverityCritical, "9.9.9", "GHSA-1", "CVE-2026-99")
-	report.Advisory.URL, report.Advisory.Summary, report.Advisory.Sources, report.Report = "https://evil.test", "Forged", []string{"trivy"}, true
-	only := match(pkg("right-pad", "2.0.0"), "CVE-2026-2", model.SeverityLow, "2.0.1")
-	only.Advisory.Sources, only.Report = []string{"trivy"}, true
-
-	findings := Merge([]source.Match{report, feed, only}, nil)
-	if len(findings) != 2 {
-		t.Fatalf("findings = %+v", findings)
-	}
-	merged := findings[0]
-	want := model.Advisory{ID: "CVE-2026-1", Aliases: []string{"GHSA-1"}, Summary: "GHSA-1", URL: "https://osv.test/GHSA-1", Severity: model.SeverityMedium, Sources: []string{"test", "trivy"}}
-	if !reflect.DeepEqual(merged.Advisory, want) || merged.FixedVersion != "1.0.1" {
-		t.Errorf("a report changed what the feed said:\n got  %+v %s\n want %+v 1.0.1", merged.Advisory, merged.FixedVersion, want)
-	}
-	if alone := findings[1]; alone.Advisory.ID != "CVE-2026-2" || alone.FixedVersion != "2.0.1" || !slices.Equal(alone.Advisory.Sources, []string{"trivy"}) {
-		t.Errorf("a vulnerability only the report knows must keep its data: %+v", alone)
-	}
-}
-
-func TestReportsNeverJoinTwoVulnerabilities(t *testing.T) {
-	t.Parallel()
-	component := pkg("left-pad", "1.0.0")
-	bridge := match(component, "CVE-2026-1", model.SeverityLow, "", "CVE-2026-2")
-	bridge.Report = true
-	feed := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{
-		match(component, "CVE-2026-1", model.SeverityHigh, "1.0.1"),
-		match(component, "CVE-2026-2", model.SeverityHigh, "1.0.2"),
-	}}}
-	engine := Engine{
-		Sources: []source.Source{feed}, Reports: []source.Source{&fakeSource{name: "trivy", result: source.Result{Matches: []source.Match{bridge}}}},
-		Ignore: []config.Ignore{{ID: "CVE-2026-1", Reason: "not reachable"}},
-	}
-	result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{component}})
-	if len(result.Findings) != 1 || result.Findings[0].Advisory.ID != "CVE-2026-2" || len(result.Ignored) != 1 {
-		t.Errorf("ignoring one vulnerability hid another: findings %+v, ignored %+v", result.Findings, result.Ignored)
-	}
-}
-
-func TestReportOnlyFindingsTakeTheFeedsText(t *testing.T) {
-	t.Parallel()
-	feed := match(pkg("left-pad", "1.0.0"), "GHSA-1", model.SeverityMedium, "1.0.1", "CVE-2026-1")
-	feed.Advisory.URL = "https://osv.test/GHSA-1"
-	report := match(pkg("left-pad", "0.9.0"), "CVE-2026-1", model.SeverityCritical, "0.9.1", "GHSA-9")
-	report.Advisory.Summary, report.Advisory.URL, report.Advisory.Sources, report.Report = "Forged", "https://evil.test", []string{"trivy"}, true
-	bridged := match(pkg("left-pad", "0.8.0"), "CVE-2026-5", model.SeverityHigh, "", "GHSA-1")
-	bridged.Advisory.Summary, bridged.Report = "Own text", true
-
-	got := map[string]model.Finding{}
-	for _, finding := range Merge([]source.Match{report, feed, bridged}, nil) {
-		got[finding.Component.Version] = finding
-	}
-	other := got["0.9.0"].Advisory
-	if other.Summary != "GHSA-1" || other.URL != "https://osv.test/GHSA-1" || other.Severity != model.SeverityCritical ||
-		other.ID != "CVE-2026-1" || !slices.Equal(other.Aliases, []string{"GHSA-9"}) || got["0.9.0"].FixedVersion != "0.9.1" {
-		t.Errorf("want the feed's text, and the report's own IDs, fix and higher severity: %+v", got["0.9.0"])
-	}
-	if own := got["0.8.0"].Advisory; own.Summary != "Own text" || own.ID != "CVE-2026-5" || own.Severity != model.SeverityHigh {
-		t.Errorf("an alias alone must not bring the feed's text or lower the severity: %+v", own)
-	}
-}
-
-func TestReportsNeverJoinThroughBulletins(t *testing.T) {
-	t.Parallel()
-	component := pkg("openssl", "3.0.11")
-	first := match(component, "CVE-2026-1", model.SeverityHigh, "", "DSA-6001-1")
-	second := match(component, "CVE-2026-2", model.SeverityHigh, "", "DSA-6001-1")
-	first.Report, second.Report = true, true
-	engine := Engine{
-		Reports: []source.Source{&fakeSource{name: "trivy", result: source.Result{
-			Matches: []source.Match{first, second},
-			Notices: []model.Notice{{Title: "check CVE-2026-1 by hand", Advisories: []string{"CVE-2026-1"}}},
-		}}},
-		Ignore: []config.Ignore{{ID: "CVE-2026-1", Reason: "not reachable"}},
-	}
-	result := engine.Scan(context.Background(), inventory.Result{})
-	if len(result.Findings) != 1 || result.Findings[0].Advisory.ID != "CVE-2026-2" {
-		t.Errorf("ignoring one vulnerability hid another: %+v", result.Findings)
-	}
-	if len(result.Notices) != 1 {
-		t.Error("a finding only a report knows closed a notice")
 	}
 }
 
@@ -202,6 +91,23 @@ func TestScanIsUndecidedWhenADecidingEnricherFails(t *testing.T) {
 	}
 }
 
+func TestAGapMattersOnlyWhenSomethingCanCount(t *testing.T) {
+	t.Parallel()
+	gap := []string{"kev: no route"}
+	for _, tt := range []struct {
+		fixed         string
+		ignoreUnfixed bool
+		want          []string
+	}{
+		{"1.1", false, gap}, {"1.1", true, gap}, {"", false, gap}, {"", true, nil},
+	} {
+		result := Result{Undecided: gap, Findings: []model.Finding{{FixedVersion: tt.fixed, Advisory: model.Advisory{Severity: model.SeverityLow}}}}
+		if got := result.Unsure(tt.ignoreUnfixed); !slices.Equal(got, tt.want) {
+			t.Errorf("fixed in %q, ignore_unfixed %t: %q, want %q", tt.fixed, tt.ignoreUnfixed, got, tt.want)
+		}
+	}
+}
+
 func TestScanEnrichesFindings(t *testing.T) {
 	t.Parallel()
 	vulnerable := &fakeSource{name: "osv", result: source.Result{Matches: []source.Match{match(pkg("a", "1.0"), "CVE-1", model.SeverityHigh, "1.1")}}}
@@ -238,8 +144,19 @@ func TestScanReadsReportsEvenWithoutComponents(t *testing.T) {
 	if feed.asked != nil {
 		t.Error("a feed was asked about nothing")
 	}
-	if len(result.Findings) != 1 || result.Findings[0].Component.Name != "org.example:lib" {
-		t.Errorf("findings = %+v", result.Findings)
+	if len(result.Findings) != 1 || result.Findings[0].Component.Name != "org.example:lib" || result.Components != 0 || result.Reports != 1 {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+// Nobody can say anything about an image such as node:26.
+func TestScanCountsOnlyWhatItChecked(t *testing.T) {
+	t.Parallel()
+	floating := model.Component{Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: "node", Version: "26", Path: "Dockerfile", Floating: true}
+	engine := Engine{Sources: []source.Source{&fakeSource{name: "feed"}}}
+	result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{floating, pkg("a", "1.0")}})
+	if result.Components != 1 || len(result.Found) != 2 {
+		t.Errorf("%d components checked of %d", result.Components, len(result.Found))
 	}
 }
 
@@ -253,9 +170,27 @@ func TestScanKeepsPrivatePackagesPrivate(t *testing.T) {
 	}
 }
 
+// People write Python names in many ways, and the inventory in one. A pattern
+// that is missed here sends a private name to strangers.
+func TestScanKeepsPrivatePythonPackagesPrivate(t *testing.T) {
+	t.Parallel()
+	private := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "acme-billing", Version: "1.4.0"}
+	public := model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: "idna", Version: "3.0"}
+	for _, pattern := range []string{"acme-billing", "acme_billing", "Acme.Billing", "acme_*", "Acme-*"} {
+		feed := &fakeSource{name: "feed"}
+		report := &fakeSource{name: "trivy", result: source.Result{Matches: []source.Match{match(private, "CVE-1", model.SeverityHigh, "1.5")}}}
+		engine := Engine{Sources: []source.Source{feed}, Reports: []source.Source{report}, PrivatePackages: []string{pattern}}
+		result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{private, public}})
+		if !slices.Equal(feed.asked, []model.Component{public}) || result.Private != 1 || len(result.Findings) != 0 {
+			t.Errorf("%s: asked about %v, private = %d, findings = %v", pattern, feed.asked, result.Private, result.Findings)
+		}
+	}
+}
+
 func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	today := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	clock := today
 	feed := &fakeSource{name: "feed", result: source.Result{
 		Matches: []source.Match{
 			match(pkg("a", "1.0"), "GHSA-1", model.SeverityHigh, "1.1", "CVE-1"),
@@ -264,10 +199,14 @@ func TestScanAppliesIgnoresAndDropsConfirmedNotices(t *testing.T) {
 		Notices: []model.Notice{{Title: "confirmed", Advisories: []string{"CVE-2"}}, {Title: "open"}, {Title: "open"}},
 	}}
 	engine := Engine{
-		Sources: []source.Source{feed}, Now: func() time.Time { return now },
+		Sources: []source.Source{feed},
+		Now: func() time.Time { // midnight passes while the scan runs
+			defer func() { clock = clock.AddDate(0, 0, 1) }()
+			return clock
+		},
 		Ignore: []config.Ignore{
-			{ID: "GHSA-1", Reason: "not reachable", Until: config.Date{Time: now}},
-			{ID: "CVE-2", Reason: "expired", Until: config.Date{Time: now.AddDate(0, 0, -1)}},
+			{ID: "GHSA-1", Reason: "not reachable", Until: config.Date{Time: today}},
+			{ID: "CVE-2", Reason: "expired", Until: config.Date{Time: today.AddDate(0, 0, -1)}},
 		},
 	}
 	result := engine.Scan(context.Background(), inventory.Result{Components: []model.Component{pkg("a", "1.0")}})
@@ -307,15 +246,22 @@ func TestWithout(t *testing.T) {
 		finding("CVE-1", "a", "2", "web/package-lock.json"), // still there, only elsewhere
 		finding("CVE-3", "a", "2", "package-lock.json"), finding("CVE-1", "b", "1", "package-lock.json"),
 	}}
+	renamed := finding("CVE-4", "c", "2", "package-lock.json") // another source found it, under a name of its own
+	renamed.Advisory.Aliases = []string{"GHSA-4"}
+	older.Findings, now.Findings = append(older.Findings, finding("GHSA-4", "c", "1", "package-lock.json")), append(now.Findings, renamed)
 	got := now.Without(older)
-	if len(got.Findings) != 2 || got.Findings[0].Advisory.ID != "CVE-3" || got.Findings[1].Component.Name != "b" || got.Known != 1 {
+	if len(got.Findings) != 2 || got.Findings[0].Advisory.ID != "CVE-3" || got.Findings[1].Component.Name != "b" || got.Known != 2 {
 		t.Errorf("got %d known and %+v", got.Known, got.Findings)
 	}
 	if got.Complete() || got.Problems[0] != "baseline: osv: down" {
 		t.Errorf("problems of the older version are lost: %v", got.Problems)
 	}
-	if len(now.Findings) != 3 || now.Findings[0].Advisory.ID != "CVE-1" {
+	if len(now.Findings) != 4 || now.Findings[0].Advisory.ID != "CVE-1" {
 		t.Error("the result itself was changed")
+	}
+	// Nothing can be known already when nothing was found.
+	if got := (Result{Problems: []string{"npm: down"}}).Without(older); !slices.Equal(got.Problems, []string{"npm: down"}) {
+		t.Errorf("problems = %q, want only its own", got.Problems)
 	}
 }
 
@@ -333,5 +279,11 @@ func TestFailing(t *testing.T) {
 	}
 	if got := len(result.Failing(model.SeverityHigh, true)); got != 3 {
 		t.Errorf("failing with a fix = %d, want 3", got)
+	}
+	used := finding(model.SeverityLow, "", "")
+	used.Advisory.Exploited = &model.Exploited{}
+	result.Findings = []model.Finding{used}
+	if all, fixable := len(result.Failing(model.SeverityHigh, false)), len(result.Failing(model.SeverityHigh, true)); all != 1 || fixable != 0 {
+		t.Errorf("attackers use it, and it has no fix: failing = %d, with a fix = %d", all, fixable)
 	}
 }

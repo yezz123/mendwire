@@ -240,9 +240,9 @@ func TestYarnScopes(t *testing.T) {
 			nil, yarnLost,
 		},
 		{
-			"berry, a member whose directory is not understood",
+			"berry, a member without its directory",
 			map[string]string{
-				"yarn.lock":    berry("\"ui@workspace:packages/ui\":\n  version: 0.0.0-use.local\n  resolution: ui@workspace:packages/ui\n\n", packages),
+				"yarn.lock":    berry("\"ui@workspace:packages/ui\":\n  version: 0.0.0-use.local\n\n", packages),
 				"package.json": `{` + yarnLostManifest,
 			},
 			nil, yarnLost,
@@ -274,6 +274,16 @@ func TestYarnScopes(t *testing.T) {
 			nil, "@scope/pad@1.0.0 @scope/pad@2.0.0 left@1.0.0 pad@1.5.0 pad@2.0.0 tool@3.0.0(dev)",
 		},
 		{
+			// Yarn installs its own patch for a few packages, and lists both.
+			"berry, a patch that Yarn brings along",
+			map[string]string{
+				"yarn.lock": berry("\"tool@patch:tool@npm%3A^3.0.0#optional!builtin<compat/tool>\":\n  version: 3.0.0\n"+
+					"  resolution: \"tool@patch:tool@npm%3A3.0.0#optional!builtin<compat/tool>::version=3.0.0&hash=ab\"\n\n", packages),
+				"package.json": `{"dependencies":{"left":"^1.0.0"},"devDependencies":{"tool":"^3.0.0"}}`,
+			},
+			nil, yarnFound,
+		},
+		{
 			"a dependency of a package is missing",
 			map[string]string{
 				"yarn.lock":    "left@^1.0.0:\n  version \"1.0.0\"\n  dependencies:\n    missing \"^1.0.0\"\n\ntool@^3.0.0:\n  version \"3.0.0\"\n",
@@ -282,8 +292,22 @@ func TestYarnScopes(t *testing.T) {
 			nil, yarnLost,
 		},
 		{
+			"all in production, a tool lacks a dependency",
+			map[string]string{
+				"yarn.lock":    "left@^1.0.0:\n  version \"1.0.0\"\n\ntool@^3.0.0:\n  version \"3.0.0\"\n  dependencies:\n    missing \"^1.0.0\"\n",
+				"package.json": `{"dependencies":{"left":"^1.0.0"},"devDependencies":{"tool":"^3.0.0"}}`,
+			},
+			[]string{"devDependencies"},
+			"left@1.0.0 tool@3.0.0",
+		},
+		{
 			"a dependency of the project is missing",
 			map[string]string{"yarn.lock": yarnLostLock, "package.json": `{"dependencies":{"missing":"^1.0.0"},` + yarnLostManifest},
+			nil, yarnLost,
+		},
+		{
+			"a dependency of the project with a resolution is missing",
+			map[string]string{"yarn.lock": yarnLostLock, "package.json": `{"resolutions":{"missing":"2.0.0"},"dependencies":{"missing":"^1.0.0"},` + yarnLostManifest},
 			nil, yarnLost,
 		},
 	}
@@ -321,7 +345,7 @@ func TestYarnScopesWithWorkspacePatterns(t *testing.T) {
 		{"node_modules below a pattern for every depth", `["**"]`, []string{"packages/ui", "node_modules/x", "packages/ui/node_modules/x"}, yarnFound},
 		{"node_modules below a pattern for every depth of a folder", `{"packages":["packages/**"]}`, []string{"packages/ui", "packages/node_modules/x", "packages/ui/node_modules/x"}, yarnFound},
 		{"a pattern that starts with ! takes no member out", `["packages/*","!packages/ui"]`, []string{"packages/ui"}, yarnFound},
-		{"a folder that is never read beside the members", `["packages/*"]`, []string{"packages/ui", "vendor/x", "packages/ui/vendor/x"}, yarnFound},
+		{"installed packages beside the members", `["packages/*"]`, []string{"packages/ui", "site-packages/x", "packages/ui/site-packages/x"}, yarnFound},
 		{"braces", `["packages/{ui,api}"]`, []string{"packages/ui"}, yarnLost},
 		{"a group of alternatives", `["packages/@(ui|api)"]`, []string{"packages/ui"}, yarnLost},
 		{"brackets", `["packages/[tu]i"]`, []string{"packages/ui"}, yarnLost},
@@ -329,8 +353,9 @@ func TestYarnScopesWithWorkspacePatterns(t *testing.T) {
 		{"two stars inside a name", `["packages/u**"]`, []string{"packages/ui"}, yarnLost},
 		{"an excluded member", `["packages/*"]`, []string{"packages/api", "packages/skipped"}, yarnLost},
 		{"an excluded folder above a member", `["packages/*","skipped/*"]`, []string{"packages/api", "skipped/ui"}, yarnLost},
-		{"a member under vendor", `["packages/*","vendor/*"]`, []string{"packages/api", "vendor/ui"}, yarnLost},
-		{"a member under vendor at any depth", `["packages/**"]`, []string{"packages/api", "packages/vendor/ui"}, yarnLost},
+		{"a member under vendor", `["packages/*","vendor/*"]`, []string{"packages/api", "vendor/ui"}, yarnFound},
+		{"a member among installed packages", `["packages/*","site-packages/*"]`, []string{"packages/api", "site-packages/ui"}, yarnLost},
+		{"a member among installed packages at any depth", `["packages/**"]`, []string{"packages/api", "packages/site-packages/ui"}, yarnLost},
 		{"a member in node_modules", `["*/*"]`, []string{"packages/api", "node_modules/ui"}, yarnLost},
 		{"a pattern that matches nothing", `["packages/*","apps/*"]`, []string{"packages/api"}, yarnLost},
 		{"a pattern that leaves the project", `["packages/*","../outside"]`, []string{"packages/api"}, yarnLost},
@@ -364,15 +389,6 @@ func TestYarnScopesWithWorkspacePatterns(t *testing.T) {
 // development. packages/ui needs left to run.
 func TestYarnScopesWithoutAMember(t *testing.T) {
 	t.Parallel()
-	lock := func(t *testing.T, name string) {
-		if err := os.Chmod(name, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(name, 0o755) })
-		if _, err := os.ReadFile(name); err == nil {
-			t.Skip("this user reads everything")
-		}
-	}
 	tests := []struct {
 		name    string
 		exclude []string
@@ -545,6 +561,29 @@ func TestYarnWorkspacesLeftOut(t *testing.T) {
 	}
 }
 
+// A crafted package.json could keep a run busy with its patterns.
+func TestYarnWorkspacesWithManyPatterns(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		count int
+		want  bool
+	}{{"ui", 2_000, true}, {"packages/with-a-longer-name-than-most", 500, true}, {"ui", 10_000, false}, {strings.Repeat("a", 250), 300, false}} {
+		workspaces, _ := json.Marshal(slices.Repeat([]string{tt.name}, tt.count))
+		reads := 0
+		files := packageFiles{
+			read: func(string) ([]byte, error) { reads++; return nil, fs.ErrNotExist },
+			list: func(string) packageList {
+				return packageList{directories: slices.Repeat([]string{tt.name}, tt.count), unread: []string{tt.name}}
+			},
+		}
+		found, ok := yarnWorkspaces(".", workspaces, files)
+		if ok != tt.want || tt.want && (len(found) != tt.count || reads != 1) {
+			t.Errorf("%d patterns: found %d members after %d reads, complete = %v", tt.count, len(found), reads, ok)
+		}
+	}
+}
+
 // A walk that stops early could have missed the member that needs left to run.
 func TestYarnScopesAfterAFailedWalk(t *testing.T) {
 	t.Parallel()
@@ -566,7 +605,7 @@ func TestYarnScopesAfterAFailedWalk(t *testing.T) {
 				return packageList{directories: []string{"packages/api", "packages/ui"}}
 			},
 		}
-		components, err := yarnLock(files, nil)("yarn.lock", []byte(yarnLostLock))
+		components, err := yarnLock(files)("yarn.lock", []byte(yarnLostLock))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -630,7 +669,7 @@ func TestYarnExplicitKeys(t *testing.T) {
 			if got, want := scoped(result.Components), "left@1.0.0 lint@6.0.0(dev) pad@2.0.0 tool@3.0.0(dev)"; got != want {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}
-			components, err := parseYarnLock("yarn.lock", []byte(tt.lock))
+			components, err := yarnLock(packageFilesIn(emptyProject(t), nil))("yarn.lock", []byte(tt.lock))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -641,8 +680,8 @@ func TestYarnExplicitKeys(t *testing.T) {
 	}
 }
 
-// A line outside an entry that is not understood must fail the whole file.
-// Reading on would give the fields below it to another entry.
+// A line that is not understood must fail the whole file. Reading on could give
+// the fields below it to another entry, or miss the version that Yarn installs.
 func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	t.Parallel()
 	const before, after = "left@^1.0.0:\n  version \"1.0.0\"\n\n", "  version \"2.0.0\"\n"
@@ -655,7 +694,9 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"a colon with a value", ": pad@^2.0.0:\n", "line 4:"},
 		{"a header without a colon", "pad@^2.0.0\n", "line 4:"},
 		{"a header with a value", "pad@^2.0.0: 2.0.0\n", "line 4:"},
-		{"a header without a range", "pad:\n", "line 4:"},
+		{"a header without a range or a version", "pad:\n\npad@^2.0.0:\n", "line 4:"},
+		{"a field that lost its entry", "dependencies:\n    pad \"^2.0.0\"\n\npad@^2.0.0:\n", "line 4:"},
+		{"a header that is no name", "pad (2):\n", "line 4:"},
 		{"an empty request", "pad@^2.0.0, :\n", "line 4:"},
 		{"a document marker", "---\n", "line 4:"},
 		{"a line that starts with a tab", "\tpad@^2.0.0:\n", "line 4:"},
@@ -666,36 +707,47 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"an explicit key with an indented colon", "? pad@^2.0.0\n  :\n", "line 5:"},
 		{"an explicit key with a value", "? pad@^2.0.0\n: 2.0.0\n", "line 5:"},
 		{"an explicit key that is empty", "? \n:\n", "line 5:"},
-		{"an explicit key without a range", "? pad\n:\n", "line 5:"},
+		{"an explicit key without a range or a version", "? pad\n:\n\npad@^2.0.0:\n", "line 5:"},
 		{"a question mark alone", "?\n:\n", "line 4:"},
 		{"an explicit key in a header", "? pad@^2.0.0:\n", "line 5:"},
+		// Yarn reads all of these.
+		{"a version in quotes", "pad@^2.0.0:\n  \"version\" \"2.0.0\"\n\nlast@^2.0.0:\n", "line 5:"},
+		{"a version that is deeper", "\"pad@npm:^2.0.0\":\n    version: 2.0.0\n\nlast@^2.0.0:\n", "line 4:"},
+		{"a second version", "pad@^2.0.0:\n  version \"9.0.0\"\n", "line 6:"},
+		{"a version behind another value", "pad@^2.0.0:\n  integrity sha512-a version \"9.0.0\"\n", "line 5:"},
+		{"a version behind a value in quotes", "pad@^2.0.0:\n  integrity \"sha512-a\" version v9.0.0\n", "line 5:"},
+		{"a version behind a value with a colon", "pad@^2.0.0:\n  integrity: sha512-a version: v9.0.0\n", "line 5:"},
+		{"two names for one value", "pad@^2.0.0:\n  integrity, version \"9.0.0\"\n", "line 5:"},
+		{"a value on the next line", "pad@^2.0.0:\n  resolution: >-\n    other@npm:9.0.0\n", "line 5:"},
+		{"a value from another place", "pad@^2.0.0:\n  resolution: *other\n", "line 5:"},
+		{"an escape that does not exist", "pad@^2.0.0:\n  resolved \"\\q\"\n", "line 5:"},
+		{"a name with an escape", "\"p\\u0061d@^2.0.0\":\n", "line 4:"},
 	}
+	parse := yarnLock(packageFilesIn(emptyProject(t), nil))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lock := before + tt.lines + after
-			files := packageFiles{read: func(string) ([]byte, error) { return nil, fs.ErrNotExist }}
-			for _, parse := range []parser{parseYarnLock, yarnLock(files, nil)} {
-				components, err := parse("yarn.lock", []byte(lock))
-				if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "not a yarn.lock line we understand") {
-					t.Errorf("error = %v, want one for %s", err, tt.want)
-				}
-				if len(components) != 0 {
-					t.Errorf("components = %v", components)
-				}
+			components, err := parse("yarn.lock", []byte(before+tt.lines+after))
+			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "not a yarn.lock line we understand") {
+				t.Errorf("error = %v, want one for %s", err, tt.want)
+			}
+			if len(components) != 0 {
+				t.Errorf("components = %v", components)
 			}
 		})
 	}
 	t.Run("the file ends after an explicit key", func(t *testing.T) {
 		t.Parallel()
-		if components, err := parseYarnLock("yarn.lock", []byte(before+"? pad@^2.0.0")); err == nil || len(components) != 0 {
+		if components, err := parse("yarn.lock", []byte(before+"? pad@^2.0.0")); err == nil || len(components) != 0 {
 			t.Errorf("components = %v, error = %v", components, err)
 		}
 	})
 	t.Run("what is understood still parses", func(t *testing.T) {
 		t.Parallel()
-		lock := "\ufeff# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n"
-		components, err := parseYarnLock("yarn.lock", []byte(lock))
+		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after +
+			"? \"tool@^3.0.0\" \n: \n  # comment\n  \n  version \"3\\u002e0.0\"\n  resolved \"file:..\\\\tool.tgz\"\n" +
+			"\"draft@https://example.test/draft.git\":\n  version \"\"\n"
+		components, err := parse("yarn.lock", []byte(lock))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -703,6 +755,59 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	})
+}
+
+// A key can be an address without a name. It must not become the name, because
+// that is sent to the sources, and an address can hold a password.
+func TestYarnKeysThatAreOnlyAnAddress(t *testing.T) {
+	t.Parallel()
+	const registry = "https://registry.yarnpkg.com/left/-/left-1.0.0.tgz"
+	tests := []struct{ name, key, resolved, want string }{
+		{"with a password", "https://user:secret@example.test/own-1.0.0.tgz", "https://user:secret@example.test/own-1.0.0.tgz#ab", "~:02"},
+		{"with a comma in it", "https://user:se,cret@example.test/own-1.0.0.tgz", "https://user:se,cret@example.test/own-1.0.0.tgz#ab", "~:02"},
+		{"without one", "git+ssh://example.test/own.git", "git+ssh://example.test/own.git#ab", "~:02"},
+		{"in the form of SSH", "git@example.test:acme/own.git", "git+ssh://git@example.test/acme/own.git#ab", "~:02"},
+		{"behind a name", "own@git@example.test:acme/own-2.0.0.tgz", "git+ssh://git@example.test/acme/own.git#ab", "own@1.0.0:02"},
+		{"at the registry", registry, registry + "#ab", "left@1.0.0:02"},
+		{"next to a name", "https://example.test/x.tgz\", \"zod@https://example.test/x.tgz", "https://example.test/x.tgz#ab", "zod@1.0.0:02"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			result := readOne(t, "yarn.lock", "\""+tt.key+"\":\n  version \"1.0.0\"\n  resolved \""+tt.resolved+"\"\n")
+			if got := strings.Join(describe(result.Components), " "); got != tt.want || len(result.Problems) != 0 {
+				t.Errorf("got %q, want %q, problems = %q", got, tt.want, result.Problems)
+			}
+			if notices := len(result.Notices); (notices == 1) != strings.HasPrefix(tt.want, "~") {
+				t.Errorf("notices = %+v", result.Notices)
+			}
+		})
+	}
+}
+
+func TestYarnKeysThatAreOnlyAnAddressAreCounted(t *testing.T) {
+	t.Parallel()
+	const entry = "\"git+ssh://example.test/own.git\":\n  version \"1.0.0\"\n  resolved \"git+ssh://example.test/own.git#ab\"\n\n"
+	result := readOne(t, "yarn.lock", entry+strings.ReplaceAll(entry, "own", "other"))
+	const want = "yarn.lock leaves 2 without an exact version, so they were not checked."
+	if len(result.Notices) != 1 || result.Notices[0].Detail != want {
+		t.Errorf("notices = %+v", result.Notices)
+	}
+}
+
+// The first versions of Yarn wrote no range after `yarn add tool`.
+func TestYarnLockWithoutRanges(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "package.json", `{"dependencies":{"left":"","@s/right":"^2.0.0"},"devDependencies":{"tool":"^3.0.0"}}`)
+	writeFile(t, dir, "yarn.lock", "\"@s/right\":\n  version \"2.0.0\"\n\nleft:\n  version \"1.0.0\"\n\ntool, tool@^3.0.0:\n  version \"3.0.0\"\n")
+	result, err := Project(dir, Options{})
+	if err != nil || len(result.Problems) != 0 {
+		t.Fatalf("problems = %q, error = %v", result.Problems, err)
+	}
+	if got, want := scoped(result.Components), "@s/right@2.0.0 left@1.0.0 tool@3.0.0(dev)"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
 }
 
 func TestProjectReportsAYarnLockItCannotRead(t *testing.T) {
@@ -741,9 +846,7 @@ func FuzzYarnScopes(f *testing.F) {
 				return packageList{directories: []string{"packages/ui", "a/b", ".x"}, unread: []string{"node_modules", "a/vendor", ".git"}}
 			},
 		}
-		for _, production := range [][]string{nil, {npmDevelopment}} {
-			_, _ = yarnLock(files, production)("yarn.lock", []byte(lock))
-			_, _ = yarnLock(files, production)("web/yarn.lock", []byte(lock))
-		}
+		_, _ = yarnLock(files)("yarn.lock", []byte(lock))
+		_, _ = yarnLock(files)("web/yarn.lock", []byte(lock))
 	})
 }

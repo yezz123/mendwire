@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,10 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -75,9 +75,8 @@ type osvRecord struct {
 		Ranges   []struct {
 			Type   string `json:"type"`
 			Events []struct {
-				Introduced   string `json:"introduced"`
-				Fixed        string `json:"fixed"`
-				LastAffected string `json:"last_affected"`
+				Introduced string `json:"introduced"`
+				Fixed      string `json:"fixed"`
 			} `json:"events"`
 		} `json:"ranges"`
 	} `json:"affected"`
@@ -97,155 +96,156 @@ func osvTarget(component model.Component) osvPackage {
 	}
 }
 
-// Find implements Source.
-func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, error) {
+// osvQueries returns one query for each package in each version, and the
+// components that it is about.
+func osvQueries(components []model.Component) ([]osvQuery, map[osvQuery][]model.Component) {
 	var queries []osvQuery
-	index := map[osvQuery]int{}
-	using := map[int][]model.Component{}
+	using := map[osvQuery][]model.Component{}
 	for _, component := range components {
 		if component.Floating || component.Version == "" {
 			continue
 		}
 		query := osvQuery{Package: osvTarget(component), Version: component.Version}
-		position, seen := index[query]
-		if !seen {
-			position = len(queries)
-			index[query] = position
+		if using[query] == nil {
 			queries = append(queries, query)
 		}
-		using[position] = append(using[position], component)
+		using[query] = append(using[query], component)
 	}
+	return queries, using
+}
 
+// Find implements Source. It returns what it could read next to an error about
+// a record.
+func (o *OSV) Find(ctx context.Context, components []model.Component) (Result, error) {
+	queries, using := osvQueries(components)
 	found, err := o.query(ctx, queries)
 	if err != nil {
 		return Result{}, err
 	}
-	var ids []string
-	for _, matched := range found {
-		ids = append(ids, matched...)
-	}
+	ids := slices.Concat(slices.Collect(maps.Values(found))...)
 	slices.Sort(ids)
 	records, err := o.records(ctx, slices.Compact(ids))
-	if err != nil {
-		return Result{}, err
-	}
 
 	var result Result
-	for position, matched := range found {
-		for _, id := range matched {
-			record := records[id]
-			if record.Withdrawn != nil {
+	for _, query := range queries {
+		for _, id := range found[query] {
+			record, read := records[id]
+			if !read || record.Withdrawn != nil {
 				continue
 			}
-			fixed := record.fix(queries[position])
+			fixed := record.fix(using[query][0]) // the others have the same name and version
 			for _, advisory := range record.advisories() {
-				for _, component := range using[position] {
+				for _, component := range using[query] {
 					result.Matches = append(result.Matches, Match{Component: component, Advisory: advisory, Fixed: fixed})
 				}
 			}
 		}
 	}
-	return result, nil
+	return result, err
 }
 
-// query returns the advisory IDs for each query, following pagination.
-func (o *OSV) query(ctx context.Context, queries []osvQuery) ([][]string, error) {
-	found := make([][]string, len(queries))
-	pending := make([]int, len(queries))
-	for i := range pending {
-		pending[i] = i
-	}
-	queries = slices.Clone(queries)
-
-	for page := 0; len(pending) > 0; page++ {
-		if page == osvMaxPages {
-			return nil, fmt.Errorf("query returned more than %d pages", osvMaxPages)
-		}
-		chunks := slices.Collect(slices.Chunk(pending, osvBatchSize))
-		next := make([][]int, len(chunks))
-		group, groupContext := errgroup.WithContext(ctx)
-		group.SetLimit(4)
-		for number, chunk := range chunks {
-			group.Go(func() error {
-				body := struct {
-					Queries []osvQuery `json:"queries"`
-				}{make([]osvQuery, len(chunk))}
-				for i, position := range chunk {
-					body.Queries[i] = queries[position]
-				}
-				var response struct {
-					Results []struct {
-						Vulns []struct {
-							ID string `json:"id"`
-						} `json:"vulns"`
-						NextPageToken string `json:"next_page_token"`
-					} `json:"results"`
-				}
-				_, err := o.http.JSON(groupContext, httpx.Request{
-					Method: http.MethodPost, URL: o.baseURL + "/v1/querybatch", Body: body, Repeatable: true,
-				}, &response)
-				if err != nil {
-					return err
-				}
-				if len(response.Results) != len(chunk) {
-					return fmt.Errorf("asked about %d packages but got %d answers", len(chunk), len(response.Results))
-				}
-				for i, answer := range response.Results { // chunks never share a position
-					position := chunk[i]
-					for _, vulnerability := range answer.Vulns {
-						found[position] = append(found[position], vulnerability.ID)
-					}
-					if answer.NextPageToken != "" {
-						queries[position].PageToken = answer.NextPageToken
-						next[number] = append(next[number], position)
-					}
-				}
-				return nil
-			})
-		}
-		if err := group.Wait(); err != nil {
+// query returns the advisory IDs for each query. An answer can have more pages,
+// so it asks again about the queries that are not finished.
+func (o *OSV) query(ctx context.Context, queries []osvQuery) (map[osvQuery][]string, error) {
+	found := make(map[osvQuery][]string, len(queries))
+	for range osvMaxPages {
+		answers, err := o.ask(ctx, queries)
+		if err != nil {
 			return nil, err
 		}
-		pending = slices.Concat(next...)
+		var unfinished []osvQuery
+		for i, answer := range answers {
+			query := queries[i]
+			query.PageToken = "" // as the caller knows it
+			for _, vulnerability := range answer.Vulns {
+				found[query] = append(found[query], vulnerability.ID)
+			}
+			if answer.NextPageToken != "" {
+				query.PageToken = answer.NextPageToken
+				unfinished = append(unfinished, query)
+			}
+		}
+		if len(unfinished) == 0 {
+			return found, nil
+		}
+		queries = unfinished
 	}
-	return found, nil
+	return nil, fmt.Errorf("query returned more than %d pages", osvMaxPages)
 }
 
-// records fetches advisories by ID, filling in missing severities from an
-// alias, because the Go and distribution databases do not rate their entries.
+type osvAnswer struct {
+	Vulns []struct {
+		ID string `json:"id"`
+	} `json:"vulns"`
+	NextPageToken string `json:"next_page_token"`
+}
+
+// ask returns one answer for each query. It sends them in batches, some at the
+// same time.
+func (o *OSV) ask(ctx context.Context, queries []osvQuery) ([]osvAnswer, error) {
+	batches := slices.Collect(slices.Chunk(queries, osvBatchSize))
+	answers := make([][]osvAnswer, len(batches))
+	err := parallel.Run(ctx, len(batches), 4, func(ctx context.Context, i int) (err error) {
+		answers[i], err = o.askBatch(ctx, batches[i])
+		return err
+	})
+	return slices.Concat(answers...), err
+}
+
+func (o *OSV) askBatch(ctx context.Context, queries []osvQuery) ([]osvAnswer, error) {
+	var response struct {
+		Results []osvAnswer `json:"results"`
+	}
+	_, err := o.http.JSON(ctx, httpx.Request{
+		Method: http.MethodPost, URL: o.baseURL + "/v1/querybatch", Repeatable: true,
+		Body: map[string][]osvQuery{"queries": queries},
+	}, &response)
+	if err == nil && len(response.Results) != len(queries) {
+		err = fmt.Errorf("asked about %d packages but got %d answers", len(queries), len(response.Results))
+	}
+	return response.Results, err
+}
+
+// records fetches advisories by ID. It returns those it could read next to an
+// error about another one.
 func (o *OSV) records(ctx context.Context, ids []string) (map[string]osvRecord, error) {
 	records := make(map[string]osvRecord, len(ids))
 	var mu sync.Mutex
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(osvConcurrency)
-	for _, id := range ids {
-		group.Go(func() error {
-			record, err := o.record(groupContext, id)
-			if err != nil {
-				return err
-			}
-			if record.severity() == model.SeverityUnknown && !record.isBulletin() {
-				for _, alias := range ratedAliases(record) {
-					other, err := o.record(groupContext, alias)
-					if httpx.HasStatus(err, http.StatusNotFound) {
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					if rated := other.severity(); rated != model.SeverityUnknown {
-						record.Severity = []osvSeverity{{Type: "named", Score: rated.String()}}
-						break
-					}
-				}
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			records[id] = record
-			return nil
-		})
+	err := each(ctx, len(ids), osvConcurrency, func(ctx context.Context, i int) error {
+		record, err := o.record(ctx, ids[i])
+		if err != nil {
+			return err
+		}
+		rated, err := o.rated(ctx, record)
+		mu.Lock()
+		defer mu.Unlock()
+		records[ids[i]] = rated
+		return err
+	})
+	return records, err
+}
+
+// rated fills in a missing severity from an alias, because the Go and
+// distribution databases do not rate their entries. An unrated record counts
+// too, so it is returned next to an error.
+func (o *OSV) rated(ctx context.Context, record osvRecord) (osvRecord, error) {
+	if record.severity() != model.SeverityUnknown || record.isBulletin() {
+		return record, nil
 	}
-	return records, group.Wait()
+	for _, alias := range ratedAliases(record) {
+		other, err := o.record(ctx, alias)
+		if httpx.HasStatus(err, http.StatusNotFound) {
+			continue
+		}
+		if err != nil {
+			return record, err
+		}
+		if severity := other.severity(); severity != model.SeverityUnknown {
+			record.Severity = []osvSeverity{{Type: "named", Score: severity.String()}}
+			break
+		}
+	}
+	return record, nil
 }
 
 // ratedAliases lists aliases likely to carry a severity, best first.
@@ -263,7 +263,7 @@ func ratedAliases(record osvRecord) []string {
 }
 
 func (o *OSV) record(ctx context.Context, id string) (osvRecord, error) {
-	return o.cache.get(id, func() (record osvRecord, err error) {
+	return o.cache.get(ctx, id, func() (record osvRecord, err error) {
 		_, err = o.http.JSON(ctx, httpx.Request{URL: o.baseURL + "/v1/vulns/" + url.PathEscape(id)}, &record)
 		return record, err
 	})
@@ -342,24 +342,25 @@ func (r osvRecord) severity() model.Severity {
 	return highest
 }
 
-// fix returns the version that ends the affected range the query falls in.
-func (r osvRecord) fix(query osvQuery) string {
+// fix returns the version that ends the affected range the component falls in.
+func (r osvRecord) fix(component model.Component) string {
+	target, compare := osvTarget(component), version.Order(component)
 	var fixes []string
 	for _, affected := range r.Affected {
-		if affected.Package.Ecosystem != query.Package.Ecosystem || !sameName(affected.Package.Name, query.Package.Name) {
+		if affected.Package.Ecosystem != target.Ecosystem || !sameName(target.Ecosystem, affected.Package.Name, target.Name) {
 			continue
 		}
 		for _, span := range affected.Ranges {
 			if span.Type == "GIT" {
 				continue
 			}
-			introduced := ""
+			started := false
 			for _, event := range span.Events {
 				switch {
 				case event.Introduced != "":
-					introduced = event.Introduced
+					started = event.Introduced == "0" || compare(component.Version, event.Introduced) >= 0
 				case event.Fixed != "":
-					if (version.Range{Introduced: introduced, Fixed: event.Fixed}).Contains(query.Version) {
+					if started && compare(component.Version, event.Fixed) < 0 {
 						return event.Fixed
 					}
 					fixes = append(fixes, event.Fixed)
@@ -367,14 +368,11 @@ func (r osvRecord) fix(query osvQuery) string {
 			}
 		}
 	}
-	return version.NearestFix(query.Version, fixes)
+	return version.NearestFix(component, fixes)
 }
 
-func sameName(a, b string) bool {
-	fold := func(name string) string {
-		return strings.NewReplacer("_", "-", ".", "-").Replace(strings.ToLower(name))
-	}
-	return fold(a) == fold(b)
+func sameName(ecosystem, a, b string) bool {
+	return strings.EqualFold(model.PackageName(ecosystem, a), model.PackageName(ecosystem, b))
 }
 
 // firstSentence shortens a description to something that fits one line.

@@ -7,25 +7,15 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/goccy/go-yaml"
 
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 )
-
-// FileNames lists the names Discover looks for, in order.
-var FileNames = []string{"mendwire.yml", "mendwire.yaml", ".mendwire.yml", ".mendwire.yaml"}
 
 // Mode says how far Mendwire may go on its own.
 type Mode string
@@ -110,15 +100,10 @@ func (i Ignore) Matches(finding model.Finding, now time.Time) bool {
 	if i.expired(now) {
 		return false
 	}
-	if i.Package != "" && !glob.Match(i.Package, finding.Component.Name) {
+	if i.Package != "" && !finding.Component.Named(i.Package) {
 		return false
 	}
-	for _, id := range finding.Advisory.IDs() {
-		if id == i.ID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(finding.Advisory.IDs(), i.ID)
 }
 
 func (i Ignore) expired(now time.Time) bool {
@@ -144,7 +129,7 @@ func (c Config) Reading(repository Repository) inventory.Options {
 func (c Config) IgnoredIn(repository string) []Ignore {
 	var entries []Ignore
 	for _, entry := range c.Ignore {
-		if entry.Repository == "" || entry.Repository == repository {
+		if entry.Repository == "" || strings.EqualFold(entry.Repository, repository) {
 			entries = append(entries, entry)
 		}
 	}
@@ -170,7 +155,8 @@ type Repository struct {
 
 // Limits caps what one run may do.
 type Limits struct {
-	// PullRequests is the most fixes prepared per repository in one run.
+	// PullRequests is how many updates one run proposes in a repository. The most
+	// urgent come first, and open pull requests count. Older ones stay open.
 	PullRequests int `yaml:"pull_requests"`
 	// AgentRuns is the most times the agent starts per repository in one run.
 	AgentRuns int `yaml:"agent_runs"`
@@ -251,14 +237,19 @@ func (d Deadlines) Days(priority model.Severity, exploited bool) int {
 	return 0
 }
 
+// Repository returns the settings of a configured repository.
+func (c Config) Repository(name string) (Repository, bool) {
+	index := slices.IndexFunc(c.Repositories, func(known Repository) bool { return strings.EqualFold(known.Name, name) })
+	if index < 0 {
+		return Repository{}, false
+	}
+	return c.Repositories[index], true
+}
+
 // Owner returns who looks after a repository, or "".
 func (c Config) Owner(repository string) string {
-	for _, known := range c.Repositories {
-		if known.Name == repository {
-			return known.Owner
-		}
-	}
-	return ""
+	known, _ := c.Repository(repository)
+	return known.Owner
 }
 
 // Date is a calendar day written as YYYY-MM-DD.
@@ -302,146 +293,6 @@ func Default() Config {
 		},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
-}
-
-// Load reads and validates a file. Values it leaves out keep their defaults,
-// and unknown keys are errors so that a typo cannot silently weaken a check.
-func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Config{}, fmt.Errorf("read configuration: %w", err)
-	}
-	config, err := Parse(path, data)
-	if err != nil {
-		return Config{}, err
-	}
-	var problems []error
-	for i := range config.Repositories {
-		if err := config.Repositories[i].readNotes(filepath.Dir(path)); err != nil {
-			problems = append(problems, fmt.Errorf("%s: repositories[%d]: notes: %w", path, i, err))
-		}
-	}
-	return config, errors.Join(problems...)
-}
-
-// maxNotes keeps the notes short, because the agent reads them with every
-// question.
-const maxNotes = 4000
-
-func (r *Repository) readNotes(dir string) error {
-	if r.Notes == "" {
-		return nil
-	}
-	root, err := os.OpenRoot(dir) // the file has to be next to the configuration, or below
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	data, err := root.ReadFile(filepath.FromSlash(r.Notes))
-	switch {
-	case err != nil:
-		return err
-	case len(data) > maxNotes:
-		return fmt.Errorf("%s has %d bytes, and the limit is %d", r.Notes, len(data), maxNotes)
-	}
-	r.Facts = strings.TrimSpace(string(data))
-	return nil
-}
-
-// Parse decodes and validates the contents of a file.
-func Parse(path string, data []byte) (Config, error) {
-	config := Default()
-	decoder := yaml.NewDecoder(bytes.NewReader(data), yaml.Strict())
-	if err := decoder.Decode(&config); err != nil && !errors.Is(err, io.EOF) {
-		return Config{}, fmt.Errorf("%s: %s", path, yaml.FormatError(err, false, true))
-	}
-	if err := config.Validate(); err != nil {
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
-	return config, nil
-}
-
-// Discover loads the first configuration file found in dir, or returns the
-// defaults with an empty path when there is none.
-func Discover(dir string) (Config, string, error) {
-	for _, name := range FileNames {
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return Config{}, "", fmt.Errorf("find configuration: %w", err)
-		}
-		config, err := Load(path)
-		return config, path, err
-	}
-	return Default(), "", nil
-}
-
-var (
-	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
-	userPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
-)
-
-// ValidRepository reports whether the text has the form owner/name.
-func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
-
-// Validate reports every problem at once, so one edit can fix them all.
-func (c Config) Validate() error {
-	var problems []error
-	check := func(ok bool, format string, args ...any) {
-		if !ok {
-			problems = append(problems, fmt.Errorf(format, args...))
-		}
-	}
-
-	check(c.Version == 1, "version must be 1, not %d", c.Version)
-	check(c.Mode == ModeReport || c.Mode == ModePullRequest, "mode must be %q or %q, not %q", ModeReport, ModePullRequest, c.Mode)
-	severity, err := model.ParseSeverity(c.FailOn)
-	check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
-	check(c.Sources.OSV || c.Sources.ZeroWire || c.Sources.Vendor, "sources: at least one must be enabled")
-
-	for i, watch := range c.Watch {
-		check(ValidRepository(watch.Repository), "watch[%d]: repository must look like owner/name, not %q", i, watch.Repository)
-		check(watch.Ecosystem != "", "watch[%d]: ecosystem is required", i)
-		check(len(watch.Packages) > 0, "watch[%d]: packages is required", i)
-	}
-	for i, ignore := range c.Ignore {
-		check(ignore.ID != "", "ignore[%d]: id is required", i)
-		check(ignore.Reason != "", "ignore[%d]: reason is required, so the decision can be reviewed later", i)
-		check(ignore.Path == "" || strings.Contains(ignore.ID, "/"), "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
-		check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
-	}
-	seen := map[string]bool{}
-	for i, repository := range c.Repositories {
-		check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
-		check(!seen[repository.Name], "repositories[%d]: %s is listed twice", i, repository.Name)
-		seen[repository.Name] = true
-		check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
-	}
-	check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
-	check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
-	check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
-	check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
-	c.checkProviders(check)
-	if c.Agent.Enabled {
-		_, err := c.FindModel(c.Agent.Model)
-		check(err == nil, "agent.model: %v", err)
-		check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
-		check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
-		check(c.Agent.Timeout > 0, "agent.timeout must be positive")
-	}
-	check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
-		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
-	if c.Triage.Mode.Asks() {
-		_, err := c.FindModel(c.Triage.Model)
-		check(err == nil, "triage.model: %v", err)
-		check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
-		check(c.Triage.Timeout > 0, "triage.timeout must be positive")
-	}
-	check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
-	check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
-	check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
-	return errors.Join(problems...)
 }
 
 // Threshold returns FailOn as a severity. Call it on a validated configuration.

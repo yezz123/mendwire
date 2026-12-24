@@ -23,10 +23,16 @@ const weaknessLabel = "mendwire-files"
 
 // weaknessRecord is the state of such an issue.
 type weaknessRecord struct {
-	Tool    string           `json:"tool"`
-	Commit  string           `json:"commit"`
-	Found   []model.Weakness `json:"found,omitempty"`
-	Project project          `json:"project"`
+	Tool   string `json:"tool"`
+	Commit string `json:"commit"`
+	// Found holds all problems of a run. In an issue, it only holds the kinds of
+	// them that fit. More counts the other kinds, and Count all problems.
+	Found []model.Weakness `json:"found,omitempty"`
+	More  int              `json:"more,omitempty"`
+	Count int              `json:"count,omitempty"`
+	// Project names no component and no path, because the issue is about all of
+	// the project's own files.
+	Project place `json:"project"`
 }
 
 func (r weaknessRecord) key() string { return r.Project.Repository + "\x00" + r.Tool }
@@ -50,111 +56,128 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 	for _, issue := range issues {
 		var state weaknessRecord
 		if marker.Read(issue.Body, &state) && state.Tool != "" {
+			state.Project.Repository = t.spelled(state.Project.Repository)
 			known = append(known, weaknessIssue{issue, state})
 		}
 	}
 	return known, err
 }
 
-// syncWeaknesses brings these issues in line with a run. A tool that could not
-// finish changes nothing.
-func (t *Tracker) syncWeaknesses(ctx context.Context, results bundle.Bundle, now time.Time, summary *Summary) error {
+// weaknessTasks prepares these issues. A tool that could not finish changes
+// nothing.
+func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, results bundle.Bundle, done *progress) ([]task, error) {
 	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(r.Weaknesses.Checked) > 0 }) {
-		return nil
+		return nil, nil
 	}
-	known, err := t.weaknessIssues(ctx)
-	if err != nil {
-		return err
+	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
+		return nil, err
 	}
-	var problems []error
+	var tasks []task
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
-			next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: project{Repository: repository.Name, FirstSeen: now}}
-			for _, found := range repository.Weaknesses.Found {
-				if found.Tool == tool {
-					next.Found = append(next.Found, found)
-					next.Project.Priority = max(next.Project.Priority, found.Severity)
-				}
-			}
+			next := foundBy(tool, repository, done.now)
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
 			}
-			if err := t.syncWeakness(ctx, earlier, next, now, summary); err != nil {
-				problems = append(problems, fmt.Errorf("%s in %s: %w", tool, repository.Name, err))
+			if earlier != nil && earlier.state.Project.changedSince(results.StartedAt, done.now) {
+				continue // a newer run knows better
 			}
+			tasks = append(tasks, task{tool + " in " + repository.Name, next.Project.Priority, func() error {
+				return t.syncWeakness(ctx, earlier, next, done)
+			}})
 		}
 	}
-	return errors.Join(problems...)
+	return tasks, nil
 }
 
-func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, now time.Time, summary *Summary) error {
-	name := t.Config.Tracker.Repository
+// foundBy starts a new record with what one tool found in a repository.
+func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessRecord {
+	next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: place{Repository: repository.Name, FirstSeen: now}}
+	for _, found := range repository.Weaknesses.Found {
+		if found.Tool == tool {
+			next.Found = append(next.Found, found)
+			next.Project.Priority = max(next.Project.Priority, found.Severity)
+		}
+	}
+	return next
+}
+
+// syncWeakness brings one issue in line with a new record. The earlier one is
+// nil when there is no issue yet.
+func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next weaknessRecord, done *progress) error {
 	needed := next.Project.Priority >= t.Config.Threshold()
+	isOpen := earlier != nil && earlier.issue.State == "open"
 	change := github.IssueChange{}
 	switch {
-	case earlier == nil && !needed:
-		return nil
-	case earlier == nil:
-	case !needed && earlier.issue.State != "open":
+	case !needed && (earlier == nil || !isOpen && !earlier.state.Project.open()):
 		return nil
 	case !needed:
 		next.Project = earlier.state.Project
-		next.Project.ResolvedAt = now
-		change.State, change.StateReason = "closed", "completed"
-	case earlier.state.Project.open():
-		if earlier.issue.State != "open" { // a person closed it
-			if !slices.ContainsFunc(next.Found, func(w model.Weakness) bool { return !has(earlier.state.Found, w) }) {
-				return nil
-			}
-			change.State = "open"
-			break // something new is a new decision
+		next.Project.ResolvedAt = done.now
+		if isOpen {
+			change.State, change.StateReason = "closed", "completed"
 		}
+	case earlier == nil: // a new issue
+	case earlier.state.Project.open() && (isOpen || !next.hasNew(earlier.state)): // it stays closed if a person closed it
 		priority := next.Project.Priority
 		next.Project = earlier.state.Project
 		next.Project.Priority = priority
-		if slices.Equal(next.Found, earlier.state.Found) {
-			next.Commit = earlier.state.Commit // the links still work
-		}
-	default: // it came back
+	default: // it came back, or something new needs a new decision
 		change.State = "open"
 	}
 	if needed {
-		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), now)
+		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), done.now)
 	}
-	text, err := next.write()
+	var owners []string
+	if earlier == nil || earlier.state.Project.Unassigned && needed && (isOpen || change.State == "open") {
+		owners = t.ownersOf(ctx, &next.Project, done)
+	}
+	next.Project.Run = done.started
+	text, err := next.textAfter(earlier)
 	if err != nil {
 		return err
 	}
 	change.Title, change.Body = next.title(), text
-	switch {
-	case earlier == nil:
-		if err := t.GitHub.EnsureLabel(ctx, name, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
-			return err
-		}
-		created, err := t.GitHub.CreateIssue(ctx, name, change.Title, change.Body, []string{weaknessLabel})
-		if err != nil {
-			return err
-		}
-		summary.Created++
-		if owner := t.Config.Owner(next.Project.Repository); owner != "" {
-			t.assign(ctx, created.Number, []string{owner})
-		}
-		return nil
-	case change.State == "closed":
-		summary.Closed++
-	case change.State == "" && strings.TrimSpace(strings.ReplaceAll(earlier.issue.Body, "\r\n", "\n")) == strings.TrimSpace(text):
-		return nil
-	default:
-		summary.Updated++
+	var issue *github.Issue
+	if earlier != nil {
+		issue = &earlier.issue
 	}
-	return t.GitHub.UpdateIssue(ctx, name, earlier.issue.Number, change)
+	number, err := t.save(ctx, issue, change, weaknessLabel, done)
+	if err != nil {
+		return err
+	}
+	t.assign(ctx, number, owners)
+	return nil
 }
 
-// has compares without the line, which changes with every edit above it.
-func has(found []model.Weakness, wanted model.Weakness) bool {
-	return slices.ContainsFunc(found, func(w model.Weakness) bool { return w.ID() == wanted.ID() && w.File == wanted.File })
+// kinds returns the first problem of each rule and file. A later run compares
+// these, without the line, which changes with every edit above it.
+func kinds(found []model.Weakness) []model.Weakness {
+	var all []model.Weakness
+	seen := map[[2]string]bool{}
+	for _, w := range found {
+		if key := [2]string{w.ID(), w.File}; !seen[key] {
+			seen[key] = true
+			all = append(all, model.Weakness{Tool: w.Tool, Rule: w.Rule, File: w.File, Severity: w.Severity})
+		}
+	}
+	return all
 }
+
+// hasNew reports whether there is a problem that the issue does not know. Some
+// of those that it cannot name were there before. One more of a kind that it
+// knows is new too.
+func (r weaknessRecord) hasNew(issue weaknessRecord) bool {
+	unknown := slices.DeleteFunc(kinds(r.Found), func(w model.Weakness) bool {
+		return slices.ContainsFunc(issue.Found, func(known model.Weakness) bool { return known.ID() == w.ID() && known.File == w.File })
+	})
+	return len(unknown) > issue.More || len(r.Found) > issue.count()
+}
+
+// count returns the number of problems. The first versions did not store it, but
+// they named every problem.
+func (r weaknessRecord) count() int { return max(r.Count, len(r.Found)) }
 
 const (
 	secretAdvice = "This issue does not show them. For each real one:\n\n" +
@@ -163,7 +186,50 @@ const (
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
 )
 
+// textAfter writes the text of an issue. A new run alone changes nothing, and
+// neither does a new commit, because the links to the earlier one still work.
+func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
+	if earlier != nil {
+		same := r
+		same.Commit, same.Project.Run = earlier.state.Commit, earlier.state.Project.Run
+		if text, err := same.write(); err != nil || unchanged(earlier.issue, text) {
+			return text, err
+		}
+	}
+	return r.write()
+}
+
+// write puts everything into one text, with as much of the record as fits.
 func (r weaknessRecord) write() (string, error) {
+	visible, all := r.text(), kinds(r.Found)
+	r.Count = len(r.Found)
+	for room := len(all); ; room /= 2 {
+		r.Found, r.More = all[:room], len(all)-room
+		text, err := marker.Append(visible, r)
+		if err != nil || len(text) <= maxIssue {
+			return text, err
+		}
+		if room == 0 {
+			return "", errors.New("the names of the files are too long for an issue")
+		}
+	}
+}
+
+// table lists the problems, the most severe ones first, as long as they fit.
+func (r weaknessRecord) table() string {
+	shown := r.Found
+	table := report.Weaknesses(r.Project.Repository, r.Commit, shown)
+	for len(table) > maxList {
+		shown = shown[:len(shown)/2]
+		table = report.Weaknesses(r.Project.Repository, r.Commit, shown)
+	}
+	if more := len(r.Found) - len(shown); more > 0 {
+		table += fmt.Sprintf("\nand %d more.\n", more)
+	}
+	return table
+}
+
+func (r weaknessRecord) text() string {
 	var out strings.Builder
 	repository := report.Escape(r.Project.Repository)
 	tool := "Gitleaks"
@@ -178,12 +244,12 @@ func (r weaknessRecord) write() (string, error) {
 	case !r.Project.open():
 		fmt.Fprintf(&out, " Resolved on %s.\n", r.Project.ResolvedAt.Format(time.DateOnly))
 	case r.Tool == scanner.Zizmor:
-		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, count(len(r.Found), "unsafe setting"), workflowAdvice)
+		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, report.Count(len(r.Found), "unsafe setting"), workflowAdvice)
 	default:
-		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", count(len(r.Found), "text"), repository, secretAdvice)
+		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", report.Count(len(r.Found), "text"), repository, secretAdvice)
 	}
 	if len(r.Found) > 0 {
-		out.WriteString("\n" + report.Weaknesses(r.Project.Repository, r.Commit, r.Found))
+		out.WriteString("\n" + r.table())
 	}
 	if r.Project.open() {
 		first := r.Found[0]
@@ -191,14 +257,7 @@ func (r weaknessRecord) write() (string, error) {
 			quote(first.ID()), quote(first.File), quote(r.Project.Repository))
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", tool)
-	return marker.Append(out.String(), r)
-}
-
-func count(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
+	return out.String()
 }
 
 // weaknessDigest lists the open issues about the projects' own files.
@@ -210,16 +269,11 @@ func weaknessDigest(known []weaknessIssue, now time.Time) string {
 	slices.SortStableFunc(open, func(a, b weaknessIssue) int {
 		return cmp.Or(cmp.Compare(b.state.Project.late(now), a.state.Project.late(now)), cmp.Compare(b.state.Project.Priority, a.state.Project.Priority))
 	})
-	var out strings.Builder
-	out.WriteString("\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n")
+	var rows []string
 	for _, item := range open {
-		due := ""
-		if late := item.state.Project.late(now); late > 0 {
-			due = "**" + days(time.Duration(late)*24*time.Hour) + " late**"
-		} else if !item.state.Project.Due.IsZero() {
-			due = item.state.Project.Due.Format(time.DateOnly)
-		}
-		fmt.Fprintf(&out, "| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), len(item.state.Found), due)
+		project := item.state.Project
+		rows = append(rows, fmt.Sprintf("| %s | %d | %s |\n", report.Link(item.issue.Title, item.issue.URL), item.state.count(), deadline(project.Due, project.late(now))))
 	}
-	return out.String()
+	table, left := fit(rows, maxList/3) // the vulnerabilities are above it
+	return "\n### In the projects' own files\n\n| Problem | Places | Due |\n| --- | ---: | --- |\n" + table + others(left)
 }

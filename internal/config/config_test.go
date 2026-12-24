@@ -2,7 +2,7 @@ package config
 
 import (
 	"os"
-	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -10,82 +10,39 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-func TestParseKeepsDefaultsForMissingValues(t *testing.T) {
+// The defaults on the page are the real ones, and its examples are valid.
+func TestDocumentedDefaults(t *testing.T) {
 	t.Parallel()
-	got, err := Parse("mendwire.yml", []byte(`
-version: 1
-mode: pull-request
-sources:
-  vendor: false
-limits:
-  test_timeout: 90s
-repositories:
-  - name: acme/shop
-    test: ["go test ./..."]
-ignore:
-  - id: CVE-2026-1000
-    reason: Not reachable
-    until: 2027-01-31
-`))
+	page, err := os.ReadFile("../../docs/configuration.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Mode != ModePullRequest || !got.Sources.OSV || !got.Sources.ZeroWire || got.Sources.Vendor || !got.Sources.KEV || !got.Sources.EPSS {
-		t.Errorf("mode or sources are wrong: %+v", got)
-	}
-	if got.Limits.TestTimeout != 90*time.Second || got.Limits.PullRequests != 5 {
-		t.Errorf("limits = %+v", got.Limits)
-	}
-	if want := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC); !got.Ignore[0].Until.Equal(want) {
-		t.Errorf("until = %v", got.Ignore[0].Until)
-	}
-}
-
-func TestParseRejectsMistakes(t *testing.T) {
-	t.Parallel()
-	tests := map[string]struct{ text, want string }{
-		"unknown key":        {"version: 1\nfail_onn: low\n", "fail_onn"},
-		"unknown mode":       {"version: 1\nmode: merge\n", "mode must be"},
-		"bad threshold":      {"version: 1\nfail_on: urgent\n", "fail_on must be"},
-		"bad repository":     {"version: 1\nrepositories: [{name: shop}]\n", "owner/name"},
-		"path in repository": {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
-		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
-		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
-		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
-		"wrong version":      {"version: 2\n", "version must be 1"},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			_, err := Parse("mendwire.yml", []byte(tt.text))
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("error = %v, want one mentioning %q", err, tt.want)
-			}
-		})
-	}
-}
-
-func TestDiscover(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	config, path, err := Discover(dir)
-	if err != nil || path != "" || config.FailOn != "high" {
-		t.Errorf("without a file: %+v, %q, %v", config, path, err)
-	}
-	file := filepath.Join(dir, ".mendwire.yml")
-	if err := os.WriteFile(file, []byte("version: 1\nfail_on: low\n"), 0o600); err != nil {
+	_, block, _ := strings.Cut(string(page), "```yaml\n")
+	block, _, _ = strings.Cut(block, "```")
+	got, err := Parse("docs/configuration.md", []byte(block))
+	if err != nil {
 		t.Fatal(err)
 	}
-	config, path, err = Discover(dir)
-	if err != nil || path != file || config.Threshold() != model.SeverityLow {
-		t.Errorf("with a file: %+v, %q, %v", config, path, err)
+	got.Watch, got.PrivatePackages, got.ExcludePaths, got.ProductionGroups, got.Ignore, got.Repositories, got.Providers = nil, nil, nil, nil, nil, nil, nil
+	if want := Default(); !reflect.DeepEqual(got, want) {
+		t.Errorf("documented:\n%+v\ndefaults:\n%+v", got, want)
+	}
+}
+
+// A mistake must not hide a finding.
+func TestAnUnknownThresholdIsLow(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]model.Severity{"critical": model.SeverityCritical, "hihg": model.SeverityLow} {
+		if got := (Config{FailOn: text}).Threshold(); got != want {
+			t.Errorf("%q is %s, want %s", text, got, want)
+		}
 	}
 }
 
 func TestIgnoreMatches(t *testing.T) {
 	t.Parallel()
 	finding := model.Finding{
-		Component: model.Component{Name: "pillow"},
+		Component: model.Component{Ecosystem: model.EcosystemPyPI, Name: "typing-extensions"},
 		Advisory:  model.Advisory{ID: "GHSA-1", Aliases: []string{"CVE-2026-1"}},
 	}
 	until := Date{time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)}
@@ -98,7 +55,8 @@ func TestIgnoreMatches(t *testing.T) {
 	}{
 		{"alias", Ignore{ID: "CVE-2026-1"}, lastDay, true},
 		{"other advisory", Ignore{ID: "CVE-2026-2"}, lastDay, false},
-		{"same package", Ignore{ID: "CVE-2026-1", Package: "pillow"}, lastDay, true},
+		{"same package", Ignore{ID: "CVE-2026-1", Package: "typing-extensions"}, lastDay, true},
+		{"same package, as people write it", Ignore{ID: "CVE-2026-1", Package: "Typing_Extensions"}, lastDay, true},
 		{"other package", Ignore{ID: "CVE-2026-1", Package: "black"}, lastDay, false},
 		{"last day", Ignore{ID: "CVE-2026-1", Until: until}, lastDay, true},
 		{"expired", Ignore{ID: "CVE-2026-1", Until: until}, dayAfter, false},
@@ -110,13 +68,31 @@ func TestIgnoreMatches(t *testing.T) {
 	}
 }
 
+func TestIgnoredIn(t *testing.T) {
+	t.Parallel()
+	cfg := Config{Ignore: []Ignore{{ID: "everywhere"}, {ID: "web", Repository: "acme/web"}, {ID: "web too", Repository: "Acme/Web"}, {ID: "api", Repository: "acme/api"}}}
+	for repository, want := range map[string]string{
+		"":         "everywhere",
+		"acme/web": "everywhere, web, web too",
+		"acme/api": "everywhere, api",
+	} {
+		var ids []string
+		for _, entry := range cfg.IgnoredIn(repository) {
+			ids = append(ids, entry.ID)
+		}
+		if got := strings.Join(ids, ", "); got != want {
+			t.Errorf("IgnoredIn(%q) = %s, want %s", repository, got, want)
+		}
+	}
+}
+
 func TestDeadlinesAndOwners(t *testing.T) {
 	t.Parallel()
 	cfg, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: sam}, {name: a/c}]\ntracker: {deadlines: {critical: 5, high: 0}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Owner("a/b") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
+	if cfg.Owner("a/b") != "sam" || cfg.Owner("A/B") != "sam" || cfg.Owner("a/c") != "" || cfg.Owner("a/d") != "" {
 		t.Error("wrong owners")
 	}
 	for _, tt := range []struct {
@@ -131,33 +107,5 @@ func TestDeadlinesAndOwners(t *testing.T) {
 	if _, err := Parse("m.yml", []byte("version: 1\nrepositories: [{name: a/b, owner: '@sam'}]\ntracker: {deadlines: {high: -1}}\n")); err == nil ||
 		!strings.Contains(err.Error(), "without @") || !strings.Contains(err.Error(), "deadlines cannot be negative") {
 		t.Errorf("err = %v", err)
-	}
-}
-
-func TestNotes(t *testing.T) {
-	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "central")
-	write := func(name, text string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	write("notes/web.md", "Only staff can reach it.\n")
-	write("notes/long.md", strings.Repeat("x", maxNotes+1))
-	write("../outside.md", "secret")
-	cfg, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: notes/web.md}, {name: a/api}]\n"))
-	if err != nil || cfg.Repositories[0].Facts != "Only staff can reach it." || cfg.Repositories[1].Facts != "" {
-		t.Errorf("repositories = %+v, %v", cfg.Repositories, err)
-	}
-	for _, name := range []string{"notes/gone.md", "notes/long.md", "../outside.md"} {
-		if _, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, notes: "+name+"}]\n")); err == nil || !strings.Contains(err.Error(), "repositories[0]: notes: ") {
-			t.Errorf("%s: err = %v", name, err)
-		}
 	}
 }

@@ -14,8 +14,10 @@ import (
 const (
 	costLabel = "mendwire-costs"
 	costTitle = "What Mendwire's agent costs"
-	// costDays is how long the cost of one run stays in the issue.
+	// costDays is how long the cost of one run stays in the issue, and maxRuns how
+	// many of them have room there.
 	costDays = 62
+	maxRuns  = 700
 )
 
 // costRecord holds what each run cost. It is kept in one closed issue, because
@@ -29,7 +31,7 @@ type costOfRun struct {
 	USD float64   `json:"usd"`
 }
 
-func (c costRecord) since(start time.Time) float64 {
+func (c *costRecord) since(start time.Time) float64 {
 	sum := 0.0
 	for _, run := range c.Runs {
 		if !run.At.Before(start) {
@@ -37,6 +39,38 @@ func (c costRecord) since(start time.Time) float64 {
 		}
 	}
 	return sum
+}
+
+// add takes over the cost of a run, the newest first, and drops what is too old.
+// It reports whether the run is new.
+func (c *costRecord) add(made costOfRun, now time.Time) bool {
+	if slices.ContainsFunc(c.Runs, func(run costOfRun) bool { return run.At.Equal(made.At) }) {
+		return false
+	}
+	c.Runs = append(c.Runs, made)
+	for i, run := range c.Runs {
+		if run.At.After(now) { // another job had a wrong clock; this would count for years
+			c.Runs[i].At = now
+		}
+	}
+	c.Runs = slices.DeleteFunc(c.Runs, func(run costOfRun) bool { return now.Sub(run.At) > costDays*24*time.Hour })
+	slices.SortFunc(c.Runs, func(a, b costOfRun) int { return b.At.Compare(a.At) })
+	for len(c.Runs) > maxRuns { // the sum stays right
+		last := len(c.Runs) - 1
+		c.Runs[last-1].USD += c.Runs[last].USD
+		c.Runs = c.Runs[:last]
+	}
+	return true
+}
+
+// render returns the text of the issue.
+func (c *costRecord) render(now time.Time) (string, error) {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Last 30 days: **$%.2f**. This issue is closed because nobody has to do anything. Mendwire keeps it up to date.\n\n| Run | Cost |\n| --- | ---: |\n", c.since(now.Add(-month)))
+	for _, run := range c.Runs {
+		fmt.Fprintf(&out, "| %s | $%.2f |\n", run.At.Format("2006-01-02 15:04"), run.USD)
+	}
+	return marker.Append(out.String(), c)
 }
 
 func (t *Tracker) costs(ctx context.Context) (costRecord, *github.Issue, error) {
@@ -66,34 +100,25 @@ func (t *Tracker) AddCost(ctx context.Context, at time.Time, usd float64) error 
 	if err != nil {
 		return err
 	}
-	at = at.UTC().Truncate(time.Second)
-	if slices.ContainsFunc(state.Runs, func(run costOfRun) bool { return run.At.Equal(at) }) {
+	now := t.Now().UTC().Truncate(time.Second)
+	if !state.add(costOfRun{at.UTC().Truncate(time.Second), usd}, now) {
 		return nil
 	}
-	now := t.Now().UTC()
-	state.Runs = append(state.Runs, costOfRun{at, usd})
-	state.Runs = slices.DeleteFunc(state.Runs, func(run costOfRun) bool { return now.Sub(run.At) > costDays*24*time.Hour })
-	slices.SortFunc(state.Runs, func(a, b costOfRun) int { return b.At.Compare(a.At) })
-
-	var out strings.Builder
-	fmt.Fprintf(&out, "Last 30 days: **$%.2f**. This issue is closed because nobody has to do anything. Mendwire keeps it up to date.\n\n| Run | Cost |\n| --- | ---: |\n", state.since(now.Add(-month)))
-	for _, run := range state.Runs {
-		fmt.Fprintf(&out, "| %s | $%.2f |\n", run.At.Format("2006-01-02 15:04"), run.USD)
-	}
-	text, err := marker.Append(out.String(), state)
+	text, err := state.render(now)
 	if err != nil {
 		return err
 	}
 	name := t.Config.Tracker.Repository
-	if issue != nil {
-		return t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{Body: text})
+	if issue == nil {
+		if err := t.GitHub.EnsureLabel(ctx, name, costLabel, labelColor, "What Mendwire's agent costs"); err != nil {
+			return err
+		}
+		created, err := t.GitHub.CreateIssue(ctx, name, costTitle, text, []string{costLabel})
+		if err != nil {
+			return err
+		}
+		issue = &created
 	}
-	if err := t.GitHub.EnsureLabel(ctx, name, costLabel, labelColor, "What Mendwire's agent costs"); err != nil {
-		return err
-	}
-	created, err := t.GitHub.CreateIssue(ctx, name, costTitle, text, []string{costLabel})
-	if err != nil {
-		return err
-	}
-	return t.GitHub.UpdateIssue(ctx, name, created.Number, github.IssueChange{State: "closed", StateReason: "completed"})
+	// An earlier run may have made it and not closed it.
+	return t.GitHub.UpdateIssue(ctx, name, issue.Number, github.IssueChange{Body: text, State: "closed", StateReason: "completed"})
 }

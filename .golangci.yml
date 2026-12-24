@@ -3,20 +3,37 @@ version: "2"
 linters:
   default: standard
   enable:
+    - asasalint
+    - bidichk
     - bodyclose
     - copyloopvar
+    - durationcheck
+    - errname
     - errorlint
+    - exhaustive
+    - fatcontext
+    - gochecknoinits
     - gocritic
     - gosec
+    - intrange
+    - makezero
     - misspell
+    - modernize
     - nilerr
+    - nilnesserr
     - noctx
     - nolintlint
     - perfsprint
+    - predeclared
+    - reassign
+    - recvcheck
     - revive
+    - sloglint
     - unconvert
     - unparam
     - usestdlibvars
+    - usetesting
+    - wastedassign
   settings:
     errcheck:
       exclude-functions:
@@ -28,6 +45,8 @@ linters:
         - (*os.Root).Close
         - (io.ReadCloser).Close
         - os.RemoveAll
+    exhaustive:
+      default-signifies-exhaustive: true
     gosec:
       excludes:
         - G204 # running the project's own tools is the point
@@ -40,7 +59,7 @@ linters:
   exclusions:
     generated: strict
     rules:
-      - path: _test\.go|githubtest/
+      - path: _test\.go|(githubtest|gittest)/
         linters: [noctx, gosec]
 
 formatters:

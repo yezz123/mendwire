@@ -1,12 +1,12 @@
 package version
 
 import (
-	"errors"
+	"cmp"
 	"fmt"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 // Range is a span of affected versions. An empty bound is open.
@@ -19,12 +19,14 @@ type Range struct {
 	Fixed string
 	// LastAffected is the last affected version, for ranges without a fix.
 	LastAffected string
+	// LineFixes are fixes inside the range, one for each older release line.
+	LineFixes []string
 }
 
-// Exact returns the range holding a single version.
-func Exact(value string) Range { return Range{Introduced: value, LastAffected: value} }
+// exact returns the range holding a single version.
+func exact(value string) Range { return Range{Introduced: value, LastAffected: value} }
 
-// Contains reports whether the version falls inside the range.
+// Contains reports whether the version falls inside the range and lacks the fix.
 func (r Range) Contains(value string) bool {
 	if r.Introduced != "" && r.Introduced != "0" {
 		order := Compare(value, r.Introduced)
@@ -35,14 +37,53 @@ func (r Range) Contains(value string) bool {
 	if r.Fixed != "" && Compare(value, r.Fixed) >= 0 {
 		return false
 	}
-	return r.LastAffected == "" || Compare(value, r.LastAffected) <= 0
+	if r.LastAffected != "" && Compare(value, r.LastAffected) > 0 {
+		return false
+	}
+	return !r.Patched(value, r.Fixes())
+}
+
+// Fixes returns the fixes of all release lines.
+func (r Range) Fixes() []string {
+	if r.Fixed == "" {
+		return r.LineFixes
+	}
+	return append(slices.Clone(r.LineFixes), r.Fixed)
 }
 
 // IsExact reports whether the range holds a single version.
 func (r Range) IsExact() bool { return r.LastAffected != "" && r.Introduced == r.LastAffected }
 
-// Open reports whether the range has no upper bound.
-func (r Range) Open() bool { return r.Fixed == "" && r.LastAffected == "" }
+// Open reports whether the range has no end, or only the end of a release line
+// such as 16.x, which gets new versions too.
+func (r Range) Open() bool {
+	return r.Fixed == "" && (r.LastAffected == "" || strings.HasSuffix(r.LastAffected, endOfLine))
+}
+
+// endOfLine is longer than any date, which some projects use as a number.
+const endOfLine = ".999999999999999"
+
+// EndOf returns the end of a release line such as "19" or "19.*", which sorts
+// after every version on that line.
+func EndOf(line string) string { return strings.TrimRight(line, ".*xX") + endOfLine }
+
+// Check returns an error when a bound is not a version, or when no version is
+// inside the range.
+func (r Range) Check() error {
+	for _, bound := range append([]string{r.Introduced, r.Fixed, r.LastAffected}, r.LineFixes...) {
+		if bound != "" && (!versionPattern.MatchString(bound) || unclear.MatchString(bound)) {
+			return fmt.Errorf("cannot read %q", bound)
+		}
+	}
+	upper := cmp.Or(r.Fixed, r.LastAffected)
+	if r.Introduced == "" || upper == "" {
+		return nil
+	}
+	if order := Compare(r.Introduced, upper); order > 0 || order == 0 && (r.Fixed != "" || r.AfterIntroduced) {
+		return fmt.Errorf("the range from %s holds no version", r.Introduced)
+	}
+	return nil
+}
 
 // Ranges is the set of spans one advisory affects.
 type Ranges []Range
@@ -60,27 +101,48 @@ func (rs Ranges) Affected(value string) (Range, bool) {
 		}
 	}
 	for _, r := range rs {
-		if r.Fixed != "" && SameLine(value, r.Fixed, 2) && Compare(value, r.Fixed) >= 0 {
-			return Range{}, false
-		}
-	}
-	for _, r := range rs {
-		if r.Open() && r.Contains(value) {
+		if r.Open() && r.Contains(value) && !rs.fixedSince(r.Introduced, value) {
 			return r, true
 		}
 	}
 	return Range{}, false
 }
 
-// Patched reports whether a version already includes the fix, given the
-// versions that introduced it. Maintainers often publish only ">= 1.0" as
-// affected and list the fixed releases separately, so an open range means
-// nothing until it is read together with them.
-func Patched(value string, fixes []string) bool {
+// fixedSince reports whether the version includes a fix of its own release
+// line that is newer than the version that introduced the flaw.
+func (rs Ranges) fixedSince(introduced, value string) bool {
+	return slices.ContainsFunc(rs, func(r Range) bool {
+		return slices.ContainsFunc(r.Fixes(), func(fix string) bool {
+			return SameLine(value, fix, 2) && Compare(value, fix) >= 0 && Compare(fix, introduced) > 0
+		})
+	})
+}
+
+// Line returns the fixes on a release line such as "26", or "" for every line,
+// and whether any version on it is affected.
+func (rs Ranges) Line(line string) (fixes []string, affected bool) {
+	depth := len(Release(line))
+	for _, r := range rs {
+		for _, fix := range r.Fixes() {
+			if SameLine(line, fix, depth) {
+				fixes = append(fixes, fix)
+			}
+		}
+		// Two spans overlap when one of them starts inside the other.
+		affected = affected || r.Contains(line) || SameLine(line, r.Introduced, depth)
+	}
+	return fixes, affected
+}
+
+// Patched reports whether a version in the range already includes one of the
+// fixes. Maintainers often publish only ">= 1.0" as affected and list the fixed
+// releases separately, so an open range means nothing until it is read together
+// with them. A fix from before the range does not count: the flaw came back.
+func (r Range) Patched(value string, fixes []string) bool {
 	for depth := 2; depth >= 0; depth-- {
 		var line []string
 		for _, fix := range fixes {
-			if SameLine(value, fix, depth) {
+			if SameLine(value, fix, depth) && Compare(fix, r.Introduced) > 0 {
 				line = append(line, fix)
 			}
 		}
@@ -95,171 +157,15 @@ func Patched(value string, fixes []string) bool {
 	return false
 }
 
-// NearestFix returns the smallest candidate newer than the version, preferring
-// one on the same release line. It returns "" when none is newer.
-func NearestFix(value string, candidates []string) string {
-	newer := slices.DeleteFunc(slices.Clone(candidates), func(candidate string) bool {
-		return candidate == "" || Compare(candidate, value) <= 0
-	})
-	if len(newer) == 0 {
-		return ""
-	}
-	slices.SortFunc(newer, Compare)
-	for depth := 2; depth > 0; depth-- {
-		for _, candidate := range newer {
-			if SameLine(candidate, value, depth) {
-				return candidate
-			}
+// NearestFix returns the smallest candidate newer than the component, which is
+// on the same release line when that line has a fix. It returns "" when none is
+// newer.
+func NearestFix(component model.Component, candidates []string) string {
+	compare, nearest := Order(component), ""
+	for _, candidate := range candidates {
+		if candidate != "" && compare(candidate, component.Version) > 0 && (nearest == "" || compare(candidate, nearest) < 0) {
+			nearest = candidate
 		}
 	}
-	return newer[0]
-}
-
-var (
-	termPattern   = regexp.MustCompile(`^(>=|<=|==|>|<|=)?\s*[vV]?(\d[0-9A-Za-z.\-+!]*)$`)
-	spanPattern   = regexp.MustCompile(`^[vV]?(\d\S*)\s+(?:-|to|through)\s+[vV]?(\d\S*)$`)
-	linePattern   = regexp.MustCompile(`^(?:=|==)?\s*[vV]?(\d+(?:\.\d+)*)\.[xX*]$`)
-	listPattern   = regexp.MustCompile(`^\d\S*(\s+\d\S*)+$`)
-	bareLower     = regexp.MustCompile(`(^|,)\s*[vV]?(\d[^\s,<>=]*)\s*(<=?)`)
-	spacedPattern = regexp.MustCompile(`(>=|<=|==|>|<|=)\s*`)
-)
-
-// ParseRanges reads the affected-version text of a GitHub repository advisory.
-// Maintainers type this field by hand, so it accepts the forms seen in
-// practice: ">= 1.0, < 1.2", "< 1.2 || >= 2.0, < 2.1", "< 6.2; 7.0.0 < 7.2.0",
-// "1.0 - 1.5", "16.x", and plain lists of versions. Anything else is an error, because guessing could hide a
-// vulnerability.
-func ParseRanges(text string) (Ranges, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil, errors.New("no affected versions given")
-	}
-	if text == "*" || strings.EqualFold(text, "all") || strings.EqualFold(text, "all versions") {
-		return Ranges{{}}, nil
-	}
-	var ranges Ranges
-	for _, group := range strings.FieldsFunc(spelling.Replace(text), isSeparator) {
-		parsed, err := parseGroup(group)
-		if err != nil {
-			return nil, fmt.Errorf("affected versions %q: %w", text, err)
-		}
-		ranges = append(ranges, parsed...)
-	}
-	return ranges, nil
-}
-
-// spelling rewrites operators that maintainers type in other ways.
-var spelling = strings.NewReplacer("≤", "<=", "≥", ">=", "=<", "<=", "=>", ">=", " and ", ", ")
-
-// isSeparator reports whether the character separates alternatives.
-func isSeparator(r rune) bool { return r == '|' || r == ';' }
-
-func parseGroup(group string) (Ranges, error) {
-	var ranges Ranges
-	current, started := Range{}, false
-	flush := func() {
-		if started {
-			ranges = append(ranges, current)
-		}
-		current, started = Range{}, false
-	}
-	for _, term := range splitTerms(group) {
-		if span := spanPattern.FindStringSubmatch(term); span != nil {
-			flush()
-			ranges = append(ranges, Range{Introduced: span[1], LastAffected: span[2]})
-			continue
-		}
-		if line := linePattern.FindStringSubmatch(term); line != nil {
-			flush()
-			ranges = append(ranges, Range{Introduced: line[1], Fixed: nextLine(line[1])})
-			continue
-		}
-		match := termPattern.FindStringSubmatch(term)
-		if match == nil || strings.HasSuffix(strings.ToLower(match[2]), ".x") {
-			return nil, fmt.Errorf("cannot read %q", term)
-		}
-		operator, value := match[1], match[2]
-		switch operator {
-		case "", "=", "==":
-			flush()
-			ranges = append(ranges, Exact(value))
-		case ">=", ">":
-			// A lower bound starts the next span, unless it completes one that
-			// was written backwards, as in "<= 2.0.5, > 2".
-			upper := current.Fixed + current.LastAffected
-			if current.Introduced != "" || upper == "" || Compare(value, upper) > 0 {
-				flush()
-			}
-			current.Introduced, current.AfterIntroduced, started = value, operator == ">", true
-		case "<":
-			if !current.Open() {
-				flush()
-			}
-			current.Fixed, started = value, true
-		case "<=":
-			if !current.Open() {
-				flush()
-			}
-			current.LastAffected, started = value, true
-		}
-	}
-	flush()
-	if len(ranges) == 0 {
-		return nil, errors.New("no versions found")
-	}
-	return ranges, nil
-}
-
-// nextLine returns the start of the release line after the given one, so "16"
-// gives "17" and "1.9" gives "1.10".
-func nextLine(line string) string {
-	parts := strings.Split(line, ".")
-	last, err := strconv.Atoi(parts[len(parts)-1])
-	if err != nil {
-		return line
-	}
-	parts[len(parts)-1] = strconv.Itoa(last + 1)
-	return strings.Join(parts, ".")
-}
-
-// splitTerms breaks a group into single comparisons. Besides commas it splits
-// on spaces before an operator (">=1.0 <1.2") and between bare versions
-// ("1.0 1.1"), and it reads "7.0.0 < 7.2.0" as a span.
-func splitTerms(group string) []string {
-	group = bareLower.ReplaceAllString(group, "$1>=$2,$3")
-	group = spacedPattern.ReplaceAllString(group, ",$1")
-	var terms []string
-	for _, term := range strings.Split(group, ",") {
-		term = strings.TrimSpace(term)
-		switch {
-		case term == "":
-		case listPattern.MatchString(term) && !spanPattern.MatchString(term):
-			terms = append(terms, strings.Fields(term)...)
-		default:
-			terms = append(terms, term)
-		}
-	}
-	return terms
-}
-
-var listedVersion = regexp.MustCompile(`^\d+(\.\d+)*([.\-]?[0-9A-Za-z]+)*$`)
-
-// ParseList reads the text of an advisory's patched versions, such as
-// "19.0.9, 19.1.10" or ">=1.16.0". It reports false when any part is not a
-// version, as in "16.3.?" or "next release".
-func ParseList(text string) ([]string, bool) {
-	var versions []string
-	text = spacedPattern.ReplaceAllString(spelling.Replace(text), " $1")
-	for _, item := range strings.FieldsFunc(text, func(r rune) bool { return isSeparator(r) || r == ',' || r == ' ' }) {
-		upper := strings.HasPrefix(item, "<") // the end of the fixed line, not a fix
-		item = strings.TrimSuffix(strings.TrimLeft(item, "vV<>=~^"), "+")
-		switch {
-		case upper || item == "" || strings.EqualFold(item, "and") || strings.EqualFold(item, "or") || strings.EqualFold(item, "later"):
-		case listedVersion.MatchString(item):
-			versions = append(versions, item)
-		default:
-			return nil, false
-		}
-	}
-	return versions, true
+	return nearest
 }

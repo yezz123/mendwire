@@ -1,13 +1,12 @@
-// Package fix updates vulnerable dependencies and runtimes with the project's
-// own package manager, and checks the result by scanning again.
 package fix
 
 import (
-	"path"
+	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
-	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -26,28 +25,80 @@ type Plan struct {
 // Target is one file that declares the component.
 type Target struct {
 	Path string `json:"path"`
-	// To is the lowest version that resolves the findings in this file.
+	// To is the lowest version that resolves every finding in this file.
 	To string `json:"to"`
-	// Places lists the vulnerable declarations in the file.
-	Places []model.Component `json:"places"`
 }
 
-func (t Target) dir() string { return path.Dir(t.Path) }
-
 // To returns the version that resolves every finding of the plan.
-func (p Plan) To() string { return report.RequiredVersion(p.Findings) }
+func (p Plan) To() string { return scan.RequiredVersion(p.Findings) }
 
-// From lists the vulnerable versions in use.
+// From lists the vulnerable versions in use, lowest first.
 func (p Plan) From() []string {
 	var versions []string
-	seen := map[string]bool{}
 	for _, finding := range p.Findings {
-		if value := finding.Component.Version; !seen[value] {
-			seen[value] = true
-			versions = append(versions, value)
+		versions = append(versions, finding.Component.Version)
+	}
+	return inOrder(versions)
+}
+
+// Step is what some of the versions in use have to become.
+type Step struct {
+	From []string
+	To   string
+}
+
+// Steps lists the lowest version that fixes each version in use. Two release
+// lines of a runtime, for example, have a fix each.
+func (p Plan) Steps() []Step {
+	found := map[string][]model.Finding{}
+	for _, finding := range p.Findings {
+		found[finding.Component.Version] = append(found[finding.Component.Version], finding)
+	}
+	var steps []Step
+	places := map[string]int{}
+	for _, from := range p.From() {
+		to := scan.RequiredVersion(found[from])
+		place, known := places[to]
+		if !known {
+			place = len(steps)
+			places[to] = place
+			steps = append(steps, Step{To: to})
 		}
+		steps[place].From = append(steps[place].From, from)
+	}
+	return steps
+}
+
+// Wanted lists the versions that the steps lead to.
+func (p Plan) Wanted() []string {
+	var versions []string
+	for _, step := range p.Steps() {
+		versions = append(versions, step.To)
 	}
 	return versions
+}
+
+// isAbout reports whether the plan updates this package, in one file or another.
+func (p Plan) isAbout(component model.Component) bool {
+	return component.Name == p.Name && component.Ecosystem == p.Ecosystem
+}
+
+// inUse lists the versions that a scan found in each file.
+func (p Plan) inUse(result scan.Result) map[string][]string {
+	files := map[string][]string{}
+	for _, component := range result.Found {
+		if p.isAbout(component) {
+			files[component.Path] = append(files[component.Path], component.Version)
+		}
+	}
+	return files
+}
+
+// inOrder sorts versions, lowest first, and leaves out the second of two that are
+// written the same.
+func inOrder(versions []string) []string {
+	slices.SortFunc(versions, func(a, b string) int { return cmp.Or(version.Compare(a, b), strings.Compare(a, b)) })
+	return slices.Compact(versions)
 }
 
 // CrossesMajor reports whether one of the new versions has a major version that
@@ -58,15 +109,15 @@ func (p Plan) CrossesMajor(installed []string) bool {
 	})
 }
 
-// Plans groups findings into updates, keeping their order. Findings without a
-// fix are left out, and so are distribution packages, which are updated by
+// Plans groups findings into updates, keeping their order. Findings without an
+// update are left out, and so are distribution packages, which are updated by
 // rebuilding the image.
 func Plans(findings []model.Finding) []Plan {
 	var order []string
 	grouped := map[string][]model.Finding{}
 	for _, finding := range findings {
 		component := finding.Component
-		if finding.FixedVersion == "" || component.Kind == model.KindOS {
+		if !scan.HasUpdate(finding) || component.Kind == model.KindOS {
 			continue
 		}
 		key := component.Ecosystem + "\x00" + component.Name
@@ -87,33 +138,16 @@ func Plans(findings []model.Finding) []Plan {
 func newPlan(findings []model.Finding) Plan {
 	component := findings[0].Component
 	plan := Plan{Kind: component.Kind, Ecosystem: component.Ecosystem, Name: component.Name, Findings: findings}
-	index := map[string]int{}
 	byFile := map[string][]model.Finding{}
 	for _, finding := range findings {
-		place := finding.Component
-		position, known := index[place.Path]
-		if !known {
-			position = len(plan.Targets)
-			index[place.Path] = position
-			plan.Targets = append(plan.Targets, Target{Path: place.Path})
+		file := finding.Component.Path
+		if byFile[file] == nil {
+			plan.Targets = append(plan.Targets, Target{Path: file})
 		}
-		target := &plan.Targets[position]
-		if !contains(target.Places, place) {
-			target.Places = append(target.Places, place)
-		}
-		byFile[place.Path] = append(byFile[place.Path], finding)
+		byFile[file] = append(byFile[file], finding)
 	}
 	for i := range plan.Targets {
-		plan.Targets[i].To = report.RequiredVersion(byFile[plan.Targets[i].Path])
+		plan.Targets[i].To = scan.RequiredVersion(byFile[plan.Targets[i].Path])
 	}
 	return plan
-}
-
-func contains(places []model.Component, wanted model.Component) bool {
-	for _, place := range places {
-		if place == wanted {
-			return true
-		}
-	}
-	return false
 }

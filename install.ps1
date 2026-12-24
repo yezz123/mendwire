@@ -28,7 +28,13 @@
 
     $version = $env:MENDWIRE_VERSION
     if (-not $version) {
-        $version = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repository/releases/latest").tag_name
+        # This address leads to the newest release, and its last part is the tag.
+        # The API would answer only 60 times an hour for a whole office.
+        $request = [Net.WebRequest]::Create("https://github.com/$repository/releases/latest")
+        $request.AllowAutoRedirect = $false
+        $answer = $request.GetResponse()
+        $version = ($answer.Headers['Location'] -split '/')[-1]
+        $answer.Close()
     }
     $version = $version -replace '^v', ''
     if ($version -notmatch '^\d+\.\d+\.\d+') { throw "mendwire: `"$version`" is not a version" }
@@ -55,9 +61,14 @@
     }
 
     Write-Host "Installed $(& "$directory\mendwire.exe" --version) in $directory"
-    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+    # From the registry, because [Environment] would replace each %variable% in
+    # your PATH by its value.
+    $variables = 'registry::HKEY_CURRENT_USER\Environment'
+    $path = (Get-Item $variables).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     if (($path -split ';') -notcontains $directory) {
-        [Environment]::SetEnvironmentVariable('Path', "$path;$directory".TrimStart(';'), 'User')
+        Set-ItemProperty $variables Path ("$path;$directory".TrimStart(';')) -Type ExpandString
+        # Tells Windows about the change. The registry alone does not.
+        [Environment]::SetEnvironmentVariable('MENDWIRE_INSTALLED', [NullString]::Value, 'User')
         $env:Path = "$env:Path;$directory"
         Write-Host 'Added it to your PATH. Other windows that are open need a restart.'
     }

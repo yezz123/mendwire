@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -21,7 +23,7 @@ func question() triage.Question {
 
 func TestReaderCannotChangeAnything(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: `{"result":"","total_cost_usd":0.25,"structured_output":{"answers":[
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"","total_cost_usd":0.25,"structured_output":{"answers":[
 		{"vulnerability":"CVE-1","answer":"affected","reach":"easy","reason":"It is used.","proof":[{"file":"a.py","line":3,"text":"x"}]}]}}`}
 	reader := &Reader{host(runner, "sk-secret")}
 	if err := reader.Ready(); err != nil {
@@ -52,7 +54,7 @@ func TestReaderCannotChangeAnything(t *testing.T) {
 
 func TestReaderUsesTheLoginWithoutAKey(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{installed: true, output: `{"structured_output":{"answers":[]}}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","structured_output":{"answers":[]}}`}
 	reader := &Reader{host(runner, "")}
 	if err := reader.Ready(); err != nil {
 		t.Errorf("a computer needs no key: %v", err)
@@ -70,24 +72,61 @@ func TestReaderUsesTheLoginWithoutAKey(t *testing.T) {
 
 func TestReaderFailuresKeepTheCost(t *testing.T) {
 	t.Parallel()
-	for name, runner := range map[string]*fakeRunner{
-		"over the budget": {output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: errors.New("exit status 1")},
-		"no answer":       {output: `{"result":"I could not decide","total_cost_usd":0.5}`},
-		"nothing in it":   {output: `{"structured_output":{},"total_cost_usd":0.5}`},
-		"a wrong form":    {output: `{"structured_output":{"answers":"none"},"total_cost_usd":0.5}`},
+	exit, late := errors.New("claude: exit status 1"), fmt.Errorf("claude: %w after 10m0s", execx.ErrTimeout)
+	for name, tt := range map[string]struct {
+		runner     fakeRunner
+		cost       float64
+		unfinished bool // another run would end in the same way
+	}{
+		"over the budget": {fakeRunner{output: `{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.5}`, err: exit}, 0.5, true},
+		"too many tries":  {fakeRunner{output: `{"subtype":"error_max_structured_output_retries","total_cost_usd":0.5}`}, 0.5, true},
+		"a broken run":    {fakeRunner{output: `{"is_error":true,"subtype":"error_during_execution","total_cost_usd":0.5}`, err: exit}, 0.5, false},
+		"a broken request": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","result":"Overloaded","total_cost_usd":0.5}`, err: exit}, 0.5, false,
+		},
+		"a refusal": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","stop_reason":"refusal","terminal_reason":"api_error","total_cost_usd":0.5}`, err: exit}, 0.5, true,
+		},
+		"too much to read": {
+			fakeRunner{output: `{"is_error":true,"subtype":"success","terminal_reason":"prompt_too_long","total_cost_usd":0.5}`, err: exit}, 0.5, true,
+		},
+		"no answer":       {fakeRunner{output: `{"subtype":"success","result":"I could not decide","total_cost_usd":0.5}`}, 0.5, true},
+		"nothing in it":   {fakeRunner{output: `{"subtype":"success","structured_output":{},"total_cost_usd":0.5}`}, 0.5, true},
+		"a wrong form":    {fakeRunner{output: `{"subtype":"success","structured_output":{"answers":"none"},"total_cost_usd":0.5}`}, 0.5, true},
+		"late at the end": {fakeRunner{output: `{"subtype":"success","result":"","total_cost_usd":0.5}`, err: late}, 0.5, true},
+		// Nobody knows what these cost, so they count as much as they may cost.
+		"out of time":     {fakeRunner{err: late}, 0.75, true},
+		"unreadable text": {fakeRunner{output: "hello"}, 0.75, true},
+		"did not start":   {fakeRunner{messages: "unknown option", err: exit}, 0, false},
 	} {
-		reply, err := (&Reader{host(runner, "")}).Ask(context.Background(), "/work", question(), 1)
-		if err == nil || reply.CostUSD != 0.5 {
-			t.Errorf("%s: %+v, %v", name, reply, err)
+		reply, err := (&Reader{host(&tt.runner, "")}).Ask(context.Background(), "/work", question(), 0.75)
+		if err == nil || reply.CostUSD != tt.cost || errors.Is(err, triage.ErrUnfinished) != tt.unfinished {
+			t.Errorf("%s: %+v, %v, want a cost of %v", name, reply, err, tt.cost)
+		}
+	}
+}
+
+// Nobody knows what a run cost that broke down in the middle.
+func TestACrashCostsTheWholeLimit(t *testing.T) {
+	t.Parallel()
+	for name, code := range map[string]script{
+		"with a result":     `echo '{"is_error":true,"subtype":"error_during_execution","total_cost_usd":0}'; exit 1`,
+		"with another form": `echo '{"type":"summary","cost":0.2}'`,
+		"without a result":  `kill -9 $$`,
+		"behind a shell":    `sh -c 'kill -9 $$'; exit $?`,
+	} {
+		reply, err := (&Reader{host(code, "")}).Ask(t.Context(), t.TempDir(), question(), 0.75)
+		if !errors.Is(err, triage.ErrUnfinished) || reply.CostUSD != 0.75 {
+			t.Errorf("%s: $%v, %v", name, reply.CostUSD, err)
 		}
 	}
 }
 
 func TestWorkaroundPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"result":" Added a check. ","total_cost_usd":0.5}`}
+	runner := &fakeRunner{output: `{"subtype":"success","result":" Added a check. ","total_cost_usd":0.5}`}
 	client := &Agent{host(runner, "sk-secret")}
-	result, err := client.Workaround(context.Background(), WorkaroundTask{Dir: "/work", Plan: task().Plan, Answer: triage.Answer{Reason: "It is \"used\"."}, Failure: "boom"})
+	result, err := client.Workaround(context.Background(), WorkaroundTask{Dir: t.TempDir(), Plan: task(t).Plan, Answer: triage.Answer{Reason: "It is \"used\"."}, Failure: "boom"})
 	if err != nil || result.Summary != "Added a check." || result.CostUSD != 0.5 {
 		t.Fatalf("%+v, %v", result, err)
 	}

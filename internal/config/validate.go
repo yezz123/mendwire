@@ -1,0 +1,160 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/model"
+)
+
+// account is the name of a GitHub user or organization. That of a user whom a
+// company manages ends in an underscore and a short code.
+const account = `[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?`
+
+var (
+	repositoryPattern = regexp.MustCompile(`^` + account + `/[A-Za-z0-9._-]+$`)
+	userPattern       = regexp.MustCompile(`^` + account + `$`)
+)
+
+// ValidRepository reports whether the text has the form owner/name.
+func ValidRepository(name string) bool { return repositoryPattern.MatchString(name) }
+
+// problems collects what is wrong with a configuration.
+type problems []error
+
+// check adds a problem unless ok is true.
+func (p *problems) check(ok bool, format string, args ...any) {
+	if !ok {
+		*p = append(*p, fmt.Errorf(format, args...))
+	}
+}
+
+// checkPath adds a problem for a pattern that is not written like the paths it
+// is compared with. One with "./" or "/" at the start, or with the separators of
+// Windows, would never match.
+func (p *problems) checkPath(name, pattern string) {
+	path := strings.TrimSuffix(pattern, "/")
+	ok := fs.ValidPath(path) && path != "." && !strings.Contains(path, `\`)
+	p.check(ok, "%s must look like docs/a.yml, without ./ at the start, not %q", name, pattern)
+}
+
+// blank reports whether a text has nothing but spaces.
+func blank(text string) bool { return strings.TrimSpace(text) == "" }
+
+// Validate reports every problem at once, so one edit can fix them all.
+func (c Config) Validate() error {
+	var found problems
+	found.check(c.Version != 0, `version is required: add "version: 1"`)
+	found.check(c.Version == 0 || c.Version == 1, "version must be 1, not %d", c.Version)
+	found.check(c.Mode == ModeReport || c.Mode == ModePullRequest, "mode must be %q or %q, not %q", ModeReport, ModePullRequest, c.Mode)
+	severity, err := model.ParseSeverity(c.FailOn)
+	found.check(err == nil && severity != model.SeverityUnknown, "fail_on must be low, medium, high or critical, not %q", c.FailOn)
+	found.check(c.Sources.OSV || c.Sources.ZeroWire || c.Sources.Vendor, "sources: at least one must be enabled")
+	c.checkWatch(&found)
+	c.checkExcludePaths(&found)
+	c.checkIgnore(&found)
+	c.checkRepositories(&found)
+	c.checkLimits(&found)
+	c.checkProviders(&found)
+	c.checkAgent(&found)
+	c.checkTriage(&found)
+	c.checkTracker(&found)
+	return errors.Join(found...)
+}
+
+func (c Config) checkWatch(p *problems) {
+	for i, watch := range c.Watch {
+		p.check(ValidRepository(watch.Repository), "watch[%d]: repository must look like owner/name, not %q", i, watch.Repository)
+		p.check(slices.Contains(model.PackageEcosystems, watch.Ecosystem), "watch[%d]: ecosystem must be one of %s, not %q", i, strings.Join(model.PackageEcosystems, ", "), watch.Ecosystem)
+		p.check(len(watch.Packages) > 0, "watch[%d]: packages is required", i)
+		p.check(!slices.ContainsFunc(watch.Packages, blank), "watch[%d]: packages has an empty name", i)
+	}
+}
+
+func (c Config) checkExcludePaths(p *problems) {
+	for i, pattern := range c.ExcludePaths {
+		p.checkPath(fmt.Sprintf("exclude_paths[%d]", i), pattern)
+	}
+}
+
+func (c Config) checkIgnore(p *problems) {
+	for i, ignore := range c.Ignore {
+		p.check(!blank(ignore.ID), "ignore[%d]: id is required", i)
+		p.check(!blank(ignore.Reason), "ignore[%d]: reason is required, so the decision can be reviewed later", i)
+		rule := strings.Contains(ignore.ID, "/") // such as zizmor/artipacked
+		p.check(ignore.Path == "" || rule, "ignore[%d]: path only works for the rule of a scanner, such as zizmor/artipacked", i)
+		if ignore.Path != "" {
+			p.checkPath(fmt.Sprintf("ignore[%d]: path", i), ignore.Path)
+		}
+		p.check(ignore.Package == "" || !rule, "ignore[%d]: package only works for a vulnerability; use path for the rule of a scanner", i)
+		p.check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
+	}
+}
+
+func (c Config) checkRepositories(p *problems) {
+	seen := map[string]bool{}
+	for i, repository := range c.Repositories {
+		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web
+		p.check(ValidRepository(repository.Name), "repositories[%d]: name must look like owner/name, not %q", i, repository.Name)
+		p.check(!seen[name], "repositories[%d]: %s is listed twice", i, repository.Name)
+		seen[name] = true
+		p.check(repository.Owner == "" || userPattern.MatchString(repository.Owner), "repositories[%d]: owner must be a GitHub user name without @, not %q", i, repository.Owner)
+		for j, command := range repository.Test {
+			p.check(!runsNothing(command), "repositories[%d].test[%d] runs nothing, so it would always pass", i, j)
+		}
+		for j, pattern := range repository.ExcludePaths {
+			p.checkPath(fmt.Sprintf("repositories[%d].exclude_paths[%d]", i, j), pattern)
+		}
+	}
+}
+
+// runsNothing reports whether a shell command is blank or only has comments.
+// The shell calls that a success.
+func runsNothing(command string) bool {
+	for line := range strings.Lines(command) {
+		if line = strings.TrimSpace(line); line != "" && line[0] != '#' {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Config) checkLimits(p *problems) {
+	p.check(c.Limits.PullRequests > 0, "limits.pull_requests must be at least 1")
+	p.check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
+	p.check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
+	p.check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
+}
+
+func (c Config) checkAgent(p *problems) {
+	if !c.Agent.Enabled {
+		return
+	}
+	_, err := c.FindModel(c.Agent.Model)
+	p.check(err == nil, "agent.model: %v", err)
+	p.check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
+	p.check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
+	p.check(c.Agent.Timeout > 0, "agent.timeout must be positive")
+}
+
+func (c Config) checkTriage(p *problems) {
+	p.check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
+		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
+	_, err := c.FindModel(c.Triage.Model) // the label on an issue uses it in every mode
+	p.check(err == nil, "triage.model: %v", err)
+	if !c.Triage.Mode.Asks() {
+		return
+	}
+	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
+	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
+}
+
+func (c Config) checkTracker(p *problems) {
+	p.check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
+	p.check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
+	p.check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
+}

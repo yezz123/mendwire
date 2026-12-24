@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,8 +20,12 @@ const (
 	defaultBaseURL = "https://api.github.com"
 	apiVersion     = "2022-11-28"
 	pageSize       = 100
-	maxPages       = 20
+	maxPages       = 100
 )
+
+// MaxTitle is how many characters the title of an issue or a pull request may
+// have.
+const MaxTitle = 256
 
 // Client calls the API. The token may be empty for public data.
 type Client struct {
@@ -35,9 +41,6 @@ func New(client *httpx.Client, baseURL, token string) *Client {
 	}
 	return &Client{http: client, baseURL: strings.TrimSuffix(baseURL, "/"), token: token}
 }
-
-// HasToken reports whether requests are authenticated.
-func (c *Client) HasToken() bool { return c.token != "" }
 
 func (c *Client) header() http.Header {
 	header := http.Header{
@@ -69,36 +72,69 @@ func (c *Client) graphql(ctx context.Context, query string, input, out any) erro
 }
 
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	_, err := c.send(ctx, method, path, query, body, out)
+	return err
+}
+
+// send makes a request and returns the header of the answer.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, body, out any) (http.Header, error) {
 	address := c.baseURL + path
 	if len(query) > 0 {
 		address += "?" + query.Encode()
 	}
-	responseHeader, err := c.http.JSON(ctx, httpx.Request{Method: method, URL: address, Header: c.header(), Body: body}, out)
-	if err != nil && responseHeader.Get("X-Ratelimit-Remaining") == "0" {
-		if c.token == "" {
-			return fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)
-		}
-		return fmt.Errorf("GitHub's rate limit is used up: %w", err)
+	request := httpx.Request{
+		Method: method, URL: address, Header: c.header(), Body: body,
+		Repeatable: method != http.MethodPost, // setting or deleting something twice does no harm
 	}
-	return err
+	header, err := c.http.JSON(ctx, request, out)
+	if err != nil && header.Get("X-Ratelimit-Remaining") == "0" {
+		if c.token == "" {
+			return header, fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)
+		}
+		return header, fmt.Errorf("GitHub's rate limit is used up: %w", err)
+	}
+	return header, err
 }
 
 // list reads every page of a collection, up to a limit that no real use reaches.
 func list[T any](ctx context.Context, c *Client, path string, query url.Values) ([]T, error) {
-	var all []T
-	for page := 1; page <= maxPages; page++ {
-		values := url.Values{"per_page": {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
-		for name, value := range query {
-			values[name] = value
-		}
+	all, more, err := pages[T](ctx, c, path, query, maxPages)
+	if more {
+		return nil, fmt.Errorf("%s has more than %d pages", path, maxPages)
+	}
+	return all, err
+}
+
+// pages reads the first pages of a collection, and reports whether there are more.
+func pages[T any](ctx context.Context, c *Client, path string, query url.Values, limit int) (all []T, more bool, err error) {
+	page := url.Values{"per_page": {strconv.Itoa(pageSize)}}
+	maps.Copy(page, query)
+	for range limit {
 		var items []T
-		if err := c.call(ctx, http.MethodGet, path, values, nil, &items); err != nil {
-			return nil, err
+		header, err := c.send(ctx, http.MethodGet, path, page, nil, &items)
+		if err != nil {
+			return nil, false, err
 		}
 		all = append(all, items...)
-		if len(items) < pageSize {
-			return all, nil
+		if page, err = nextPage(header); page == nil || err != nil {
+			return all, false, err
 		}
 	}
-	return nil, fmt.Errorf("%s has more than %d pages", path, maxPages)
+	return all, true, nil
+}
+
+var nextLink = regexp.MustCompile(`<([^<>]*)>; *rel="next"`)
+
+// nextPage returns the query that leads to the next page, or nil after the last
+// one. Counting pages does not work: GitHub refuses it after 1,000 issues.
+func nextPage(header http.Header) (url.Values, error) {
+	link := nextLink.FindStringSubmatch(header.Get("Link"))
+	if link == nil {
+		return nil, nil
+	}
+	next, err := url.Parse(link[1])
+	if err != nil {
+		return nil, fmt.Errorf("read the link to the next page: %w", err)
+	}
+	return next.Query(), nil
 }

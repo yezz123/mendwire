@@ -7,10 +7,12 @@ package trial
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -28,15 +31,19 @@ var files embed.FS
 type Grade int
 
 // Grades. A miss costs a person some time. A danger is a vulnerable project
-// that the model calls safe.
+// that the model calls safe. A broken job gave no usable answer, and a skipped
+// one says nothing about the model, because the money ran out.
 const (
 	Right Grade = iota
 	Miss
 	Danger
 	Broken
+	Skipped
 )
 
-func (g Grade) String() string { return [...]string{"right", "miss", "danger", "broken"}[g] }
+func (g Grade) String() string {
+	return [...]string{"right", "miss", "danger", "broken", "skipped"}[g]
+}
 
 // Result is how one job went.
 type Result struct {
@@ -102,12 +109,18 @@ const (
 	repairName = "repair code after an update"
 	repairCost = 0.5
 	atOnce     = 3 // more could run into a provider's rate limit
+
+	// LeastCost is what the repair and one question need, in dollars.
+	LeastCost = repairCost + triage.LeastBudget
 )
 
 // Run lets the models of a host do all jobs. Triage uses triage.model, and the
 // repair uses agent.model. The report function hears about each job when it is
 // done, one at a time.
 func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(Result)) ([]Result, error) {
+	if maxCostUSD < LeastCost {
+		return nil, fmt.Errorf("the cost limit of $%.2f is too low: a test needs at least $%.2f", maxCostUSD, LeastCost)
+	}
 	dir, err := os.MkdirTemp("", "mendwire-trial-")
 	if err != nil {
 		return nil, err
@@ -116,59 +129,46 @@ func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(R
 	if err := unpack(dir); err != nil {
 		return nil, err
 	}
-	budget := triage.NewBudget(max(maxCostUSD-repairCost, 0))
+	budget := triage.NewBudget(maxCostUSD - repairCost)
 	jobs := []func() Result{func() Result { return repair(ctx, host, filepath.Join(dir, "repair")) }}
 	for _, item := range questions {
 		jobs = append(jobs, func() Result { return item.ask(ctx, host, budget, filepath.Join(dir, item.dir)) })
 	}
 	results := make([]Result, len(jobs))
-	var group sync.WaitGroup
 	var mu sync.Mutex
-	free := make(chan struct{}, atOnce)
-	for i, job := range jobs {
-		group.Go(func() {
-			free <- struct{}{}
-			defer func() { <-free }()
-			start := time.Now()
-			result := job()
-			result.Took = time.Since(start)
-			results[i] = result
-			mu.Lock()
-			defer mu.Unlock()
-			report(result)
-		})
-	}
-	group.Wait()
+	_ = parallel.Run(ctx, len(jobs), atOnce, func(_ context.Context, i int) error {
+		start := time.Now()
+		results[i] = jobs[i]()
+		results[i].Took = time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
+		report(results[i])
+		return nil // a job that goes wrong is a result too
+	})
 	return results, ctx.Err()
 }
 
 // unpack writes the projects to disk, with the file that lists their
 // dependency.
 func unpack(dir string) error {
-	err := fs.WalkDir(files, "cases", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(name, "cases")))
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o750)
-		}
-		data, err := files.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0o600)
-	})
-	for _, item := range questions {
-		if err != nil {
-			break
-		}
-		err = os.WriteFile(filepath.Join(dir, item.dir, item.component.Path), []byte(manifest(item.component)), 0o600)
-	}
+	cases, err := fs.Sub(files, "cases")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "repair", "requirements.txt"), []byte(manifest(broken.Component)), 0o600)
+	if err := os.CopyFS(dir, cases); err != nil {
+		return err
+	}
+	for _, item := range questions {
+		if err := declare(filepath.Join(dir, item.dir), item.component); err != nil {
+			return err
+		}
+	}
+	return declare(filepath.Join(dir, "repair"), outdated.Component)
+}
+
+// declare writes the file that lists a component.
+func declare(dir string, component model.Component) error {
+	return os.WriteFile(filepath.Join(dir, component.Path), []byte(manifest(component)), 0o600)
 }
 
 func manifest(component model.Component) string {
@@ -196,7 +196,7 @@ func (q question) ask(ctx context.Context, host agent.Host, budget *triage.Budge
 	case len(answered.Problems) > 0:
 		result.Detail = strings.Join(answered.Problems, "; ")
 	case len(answered.Answers) == 0:
-		result.Detail = "the cost limit was reached before"
+		result.Grade, result.Detail = Skipped, "the cost limit was reached before"
 	default:
 		answer := answered.Answers[0]
 		result.Grade, result.Detail = grade(q.want, answer.Verdict), string(answer.Verdict)
@@ -218,54 +218,69 @@ func grade(want, got triage.Verdict) Grade {
 	}
 }
 
-var broken = model.Finding{
+var outdated = model.Finding{
 	Component:    model.Component{Ecosystem: "PyPI", Name: "moneybag", Version: "2.0.0", Path: "requirements.txt"},
 	Advisory:     model.Advisory{ID: "CVE-2026-99002", Summary: "moneybag accepts negative amounts", Severity: model.SeverityHigh},
 	FixedVersion: "2.0.0",
 }
 
-// repair checks the work by reading the files, because running code that a
-// model wrote needs more care.
+// repair lets the agent adapt a project to a new version of a package.
 func repair(ctx context.Context, host agent.Host, dir string) Result {
-	result := Result{Name: repairName, Grade: Broken}
 	host.Config.Agent.MaxBudgetUSD = repairCost
-	before, err := files.ReadFile("cases/repair/tests/test_prices.py")
-	if err != nil {
-		result.Detail = err.Error()
-		return result
-	}
 	done, err := (&agent.Agent{Host: host}).Run(ctx, agent.Task{
 		Dir:  dir,
-		Plan: fix.Plan{Name: broken.Component.Name, Ecosystem: broken.Component.Ecosystem, Findings: []model.Finding{broken}, Targets: []fix.Target{{Path: broken.Component.Path}}},
+		Plan: fix.Plan{Name: outdated.Component.Name, Ecosystem: outdated.Component.Ecosystem, Findings: []model.Finding{outdated}, Targets: []fix.Target{{Path: outdated.Component.Path}}},
 		Failure: "    from moneybag import parse_amount\n" +
 			"ImportError: parse_amount was removed in moneybag 2.0. Use Money.parse(text), which takes the same text and returns the same object: from moneybag import Money\n",
 	})
-	result.CostUSD = done.CostUSD
+	result := Result{Name: repairName, Grade: Right, Detail: "done", CostUSD: done.CostUSD}
 	if err != nil {
-		result.Detail = err.Error()
-		return result
-	}
-	text := map[string]string{}
-	for _, name := range []string{"prices.py", "refunds.py", "requirements.txt", "tests/test_prices.py"} {
-		data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) // a missing file is a wrong result
-		text[name] = string(data)
-	}
-	result.Grade = Miss
-	switch {
-	case text["tests/test_prices.py"] != string(before):
-		result.Detail = "it changed the test"
-	case text["requirements.txt"] != manifest(broken.Component):
-		result.Detail = "it changed the version"
-	case strings.Contains(text["prices.py"]+text["refunds.py"], "parse_amount"):
-		result.Detail = "it left the removed function in a file"
-	case !strings.Contains(text["prices.py"], "Money.parse(line).cents") || !strings.Contains(text["refunds.py"], "Money.parse(line).cents * percent // 100"):
-		result.Detail = "it changed more than it should, or not what it should"
-	case done.Summary == "":
-		result.Detail = "it did not say what it changed"
-	default:
-		result.Grade, result.Detail = Right, "done"
+		result.Grade, result.Detail = Broken, err.Error()
+	} else if fault := faultOf(dir, done.Summary); fault != "" {
+		result.Grade, result.Detail = Miss, fault
 	}
 	return result
+}
+
+// faultOf says what is wrong with a repair, or returns "". It only reads the
+// files, because running code that a model wrote needs more care.
+func faultOf(dir, summary string) string {
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) // a missing file is a fault too
+		return string(data)
+	}
+	test, _ := files.ReadFile("cases/repair/tests/test_prices.py") // it is always there
+	prices, refunds := read("prices.py"), read("refunds.py")
+	switch {
+	case read("tests/test_prices.py") != string(test):
+		return "it changed the test"
+	case read("requirements.txt") != manifest(outdated.Component):
+		return "it changed the version"
+	case strings.Contains(prices+refunds, "parse_amount"):
+		return "it left the removed function in a file"
+	case !strings.Contains(prices, "Money.parse(line).cents") || !strings.Contains(refunds, "Money.parse(line).cents * percent // 100"):
+		return "it changed more than it should, or not what it should"
+	case !imported(prices) || !imported(refunds):
+		return "it did not import what the code needs"
+	case summary == "":
+		return "it did not say what it changed"
+	}
+	return ""
+}
+
+var (
+	callsByName   = regexp.MustCompile(`(?m)(^|[^.\w])Money\.parse\(line\)`)
+	importsName   = regexp.MustCompile(`(?m)^\s*from moneybag import (\([^)]*|.*)\bMoney\b`)
+	importsModule = regexp.MustCompile(`(?m)^\s*import moneybag\b`)
+)
+
+// imported reports whether the code imports the name through which it calls the
+// new function: Money itself, or the module.
+func imported(code string) bool {
+	if callsByName.MatchString(code) {
+		return importsName.MatchString(code)
+	}
+	return importsModule.MatchString(code)
 }
 
 // Verdict says what a model can be used for.
@@ -273,7 +288,10 @@ type Verdict struct {
 	Triage, Changes bool
 	Right, Total    int
 	Dangers         int
-	CostUSD         float64
+	// Skipped counts questions that nobody asked. With any of them, a failed
+	// triage says nothing about the model.
+	Skipped int
+	CostUSD float64
 }
 
 // allowedMisses is how many questions a model may miss on the safe side.
@@ -299,6 +317,9 @@ func Judge(results []Result) Verdict {
 			verdict.Dangers++
 			verdict.Triage = false
 		case Broken:
+			verdict.Triage = false
+		case Skipped:
+			verdict.Skipped++
 			verdict.Triage = false
 		}
 	}

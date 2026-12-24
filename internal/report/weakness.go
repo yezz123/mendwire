@@ -47,7 +47,7 @@ func Weaknesses(repository, commit string, found []model.Weakness) string {
 		if more := end - start - len(places); more > 0 {
 			where += fmt.Sprintf(" and %d more", more)
 		}
-		fmt.Fprintf(&out, "| %s | %s: %s | %s |\n", first.Severity, Link(first.ID(), first.URL), Escape(shorten(first.Title, 200)), where)
+		fmt.Fprintf(&out, "| %s | %s: %s | %s |\n", first.Severity, Link(first.ID(), first.URL), Escape(Shorten(first.Title, 200)), where)
 		start = end
 	}
 	return out.String()

@@ -109,7 +109,7 @@ func TestDetailsFromTheRepository(t *testing.T) {
 	}{
 		"OSV has no text":          {published("GHSA-2"), "The repository's second text.", false},
 		"OSV does not know it":     {published("GHSA-3"), "The repository's third text.", false},
-		"OSV fails":                {published("GHSA-4"), "The repository's fourth text.", false},
+		"OSV fails":                {published("GHSA-4"), "The repository's fourth text.", true},
 		"the repository has none":  {published("GHSA-5"), "", false},
 		"not in the list":          {published("GHSA-6"), "", false},
 		"a repository not watched": {elsewhere, "", false},

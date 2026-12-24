@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,8 +67,9 @@ func finding(name, id string) model.Finding {
 	}
 }
 
+// good is an answer that holds. The agent does not decide whether it is one.
 func good(Question, string) Answer {
-	return Answer{Verdict: NotAffected, Reason: "The project never   uses\nStaticFiles.", Proof: []Proof{{Search: "StaticFiles"}}}
+	return Answer{Verdict: NotAffected, Reason: "The project never   uses\nStaticFiles.", Proof: []Proof{{Search: "StaticFiles"}}, Unfinished: true}
 }
 
 func triager(asker Asker, memory Memory, now *time.Time) *Triager {
@@ -122,6 +125,117 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	}
 }
 
+// Without the full text, nothing can check a saved answer that rests on it. It
+// counts again when the text is back, and nobody pays for a question.
+func TestAFailedDownloadAsksNobody(t *testing.T) {
+	t.Parallel()
+	const text = "Only a mount with follow_symlink=True is affected."
+	now, dir := time.Now(), checkout(t)
+	asker := &fakeAsker{answer: func(question Question, _ string) Answer {
+		search := "StaticFiles" // from the summary
+		if question.Vulnerabilities[0].Details != "" {
+			search = "follow_symlink"
+		}
+		return Answer{Verdict: NotAffected, Reason: reason, Proof: []Proof{{Search: search}}}
+	}}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	request := Request{Repository: "acme/web", Dir: dir, Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	for _, step := range []struct {
+		name           string
+		loads          bool
+		version, notes string
+		asked          int // questions so far
+		waits          bool
+	}{
+		{"the first day", true, "1.0", "", 1, false},
+		{"it fails", false, "1.0", "", 1, true},
+		{"it loads again", true, "1.0", "", 1, false},
+		{"it fails, and the version is new", false, "1.1", "", 2, false},
+		{"it fails again", false, "1.1", "", 2, false},
+		{"it fails, and there are notes", false, "1.1", "Our staff only.", 3, false},
+		{"at last it loads", true, "1.1", "Our staff only.", 4, false},
+		{"and fails", false, "1.1", "Our staff only.", 4, true},
+	} {
+		target.Details = func(context.Context, model.Advisory) (string, error) {
+			if !step.loads {
+				return "", errors.New("rate limit")
+			}
+			return text, nil
+		}
+		request.Findings[0].Component.Version, request.Notes = step.version, step.notes
+		result, err := target.Run(t.Context(), request)
+		if err != nil || len(asker.asked) != step.asked {
+			t.Errorf("%s: %d questions so far, want %d, %v", step.name, len(asker.asked), step.asked, err)
+		}
+		waits := len(result.Answers) == 0 && result.Waiting == 1 && strings.Join(result.Problems, "\n") ==
+			"starlette: the full text of the advisory could not be loaded, so nothing can check the saved answer"
+		answered := len(result.Answers) == 1 && result.Answers[0].Verdict == NotAffected && result.Waiting == 0 && len(result.Problems) == 0
+		if waits != step.waits || answered == step.waits {
+			t.Errorf("%s: %+v", step.name, result)
+		}
+	}
+}
+
+// When a person asks, the agent looks again. That must not cost the project a
+// proven answer, when the agent has nothing better to say.
+func TestAProvenAnswerStays(t *testing.T) {
+	t.Parallel()
+	const unproven = "starlette: the agent could not prove its new answer, so what was known before stays"
+	for name, tt := range map[string]struct {
+		err     error // of the agent when the person asks; nil is an answer with a wrong proof
+		text    bool  // whether the full text of the advisory loads on that day
+		stays   bool  // whether that day has an answer
+		problem string
+	}{
+		"the agent does not finish":                {ErrUnfinished, true, true, "starlette: " + ErrUnfinished.Error()},
+		"the agent cannot prove its answer":        {nil, true, true, unproven},
+		"it does not finish, and the text is gone": {ErrUnfinished, false, false, "starlette: " + ErrUnfinished.Error()},
+		"it cannot prove it, and the text is gone": {nil, false, false, unproven},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+			proven := Answer{Verdict: Affected, Reach: ReachEasy, Reason: reason, Proof: []Proof{{File: "app/policy.py", Line: 4, Text: "request.url.path"}}}
+			if !tt.text {
+				proven.Verdict, proven.Proof = NotAffected, []Proof{{Search: "follow_symlink"}} // only the full text names it
+			}
+			asker := &fakeAsker{answer: func(Question, string) Answer { return proven }}
+			target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+			loads := true
+			target.Details = func(context.Context, model.Advisory) (string, error) {
+				if !loads {
+					return "", errors.New("rate limit")
+				}
+				return "More about follow_symlink.", nil
+			}
+			request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}}
+			run := func() Result {
+				t.Helper()
+				result, err := target.Run(t.Context(), request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			first := run()
+
+			now = now.Add(24 * time.Hour)
+			request.Report, loads, asker.err = "Is this urgent?", tt.text, tt.err
+			asker.answer = func(Question, string) Answer { return Answer{Verdict: Affected, Reason: reason} }
+			got := run()
+			if stays := len(got.Answers) == 1 && reflect.DeepEqual(got.Answers, first.Answers); stays != tt.stays || !slices.Equal(got.Problems, []string{tt.problem}) {
+				t.Errorf("when a person asks: %+v, want %+v", got, first.Answers)
+			}
+
+			request.Report, loads = "", true
+			questions := len(asker.asked)
+			if got := run(); !reflect.DeepEqual(got.Answers, first.Answers) || len(asker.asked) != questions {
+				t.Errorf("the next run: %d questions, %+v, want %+v", len(asker.asked)-questions, got, first.Answers)
+			}
+		})
+	}
+}
+
 func TestOneRetryFixesAnAnswer(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -171,6 +285,41 @@ func TestQuestionsAreGroupedAndDevelopmentIsLeftOut(t *testing.T) {
 	}
 }
 
+func TestAQuestionHoldsWhatIsKnown(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	target.Details = func(_ context.Context, advisory model.Advisory) (string, error) {
+		return "More about " + advisory.ID, nil
+	}
+	request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1"), finding("pillow", "CVE-2")}}
+	if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != 2 {
+		t.Fatalf("%d questions, %v", len(asker.asked), err)
+	}
+
+	next := finding("starlette", "CVE-3")
+	next.Advisory.Exploited, next.FixedVersion = &model.Exploited{}, "1.2"
+	example := next
+	example.Component.Version, example.Component.Path, example.Component.Scope = "0.9", "examples/uv.lock", model.ScopeDevelopment
+	request.Findings = append(request.Findings, finding("starlette", "CVE-4"), next, example)
+	if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != 3 {
+		t.Fatalf("%d questions, %v", len(asker.asked), err)
+	}
+	want := Question{
+		Package: "starlette", Ecosystem: "PyPI",
+		Uses: []Use{{Version: "1.0", File: "uv.lock"}, {Version: "0.9", File: "examples/uv.lock", Scope: model.ScopeDevelopment}},
+		Vulnerabilities: []Vulnerability{
+			{ID: "CVE-3", Summary: next.Advisory.Summary, Details: "More about CVE-3", OfficialRating: "high", FixedIn: "1.2", UsedByAttackers: true},
+			{ID: "CVE-4", Summary: next.Advisory.Summary, Details: "More about CVE-4", OfficialRating: "high"},
+		},
+		Earlier: []Earlier{{"CVE-1", string(NotAffected), "The project never uses StaticFiles."}},
+	}
+	if got := asker.asked[2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %+v, want %+v", got, want)
+	}
+}
+
 func TestBudgetIsForTheWholeRun(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -206,6 +355,146 @@ func TestFailuresLeaveFindingsOpen(t *testing.T) {
 	result, err := triager(asker, memory, &now).Run(context.Background(), Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
 	if err != nil || result.Waiting != 1 || len(result.Answers) != 0 || result.CostUSD != 0.05 || len(result.Problems) != 1 || len(memory.saved) != 0 {
 		t.Errorf("%+v, %v, saved %v", result, err, memory.saved)
+	}
+}
+
+func TestOneCauseIsToldOnce(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for want, packages := range map[string][]string{
+		"a: overloaded":                  {"a"},
+		"a, b, c: overloaded":            {"c", "a", "b"},
+		"a, b, c and 2 more: overloaded": {"e", "a", "d", "c", "b"},
+	} {
+		request := Request{Dir: checkout(t)}
+		for _, name := range packages {
+			for i := range perQuestion + 1 { // two questions about each package
+				request.Findings = append(request.Findings, finding(name, fmt.Sprintf("CVE-%d", i)))
+			}
+		}
+		request.Findings = append(request.Findings, finding("other", "CVE-1"))
+		result, err := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+			if question.Package == "other" {
+				return Reply{}, errors.New("cut off")
+			}
+			return Reply{}, errors.New("overloaded")
+		}), nil, &now).Run(t.Context(), request)
+		if err != nil || !slices.Equal(result.Problems, []string{want, "other: cut off"}) {
+			t.Errorf("%q, %v, want %q", result.Problems, err, want)
+		}
+	}
+}
+
+type askerFunc func(question Question, budget float64) (Reply, error)
+
+func (f askerFunc) Ask(_ context.Context, _ string, question Question, budget float64) (Reply, error) {
+	return f(question, budget)
+}
+
+func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
+	t.Parallel()
+	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
+	limit := fmt.Errorf("%w: it ran out\nof time with %s%s", ErrUnfinished, key, strings.Repeat(" and more", maxReason))
+	refusal := fmt.Errorf("%w: %s", ErrUnfinished, "I cannot help.")
+	outage := errors.New("overloaded")
+	rests := func(day int) string {
+		return fmt.Sprintf("the agent did not finish on 2026-12-%d, so it tries again on 2026-12-%d", day, day+7)
+	}
+	for name, tt := range map[string]struct {
+		budget, cost  float64 // of a run, and of an attempt
+		packages      int
+		first, second error    // what the attempts end with; nil is an answer with a wrong proof
+		want          [4]int   // the questions on the first three days, and a week later
+		told          []string // the problem of each question without an answer on the third day
+	}{
+		"it used all the money it can get":        {10, 1, 1, limit, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"it used all the money of the run":        {0.5, 0.5, 1, limit, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"the model refuses":                       {10, 0.1, 1, refusal, nil, [4]int{1, 0, 0, 1}, []string{rests(23)}},
+		"another one left less":                   {1.5, 1, 2, limit, nil, [4]int{2, 1, 0, 2}, []string{rests(23), rests(24)}},
+		"the second attempt used the rest":        {1, 0.4, 1, nil, limit, [4]int{2, 0, 0, 2}, []string{rests(23)}},
+		"no money is left for a second attempt":   {0.5, 0.3, 1, nil, nil, [4]int{1, 0, 0, 1}, nil},
+		"another one left no money for a second":  {1.5, 0.7, 2, nil, nil, [4]int{3, 2, 0, 3}, nil},
+		"the last one has less, but two attempts": {1.4, 0.15, 4, nil, nil, [4]int{8, 0, 0, 8}, nil},
+		"the provider is down":                    {10, 0.1, 1, outage, nil, [4]int{1, 1, 1, 1}, []string{"overloaded"}},
+		"the provider goes down":                  {10, 0.1, 1, nil, outage, [4]int{2, 2, 2, 2}, []string{"overloaded"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+			var mu sync.Mutex
+			asked := 0
+			target := triager(askerFunc(func(question Question, budget float64) (Reply, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				asked++
+				reply, err := Reply{CostUSD: min(tt.cost, budget)}, tt.first
+				if question.Refused != nil {
+					err = tt.second
+				}
+				if err == nil {
+					reply.Answers = []Answer{{Vulnerability: "CVE-1", Verdict: Affected, Reason: reason, Proof: []Proof{{File: "../" + key}}}}
+				}
+				return reply, err
+			}), &fakeMemory{saved: map[string]Answer{}}, &now)
+			request := Request{Repository: "acme/web", Dir: checkout(t)}
+			for i := range tt.packages {
+				request.Findings = append(request.Findings, finding(fmt.Sprintf("package-%d", i), "CVE-1"))
+			}
+			for i, pause := range []time.Duration{24 * time.Hour, 24 * time.Hour, maxAgeNotSure, 0} {
+				asked = 0
+				target.Budget = NewBudget(tt.budget)
+				result, err := target.Run(t.Context(), request)
+				if err != nil || asked != tt.want[i] {
+					t.Errorf("run %d: %d questions, want %d: %+v, %v", i+1, asked, tt.want[i], result, err)
+				}
+				for _, answer := range result.Answers {
+					if answer.Verdict != NotSure || answer.Validate() != nil || !strings.HasSuffix(answer.Reason, "../[removed] is not inside the project.") {
+						t.Errorf("run %d: %+v, %v", i+1, answer, answer.Validate())
+					}
+				}
+				var told []string
+				for _, problem := range result.Problems {
+					_, problem, _ = strings.Cut(problem, ": ") // the package that waits longer can be any
+					told = append(told, problem)
+				}
+				slices.Sort(told)
+				if i == 2 && (!slices.Equal(told, tt.told) || result.Waiting != len(tt.told) || len(result.Answers)+result.Waiting != tt.packages) {
+					t.Errorf("run %d: %+v, want the problems %q", i+1, result, tt.told)
+				}
+				now = now.Add(pause)
+			}
+		})
+	}
+}
+
+// The clock of a runner can be wrong. Without a check, an answer from next year
+// would count until then.
+func TestAnAnswerFromTheFutureDoesNotCount(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good}
+	target := triager(asker, &fakeMemory{saved: map[string]Answer{}}, &now)
+	request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}}
+	for want := range 2 {
+		if _, err := target.Run(t.Context(), request); err != nil || len(asker.asked) != want+1 {
+			t.Errorf("%d questions, want %d, %v", len(asker.asked), want+1, err)
+		}
+		now = now.Add(-time.Hour)
+	}
+}
+
+func TestAStoppedRunPausesNothing(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	memory := &fakeMemory{saved: map[string]Answer{}}
+	ctx, stop := context.WithCancel(t.Context())
+	target := triager(askerFunc(func(Question, float64) (Reply, error) {
+		stop()
+		return Reply{}, ErrUnfinished
+	}), memory, &now)
+	_, err := target.Run(ctx, Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+	if !errors.Is(err, context.Canceled) || len(memory.saved) != 0 {
+		t.Errorf("%v, saved %v", err, memory.saved)
 	}
 }
 

@@ -1,0 +1,184 @@
+package pipeline
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
+)
+
+// agentReady reports whether the agent may change code. The command refuses to
+// start when the agent is turned on but cannot run.
+func (w *worker) agentReady() bool {
+	return !w.agentWaits && w.pipeline.Agent != nil && w.pipeline.Agent.Ready() == nil
+}
+
+// improve asks the agent to work on an update, until that solves it or no attempt
+// is left.
+func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, error) {
+	key := w.memoryKey(result.Plan)
+	if w.pipeline.Memory.gaveUp(key) {
+		return result, nil
+	}
+	alone, err := w.savedPatch(result.Plan)
+	if err != nil {
+		return result, err
+	}
+	for w.needsAgent(result) {
+		if result, err = w.askAgent(ctx, result, alone); err != nil {
+			return result, err
+		}
+	}
+	if record := result.Agent; record != nil && record.Error != "" {
+		w.pipeline.Log.Warn("the agent's last attempt failed", "repository", w.repository.Name, "package", result.Plan.Name, "error", record.Error)
+	}
+	if w.unsolved(result) {
+		w.tried(key, result.Agent)
+	}
+	return result, nil
+}
+
+// needsAgent reports whether the agent could improve the result and may still
+// run. Tests that already failed before the update are not its problem.
+func (w *worker) needsAgent(result bundle.Fix) bool {
+	settings := w.pipeline.Config
+	if !w.agentReady() || w.agentRuns >= settings.Limits.AgentRuns {
+		return false
+	}
+	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= settings.Agent.Attempts) {
+		return false
+	}
+	return w.unsolved(result)
+}
+
+// unsolved reports whether the update broke the tests or left findings behind.
+func (*worker) unsolved(result bundle.Fix) bool {
+	stuck := result.Outcome.Status == fix.StatusPartial || result.Outcome.Status == fix.StatusFailed
+	return result.Tests.Broken() || stuck && result.Plan.Kind == model.KindPackage
+}
+
+// askAgent lets the agent edit the update once, then locks, scans and tests
+// again. The earlier result stands when that does not help, and the agent is not
+// asked again then: it would get the same question. Alone is the patch without
+// any work of the agent, to see whether some of it is left.
+func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte) (bundle.Fix, error) {
+	patch, err := w.restore(ctx, earlier)
+	if err != nil {
+		return earlier, err
+	}
+	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
+	if earlier.Agent != nil {
+		record = *earlier.Agent
+	}
+	earlier.Agent = &record
+
+	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
+		Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
+	})
+	w.count(&record, answer, err)
+	var improved bundle.Fix
+	if err == nil {
+		improved, err = w.checkAgent(ctx, earlier, patch, answer.Summary)
+	}
+	if err != nil { // a problem of the agent's work, so the update without it stays
+		record.Error = redact.Text(err.Error())
+		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, patch))
+	}
+
+	after, err := w.savedPatch(improved.Plan)
+	switch {
+	case bytes.Equal(after, patch):
+		record.Error = "nothing was left of its change after the dependencies were locked again"
+	case bytes.Equal(after, alone):
+		record.Changed, record.Summary = false, ""
+	default:
+		record.Changed, record.Summary = true, strings.TrimSpace(record.Summary+"\n"+answer.Summary)
+	}
+	return improved, err
+}
+
+// count adds one run of the agent to the record of its work. A model that did no
+// work, for example because its provider is down, had no attempt.
+func (w *worker) count(record *bundle.Agent, reply agent.Result, err error) {
+	w.agentRuns++
+	record.CostUSD += reply.CostUSD
+	if !errors.Is(err, agent.ErrUnavailable) {
+		record.Attempts++
+	}
+}
+
+// restore puts a recorded change back into a clean checkout, because tests may
+// have left files behind. It returns the patch.
+func (w *worker) restore(ctx context.Context, item bundle.Fix) ([]byte, error) {
+	if err := w.repo.Reset(ctx); err != nil || item.Patch == "" {
+		return nil, err
+	}
+	path := w.patchFile(item.Plan)
+	if err := w.repo.Apply(ctx, path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+// checkAgent makes a result of what the agent left in the checkout. It has to
+// keep to the rules, and is then locked, scanned and tested like every update.
+// Patch is the change before the agent worked on it, and reply its last message.
+func (w *worker) checkAgent(ctx context.Context, earlier bundle.Fix, patch []byte, reply string) (bundle.Fix, error) {
+	result := bundle.Fix{Plan: earlier.Plan, Tests: earlier.Tests, Agent: earlier.Agent}
+	files, err := w.repo.Changed(ctx)
+	if err != nil {
+		return result, err
+	}
+	if touched := bundle.Protected(files); len(touched) > 0 {
+		return result, fmt.Errorf("it changed protected files, so its work was discarded: %s", strings.Join(touched, ", "))
+	}
+	// After this, a package manager can change the lockfile without the agent.
+	if err := w.repo.WritePatch(ctx, w.patchFile(result.Plan)); err != nil {
+		return result, err
+	}
+	if now, err := w.savedPatch(result.Plan); err != nil {
+		return result, err
+	} else if bytes.Equal(now, patch) {
+		return result, fmt.Errorf("it changed nothing, and said: %s", reply)
+	}
+	if err := w.fixer.Sync(ctx, w.repo.Dir, result.Plan); err != nil {
+		return result, err
+	}
+	if result.Outcome, err = w.fixer.Verify(ctx, w.repo.Dir, result.Plan, w.before); err != nil {
+		return result, err
+	}
+	result.Outcome.Commands = earlier.Outcome.Commands
+	if err := w.record(ctx, &result); err != nil {
+		return result, err
+	}
+	if result.Patch == "" || score(result) < score(earlier) {
+		return result, errors.New("its change did not help, so it was discarded")
+	}
+	return result, nil
+}
+
+// putBack makes the patch of a result the saved one again, after the agent's
+// work took its place.
+func (w *worker) putBack(item bundle.Fix, patch []byte) error {
+	if item.Patch == "" {
+		return w.discard(item.Plan)
+	}
+	return os.WriteFile(w.patchFile(item.Plan), patch, 0o600)
+}
+
+// score ranks results: resolving the findings counts more than passing tests.
+func score(result bundle.Fix) int {
+	total := map[fix.Status]int{fix.StatusFixed: 4, fix.StatusPartial: 2}[result.Outcome.Status]
+	if result.Tests.After != bundle.TestsFailed {
+		total++
+	}
+	return total
+}

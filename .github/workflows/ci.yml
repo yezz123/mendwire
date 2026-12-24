@@ -31,8 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod tidy -diff
-      - run: go vet ./...
-      - run: go test -race ./...
+      - run: make test
       - name: Fuzz the parsers briefly
         if: runner.os == 'Linux'
         run: make fuzz FUZZTIME=15s
@@ -49,15 +48,8 @@ jobs:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.16.0
-      - name: Lint the workflows
-        run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 examples/central/.github/workflows/*.yml
-      - name: Lint the scripts
-        run: shellcheck install.sh scripts/*.sh
-      - name: Lint the Dockerfiles
-        run: make lint-docker
+          version: v2.16.0 # the same as in the Dockerfile
+      - run: make --keep-going lint-workflows lint-scripts lint-docker
 
   docker:
     runs-on: ubuntu-latest
@@ -69,11 +61,15 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: docker # so that the example below can use the image just built
-      - run: docker buildx bake mendwire runner --load
+      - run: make docker
       - name: A vulnerable image must fail its build
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-docker
+      - name: Real package managers must make the updates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make test-fix
 
   # Builds everything like a release, without publishing it.
   snapshot:
@@ -87,6 +83,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false # as in release.yml
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
@@ -100,7 +97,7 @@ jobs:
             dist/mendwire_*.zip
           retention-days: 3
 
-  # Installs that build in every way the README names, and uses it once.
+  # Installs that build with Homebrew, Chocolatey and both scripts, and uses it once.
   install:
     needs: snapshot
     runs-on: ${{ matrix.os }}
@@ -147,8 +144,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $variables = 'registry::HKEY_CURRENT_USER\Environment'
+          Set-ItemProperty $variables Path '%USERPROFILE%\bin' -Type ExpandString
           Get-Content -Raw install.ps1 | Invoke-Expression
           if ((mendwire --version) -notlike "mendwire $env:MENDWIRE_VERSION *") { throw 'the wrong version is installed' }
+          $path = (Get-Item $variables).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          if ($path -ne "%USERPROFILE%\bin;$env:LOCALAPPDATA\Programs\mendwire") { throw "the PATH became $path" }
       - name: Install with install.ps1 in Windows PowerShell
         if: runner.os == 'Windows'
         shell: powershell
@@ -173,8 +174,9 @@ jobs:
         # Steps do not see the PATH that install.ps1 saved for new windows.
         run: '& "$env:LOCALAPPDATA\Programs\mendwire\mendwire.exe" check --ignore-unfixed'
 
-  # Mendwire checks itself. New advisories should not block unrelated changes,
-  # so this job informs and is not meant to be a required check.
+  # Mendwire checks itself. New advisories should not block unrelated changes, so
+  # this job is not meant to be a required check. A release still waits for it, so
+  # take the update first.
   self-check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -187,5 +189,68 @@ jobs:
         with:
           ignore-unfixed: "true"
           only-new: "true"
+
+  # Uses both actions on a project with old versions. The check must fail, and
+  # its outputs must say why. A job can use it twice, and have its own settings
+  # for Go.
+  action:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      GOFLAGS: -mod=vendor
+      GOWORK: ${{ github.workspace }}/old/go.work
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # for only-new
+      - run: mkdir old && echo 'jinja2==2.10' > old/requirements.txt && echo 'go 1.27.0' > old/go.work
+      - uses: ./
+        id: old
+        continue-on-error: true
+        with:
+          directory: old
+          sarif-file: reports/old.sarif
+      - name: Compare the outputs
+        env:
+          RESULT: ${{ steps.old.outputs.result }}
+          FAILING: ${{ steps.old.outputs.failing }}
+          SARIF: ${{ steps.old.outputs.sarif-file }}
+          JSON: ${{ steps.old.outputs.json-file }}
+        run: |
+          echo "$RESULT, $FAILING failing, $SARIF, $JSON"
+          [ "$RESULT" = failed ]
+          [ "$FAILING" -ge 1 ]
+          [ "$SARIF" = reports/old.sarif ]
+          [ -s "$SARIF" ]
+          [ -s "$JSON" ]
+      - uses: ./
+        id: again
+        continue-on-error: true
+        with:
+          directory: old # not in the branch, so all of it is new
+          only-new: "true"
+      - name: Compare the outputs of the second use
+        env:
+          RESULT: ${{ steps.again.outputs.result }}
+          JSON: ${{ steps.again.outputs.json-file }}
+          FIRST: ${{ steps.old.outputs.json-file }}
+        run: |
+          echo "$RESULT, $JSON"
+          [ "$RESULT" = failed ]
+          [ -s "$JSON" ]
+          [ "$JSON" != "$FIRST" ]
       - uses: ./setup
-      - run: mendwire --version && mendwire config validate examples/central/mendwire.yml
+        id: setup
+      - env:
+          PROGRAM: ${{ steps.setup.outputs.path }}
+        run: |
+          mendwire config validate examples/central/mendwire.yml
+          "$PROGRAM" --version

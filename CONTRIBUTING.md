@@ -8,11 +8,12 @@ You need Go. Linting and the Docker tests also need Docker. This lists every com
 make help
 ```
 
-`make test`, `make lint` and `make docker test-docker` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
+`make test`, `make lint` and `make docker test-docker test-fix` run most of what CI runs. CI also installs a test build with Homebrew, Chocolatey and the install scripts.
 
-- [Architecture](docs/architecture.md#the-code) says what each package does.
+- [Architecture](docs/architecture.md#the-code) says what each package does, and where to start reading.
 - Keep commits small. The first line says what changes, such as `feat(check): read bun.lock`.
 - A fix comes with a test that fails without it.
-- Tests use no network. They start their own servers instead.
+- Tests use no network. They start their own servers instead. Only `MENDWIRE_LIVE=1 go test ./internal/source` asks the real services.
 - Code that reads other people's data, such as lockfiles and feeds, expects anything. Limit its size, and add a fuzz test for a new parser.
+- A new lockfile needs a parser in `internal/inventory`, a command in `internal/fix/tools.go`, and its place in [the table](README.md#what-it-understands). Add its name to `TestDependencyFilesAreKnownEverywhere` as well. The tests then say which lists of names miss it.
 - When an option or a command changes, change its page in `docs` too.

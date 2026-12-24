@@ -5,15 +5,16 @@ package scan
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/version"
 )
 
 // Engine asks every source about an inventory.
@@ -34,12 +35,16 @@ type Engine struct {
 
 // Result is the outcome of one scan.
 type Result struct {
-	ScannedAt  time.Time       `json:"scanned_at"`
-	Files      []string        `json:"files"`
-	Components int             `json:"components"`
-	Findings   []model.Finding `json:"findings"`
-	Ignored    []Ignored       `json:"ignored,omitempty"`
-	Notices    []model.Notice  `json:"notices,omitempty"`
+	ScannedAt time.Time `json:"scanned_at"`
+	Files     []string  `json:"files"`
+	// Components counts what was checked. Without an exact version, a component
+	// gets a notice instead.
+	Components int `json:"components"`
+	// Reports counts the reports of other tools that were read.
+	Reports  int             `json:"reports,omitempty"`
+	Findings []model.Finding `json:"findings"`
+	Ignored  []Ignored       `json:"ignored,omitempty"`
+	Notices  []model.Notice  `json:"notices,omitempty"`
 	// Problems lists what could not be read or answered. A result with
 	// problems is incomplete, and having no findings does not make it clean.
 	Problems []string `json:"problems,omitempty"`
@@ -55,7 +60,7 @@ type Result struct {
 	// Private counts components that were not checked because they match
 	// private_packages.
 	Private int `json:"private,omitempty"`
-	// Found holds the components that were checked. It is not saved.
+	// Found holds all components that are not private. It is not saved.
 	Found []model.Component `json:"-"`
 }
 
@@ -72,6 +77,15 @@ func (r Result) Complete() bool { return len(r.Problems) == 0 }
 // complete, and no gap can change which findings count.
 func (r Result) Decided() bool { return r.Complete() && len(r.Undecided) == 0 }
 
+// Unsure returns the gaps that can change which findings count. There are none
+// when nothing can count, whatever a missing list says.
+func (r Result) Unsure(ignoreUnfixed bool) []string {
+	if len(r.Failing(model.SeverityUnknown, ignoreUnfixed)) == 0 {
+		return nil
+	}
+	return r.Undecided
+}
+
 // Failing returns the findings that count against a check: those at or above
 // the threshold, those nobody has rated, those with a Zero Wire briefing, and
 // those that attackers are known to use.
@@ -87,25 +101,42 @@ func (r Result) Failing(threshold model.Severity, ignoreUnfixed bool) []model.Fi
 	return failing
 }
 
+// Severities counts the findings of each severity.
+func (r Result) Severities() map[model.Severity]int {
+	counts := map[model.Severity]int{}
+	for _, finding := range r.Findings {
+		counts[finding.Advisory.Severity]++
+	}
+	return counts
+}
+
 // Without returns the result without the findings that an older version of the
 // project has too. A vulnerability counts as known when the same package had it,
 // whatever its version or file was: a change that only moves it adds nothing.
-// Problems with the older version are kept, because then a known vulnerability
-// could look new.
+// Problems with the older version are kept when something is left, because it
+// could be known then. A change that repairs a broken lockfile can pass.
 func (r Result) Without(older Result) Result {
 	type key struct{ advisory, ecosystem, name string }
-	of := func(finding model.Finding) key {
-		return key{finding.Advisory.ID, finding.Component.Ecosystem, finding.Component.Name}
+	keys := func(finding model.Finding) (all []key) { // two sources can name a vulnerability differently
+		for _, id := range finding.Advisory.IDs() {
+			all = append(all, key{id, finding.Component.Ecosystem, finding.Component.Name})
+		}
+		return all
 	}
 	known := map[key]bool{}
 	for _, finding := range older.Findings {
-		known[of(finding)] = true
+		for _, k := range keys(finding) {
+			known[k] = true
+		}
 	}
 	all := len(r.Findings)
-	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool { return known[of(finding)] })
+	r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), func(finding model.Finding) bool {
+		return slices.ContainsFunc(keys(finding), func(k key) bool { return known[k] })
+	})
 	r.Known = all - len(r.Findings)
 	if len(r.Findings) == 0 {
 		r.Undecided = nil // nothing is left that a gap could make count
+		return r
 	}
 	for _, problem := range older.Problems {
 		if problem = "baseline: " + problem; !slices.Contains(r.Problems, problem) {
@@ -118,73 +149,33 @@ func (r Result) Without(older Result) Result {
 // Scan checks the inventory. A source that fails is recorded as a problem and
 // does not stop the others. An enricher that fails is recorded as a gap.
 func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
-	now := time.Now
+	now := time.Now()
 	if e.Now != nil {
-		now = e.Now
+		now = e.Now()
 	}
+	components := slices.DeleteFunc(slices.Clone(found.Components), e.private)
+	known, problems := e.ask(ctx, components)
+	findings := merge(known.Matches, known.Briefings)
+	gaps, undecided := e.enrich(ctx, findings)
+
 	result := Result{
-		ScannedAt: now().UTC(),
+		ScannedAt: now.UTC(),
 		Files:     found.Files,
-		Notices:   slices.Clone(found.Notices),
-		Problems:  slices.Clone(found.Problems),
+		Reports:   len(e.Reports),
+		Notices:   openNotices(slices.Concat(found.Notices, known.Notices), known.Matches),
+		Problems:  slices.Concat(found.Problems, problems),
+		Gaps:      gaps,
+		Undecided: undecided,
+		Private:   len(found.Components) - len(components),
+		Found:     components,
 	}
-	var components []model.Component
-	for _, component := range found.Components {
-		if component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, component.Name) {
-			result.Private++
-			continue
-		}
-		components = append(components, component)
-	}
-	result.Components, result.Found = len(components), components
-
-	feeds := slices.Clone(e.Reports)
-	if len(components) > 0 {
-		feeds = append(slices.Clone(e.Sources), e.Reports...)
-	}
-	answers := make([]source.Result, len(feeds))
-	failures := make([]error, len(feeds))
-	var wait sync.WaitGroup
-	for i, feed := range feeds {
-		wait.Go(func() { answers[i], failures[i] = feed.Find(ctx, components) })
-	}
-	wait.Wait()
-
-	var matches []source.Match
-	briefings := map[string]string{}
-	for i, feed := range feeds {
-		if failures[i] != nil {
-			result.Problems = append(result.Problems, fmt.Sprintf("%s: %v", feed.Name(), failures[i]))
-		}
-		report := i >= len(feeds)-len(e.Reports) // reports come last
-		for _, match := range answers[i].Matches {
-			match.Report = match.Report || report
-			matches = append(matches, match)
-		}
-		result.Notices = append(result.Notices, answers[i].Notices...)
-		for id, url := range answers[i].Briefings {
-			briefings[id] = url
+	for _, component := range components {
+		if !component.Floating {
+			result.Components++
 		}
 	}
-
-	matches = slices.DeleteFunc(matches, func(match source.Match) bool {
-		return match.Component.Kind == model.KindPackage && glob.MatchAny(e.PrivatePackages, match.Component.Name)
-	})
-	findings := Merge(matches, briefings)
-	if len(findings) > 0 {
-		for _, enricher := range e.Enrichers {
-			if err := enricher.Enrich(ctx, findings); err != nil {
-				gap := fmt.Sprintf("%s: %v", enricher.Name(), err)
-				result.Gaps = append(result.Gaps, gap)
-				if enricher.Decides() {
-					result.Undecided = append(result.Undecided, gap)
-				}
-			}
-		}
-	}
-	result.Notices = openNotices(result.Notices, matches)
 	for _, finding := range findings {
-		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now()) })
+		index := slices.IndexFunc(e.Ignore, func(entry config.Ignore) bool { return entry.Matches(finding, now) })
 		if index >= 0 {
 			result.Ignored = append(result.Ignored, Ignored{finding, e.Ignore[index].Reason})
 			continue
@@ -195,6 +186,64 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 		result.Undecided = nil // nothing is left that a gap could make count
 	}
 	return result
+}
+
+// private reports whether nobody outside may hear of the component.
+func (e *Engine) private(component model.Component) bool {
+	return component.Kind == model.KindPackage && component.Named(e.PrivatePackages...)
+}
+
+// ask puts the components to all sources at the same time. It returns what they
+// know together, and the problems of those that failed.
+func (e *Engine) ask(ctx context.Context, components []model.Component) (known source.Result, problems []string) {
+	sources := e.Reports
+	if len(components) > 0 {
+		sources = slices.Concat(e.Sources, e.Reports)
+	}
+	answers := make([]source.Result, len(sources))
+	failures := make([]error, len(sources))
+	_ = parallel.Run(ctx, len(sources), len(sources), func(ctx context.Context, i int) error {
+		answers[i], failures[i] = sources[i].Find(ctx, components)
+		return nil // one source that fails does not stop the others
+	})
+
+	known.Briefings = map[string]string{}
+	firstReport := len(sources) - len(e.Reports)
+	for i, answer := range answers {
+		if failures[i] != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", sources[i].Name(), failures[i]))
+		}
+		for _, match := range answer.Matches {
+			if e.private(match.Component) { // a report can name what the inventory did not find
+				continue
+			}
+			match.Report = i >= firstReport
+			known.Matches = append(known.Matches, match)
+		}
+		known.Notices = append(known.Notices, answer.Notices...)
+		maps.Copy(known.Briefings, answer.Briefings)
+	}
+	return known, problems
+}
+
+// enrich lets every enricher add to the findings. It returns the gaps that the
+// failed ones leave, and which of them can change whether a check passes.
+func (e *Engine) enrich(ctx context.Context, findings []model.Finding) (gaps, undecided []string) {
+	if len(findings) == 0 {
+		return nil, nil
+	}
+	for _, enricher := range e.Enrichers {
+		err := enricher.Enrich(ctx, findings)
+		if err == nil {
+			continue
+		}
+		gap := fmt.Sprintf("%s: %v", enricher.Name(), err)
+		gaps = append(gaps, gap)
+		if enricher.Decides() {
+			undecided = append(undecided, gap)
+		}
+	}
+	return gaps, undecided
 }
 
 // openNotices drops duplicates and notices about advisories that a feed
@@ -218,4 +267,24 @@ func openNotices(notices []model.Notice, matches []source.Match) []model.Notice 
 		seen[key] = true
 		return repeated || slices.ContainsFunc(notice.Advisories, func(id string) bool { return confirmed[id] })
 	})
+}
+
+// HasUpdate reports whether a newer version fixes a finding. Trivy names the fix
+// of an older release line when the installed one has none, and going back to
+// that is no update.
+func HasUpdate(finding model.Finding) bool {
+	return version.NearestFix(finding.Component, []string{finding.FixedVersion}) != ""
+}
+
+// RequiredVersion returns the version that resolves every finding that has an
+// update, or "" when none has.
+func RequiredVersion(findings []model.Finding) string {
+	required := ""
+	for _, finding := range findings {
+		compare := version.Order(finding.Component)
+		if HasUpdate(finding) && (required == "" || compare(finding.FixedVersion, required) > 0) {
+			required = finding.FixedVersion
+		}
+	}
+	return required
 }

@@ -1,19 +1,17 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
-	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -64,45 +62,43 @@ func (*Vendor) Name() string { return "vendor" }
 // Find implements Source. It only asks about repositories whose packages are in
 // use, which keeps anonymous checks inside GitHub's rate limit.
 func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result, error) {
+	answers := make([]Result, len(v.watch)) // in the order of the list, whichever comes first
+	err := parallel.Run(ctx, len(v.watch), 6, func(ctx context.Context, i int) (err error) {
+		answers[i], err = v.ask(ctx, v.watch[i], components)
+		return err
+	})
 	var result Result
-	var mu sync.Mutex
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(6)
-	for _, watch := range v.watch {
-		var used []model.Component
-		for _, component := range components {
-			if component.Ecosystem == watch.Ecosystem && !component.Floating && glob.MatchAny(watch.Packages, component.Name) {
-				used = append(used, component)
-			}
-		}
-		if len(used) == 0 {
-			continue
-		}
-		group.Go(func() error {
-			advisories, err := v.cache.get(watch.Repository, func() ([]github.SecurityAdvisory, error) {
-				return v.github.SecurityAdvisories(groupContext, watch.Repository)
-			})
-			if httpx.HasStatus(err, http.StatusNotFound) {
-				mu.Lock()
-				defer mu.Unlock()
-				result.Notices = append(result.Notices, model.Notice{
-					Title:  "A watched repository was not found",
-					Detail: fmt.Sprintf("%s may have moved, so its own advisories were not read.", watch.Repository),
-				})
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			matches, notices := matchVendor(advisories, used)
-			mu.Lock()
-			defer mu.Unlock()
-			result.Matches = append(result.Matches, matches...)
-			result.Notices = append(result.Notices, notices...)
-			return nil
-		})
+	for _, answer := range answers {
+		result.add(answer)
 	}
-	return result, group.Wait()
+	return result, err
+}
+
+// ask reads the advisories of one repository, when any of its packages is in use.
+func (v *Vendor) ask(ctx context.Context, watch config.Watch, components []model.Component) (Result, error) {
+	var used []model.Component
+	for _, component := range components {
+		if component.Ecosystem == watch.Ecosystem && !component.Floating && component.Named(watch.Packages...) {
+			used = append(used, component)
+		}
+	}
+	if len(used) == 0 {
+		return Result{}, nil
+	}
+	advisories, err := v.cache.get(ctx, watch.Repository, func() ([]github.SecurityAdvisory, error) {
+		return v.github.SecurityAdvisories(ctx, watch.Repository)
+	})
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return Result{Notices: []model.Notice{{
+			Title:  "A watched repository was not found",
+			Detail: fmt.Sprintf("%s may have moved, so its own advisories were not read.", watch.Repository),
+		}}}, nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	matches, notices := matchVendor(advisories, used)
+	return Result{Matches: matches, Notices: notices}, nil
 }
 
 func matchVendor(advisories []github.SecurityAdvisory, components []model.Component) ([]Match, []model.Notice) {
@@ -112,16 +108,18 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 		for _, vulnerability := range advisory.Vulnerabilities {
 			affected := slices.DeleteFunc(slices.Clone(components), func(component model.Component) bool {
 				return component.Ecosystem != vendorEcosystems[vulnerability.Package.Ecosystem] ||
-					!sameName(component.Name, vulnerability.Package.Name)
+					!sameName(component.Ecosystem, component.Name, vulnerability.Package.Name)
 			})
 			if len(affected) == 0 {
 				continue
 			}
 			ranges, err := version.ParseRanges(vulnerability.VulnerableRange)
 			patched, readable := version.ParseList(vulnerability.PatchedVersions)
-			if err == nil && !readable && slices.ContainsFunc(ranges, version.Range.Open) {
-				err = fmt.Errorf("affected versions %q have no end, and patched versions %q are not versions",
-					vulnerability.VulnerableRange, vulnerability.PatchedVersions)
+			endless := func(span version.Range) bool { return span.Fixed == "" && span.LastAffected == "" }
+			if !readable && slices.ContainsFunc(ranges, endless) {
+				err = cmp.Or(err, fmt.Errorf("affected versions %q have no end, and patched versions %q are not versions",
+					vulnerability.VulnerableRange, vulnerability.PatchedVersions))
+				ranges = slices.DeleteFunc(ranges, endless)
 			}
 			if err != nil {
 				notices = append(notices, model.Notice{
@@ -131,18 +129,17 @@ func matchVendor(advisories []github.SecurityAdvisory, components []model.Compon
 
 					Advisories: vendorAdvisory(advisory).IDs(),
 				})
-				continue
 			}
 			for _, component := range affected {
 				span, ok := ranges.Affected(component.Version)
-				if !ok || span.Open() && version.Patched(component.Version, patched) {
+				if !ok || span.Open() && span.Patched(component.Version, patched) {
 					continue
 				}
 				fixes := append(slices.Clone(patched), span.Fixed)
 				matches = append(matches, Match{
 					Component: component,
 					Advisory:  vendorAdvisory(advisory),
-					Fixed:     version.NearestFix(component.Version, fixes),
+					Fixed:     version.NearestFix(component, fixes),
 				})
 			}
 		}

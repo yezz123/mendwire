@@ -21,8 +21,8 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/source"
-	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // Names of the tools.
@@ -55,7 +55,7 @@ var images = func() map[string]string {
 
 // Scanner runs the tools that the configuration turns on.
 type Scanner struct {
-	Tools  execx.Runner
+	Runner execx.Runner
 	Config config.Scanners
 
 	cacheDir string
@@ -94,7 +94,7 @@ func (s *Scanner) Vulnerabilities(ctx context.Context, dir string, exclude []str
 	if err != nil {
 		return nil, err
 	}
-	return found.Without(func(path string) bool { return excluded(exclude, path) }), nil
+	return found.Without(func(path string) bool { return glob.MatchAny(exclude, path) }), nil
 }
 
 // Weaknesses looks for leaked secrets and unsafe workflows in dir.
@@ -135,7 +135,7 @@ func (s *Scanner) offline(ctx context.Context, tool, dir string, options []strin
 // run starts a container and returns what the tool writes to its standard
 // output. An error quotes the end of the tool's messages, never its report.
 func (s *Scanner) run(ctx context.Context, tool string, options []string, args ...string) ([]byte, error) {
-	if !s.Tools.Available("docker") {
+	if !s.Runner.Available("docker") {
 		return nil, fmt.Errorf("%s could not run: docker is not installed", tool)
 	}
 	name := "mendwire-" + tool + "-" + strings.ToLower(rand.Text())
@@ -144,7 +144,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 		"--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 	}
 	report := &limited{}
-	messages, err := s.Tools.Run(ctx, execx.Command{
+	messages, err := s.Runner.Run(ctx, execx.Command{
 		Name: "docker", Args: slices.Concat(command, options, []string{images[tool]}, args), Stdout: report, Timeout: timeout,
 	})
 	if err == nil && report.full {
@@ -152,13 +152,13 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 	}
 	if err != nil {
 		// Stopping the docker command does not stop the container.
-		_, _ = s.Tools.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
+		_, _ = s.Runner.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
 		if tool == Gitleaks { // what it says could quote a secret
 			messages = "run it by hand to see why"
 		}
-		return nil, &failure{tool, err, lastLine(messages)}
+		return nil, &failure{tool, err, redact.LastLine(messages)}
 	}
-	return report.Bytes(), nil
+	return report.buffer.Bytes(), nil
 }
 
 // failure is a tool that could not finish.
@@ -179,36 +179,21 @@ func (f *failure) Error() string {
 func (f *failure) Unwrap() error { return f.err }
 
 func says(err error, text string) bool {
-	var failed *failure
-	return errors.As(err, &failed) && strings.Contains(failed.message, text)
+	failed, ok := errors.AsType[*failure](err)
+	return ok && strings.Contains(failed.message, text)
 }
 
-func lastLine(text string) string {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	line := []rune(strings.TrimSpace(lines[len(lines)-1]))
-	return triage.Redact(string(line[:min(len(line), 300)]))
-}
-
-// limited keeps a report in memory, up to a limit.
+// limited keeps a report in memory, up to a limit. The buffer is not embedded,
+// because the copying would then go through its ReadFrom, which has no limit.
 type limited struct {
-	bytes.Buffer
-	full bool
+	buffer bytes.Buffer
+	full   bool
 }
 
 func (l *limited) Write(data []byte) (int, error) {
-	if l.Len()+len(data) > maxReport {
+	if l.buffer.Len()+len(data) > maxReport {
 		l.full = true
 		return len(data), nil
 	}
-	return l.Buffer.Write(data)
-}
-
-// excluded reports whether a path or a folder above it matches a pattern.
-func excluded(patterns []string, path string) bool {
-	for ; path != "." && path != "/" && path != ""; path = filepath.ToSlash(filepath.Dir(path)) {
-		if glob.MatchAny(patterns, path) {
-			return true
-		}
-	}
-	return false
+	return l.buffer.Write(data)
 }

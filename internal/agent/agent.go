@@ -16,18 +16,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
 
 // KeyVariable is the environment variable with the API key for Anthropic.
 const KeyVariable = "ANTHROPIC_API_KEY"
+
+// ErrUnavailable is in the error of a model that did no work, for example
+// because its provider is down or refuses the key.
+var ErrUnavailable = errors.New("the model cannot be used now")
 
 // Host is what a model needs to run.
 type Host struct {
@@ -65,10 +71,9 @@ func (h Host) ready(name string) error {
 // job is one piece of work for a model.
 type job struct {
 	model, dir string
-	skill      string   // the name of the instructions
-	data       any      // the task itself, which goes through JSON
-	edit       bool     // whether the model may change files
-	closed     []string // files with secrets, which the model must not see
+	skill      string // the name of the instructions
+	data       any    // the task itself, which goes through JSON
+	edit       bool   // whether the model may change files
 	budgetUSD  float64
 	timeout    time.Duration
 	// schema asks for an answer in this JSON Schema, and accept reads it. Without
@@ -77,22 +82,17 @@ type job struct {
 	accept func(answer json.RawMessage) error
 }
 
-// result is what came out. The cost is set also when the job fails.
-type result struct {
-	text    string
-	costUSD float64
+// Result is what came out. The cost is set also when the work fails.
+type Result struct {
+	Summary string // the model's last message
+	CostUSD float64
 }
 
-func (h Host) do(ctx context.Context, work job) (done result, err error) {
+func (h Host) do(ctx context.Context, work job) (Result, error) {
 	model, err := h.Config.FindModel(work.model)
 	if err != nil {
-		return result{}, fmt.Errorf("the model %w", err)
+		return Result{}, fmt.Errorf("the model %w", err)
 	}
-	reopen, err := closeFiles(work.dir, work.closed)
-	if err != nil {
-		return result{}, err
-	}
-	defer func() { err = errors.Join(err, reopen()) }()
 	if model.Provider.Name == config.Anthropic {
 		return h.runClaude(ctx, model.ID, work)
 	}
@@ -120,19 +120,19 @@ func (a *Agent) Ready() error {
 	return a.ready(a.Config.Agent.Model)
 }
 
-// Result is what the agent reports.
-type Result struct {
-	Summary string  `json:"summary"`
-	CostUSD float64 `json:"cost_usd"`
-}
-
-// change lets the agent edit a checkout once.
+// change lets the agent edit a checkout once. The files in closed hold secrets,
+// so it sees a notice in their place.
 func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
+	project, err := triage.Open(dir, closed)
+	if err != nil {
+		return Result{}, err
+	}
 	settings := a.Config.Agent
-	done, err := a.do(ctx, job{
-		model: settings.Model, dir: dir, closed: closed, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
+	result, err := a.do(ctx, job{
+		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
 	})
-	return Result{Summary: triage.Redact(done.text), CostUSD: done.costUSD}, err
+	result.Summary = redact.Text(result.Summary)
+	return result, errors.Join(err, project.Close())
 }
 
 // Task is an update that did not work.
@@ -161,7 +161,7 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 		UpdateProblem                string
 		FailureOutput                string
 	}{
-		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: task.Plan.To(),
+		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: strings.Join(task.Plan.Wanted(), ", "),
 		CommandsRun: task.Outcome.Commands, UpdateProblem: task.Outcome.Detail, FailureOutput: task.Failure,
 	}
 	for _, target := range task.Plan.Targets {

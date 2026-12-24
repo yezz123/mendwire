@@ -1,6 +1,9 @@
 package execx
 
 import (
+	"errors"
+	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -28,11 +31,44 @@ func TestRunStopsTheWholeGroupOnTimeout(t *testing.T) {
 	_, err := System{}.Run(t.Context(), Command{
 		Name: "sh", Args: []string{"-c", "sleep 30 & wait"}, Timeout: 200 * time.Millisecond,
 	})
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
+	if !errors.Is(err, ErrTimeout) || err.Error() != "sh: timed out after 200ms" {
 		t.Errorf("error = %v, want a timeout", err)
 	}
 	if elapsed := time.Since(start); elapsed > 4*time.Second {
 		t.Errorf("took %s, so a child kept running", elapsed)
+	}
+}
+
+// A server that the tests start could change the checkout later on.
+func TestRunStopsWhatACommandLeavesBehind(t *testing.T) {
+	t.Parallel()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	_, err = System{}.Run(t.Context(), Command{Name: "sh", Args: []string{"-c", "sleep 30 2>/dev/null & exit 0"}, Stdout: writer})
+	if err := errors.Join(err, writer.Close(), reader.SetReadDeadline(time.Now().Add(10*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	// The pipe ends when the last program that could write to it is gone.
+	if _, err := io.ReadAll(reader); err != nil {
+		t.Errorf("a program still runs: %v", err)
+	}
+}
+
+// Here the leftover keeps the output open, and Run waits a moment for it. Only
+// the command itself decides whether it worked.
+func TestALeftoverIsNoFailure(t *testing.T) {
+	t.Parallel()
+	for script, want := range map[string]string{"sleep 30 & echo passed": "", "sleep 30 & echo broken; exit 3": "exit status 3"} {
+		t.Run(script, func(t *testing.T) {
+			t.Parallel()
+			output, err := System{}.Run(t.Context(), Command{Name: "sh", Args: []string{"-c", script}})
+			if (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) || output == "" {
+				t.Errorf("output = %q, error = %v, want %q", output, err, want)
+			}
+		})
 	}
 }
 
@@ -59,8 +95,12 @@ func TestTailKeepsTheEnd(t *testing.T) {
 
 func TestSafeEnvironIsAnAllowList(t *testing.T) {
 	t.Parallel()
-	got := SafeEnviron([]string{"PATH=/bin", "AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x", "HOME=/root"})
-	if want := []string{"PATH=/bin", "HOME=/root"}; !slices.Equal(got, want) {
-		t.Errorf("SafeEnviron = %v, want %v", got, want)
+	settings := []string{
+		"PATH=/bin", "HOME=/root",
+		"GOPROXY=https://proxy.test", "GOPRIVATE=git.test/*", "GONOPROXY=git.test/*", "GONOSUMDB=git.test/*", "GOSUMDB=off",
+	}
+	got := SafeEnviron(append([]string{"AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x"}, settings...))
+	if !slices.Equal(got, settings) {
+		t.Errorf("SafeEnviron = %v, want %v", got, settings)
 	}
 }

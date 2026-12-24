@@ -1,33 +1,42 @@
 package fix
 
 import (
-	"encoding/json"
-	"os"
 	"path"
-	"path/filepath"
-	"regexp"
+	"slices"
 
-	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/inventory"
 )
 
-// request is what a package manager needs to know about one update.
-type request struct {
-	root string // the project on disk
-	dir  string // the directory of the lockfile, relative to root
-	name string
-	to   string
-	from []string // the vulnerable versions
+// step returns the arguments of the commands that answer a request, or the
+// reason why there are none.
+type step func(request) ([][]string, error)
+
+// always is a step that does not depend on the request.
+func always(args ...string) step {
+	return func(request) ([][]string, error) { return [][]string{args}, nil }
+}
+
+// named is a step that ends with the name of the package.
+func named(args ...string) step {
+	return func(r request) ([][]string, error) { return [][]string{append(slices.Clone(args), r.name)}, nil }
 }
 
 // tool updates one kind of lockfile with its package manager.
 type tool struct {
 	program string
-	// update lists the ways to update a package, gentlest first. Each is tried
-	// only when the previous one left the package vulnerable.
-	update func(request) [][]string
-	// sync rewrites the lockfile after someone edited the manifest.
-	sync [][]string
-	env  []string
+	// attempts start with the gentlest. Each one is asked to fix what is still
+	// vulnerable after the one before it, which can be another version by then.
+	attempts []step
+	// finish cleans up after an update that worked.
+	finish step
+	// sync brings the lockfile in line with a manifest that someone edited. The
+	// next one has a turn when the one before it fails.
+	sync []step
+	// env returns the variables for a command.
+	env func(args []string) []string
+	// leaves is a file that the program writes next to the lockfile, and that no
+	// update may change.
+	leaves string
 }
 
 // Install scripts stay off: updating a lockfile must not run package code.
@@ -35,121 +44,94 @@ var tools = map[string]tool{
 	"package-lock.json":   npm,
 	"npm-shrinkwrap.json": npm,
 	"pnpm-lock.yaml": {
-		program: "pnpm",
-		update: func(r request) [][]string {
-			return [][]string{
-				{"update", "--recursive", "--lockfile-only", "--ignore-scripts", r.name},
-				{"update", "--recursive", "--lockfile-only", "--ignore-scripts", r.name + "@" + r.to},
-			}
-		},
-		sync: [][]string{{"install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"}},
+		program:  "pnpm",
+		attempts: []step{pnpmInRange, pnpmByVersion},
+		sync:     []step{pnpmSync},
 	},
 	"uv.lock": {
-		program: "uv",
-		update:  func(r request) [][]string { return [][]string{{"lock", "--upgrade-package", r.name}} },
-		sync:    [][]string{{"lock"}},
+		program:  "uv",
+		attempts: []step{named("lock", "--upgrade-package")},
+		sync:     []step{always("lock")},
 	},
 	"poetry.lock": {
-		program: "poetry",
-		update:  func(r request) [][]string { return [][]string{{"update", "--no-interaction", "--lock", r.name}} },
-		sync:    [][]string{{"lock", "--no-interaction"}},
+		program:  "poetry",
+		attempts: []step{poetryUpdate},
+		sync:     []step{poetryUpdate}, // Poetry 1 would update every package with "poetry lock"
 	},
 	"pdm.lock": {
-		program: "pdm",
-		update:  func(r request) [][]string { return [][]string{{"update", "--no-sync", r.name}} },
-		sync:    [][]string{{"lock", "--update-reuse"}},
+		program:  "pdm",
+		attempts: []step{pdmUpdate},
+		sync:     []step{always("lock", "--update-reuse")},
+		leaves:   ".pdm-python", // the path of Python on this computer
 	},
 	"go.mod": {
-		program: "go",
-		update: func(r request) [][]string {
-			if r.name == "go" {
-				return [][]string{{"get", "toolchain@go" + r.to}}
-			}
-			return [][]string{{"get", r.name + "@v" + r.to}}
-		},
-		sync: [][]string{{"mod", "tidy"}},
-		env:  []string{"GOFLAGS=-mod=mod", "GOTOOLCHAIN=auto"},
+		program:  "go",
+		attempts: []step{goGet},
+		finish:   goTidy,
+		sync:     []step{goTidy},
+		env:      goSettings,
 	},
 	"Cargo.lock": {
-		program: "cargo",
-		update: func(r request) [][]string {
-			var steps [][]string
-			for _, from := range r.from {
-				steps = append(steps, []string{"update", "--package", r.name + "@" + from})
-			}
-			for _, from := range r.from {
-				steps = append(steps, []string{"update", "--package", r.name + "@" + from, "--precise", r.to})
-			}
-			return steps
-		},
-		sync: [][]string{{"update", "--workspace"}},
+		program:  "cargo",
+		attempts: []step{cargoInRange, cargoByVersion},
+		sync:     []step{always("update", "--workspace")},
 	},
 	"Gemfile.lock": {
-		program: "bundle",
-		update:  func(r request) [][]string { return [][]string{{"lock", "--update", r.name}} },
-		sync:    [][]string{{"lock"}},
+		program:  "bundle",
+		attempts: []step{named("lock", "--update")},
+		sync:     []step{always("lock")},
 	},
 	"composer.lock": {
-		program: "composer",
-		update: func(r request) [][]string {
-			return [][]string{{"update", r.name, "--with-dependencies", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}}
-		},
-		sync: [][]string{{"update", "--lock", "--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}},
+		program:  "composer",
+		attempts: []step{composerUpdate},
+		sync:     []step{composerUpdate, composerSync},
 	},
-}
-
-var npm = tool{
-	program: "npm",
-	update: func(r request) [][]string {
-		quiet := []string{"--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
-		steps := [][]string{append([]string{"update", r.name}, quiet...)}
-		if requirement, direct := npmRequirement(filepath.Join(r.root, r.dir, "package.json"), r.name); direct {
-			install := append([]string{"install", r.name + "@" + r.to}, quiet...)
-			if exactVersion.MatchString(requirement) {
-				install = append(install, "--save-exact")
-			}
-			steps = append(steps, install)
-		}
-		return steps
-	},
-	sync: [][]string{{"install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}},
-}
-
-var exactVersion = regexp.MustCompile(`^=?v?\d+\.\d+\.\d+[^\s|]*$`)
-
-// npmRequirement returns how package.json asks for a package, and whether it
-// does so at all.
-func npmRequirement(file, name string) (string, bool) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return "", false
-	}
-	var manifest struct {
-		Dependencies, DevDependencies, OptionalDependencies map[string]string
-	}
-	if json.Unmarshal(data, &manifest) != nil {
-		return "", false
-	}
-	for _, group := range []map[string]string{manifest.Dependencies, manifest.DevDependencies, manifest.OptionalDependencies} {
-		if requirement, ok := group[name]; ok {
-			return requirement, true
-		}
-	}
-	return "", false
-}
-
-// commands turns argument lists into commands that run in the target's folder.
-func (t tool) commands(root string, target Target, arguments [][]string) []execx.Command {
-	var commands []execx.Command
-	for _, args := range arguments {
-		commands = append(commands, execx.Command{
-			Dir: filepath.Join(root, filepath.FromSlash(target.dir())), Name: t.program, Args: args, Env: t.env,
-		})
-	}
-	return commands
 }
 
 func toolFor(file string) (tool, bool) {
 	known, ok := tools[path.Base(file)]
 	return known, ok
+}
+
+var poetryUpdate = named("update", "--no-interaction", "--lock")
+
+// pdmUpdate names the group that asks for the package. Without it, PDM only looks
+// at what the project itself asks for.
+func pdmUpdate(r request) ([][]string, error) {
+	args := []string{"update", "--no-sync"}
+	if group := inventory.PDMGroup(r.read("pyproject.toml"), r.read(path.Base(r.file)), r.name); group != "" {
+		args = append(args, "--group="+group)
+	}
+	return [][]string{append(args, r.name)}, nil
+}
+
+var composerFlags = []string{"--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}
+
+func composerUpdate(r request) ([][]string, error) {
+	return [][]string{append([]string{"update", r.name, "--with-dependencies"}, composerFlags...)}, nil
+}
+
+// composerSync also finds a version for the other packages that composer.json
+// asks for in a new way. "composer update --lock" would only say that the
+// lockfile fits, and leave the old versions in it.
+func composerSync(request) ([][]string, error) {
+	return [][]string{append([]string{"update", "--minimal-changes"}, composerFlags...)}, nil
+}
+
+// Cargo.lock can have several versions of a crate, so the old one is a part of
+// its name.
+func cargoInRange(r request) ([][]string, error) {
+	var commands [][]string
+	for _, crate := range r.changes {
+		commands = append(commands, []string{"update", "--package", crate.String()})
+	}
+	return commands, nil
+}
+
+func cargoByVersion(r request) ([][]string, error) {
+	var commands [][]string
+	for _, crate := range r.changes {
+		commands = append(commands, []string{"update", "--package", crate.String(), "--precise", crate.to})
+	}
+	return commands, nil
 }

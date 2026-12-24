@@ -7,22 +7,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
-const (
-	perMillion   = 1e6
-	leastContext = 32_000 // tokens; less has no room for code
-)
+const perMillion = 1e6
 
 // Client sends requests to one provider.
 type Client struct {
@@ -81,6 +75,7 @@ func encode(value any) json.RawMessage {
 
 // Turn is one answer of the model.
 type Turn struct {
+	// Message is nil when the provider sent no answer, or only a part of one.
 	Message Message
 	Text    string
 	Calls   []Call
@@ -124,11 +119,13 @@ type reply struct {
 	Choices []struct {
 		Message json.RawMessage `json:"message"`
 		Finish  string          `json:"finish_reason"`
+		Error   json.RawMessage `json:"error"`
 	} `json:"choices"`
-	Usage *struct {
-		Input  float64  `json:"prompt_tokens"`
-		Output float64  `json:"completion_tokens"`
-		Cost   *float64 `json:"cost"`
+	Usage struct {
+		Input   float64  `json:"prompt_tokens"`
+		Output  float64  `json:"completion_tokens"`
+		Cost    *float64 `json:"cost"`
+		Details any      `json:"cost_details"` // its form differs between providers
 	} `json:"usage"`
 	Error json.RawMessage `json:"error"`
 }
@@ -150,14 +147,20 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 	if err != nil {
 		return Turn{}, err
 	}
-	turn := Turn{}
-	if turn.CostUSD, err = c.cost(answer); err != nil {
-		return turn, err
-	}
+	var turn Turn
+	detail := c.client.detail
+	turn.CostUSD, err = c.cost(answer) // a provider that fails may leave the cost out
 	if len(answer.Choices) == 0 {
 		return turn, fmt.Errorf("%s sent no answer%s", c.model, detail(answer.Error))
 	}
 	choice := answer.Choices[0]
+	failure := cmp.Or(detail(choice.Error), detail(answer.Error))
+	switch {
+	case choice.Finish == "error" || failure != "":
+		return turn, fmt.Errorf("%s stopped in the middle of its answer%s", c.model, failure)
+	case err != nil:
+		return turn, err
+	}
 	turn.Message = choice.Message
 	refusal, err := turn.read()
 	switch {
@@ -173,7 +176,7 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 }
 
 // detail returns what a provider says about a problem, ready to append.
-func detail(raw json.RawMessage) string {
+func (c *Client) detail(raw json.RawMessage) string {
 	var text string
 	var object struct {
 		Message string `json:"message"`
@@ -181,7 +184,7 @@ func detail(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &text) != nil {
 		_ = json.Unmarshal(raw, &object)
 	}
-	if text = cmp.Or(text, object.Message); text == "" {
+	if text = redact.Key(cmp.Or(text, object.Message), c.key); text == "" {
 		return ""
 	}
 	if runes := []rune(text); len(runes) > 300 {
@@ -190,22 +193,37 @@ func detail(raw json.RawMessage) string {
 	return ": " + text
 }
 
-// ErrCost says that a cost limit cannot work.
-var ErrCost = errors.New("the provider does not say what the model costs; add its price under providers in the configuration")
+// Free reports whether the configuration says that a model costs nothing.
+func Free(model config.Model) bool {
+	price := model.Price()
+	return price != nil && price.Input == 0 && price.Output == 0
+}
 
 // cost returns what the provider charges, or works it out from the configured
-// price. The estimate ignores discounts, so it is rather too high.
+// price. The estimate ignores discounts, so it is rather too high. An unknown cost
+// is an error, because no cost limit could work.
 func (c *Conversation) cost(answer reply) (float64, error) {
-	price := c.model.Price()
-	switch {
-	case answer.Usage != nil && answer.Usage.Cost != nil && *answer.Usage.Cost >= 0:
-		return *answer.Usage.Cost, nil
-	case price != nil && price.Input == 0 && price.Output == 0:
-		return 0, nil
-	case price == nil || answer.Usage == nil:
-		return 0, fmt.Errorf("%s: %w", c.model, ErrCost)
+	usage, price := answer.Usage, c.model.Price()
+	reported := usage.Cost != nil && *usage.Cost >= 0
+	if reported {
+		// With your own key, a gateway charges only a small fee, or nothing, and
+		// names what the provider behind it charges. Some always name that, as a
+		// part of their own price, so the two must not be added.
+		details, _ := usage.Details.(map[string]any)
+		upstream, _ := details["upstream_inference_cost"].(float64)
+		if charged := max(*usage.Cost, upstream); charged > 0 {
+			return charged, nil
+		}
 	}
-	return (answer.Usage.Input*price.Input + answer.Usage.Output*price.Output) / perMillion, nil
+	switch {
+	case price != nil && usage.Input+usage.Output > 0:
+		return (usage.Input*price.Input + usage.Output*price.Output) / perMillion, nil
+	case reported, Free(c.model):
+		return 0, nil
+	case price != nil:
+		return 0, fmt.Errorf("%s: the provider does not say how many tokens the model used, so no cost limit can work", c.model)
+	}
+	return 0, fmt.Errorf("%s: the provider does not say what the model costs; add its price under providers in the configuration", c.model)
 }
 
 // read takes the text and the calls out of the message. Providers differ in
@@ -242,71 +260,4 @@ func (t *Turn) read() (refusal string, err error) {
 		t.Calls = append(t.Calls, Call{call.ID, call.Function.Name, cmp.Or(strings.TrimSpace(arguments), "{}")})
 	}
 	return message.Refusal, nil
-}
-
-// Offer is a model that a provider offers.
-type Offer struct {
-	ID string
-	// Input and Output are dollars per million tokens. They are negative when
-	// the provider does not say.
-	Input, Output float64
-	// Context is how many tokens fit into one request, or 0.
-	Context int
-}
-
-// Offers lists the models that can do the work: they write text and can use
-// tools. A provider that says nothing about a model gets the benefit of the
-// doubt.
-func (c *Client) Offers(ctx context.Context, now time.Time) ([]Offer, error) {
-	var list struct {
-		Data []struct {
-			ID         string   `json:"id"`
-			Context    int      `json:"context_length"`
-			Parameters []string `json:"supported_parameters"`
-			Retired    string   `json:"deactivated_at"`
-			Pricing    struct {
-				Input  string `json:"prompt"`
-				Output string `json:"completion"`
-			} `json:"pricing"`
-			Architecture struct {
-				Output []string `json:"output_modalities"`
-			} `json:"architecture"`
-			Providers []struct {
-				Tools bool `json:"tools"`
-			} `json:"providers"`
-		} `json:"data"`
-	}
-	if _, err := c.http.JSON(ctx, httpx.Request{URL: c.provider.URL + "/models", Header: c.header()}, &list); err != nil {
-		return nil, err
-	}
-	var offers []Offer
-	for _, model := range list.Data {
-		// LLM Gateway lists the same parameters for every model, so what it says
-		// about the providers behind it counts more.
-		tools := len(model.Parameters) == 0 || slices.Contains(model.Parameters, "tools")
-		if len(model.Providers) > 0 {
-			tools = false
-			for _, provider := range model.Providers {
-				tools = tools || provider.Tools
-			}
-		}
-		output := model.Architecture.Output
-		text := len(output) == 0 || slices.Contains(output, "text") && !slices.Contains(output, "image")
-		small := model.Context > 0 && model.Context < leastContext
-		retired, err := time.Parse(time.RFC3339, model.Retired)
-		if model.ID == "" || !tools || !text || small || err == nil && !retired.After(now) {
-			continue
-		}
-		offers = append(offers, Offer{model.ID, price(model.Pricing.Input), price(model.Pricing.Output), model.Context})
-	}
-	slices.SortFunc(offers, func(a, b Offer) int { return strings.Compare(a.ID, b.ID) })
-	return offers, nil
-}
-
-func price(perToken string) float64 {
-	value, err := strconv.ParseFloat(perToken, 64)
-	if err != nil || value < 0 {
-		return -1
-	}
-	return value * perMillion
 }

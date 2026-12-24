@@ -4,9 +4,12 @@ package model
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yezz123/mendwire/internal/glob"
 )
 
 // Kind says what sort of thing a component is.
@@ -29,6 +32,22 @@ const (
 	EcosystemPackagist = "Packagist"
 	EcosystemRuntime   = "runtime"
 )
+
+// PackageEcosystems lists the registries that packages come from.
+var PackageEcosystems = []string{
+	EcosystemNPM, EcosystemPyPI, EcosystemGo, EcosystemCrates, EcosystemRubyGems, EcosystemPackagist,
+}
+
+var pythonSeparators = regexp.MustCompile(`[-_.]+`)
+
+// PackageName writes the name of a package the way its registry compares it. On
+// PyPI, Foo_Bar and foo-bar are one package (PEP 503).
+func PackageName(ecosystem, name string) string {
+	if ecosystem == EcosystemPyPI {
+		return strings.ToLower(pythonSeparators.ReplaceAllString(name, "-"))
+	}
+	return name
+}
 
 // Component is one thing a project uses, at one version, declared in one place.
 type Component struct {
@@ -68,6 +87,14 @@ func (c Component) String() string {
 		return c.Name
 	}
 	return c.Name + "@" + c.Version
+}
+
+// Named reports whether one of the patterns names the component, however people
+// write the name. "*" matches within one part of it, as in "@acme/*".
+func (c Component) Named(patterns ...string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		return glob.Match(PackageName(c.Ecosystem, pattern), PackageName(c.Ecosystem, c.Name))
+	})
 }
 
 // CompareComponents orders components by path, ecosystem, name and version.
@@ -128,14 +155,10 @@ func (a Advisory) IDs() []string {
 	return slices.Compact(ids)
 }
 
-// CVE returns the advisory's first CVE ID, or its own ID when it has none.
-func (a Advisory) CVE() string {
-	for _, id := range append([]string{a.ID}, a.Aliases...) {
-		if strings.HasPrefix(id, "CVE-") {
-			return id
-		}
-	}
-	return a.ID
+// FormerIDs lists what the vulnerability can have been called before it got its
+// ID. Another CVE number is another vulnerability of the same advisory.
+func (a Advisory) FormerIDs() []string {
+	return slices.DeleteFunc(slices.Clone(a.Aliases), func(id string) bool { return strings.HasPrefix(id, "CVE-") })
 }
 
 // Finding is a component affected by an advisory.

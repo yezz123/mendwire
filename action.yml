@@ -1,72 +1,132 @@
 name: Mendwire check
-description: Check a project for vulnerable dependencies, runtimes and images against OSV.dev, vendor advisories and Cloudflare Zero Wire.
+description: Find dependencies, runtimes and images with known vulnerabilities, and fail the job when they are serious.
 author: yezz123
 branding: { icon: shield, color: green }
 
+# docs/action.md explains everything below, with examples.
+
 inputs:
+  # What to check.
   directory:
-    description: Folder to check.
+    description: Folder of the project.
     default: .
+  rootfs:
+    description: Folder with the unpacked files of a container image, to check that and not a project.
   config:
-    description: Configuration file. By default mendwire.yml in the folder, if there is one.
-    default: ""
+    description: Configuration file. By default mendwire.yml in the folder of the project, if there is one. With rootfs there is no default.
+  trivy-report:
+    description: JSON report by Trivy about the same folder, to add what it found.
+
+  # What fails the job.
   fail-on:
-    description: Lowest severity that fails the check (low, medium, high or critical). By default the configuration decides.
-    default: ""
+    description: Lowest severity that fails the job (low, medium, high or critical). By default the configuration decides, or else it is high.
   ignore-unfixed:
-    description: Set to true to not fail on vulnerabilities that have no fix yet.
-    default: "false"
+    description: With true, a vulnerability that has no fix yet does not fail the job. By default the configuration decides, or else it is false.
   only-new:
-    description: Set to true to fail a pull request only for vulnerabilities that it adds. Needs fetch-depth 2 in actions/checkout, and changes nothing for other events.
+    description: With true, only what a pull request adds is reported. Needs fetch-depth 2 (0 for a merge queue) and no ref in actions/checkout. Other events check everything.
     default: "false"
+  allow-partial:
+    description: With true, the job also passes when a file or a source could not be read.
+    default: "false"
+
+  # Where the report goes.
+  summary:
+    description: With true, the report is on the page of the run.
+    default: "true"
   sarif-file:
-    description: Also write a SARIF report to this path, for github/codeql-action/upload-sarif.
-    default: ""
+    description: Path for the report as SARIF, which code scanning reads. By default a new file in the temporary folder of the job.
+  json-file:
+    description: Path for the report as JSON. By default a new file in the temporary folder of the job.
+  markdown-file:
+    description: Path for the report as Markdown. By default a new file in the temporary folder of the job.
+
+  # What it reads with.
   github-token:
-    description: Used only to read public advisories with a higher rate limit.
-    default: ${{ github.token }}
+    description: Token to read public advisories from github.com, which allows more requests with one. It needs no permission. By default the token of the job, or none on GitHub Enterprise Server, because github.com refuses the tokens of other servers.
+    default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
+
+# They are also set when the check fails the job. After an error, the ones that
+# are not known are empty.
+outputs:
+  result:
+    description: passed, failed because of what was found, or error because the check could not finish.
+    value: ${{ steps.check.outputs.result || 'error' }} # empty when a step before the check failed
+
+  # Numbers.
+  findings:
+    description: Vulnerabilities that were found. One that is in two files counts twice.
+    value: ${{ steps.check.outputs.findings }}
+  failing:
+    description: Vulnerabilities that count, and so fail the job.
+    value: ${{ steps.check.outputs.failing }}
+  exploited:
+    description: Vulnerabilities that attackers use, according to CISA.
+    value: ${{ steps.check.outputs.exploited }}
+  critical:
+    description: Critical vulnerabilities.
+    value: ${{ steps.check.outputs.critical }}
+  high:
+    description: High vulnerabilities.
+    value: ${{ steps.check.outputs.high }}
+  medium:
+    description: Medium vulnerabilities.
+    value: ${{ steps.check.outputs.medium }}
+  low:
+    description: Low vulnerabilities.
+    value: ${{ steps.check.outputs.low }}
+  unknown:
+    description: Vulnerabilities that nobody has rated yet. They count, unless ignore-unfixed leaves them out.
+    value: ${{ steps.check.outputs.unknown }}
+
+  # Files.
+  sarif-file:
+    description: Path of the report as SARIF.
+    value: ${{ steps.check.outputs.sarif-file }}
+  json-file:
+    description: Path of the report as JSON.
+    value: ${{ steps.check.outputs.json-file }}
+  markdown-file:
+    description: Path of the report as Markdown.
+    value: ${{ steps.check.outputs.markdown-file }}
+
+  version:
+    description: Version of Mendwire.
+    value: ${{ steps.check.outputs.version }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+    # setup-go changes the Go of the whole job. This remembers the one that was
+    # there, and build.sh puts it back.
+    - name: Remember the Go of the job
+      id: job
+      shell: bash
+      run: |
+        echo "source=$GITHUB_ACTION_PATH" >> "$GITHUB_OUTPUT" # github.action_path is wrong in a job container
+        echo "toolchain=$GOTOOLCHAIN" >> "$GITHUB_OUTPUT"
+        if root=$(GOTOOLCHAIN=local go env GOROOT 2>/dev/null); then echo "go=$root/bin" >> "$GITHUB_OUTPUT"; fi
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      env:
+        GOTOOLCHAIN: "" # an earlier setup-go left "local" here, which would pick an older version from go.mod
       with:
-        go-version-file: ${{ github.action_path }}/go.mod
-        cache-dependency-path: ${{ github.action_path }}/go.sum
+        go-version-file: ${{ steps.job.outputs.source }}/go.mod
+        cache: false # other jobs could fill a cache with something harmful
     - name: Build Mendwire
       shell: bash
-      working-directory: ${{ github.action_path }}
       env:
-        CGO_ENABLED: "0"
         VERSION: ${{ github.action_ref || 'dev' }}
-      run: go build -trimpath -ldflags "-s -w -X github.com/yezz123/mendwire/internal/cli.version=$VERSION" -o "$RUNNER_TEMP/mendwire" ./cmd/mendwire
-    # Inputs go through the environment, so they can never become shell code.
+        JOB_GO: ${{ steps.job.outputs.go }}
+        JOB_TOOLCHAIN: ${{ steps.job.outputs.toolchain }}
+      run: bash "$GITHUB_ACTION_PATH/setup/build.sh" "$RUNNER_TEMP/mendwire-check"
+    # internal/cli/action.go reads the inputs and writes the outputs. The inputs
+    # are in the environment and not in the command, so they never become code.
     - name: Check
+      id: check
       shell: bash
       env:
+        INPUTS: ${{ toJSON(inputs) }}
+        MERGE_QUEUE_BASE: ${{ github.event.merge_group.base_sha }} # only set in a merge queue
         GITHUB_TOKEN: ${{ inputs.github-token }}
-        DIRECTORY: ${{ inputs.directory }}
-        CONFIG: ${{ inputs.config }}
-        FAIL_ON: ${{ inputs.fail-on }}
-        IGNORE_UNFIXED: ${{ inputs.ignore-unfixed }}
-        ONLY_NEW: ${{ inputs.only-new }}
-        SARIF: ${{ inputs.sarif-file }}
-      run: |
-        args=(--output "markdown=$RUNNER_TEMP/mendwire.md")
-        if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
-        if [ -n "$FAIL_ON" ]; then args+=(--fail-on "$FAIL_ON"); fi
-        if [ "$IGNORE_UNFIXED" = true ]; then args+=(--ignore-unfixed); fi
-        if [ -n "$SARIF" ]; then args+=(--output "sarif=$SARIF"); fi
-        if [ "$ONLY_NEW" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-          # GitHub checks out a merge of the pull request. Its first parent is the
-          # branch without the change.
-          before="$RUNNER_TEMP/mendwire-before"
-          git worktree add --quiet --detach "$before" HEAD^1 ||
-            { echo "::error::only-new needs fetch-depth: 2 in actions/checkout"; exit 2; }
-          if [ -d "$before/$DIRECTORY" ]; then args+=(--baseline "$before/$DIRECTORY"); fi
-        fi
-        code=0
-        "$RUNNER_TEMP/mendwire" check "${args[@]}" -- "$DIRECTORY" || code=$?
-        # GitHub refuses summaries over 1 MB.
-        if [ -f "$RUNNER_TEMP/mendwire.md" ]; then head -c 900000 "$RUNNER_TEMP/mendwire.md" >> "$GITHUB_STEP_SUMMARY"; fi
-        exit "$code"
+        GH_TOKEN: "" # the job can have one for another server
+      run: '"$RUNNER_TEMP/mendwire-check/mendwire" action'

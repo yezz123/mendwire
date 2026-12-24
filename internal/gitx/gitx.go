@@ -4,11 +4,13 @@
 package gitx
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,15 +25,82 @@ const networkTimeout = 10 * time.Minute
 type Repo struct {
 	Dir    string
 	runner execx.Runner
+	// head is the project's commit, and base the one that changes are compared
+	// with, whatever commits the project's tests make. Both are empty for a
+	// checkout that someone else made.
+	head, base string
 }
 
 // Open returns the checkout in dir.
 func Open(runner execx.Runner, dir string) *Repo { return &Repo{Dir: dir, runner: runner} }
 
+// Inside returns the path of an absolute folder in its repository, with slashes,
+// or "" for the top and for a folder that is in none. It does not need git, and
+// neither does actions/checkout: without git, it makes no .git in the workspace.
+func Inside(dir, workspace string) string {
+	inside := ""
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil || dir == workspace {
+			return inside
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir, inside = parent, path.Join(filepath.Base(dir), inside)
+	}
+}
+
 // Clone makes a shallow clone of one branch, or of the default branch when
 // branch is empty. The token may be empty for public repositories.
 func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir string) (*Repo, error) {
-	args := []string{"clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags"}
+	repo, err := cloneWith(ctx, runner, url, branch, token, dir, "--depth", "1")
+	if err != nil {
+		return nil, err
+	}
+	if repo.head, err = repo.Head(ctx); err != nil {
+		return nil, err
+	}
+	repo.base = repo.head
+	return repo, repo.normalize(ctx)
+}
+
+// normalize commits, in this clone only, the files that git would store in
+// another way than the project did, such as one with Windows line ends when the
+// attributes call it a text. Git says that these changed, although nobody touched
+// them, so every update would change them too.
+func (r *Repo) normalize(ctx context.Context) error {
+	_, _ = r.git(ctx, "add", "--renormalize", ".") // a scan does not need it, and an update will say what is wrong
+	files, err := r.git(ctx, "diff", "--cached", "--name-only", r.base)
+	if err != nil || files == "" {
+		return err
+	}
+	if err := r.commit(ctx, "Store the files as the attributes say"); err != nil {
+		return err
+	}
+	made, err := r.git(ctx, "rev-parse", "HEAD")
+	r.base = strings.TrimSpace(made)
+	return err
+}
+
+// Commit commits the change in this clone only. Tests often ask git whether they
+// changed a file, and must not find the change itself. Reset takes it back.
+func (r *Repo) Commit(ctx context.Context, message string) error {
+	if _, err := r.git(ctx, "add", "--all"); err != nil {
+		return err
+	}
+	return r.commit(ctx, message)
+}
+
+func (r *Repo) commit(ctx context.Context, message string) error {
+	const name, address = "Mendwire", "mendwire@localhost"
+	author := []string{"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + address, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + address}
+	_, err := r.gitWith(ctx, append(environment(""), author...), "commit", "--quiet", "--allow-empty", "--message", message)
+	return err
+}
+
+func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir string, options ...string) (*Repo, error) {
+	args := slices.Concat([]string{"clone", "--quiet", "--single-branch", "--no-tags"}, options)
 	if branch != "" {
 		args = append(args, "--branch", branch)
 	}
@@ -44,9 +113,38 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 	return Open(runner, dir), nil
 }
 
-// environment keeps git away from prompts, hooks and personal settings.
+// Branches lists the branches of a repository, without a checkout.
+func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]string, error) {
+	var output strings.Builder
+	messages, err := runner.Run(ctx, execx.Command{
+		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Timeout: networkTimeout, Stdout: &output,
+		// Otherwise git reads the settings of the repository around the current folder.
+		// Project code can change them, and make git start a program with the token.
+		Env: append(environment(token), "GIT_DIR="+os.DevNull),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+	}
+	var branches []string
+	for line := range strings.Lines(output.String()) {
+		if _, name, found := strings.Cut(strings.TrimSpace(line), "\trefs/heads/"); found {
+			branches = append(branches, name)
+		}
+	}
+	return branches, nil
+}
+
+// environment keeps git away from prompts, hooks, personal settings and work in
+// the background.
 func environment(token string) []string {
-	settings := [][2]string{{"core.hooksPath", os.DevNull}, {"protocol.ext.allow", "never"}}
+	settings := [][2]string{
+		{"core.hooksPath", os.DevNull},
+		{"protocol.ext.allow", "never"},
+		{"maintenance.auto", "false"},
+		// Git reads these two in the home folder without any setting.
+		{"core.excludesFile", os.DevNull},
+		{"core.attributesFile", os.DevNull},
+	}
 	if token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 		settings = append(settings, [2]string{"http.https://github.com/.extraHeader", "Authorization: Basic " + basic})
@@ -68,19 +166,32 @@ func detail(output string) string {
 	return ""
 }
 
+// git returns what a command prints, whole and without git's warnings: callers
+// read lists of files from it, and decide by them what a change may touch.
 func (r *Repo) git(ctx context.Context, args ...string) (string, error) {
-	output, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: environment("")})
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(output))
-	}
-	return output, nil
+	return r.gitWith(ctx, environment(""), args...)
 }
 
-// Head returns the commit that is checked out.
+func (r *Repo) gitWith(ctx context.Context, env []string, args ...string) (string, error) {
+	var output strings.Builder
+	messages, err := r.runner.Run(ctx, execx.Command{Dir: r.Dir, Name: "git", Args: args, Env: env, Stdout: &output})
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w%s", args[0], err, detail(messages))
+	}
+	return output.String(), nil
+}
+
+// Head returns the project's commit that is checked out.
 func (r *Repo) Head(ctx context.Context) (string, error) {
+	if r.head != "" {
+		return r.head, nil
+	}
 	output, err := r.git(ctx, "rev-parse", "HEAD")
 	return strings.TrimSpace(output), err
 }
+
+// start is the commit that changes are compared with.
+func (r *Repo) start() string { return cmp.Or(r.base, "HEAD") }
 
 // Branch returns the branch that is checked out.
 func (r *Repo) Branch(ctx context.Context) (string, error) {
@@ -88,67 +199,48 @@ func (r *Repo) Branch(ctx context.Context) (string, error) {
 	return strings.TrimSpace(output), err
 }
 
-// Reset discards every change, but keeps ignored files such as installed
-// packages.
+// Reset discards every change and commit, but keeps ignored files such as
+// installed packages.
 func (r *Repo) Reset(ctx context.Context) error {
-	if _, err := r.git(ctx, "reset", "--quiet", "--hard", "HEAD"); err != nil {
+	if _, err := r.git(ctx, "reset", "--quiet", "--hard", r.start()); err != nil {
 		return err
 	}
 	_, err := r.git(ctx, "clean", "--quiet", "-ffd")
 	return err
 }
 
-// Changed lists the files that differ from the commit, including new ones.
-func (r *Repo) Changed(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return nil, err
-	}
-	output, err := r.git(ctx, "diff", "--name-only", "-z", "--no-renames", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
-}
-
-// diffArguments make a patch complete and the same on every machine.
-var diffArguments = []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
-
-// WritePatch saves every change as a patch. It goes through a file because
-// command output is limited in size, and a cut patch would be a wrong patch.
-func (r *Repo) WritePatch(ctx context.Context, path string) error {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return err
-	}
-	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, "HEAD"})...)
+// DeleteIgnored deletes the files that Git ignores, such as installed packages.
+func (r *Repo) DeleteIgnored(ctx context.Context) error {
+	_, err := r.git(ctx, "clean", "--quiet", "-ffdX")
 	return err
 }
 
-// SavePatch writes what a commit at the tip of another branch changes. It fails
-// when the branch is at another commit.
-func (r *Repo) SavePatch(ctx context.Context, branch, commit, token, path string) error {
+// SavePatch writes what the commit at the tip of a branch changes. It fails when
+// the branch is at another commit. It uses a clone of its own, because it needs
+// the token: project code can change the settings of a checkout it ran in, and
+// make git start any program.
+func SavePatch(ctx context.Context, runner execx.Runner, url, branch, commit, token, path string) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	output, err := r.runner.Run(ctx, execx.Command{
-		Dir: r.Dir, Name: "git", Args: []string{"fetch", "--quiet", "--depth", "2", "--no-tags", "origin", "refs/heads/" + branch},
-		Env: environment(token), Timeout: networkTimeout,
-	})
-	if err != nil {
-		return fmt.Errorf("fetch %s: %w%s", branch, err, detail(output))
-	}
-	tip, err := r.git(ctx, "rev-parse", "FETCH_HEAD")
+	dir, err := os.MkdirTemp("", "mendwire-branch-")
 	if err != nil {
 		return err
 	}
-	if tip = strings.TrimSpace(tip); tip != commit {
+	defer os.RemoveAll(dir)
+	repo, err := cloneWith(ctx, runner, url, branch, token, dir, "--bare", "--depth", "2")
+	if err != nil {
+		return err
+	}
+	tip, err := repo.Head(ctx)
+	if err != nil {
+		return err
+	}
+	if tip != commit {
 		return fmt.Errorf("%s is at %s, not at %s", branch, tip, commit)
 	}
-	_, err = r.git(ctx, slices.Concat(diffArguments, []string{"--output=" + absolute, commit + "^", commit})...)
+	_, err = repo.git(ctx, slices.Concat([]string{"diff"}, patchOptions, []string{"--output=" + absolute, "HEAD^", "HEAD"})...)
 	return err
 }
 
@@ -165,29 +257,4 @@ func (r *Repo) Apply(ctx context.Context, path string) error {
 	}
 	_, err = r.git(ctx, "apply", "--whitespace=nowarn", "--", absolute)
 	return err
-}
-
-// ModeChanges lists files whose type or permissions the changes would alter,
-// such as a file turned into a link.
-func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
-	if _, err := r.git(ctx, "add", "--all", "--intent-to-add"); err != nil {
-		return nil, err
-	}
-	output, err := r.git(ctx, "diff", "--raw", "-z", "--no-renames", "--abbrev=40", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	var changed []string
-	fields := strings.Split(output, "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		modes := strings.Fields(strings.TrimPrefix(fields[i], ":"))
-		if len(modes) < 5 {
-			return nil, fmt.Errorf("git diff: cannot read %q", fields[i])
-		}
-		from, to := modes[0], modes[1]
-		if to != "000000" && to != "100644" && from != to || to == "120000" || to == "160000" {
-			changed = append(changed, fields[i+1])
-		}
-	}
-	return changed, nil
 }
