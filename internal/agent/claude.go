@@ -11,8 +11,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/journal"
+	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -32,6 +36,23 @@ type claudeReply struct {
 	Errors     []string        `json:"errors"`
 	Structured json.RawMessage `json:"structured_output"`
 	Cost       float64         `json:"total_cost_usd"`
+	Turns      int             `json:"num_turns"`
+	// Models counts the tokens of each model that it used. The field usage would
+	// leave out its own helpers.
+	Models map[string]struct {
+		Input   int `json:"inputTokens"` // without the two below
+		Cached  int `json:"cacheReadInputTokens"`
+		Created int `json:"cacheCreationInputTokens"`
+		Output  int `json:"outputTokens"`
+	} `json:"modelUsage"`
+}
+
+func (r claudeReply) usage() llm.Usage {
+	var sum llm.Usage
+	for _, used := range r.Models {
+		sum.Add(llm.Usage{Input: used.Input + used.Cached + used.Created, Cached: used.Cached, Output: used.Output})
+	}
+	return sum
 }
 
 // crashed reports whether Claude Code broke down and lost count of the cost.
@@ -95,14 +116,14 @@ func anyCase(pattern string) string {
 }
 
 // runClaude starts Claude Code once.
-func (h Host) runClaude(ctx context.Context, model string, work job) (Result, error) {
+func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Result, error) {
 	tools, permissions := "Read,Glob,Grep", "dontAsk"
 	if work.edit {
 		tools, permissions = "Read,Edit,Write,Glob,Grep", "acceptEdits"
 	}
 	args := []string{
 		"--print", "--output-format", "json",
-		"--model", model,
+		"--model", model.ID,
 		"--max-budget-usd", strconv.FormatFloat(work.budgetUSD, 'f', 2, 64),
 		"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
 		"--tools", tools,
@@ -117,6 +138,7 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (Result, er
 		env = append(env, KeyVariable+"="+key)
 	}
 	var printed bytes.Buffer
+	started := time.Now()
 	messages, err := h.Runner.Run(ctx, execx.Command{
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
 		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
@@ -132,6 +154,7 @@ func (h Host) runClaude(ctx context.Context, model string, work job) (Result, er
 	if reply.crashed() {
 		result.CostUSD = work.budgetUSD
 	}
+	work.notes.Turn(journal.Turn{Agent: lead, Turns: reply.Turns, Usage: reply.usage(), CostUSD: reply.Cost, Seconds: time.Since(started).Seconds()})
 	err = cmp.Or(reply.problem(), err)
 	switch {
 	case err != nil:

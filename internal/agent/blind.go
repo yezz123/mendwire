@@ -43,12 +43,13 @@ func (r *BlindReader) Ask(ctx context.Context, dir string, question triage.Quest
 	if err != nil {
 		return reply, err
 	}
-	result, err := r.runLoop(ctx, model, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, skill: skills.Triage, data: question, budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
+	result, err := r.record(ctx, "agent", model, job{
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.Package, skill: skills.Triage, data: question,
+		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		blind:  true,
 		schema: answerSchema,
 		accept: takeAnswers(&reply),
-	})
+	}, r.runLoop)
 	reply.CostUSD = result.CostUSD
 	if err != nil {
 		reply.Answers = nil

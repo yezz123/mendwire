@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -87,7 +89,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 	}
 	s := h.start(model, work, root)
 	for turn := 1; ctx.Err() == nil; turn++ {
-		answer, err := s.talk.Next(ctx)
+		answer, err := work.next(ctx, lead, s.talk)
 		s.result.CostUSD += answer.CostUSD
 		switch {
 		case err == nil:
@@ -111,6 +113,28 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 		}
 	}
 	return s.result, context.Cause(ctx)
+}
+
+// next asks the model for an agent's next turn, and writes down what it took.
+func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (llm.Turn, error) {
+	started := time.Now()
+	answer, err := talk.Next(ctx)
+	turn := journal.Turn{Agent: agent, Turns: 1, Usage: answer.Usage, CostUSD: answer.CostUSD, Seconds: time.Since(started).Seconds()}
+	if err != nil {
+		turn.Error = err.Error()
+	}
+	j.notes.Turn(turn)
+	return answer, err
+}
+
+// used writes down that an agent used a tool. The arguments can hold code, so
+// only the name of the file or the pattern for files stays.
+func (j job) used(agent string, call llm.Call, output string) {
+	var about struct{ Path, Files string }
+	_ = json.Unmarshal([]byte(call.Arguments), &about)
+	j.notes.Tool(journal.Tool{
+		Agent: agent, Name: call.Name, Target: cmp.Or(about.Path, about.Files), Characters: len(output), Failed: strings.HasPrefix(output, failed),
+	})
 }
 
 // meaning says what a failed request means for the work.
@@ -213,6 +237,7 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 			output = noRoom
 		default:
 			output = s.space.do(call)
+			s.work.used(lead, call, output)
 			room -= len(output)
 			looked = looked || !strings.HasPrefix(output, failed)
 		}
