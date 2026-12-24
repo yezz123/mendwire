@@ -3,6 +3,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,7 +33,12 @@ type Client struct {
 	http    *httpx.Client
 	baseURL string
 	token   string
+	find    Finder
 }
+
+// Finder returns the token for the repositories of an owner, or "" when it has
+// none for them.
+type Finder func(ctx context.Context, owner string) (string, error)
 
 // New returns a client. An empty baseURL means github.com.
 func New(client *httpx.Client, baseURL, token string) *Client {
@@ -42,13 +48,32 @@ func New(client *httpx.Client, baseURL, token string) *Client {
 	return &Client{http: client, baseURL: strings.TrimSuffix(baseURL, "/"), token: token}
 }
 
-func (c *Client) header() http.Header {
+// With returns a client that asks for a token each time it reads or changes a
+// repository. Where there is none, it uses the token that it has.
+func (c *Client) With(find Finder) *Client {
+	changed := *c
+	changed.find = find
+	return &changed
+}
+
+// tokenFor returns the token for a request.
+func (c *Client) tokenFor(ctx context.Context, path string) (string, error) {
+	rest, ofRepository := strings.CutPrefix(path, "/repos/")
+	if c.find == nil || !ofRepository {
+		return c.token, nil
+	}
+	owner, _, _ := strings.Cut(rest, "/")
+	token, err := c.find(ctx, owner)
+	return cmp.Or(token, c.token), err
+}
+
+func header(token string) http.Header {
 	header := http.Header{
 		"Accept":               {"application/vnd.github+json"},
 		"X-Github-Api-Version": {apiVersion},
 	}
-	if c.token != "" {
-		header.Set("Authorization", "Bearer "+c.token)
+	if token != "" {
+		header.Set("Authorization", "Bearer "+token)
 	}
 	return header
 }
@@ -78,22 +103,26 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 
 // send makes a request and returns the header of the answer.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body, out any) (http.Header, error) {
+	token, err := c.tokenFor(ctx, path)
+	if err != nil {
+		return nil, err
+	}
 	address := c.baseURL + path
 	if len(query) > 0 {
 		address += "?" + query.Encode()
 	}
 	request := httpx.Request{
-		Method: method, URL: address, Header: c.header(), Body: body,
+		Method: method, URL: address, Header: header(token), Body: body,
 		Repeatable: method != http.MethodPost, // setting or deleting something twice does no harm
 	}
-	header, err := c.http.JSON(ctx, request, out)
-	if err != nil && header.Get("X-Ratelimit-Remaining") == "0" {
-		if c.token == "" {
-			return header, fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)
+	answer, err := c.http.JSON(ctx, request, out)
+	if err != nil && answer.Get("X-Ratelimit-Remaining") == "0" {
+		if token == "" {
+			return answer, fmt.Errorf("GitHub's limit for anonymous requests is used up; set GITHUB_TOKEN: %w", err)
 		}
-		return header, fmt.Errorf("GitHub's rate limit is used up: %w", err)
+		return answer, fmt.Errorf("GitHub's rate limit is used up: %w", err)
 	}
-	return header, err
+	return answer, err
 }
 
 // list reads every page of a collection, up to a limit that no real use reaches.

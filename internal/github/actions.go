@@ -49,8 +49,11 @@ func (c *Client) Jobs(ctx context.Context, repository string, run int64) ([]Job,
 // JobLog returns the log of a job. GitHub sends it from another host, which
 // does not get the token.
 func (c *Client) JobLog(ctx context.Context, repository string, job int64) (string, error) {
-	data, err := c.http.Bytes(ctx, httpx.Request{
-		URL: c.baseURL + "/repos/" + repository + "/actions/jobs/" + strconv.FormatInt(job, 10) + "/logs", Header: c.header(),
-	})
+	path := "/repos/" + repository + "/actions/jobs/" + strconv.FormatInt(job, 10) + "/logs"
+	token, err := c.tokenFor(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	data, err := c.http.Bytes(ctx, httpx.Request{URL: c.baseURL + path, Header: header(token)})
 	return string(data), err
 }
