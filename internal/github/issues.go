@@ -16,13 +16,14 @@ import (
 
 // Issue is an issue.
 type Issue struct {
-	Number   int        `json:"number"`
-	URL      string     `json:"html_url"`
-	Title    string     `json:"title"`
-	Body     string     `json:"body"`
-	State    string     `json:"state"`
-	ClosedAt *time.Time `json:"closed_at"`
-	Labels   []Label    `json:"labels"`
+	Number    int        `json:"number"`
+	URL       string     `json:"html_url"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	State     string     `json:"state"`
+	CreatedAt time.Time  `json:"created_at"` // for people
+	ClosedAt  *time.Time `json:"closed_at"`
+	Labels    []Label    `json:"labels"`
 	// PullRequest is set when the issue is really a pull request.
 	PullRequest *struct{} `json:"pull_request"`
 }
@@ -60,6 +61,12 @@ func (c *Client) Issues(ctx context.Context, repository, label string) ([]Issue,
 	issues = slices.DeleteFunc(issues, func(i Issue) bool { return i.PullRequest != nil })
 	slices.SortStableFunc(issues, func(a, b Issue) int { return cmp.Compare(b.Number, a.Number) })
 	return slices.CompactFunc(issues, func(a, b Issue) bool { return a.Number == b.Number }), nil
+}
+
+// OpenIssues returns up to 100 open issues with a label, the newest first.
+func (c *Client) OpenIssues(ctx context.Context, repository, label string) ([]Issue, error) {
+	found, _, err := pages[Issue](ctx, c, "/repos/"+repository+"/issues", url.Values{"labels": {label}, "state": {"open"}}, 1)
+	return slices.DeleteFunc(found, func(i Issue) bool { return i.PullRequest != nil }), err
 }
 
 // Issue returns one issue.

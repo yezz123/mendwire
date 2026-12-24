@@ -127,6 +127,30 @@ func TestPublishFailsWhenGitHubRefusesAnUpdate(t *testing.T) {
 	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "left-pad: failed")
 }
 
+// On a computer of a person, publish can use the login of gh, and says so. A
+// workflow never does, and a run has no use for it, because it could write.
+func TestPublishWithTheLoginOfGh(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Runner, app.Endpoints.Clone = fakeNPM{}, origin(t)+"/"
+	hub := githubtest.New(t)
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\ntracker: {repository: acme/security}\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Endpoints.GitHub, app.Runner, app.UseLogin = hub.URL(), loggedIn{}, true
+
+	app.Getenv = environment(map[string]string{hereVariable: "acme/security"})
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "MENDWIRE_WRITE_TOKEN is not set")
+	app.Getenv = environment(nil)
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "Pull requests for acme come from the login of gh.", "1 created")
+	if len(hub.Pulls) != 1 || len(hub.Issues) != 1 {
+		t.Errorf("%d pull requests, %d issues", len(hub.Pulls), len(hub.Issues))
+	}
+	if key, err := app.readToken(t.Context(), "acme"); key != "" || err != nil {
+		t.Errorf("a run would read with %q, %v", key, err)
+	}
+}
+
 // The token that GitHub gives every workflow is enough for the issues in the
 // workflow's own repository, and for nothing else.
 func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {

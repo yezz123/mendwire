@@ -57,10 +57,13 @@ type Config struct {
 	Providers []Provider `yaml:"providers"`
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
-	Team      Team       `yaml:"team"`
-	Tracker   Tracker    `yaml:"tracker"`
-	Scanners  Scanners   `yaml:"scanners"`
-	Eval      Eval       `yaml:"eval"`
+	// Graph lets an agent that works alone ask a map of the code, if Graphify is
+	// installed. A team has a setting of its own.
+	Graph    bool     `yaml:"graph"`
+	Team     Team     `yaml:"team"`
+	Tracker  Tracker  `yaml:"tracker"`
+	Scanners Scanners `yaml:"scanners"`
+	Eval     Eval     `yaml:"eval"`
 }
 
 // Scanners turns on other tools for `mendwire run`. They need Docker.
@@ -319,6 +322,7 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
 		},
+		Graph:   true,
 		Team:    Team{Helpers: 6, Depth: 2, Parallel: 3, Memory: true, Graph: true},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
@@ -353,7 +357,7 @@ type EvalBudgets struct {
 }
 
 // EvalArms lists the arms that an eval knows.
-var EvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "team", "team-graph", "team-memory", "team-poison"}
+var EvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
 // EvalModels returns the models of the eval, or the triage model without any.
 func (c Config) EvalModels() []string {

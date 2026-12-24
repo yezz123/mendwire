@@ -93,6 +93,8 @@ triage:                 # does a vulnerability affect the project?
   max_budget_usd: 2     # per run, for all repositories together
   timeout: 10m          # per question
 
+graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
+
 team:                   # several agents for one question or change; see docs/team.md
   enabled: false
   helpers: 6            # at most, for each question or change
@@ -289,5 +291,7 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
 | `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](team.md#what-it-remembers) keeps its facts, instead of the user's cache folder |
+| `MENDWIRE_JOURNAL` | all commands that do work | the folder of [the journal](dashboard.md#the-journal), or `off` |
+| `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](dashboard.md#open-it) |
 
 [Setup](setup.md) explains how to create the tokens.

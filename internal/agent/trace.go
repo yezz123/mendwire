@@ -15,7 +15,8 @@ type Trace struct {
 	runs []TeamRun
 }
 
-// TeamRun is what one team did.
+// TeamRun is what one team did. An agent alone that has a map of the code counts
+// as one too, but only says how often the map answered.
 type TeamRun struct {
 	Project string
 	// LeadTurns is how often the lead asked the model for its next turn.
@@ -31,7 +32,7 @@ type TeamRun struct {
 	Kept, MemoryErrors []string
 }
 
-// Runs returns the teams that ran, the first one first.
+// Runs returns what ran, the first one first.
 func (t *Trace) Runs() []TeamRun {
 	t.mu.Lock()
 	defer t.mu.Unlock()

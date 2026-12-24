@@ -199,7 +199,7 @@ func TestTheTokenStaysAwayFromAUsedCheckout(t *testing.T) {
 			`git config remote.origin.url ssh://git@localhost/acme/web`,
 		}
 	}, func(p *Pipeline) {
-		p.ReadToken = "secret"
+		p.ReadToken = func(context.Context, string) (string, error) { return "secret", nil }
 		openPull(t, p, "failure", nil)
 	})
 	if text, err := os.ReadFile(stolen); err == nil {
@@ -222,7 +222,7 @@ func TestAPrivateRepository(t *testing.T) {
 				return reads && !strings.Contains(strings.Join(git.Env, "\n"), "extraHeader")
 			}
 			got, _ := runWith(t, fake, func(cfg *config.Config) { cfg.Limits.PullRequests = limit }, func(p *Pipeline) {
-				p.ReadToken = "secret"
+				p.ReadToken = func(context.Context, string) (string, error) { return "secret", nil }
 				openPull(t, p, "failure", nil)
 			})
 			if len(got.Fixes) != 1 || got.Fixes[0].Checks == nil || (got.Fixes[0].Patch != "") != (limit > 0) {

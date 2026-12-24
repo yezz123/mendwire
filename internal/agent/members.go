@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
@@ -102,7 +103,7 @@ func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 	if err == nil {
 		t.count(request)
 		var answer llm.Turn
-		if answer, err = m.talk.Next(ctx); t.settle(ctx, m, answer, err) {
+		if answer, err = t.work.next(ctx, request.Agent, m.talk); t.settle(ctx, m, answer, err) {
 			return teamReply{Message: answer.Message}
 		}
 		err = meaning(err, answer, m.turns == 1)
@@ -199,7 +200,9 @@ func (t *team) use(request teamRequest) string {
 		t.files.RLock()
 		defer t.files.RUnlock()
 	}
-	output := t.space.do(llm.Call{Name: request.Name, Arguments: request.Arguments})
+	call := llm.Call{Name: request.Name, Arguments: request.Arguments}
+	output := t.space.do(call)
+	t.work.used(request.Agent, call, output)
 	t.room(request.Agent, len(output))
 	if !strings.HasPrefix(output, failed) {
 		t.mu.Lock()
@@ -221,6 +224,7 @@ func (t *team) pass(request teamRequest) string {
 		text = strings.ToValidUTF8(text[:maxOutput], "") + "\n[the rest was left out]"
 	}
 	t.room(request.Agent, len(text))
+	t.work.notes.Tool(journal.Tool{Agent: request.Agent, Name: request.Tool, Characters: len(text), Failed: strings.HasPrefix(text, failed)})
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.record != nil && strings.HasPrefix(request.Tool, "graph_") {

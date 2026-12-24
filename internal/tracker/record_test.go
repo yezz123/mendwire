@@ -58,7 +58,7 @@ func TestSyncKeepsAnOldRecord(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
 	tracker.Config.Triage.Mode = config.TriageSuggest
-	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Old", Body: "Old text.\n\n" + oldRecord + "\n", State: "open", Names: []string{issueLabel}}}
+	server.Issues = []*githubtest.Issue{{Number: 1, Title: "Old", Body: "Old text.\n\n" + oldRecord + "\n", State: "open", Names: []string{IssueLabel}}}
 	at.now = at.now.AddDate(0, 0, 2)
 	known := finding("CVE-2026-1", model.SeverityMedium)
 	known.Advisory.Summary, known.Advisory.Briefing = "Bad thing", "https://zw.test/1"

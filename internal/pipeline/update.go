@@ -91,7 +91,11 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 // but an older pull request can still have news. The branches show which plans
 // have one: asking GitHub about every plan could use up its rate limit.
 func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (older []bundle.Fix, waiting int, err error) {
-	branches, err := gitx.Branches(ctx, w.pipeline.Runner, w.pipeline.CloneURL(w.repository.Name), w.pipeline.ReadToken)
+	token, err := w.pipeline.token(ctx, w.repository.Name)
+	var branches []string
+	if err == nil {
+		branches, err = gitx.Branches(ctx, w.pipeline.Runner, w.pipeline.CloneURL(w.repository.Name), token)
+	}
 	if err != nil {
 		w.pipeline.Log.Warn("could not look for older pull requests", "repository", w.repository.Name, "error", err)
 	}

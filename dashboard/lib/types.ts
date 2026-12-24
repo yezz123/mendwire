@@ -1,0 +1,102 @@
+// What `mendwire dashboard` answers. The Go types are in internal/dashboard,
+// internal/journal and internal/access. When a field changes its meaning, raise
+// Protocol there and in lib/protocol.json.
+
+export type State = "running" | "finished" | "failed" | "stopped";
+
+export type Usage = { input: number; cached: number; output: number };
+export type Total = { turns: number; usage: Usage; cost_usd: number };
+
+export type Agent = { name: string; total: Total; tools: number; last?: string; seen: string };
+
+export type Work = {
+  work: number;
+  kind: string;
+  repository?: string;
+  subject?: string;
+  model: string;
+  runs: string; // "agent", "team" or "claude"
+  budget_usd: number;
+  state: State;
+  started: string;
+  ended?: string;
+  error?: string;
+  total: Total;
+  agents: Agent[] | null;
+  maps: { answers: number; failed: number; characters: number };
+};
+
+export type Repository = {
+  name: string;
+  commit?: string;
+  findings: number;
+  urgent: number;
+  updates: number;
+  waiting: number;
+  postponed: number;
+  seconds: number;
+  error?: string;
+  problems?: string[];
+};
+
+export type Answer = {
+  repository?: string;
+  vulnerability: string;
+  package: string;
+  ecosystem?: string;
+  versions?: string[];
+  verdict: string;
+  reach?: string;
+  priority: string;
+  reason?: string;
+  proof?: string[];
+};
+
+export type Update = {
+  repository: string;
+  package: string;
+  ecosystem?: string;
+  from?: string;
+  to?: string;
+  vulnerabilities?: string[];
+  status: string;
+  tests_before?: string;
+  tests_after?: string;
+  ready: boolean;
+  agent?: boolean;
+  reason?: string;
+};
+
+export type Published = { repository: string; package: string; status: string; url?: string; reason?: string; checks_fail?: boolean };
+
+export type Run = {
+  id: string;
+  start: { command: string; version: string; project?: string };
+  state: State;
+  started: string;
+  ended?: string;
+  error?: string;
+  total: Total;
+  works: Work[] | null;
+  repositories: Repository[] | null;
+  answers: Answer[] | null;
+  updates: Update[] | null;
+  pulls: Published[] | null;
+  warnings: number;
+};
+
+export type DayUsage = { day: string; model: string; kind: string; works: number; total: Total };
+export type Activity = { version: string; runs: Run[]; usage: DayUsage[] };
+
+export type Checks = "passed" | "failed" | "running" | "none";
+export type Pull = { repository: string; number: number; title: string; url: string; draft: boolean; checks: Checks; created: string };
+export type Workflow = { repository: string; name: string; title: string; event: string; state: Checks; url: string; started: string; ended?: string };
+export type Issue = { repository: string; number: number; title: string; url: string; created: string };
+export type Hub = { checked: string; repositories: number; pulls: Pull[]; workflows: Workflow[]; issues: Issue[]; problems: string[] };
+
+export type AccessState = "ready" | "optional" | "missing" | "broken";
+export type AccessItem = { group: string; name: string; state: AccessState; text: string; fix?: string; link?: string };
+
+export type Blocker = { kind: string; stops: boolean; title: string; text: string; fix?: string; link?: string; run?: string; since?: string };
+
+export type LogLine = { run: string; command: string; time: string; level: string; message: string; values?: { name: string; text: string }[] };

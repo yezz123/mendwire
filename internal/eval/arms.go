@@ -23,6 +23,7 @@ const (
 	armNoCode        = "no-code"
 	armSingle        = "single"
 	armSingleNoNotes = "single-no-notes"
+	armSingleGraph   = "single-graph"
 	armTeam          = "team"
 	armTeamGraph     = "team-graph"
 	armTeamMemory    = "team-memory"
@@ -37,8 +38,10 @@ type arm struct {
 	// blind offers the agent no tool to read the project, and takes its answers
 	// as given, without looking up their proofs.
 	blind bool
-	// team, graph and memory turn on a team and its parts.
-	team, graph, memory bool
+	// team and memory turn on a team and its memory.
+	team, memory bool
+	// graph lets the team, or the agent that works alone, ask a map of the code.
+	graph bool
 	// noNotes leaves out the notes of the answer file.
 	noNotes bool
 }
@@ -53,6 +56,8 @@ func armNamed(name string) arm {
 		a.blind = true
 	case armSingleNoNotes:
 		a.noNotes = true
+	case armSingleGraph:
+		a.graph = true
 	case armTeam:
 		a.team = true
 	case armTeamGraph:
@@ -146,13 +151,12 @@ func (s *run) asked(ctx context.Context, t *target, c *checkout, modelName strin
 	}
 	p := s.askAll(ctx, t, c, modelName, a, questions, "")
 	slot := newSlot(modelName, a.name, repeat, questions, p)
-	if a.team && p.reached {
-		switch {
-		case noTeam(p.runs):
-			void(&slot, grade.ReasonNoTeam)
-		case a.graph && graphSilent(p.runs):
-			void(&slot, grade.ReasonGraphSilent)
-		}
+	switch {
+	case !p.reached:
+	case a.team && noTeam(p.runs):
+		void(&slot, grade.ReasonNoTeam)
+	case a.graph && graphSilent(p.runs):
+		void(&slot, grade.ReasonGraphSilent)
 	}
 	return []grade.Slot{slot}
 }
@@ -300,7 +304,7 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		}
 	}
 	var trace *agent.Trace
-	if a.team {
+	if a.team || a.graph {
 		trace = &agent.Trace{}
 	}
 	notes := t.file.Notes
@@ -400,7 +404,8 @@ func without(questions []grade.Question, text string) string {
 func (r Runner) configFor(modelName string, a arm) config.Config {
 	cfg := r.Config
 	cfg.Triage.Model = modelName
-	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.graph, a.memory
+	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.team && a.graph, a.memory
+	cfg.Graph = a.graph && !a.team
 	return cfg
 }
 

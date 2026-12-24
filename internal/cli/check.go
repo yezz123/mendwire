@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -95,10 +97,14 @@ func (a *App) check(ctx context.Context, options checkOptions, format string, ou
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	checked, err := a.examine(ctx, options)
 	if err != nil {
 		return err
 	}
+	a.notes.Repository(journal.Repository{
+		Name: checked.Target, Findings: len(checked.Findings), Urgent: checked.Failing, Problems: checked.Problems, Seconds: time.Since(started).Seconds(),
+	})
 	var problems []error
 	for _, file := range files {
 		problems = append(problems, file.save(checked))

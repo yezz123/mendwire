@@ -107,7 +107,11 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 // it there.
 func (w *worker) reproduce(ctx context.Context, item bundle.Fix, head string) (fix.Outcome, error) {
 	p, path := w.pipeline, w.patchFile(item.Plan)
-	if err := gitx.SavePatch(ctx, p.Runner, p.CloneURL(w.repository.Name), proposal.Branch(item.Plan), head, p.ReadToken, path); err != nil {
+	token, err := p.token(ctx, w.repository.Name)
+	if err != nil {
+		return fix.Outcome{}, err
+	}
+	if err := gitx.SavePatch(ctx, p.Runner, p.CloneURL(w.repository.Name), proposal.Branch(item.Plan), head, token, path); err != nil {
 		return fix.Outcome{}, err
 	}
 	if _, err := w.restore(ctx, item); err != nil {

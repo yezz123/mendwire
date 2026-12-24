@@ -175,7 +175,7 @@ func TestAnIssueWithACopiedTextBelongsToThePerson(t *testing.T) {
 	high := finding("CVE-2026-1001", model.SeverityHigh)
 	for name, labels := range map[string][]string{
 		"of an issue":  {TriageLabel},
-		"of an answer": {TriageLabel, issueLabel},
+		"of an answer": {TriageLabel, IssueLabel},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -295,7 +295,7 @@ func TestReplyIsOneCommentAndTakesTheLabelOff(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(issue.Comments) != 1 || len(issue.Names) != 1 || issue.Names[0] != issueLabel {
+	if len(issue.Comments) != 1 || len(issue.Names) != 1 || issue.Names[0] != IssueLabel {
 		t.Fatalf("%d comments, labels %v", len(issue.Comments), issue.Names)
 	}
 	requireText(t, issue.Comments[0].Body, "priority high", "acme/web: affected", "a.py#L2")

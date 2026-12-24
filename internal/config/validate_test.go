@@ -89,7 +89,7 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
 		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
 		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
-		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, team, team-graph, team-memory, team-poison`},
+		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
 			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [glm-5.4]}",
@@ -98,6 +98,10 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 		"an Anthropic model for a team": {
 			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [claude-sonnet-5-6]}",
 			"eval.models[0]: claude-sonnet-5-6 runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/claude-sonnet-5-6",
+		},
+		"an Anthropic model for the map": {
+			"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [claude-sonnet-5-6], arms: [single, single-graph]}",
+			"eval.models[0]: claude-sonnet-5-6 runs in Claude Code, which reads the files in its own way; the arm single-graph needs a model with its provider, for example llmgateway/claude-sonnet-5-6",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

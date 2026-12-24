@@ -1,4 +1,9 @@
-# Mendwire
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/mendwire-dark.svg">
+    <img src="docs/logo/mendwire-light.svg" alt="Mendwire" height="64">
+  </picture>
+</h1>
 
 [![CI](https://github.com/yezz123/mendwire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yezz123/mendwire/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yezz123/mendwire?label=release)](https://github.com/yezz123/mendwire/releases/latest)
@@ -7,7 +12,7 @@
 
 Mendwire finds vulnerable dependencies, runtimes and container images, updates them, and tests the result. Use it on your computer, in pull requests, in a docker build, or to look after many repositories at once. A person always decides what gets merged.
 
-[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Docker](#check-inside-a-docker-build) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Dashboard](#see-what-it-does) · [Docker](#check-inside-a-docker-build) · [Documentation](#documentation)
 
 ## Why Mendwire
 
@@ -15,7 +20,7 @@ Mendwire finds vulnerable dependencies, runtimes and container images, updates t
 - **It shows what matters first.** Each finding says whether attackers [already use it](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [how likely attacks are](https://www.first.org/epss/).
 - **It tests its updates.** Your own package manager makes the update, and your tests run before and after it.
 - **It keeps your tokens away from strangers' code.** The job that installs and tests your projects cannot write to GitHub.
-- **AI is optional.** An agent can find out, with proof from your code, whether a vulnerability affects you, and repair an update that breaks your tests. It is off until you turn it on, and works with models from many providers.
+- **AI is optional.** An agent can find out, with proof from your code, whether a vulnerability affects you, and repair an update that breaks your tests. It is off until you turn it on, and works with models from many providers. [A map of the code](docs/agent.md#a-map-of-the-code) can spare it from reading whole files.
 
 ## Quick start
 
@@ -76,6 +81,8 @@ Both scripts compare the checksum of the download and need no administrator. You
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices, and tests them |
 | `mendwire eval` | Measures how well the agent answers, on questions that people labelled |
 | `mendwire run`, `publish`, `digest` | Look after many repositories, usually in a workflow |
+| `mendwire access` | Shows what Mendwire can reach on GitHub, and what is missing |
+| `mendwire dashboard` | Shows what Mendwire does on this computer, on a page in your browser |
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
 
 `check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish.
@@ -111,6 +118,19 @@ jobs:
 One private repository can check all your others twice a day. It keeps an issue for each serious vulnerability, with an owner and a deadline, and opens tested pull requests when you turn that on.
 
 [Setup](docs/setup.md) shows how, step by step. It starts with reports only, which need no token.
+
+You can also open the pull requests from your own computer. Mendwire then uses the login of the [`gh`](https://cli.github.com) command, or [a GitHub App of your own](docs/setup.md#a-github-app-instead-of-tokens) with fewer rights, which it creates with you.
+
+## See what it does
+
+An optional page on your computer shows what the agents work on and cost, the runs, the pull requests, the triage, the log, and everything that waits for you:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard/overview-dark.webp">
+  <img src="docs/dashboard/overview-light.webp" alt="The dashboard: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.">
+</picture>
+
+It only reads, never gets a key, and only your computer can open it. It is not part of a release yet. [The dashboard](docs/dashboard.md) shows how to build it.
 
 ## Check inside a docker build
 
@@ -150,6 +170,7 @@ Mendwire looks at exact versions, so a dependency without a lockfile is listed a
 | [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
 | [A team of agents](docs/team.md) | let several agents work on one question or change |
 | [What the agents know](docs/memory.md) | tell the agents about your organization and your regions |
+| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you |
 | [The eval](docs/eval.md) | measure how well the agent answers |
 | [How it works](docs/how-it-works.md) | understand a run, the priorities and the limits |
 | [Architecture](docs/architecture.md) | see what is sent where, and how the code is organized |
@@ -162,4 +183,4 @@ Mendwire looks at exact versions, so a dependency without a lockfile is listed a
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The dashboard also has [parts by others](dashboard/NOTICE.md) with their own terms.

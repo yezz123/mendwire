@@ -180,8 +180,10 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 	if err != nil {
 		return triageReport{}, err
 	}
+	decided := triage.Decisions(wanted, answers.Answers)
+	a.decided(repository.Name, decided)
 	return triageReport{
-		Findings: triage.Decisions(wanted, answers.Answers), CostUSD: answers.CostUSD, Waiting: answers.Waiting,
+		Findings: decided, CostUSD: answers.CostUSD, Waiting: answers.Waiting,
 		Note: options.note(result, wanted), Problems: answers.Problems,
 	}, nil
 }

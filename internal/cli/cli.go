@@ -13,7 +13,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
 )
 
@@ -39,6 +41,18 @@ type App struct {
 	Getenv         func(string) string
 	Runner         execx.Runner
 	Endpoints      Endpoints
+	// Journal is the folder for the journals of the commands. Empty means that
+	// nothing is written down.
+	Journal string
+
+	// Apps is the folder with the GitHub Apps. Empty means that there are none.
+	Apps string
+	// UseLogin allows the login of the gh command. Only New sets it, so that no
+	// test acts as the person who runs it.
+	UseLogin bool
+
+	notes *journal.Journal // of the command that runs; it may be nil
+	found *access.Keys
 }
 
 // Endpoints overrides the addresses of outside services. Empty fields mean the
@@ -49,11 +63,15 @@ type Endpoints struct {
 
 // New returns an App connected to the real process.
 func New() *App {
-	return &App{Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{}}
+	return &App{
+		Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{},
+		Journal: journal.Folder(os.Getenv(journalVariable)), Apps: access.Folder(), UseLogin: true,
+	}
 }
 
 // Run executes one command line and returns the exit code.
 func (a *App) Run(ctx context.Context, args []string) int {
+	a.found = nil // from an earlier command
 	root := &cobra.Command{
 		Use:   "mendwire",
 		Short: "Find vulnerable dependencies, runtimes and images, and fix them",
@@ -69,22 +87,34 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.SetErr(a.Stderr)
 	root.SetVersionTemplate(versionText())
 	root.CompletionOptions.HiddenDefaultCmd = true
-	root.PersistentPreRunE = func(command *cobra.Command, _ []string) error { return refuseEmpty(command.Flags()) }
+	root.PersistentPreRunE = func(command *cobra.Command, args []string) error {
+		a.writeDown(command, args)
+		return refuseEmpty(command.Flags())
+	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
 	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
-	root.AddCommand(a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
+	root.AddCommand(a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
-	err := root.ExecuteContext(ctx)
+	code, err := a.exit(root.ExecuteContext(ctx))
+	if err := a.notes.Close(code, err); err != nil {
+		fmt.Fprintf(a.Stderr, "mendwire: the journal is not complete: %v\n", err)
+	}
+	a.notes = nil
+	return code
+}
+
+// exit prints what went wrong, and returns the exit code and the problem.
+func (a *App) exit(err error) (int, error) {
 	switch {
 	case err == nil:
-		return ExitOK
+		return ExitOK, nil
 	case errors.Is(err, errFindings):
-		return ExitFindings
+		return ExitFindings, nil
 	case errors.Is(err, errShown):
-		return ExitError
+		return ExitError, err
 	default:
 		fmt.Fprintf(a.Stderr, "mendwire: %s\n", report.Printable(err.Error()))
-		return ExitError
+		return ExitError, err
 	}
 }
 
@@ -114,7 +144,7 @@ func addGroup(root *cobra.Command, title string, commands ...*cobra.Command) {
 }
 
 func (a *App) logger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(a.Stderr, &slog.HandlerOptions{
+	return slog.New(slog.NewMultiHandler(a.notes.Handler(), slog.NewTextHandler(a.Stderr, &slog.HandlerOptions{
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
 			if attr.Key == slog.TimeKey {
 				return slog.Attr{} // CI logs already have timestamps
@@ -124,5 +154,5 @@ func (a *App) logger() *slog.Logger {
 			}
 			return attr
 		},
-	}))
+	})))
 }

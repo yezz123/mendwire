@@ -79,8 +79,26 @@ type Turn struct {
 	Message Message
 	Text    string
 	Calls   []Call
-	// CostUSD is set also when the rest of the answer cannot be used.
+	// CostUSD and Usage are set also when the rest of the answer cannot be used.
 	CostUSD float64
+	Usage   Usage
+}
+
+// Usage counts the tokens of one or more requests. A provider that does not
+// count them leaves zeros.
+type Usage struct {
+	// Input is everything that the model read, and Cached the part of it that the
+	// provider still knew, which costs less.
+	Input  int `json:"input"`
+	Cached int `json:"cached"`
+	Output int `json:"output"`
+}
+
+// Add counts more tokens.
+func (u *Usage) Add(more Usage) {
+	u.Input += more.Input
+	u.Cached += more.Cached
+	u.Output += more.Output
 }
 
 // Conversation is a series of requests that build on each other.
@@ -124,10 +142,27 @@ type reply struct {
 	Usage struct {
 		Input   float64  `json:"prompt_tokens"`
 		Output  float64  `json:"completion_tokens"`
+		Read    any      `json:"prompt_tokens_details"` // like cost_details
 		Cost    *float64 `json:"cost"`
 		Details any      `json:"cost_details"` // its form differs between providers
 	} `json:"usage"`
 	Error json.RawMessage `json:"error"`
+}
+
+// tokens returns what the provider counted. It can send anything, so a number
+// that cannot be one counts as none.
+func (r reply) tokens() Usage {
+	const most = 1 << 40
+	count := func(tokens float64) int {
+		if tokens > 0 && tokens < most {
+			return int(tokens)
+		}
+		return 0
+	}
+	read, _ := r.Usage.Read.(map[string]any)
+	cached, _ := read["cached_tokens"].(float64)
+	input := count(r.Usage.Input)
+	return Usage{Input: input, Cached: min(input, count(cached)), Output: count(r.Usage.Output)}
 }
 
 // Next asks the model to go on, and adds its answer to the messages.
@@ -149,6 +184,7 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 	}
 	var turn Turn
 	detail := c.client.detail
+	turn.Usage = answer.tokens()
 	turn.CostUSD, err = c.cost(answer) // a provider that fails may leave the cost out
 	if len(answer.Choices) == 0 {
 		return turn, fmt.Errorf("%s sent no answer%s", c.model, detail(answer.Error))

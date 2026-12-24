@@ -974,7 +974,7 @@ func TestTheListOfUnfinishedSlotsStaysShort(t *testing.T) {
 	if want := "- not run (stopped): llmgateway/first-model, team: 36 slots in 12 repositories (acme/service-00, acme/service-01, acme/service-02, and 9 more)\n"; !strings.Contains(part, want) {
 		t.Errorf("the list misses %q:\n%s", want, part)
 	}
-	if lines := strings.Count(part, "\n- "); lines != 18 {
+	if lines := strings.Count(part, "\n- "); lines != 2*(len(config.EvalArms)+1) {
 		t.Errorf("%d lines, want one for each model and arm", lines)
 	}
 

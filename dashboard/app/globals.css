@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/outfit";
+
+/* The page follows the computer, so it needs no switch and no script. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* The colors come from the logo, which docs/logo/draw.py draws. */
+:root {
+  color-scheme: light dark;
+  --radius: 0.625rem;
+  --petal: #f78b86;
+  --overlap: #d8433f;
+
+  --background: #ffffff;
+  --foreground: #1c1917;
+  --card: #ffffff;
+  --muted: #f8f4f1;
+  --muted-foreground: #6b625c;
+  --accent: #faf0ed;
+  --border: #eae2dd;
+  --input: #d9cfc9;
+  --ring: #d8433f;
+  --primary: #c23632;
+  --primary-foreground: #ffffff;
+  --sidebar: #fbf7f5;
+
+  --good: #14713a;
+  --busy: #1c63ad;
+  --warn: #8a5800;
+  --bad: #b0261f;
+
+  /* Checked for color blindness, in this order, on both backgrounds. */
+  --chart-1: #e0524d;
+  --chart-2: #2f7fd1;
+  --chart-3: #d99a00;
+  --chart-4: #7a4fd0;
+  --chart-5: #0f9d7a;
+  --chart-rest: #9b918a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --petal: #f97070;
+    --overlap: #ffc6c2;
+
+    --background: #151211;
+    --foreground: #f6f2ef;
+    --card: #1c1816;
+    --muted: #241f1c;
+    --muted-foreground: #ada39c;
+    --accent: #2c2320;
+    --border: #302926;
+    --input: #453c37;
+    --ring: #f97070;
+    --primary: #f97070;
+    --primary-foreground: #210d0c;
+    --sidebar: #0f0d0c;
+
+    --good: #5ccb80;
+    --busy: #7ab5f3;
+    --warn: #e5ae45;
+    --bad: #ff9088;
+
+    --chart-1: #ea6260;
+    --chart-2: #3f8fe0;
+    --chart-3: #c98a10;
+    --chart-4: #9a80ee;
+    --chart-5: #12a583;
+    --chart-rest: #857b74;
+  }
+}
+
+@theme inline {
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Outfit Variable", "Figtree Variable", system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--bad);
+
+  --color-good: var(--good);
+  --color-busy: var(--busy);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--accent);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/60;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display text-balance;
+  }
+}

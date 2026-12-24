@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -59,6 +60,8 @@ type Host struct {
 	Log *slog.Logger
 	// Trace, when set, gets a record of every team that runs.
 	Trace *Trace
+	// Journal, when set, gets the progress and the tokens of every agent.
+	Journal *journal.Journal
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -90,6 +93,7 @@ func (h Host) ready(name string) error {
 type job struct {
 	model, dir string
 	repository string // the name of the project; it may be empty
+	subject    string // the package that it is about
 	skill      string // the name of the instructions
 	data       any    // the task itself, which goes through JSON
 	edit       bool   // whether the model may change files
@@ -100,6 +104,7 @@ type job struct {
 	// them the answer is a text.
 	schema string
 	accept func(answer json.RawMessage) error
+	notes  *journal.Work // may be nil
 }
 
 // Result is what came out. The cost is set also when the work fails.
@@ -115,11 +120,23 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 	}
 	switch {
 	case model.Provider.Name == config.Anthropic:
-		return h.runClaude(ctx, model.ID, work)
+		return h.record(ctx, "claude", model, work, h.runClaude)
 	case h.Config.Team.Enabled:
-		return h.runTeam(ctx, model, work)
+		return h.record(ctx, "team", model, work, h.runTeam)
 	}
-	return h.runLoop(ctx, model, work)
+	return h.record(ctx, "agent", model, work, h.runLoop)
+}
+
+type way func(ctx context.Context, model config.Model, work job) (Result, error)
+
+// record does the work in one of the ways, and writes that down in the journal.
+func (h Host) record(ctx context.Context, name string, model config.Model, work job, do way) (Result, error) {
+	work.notes = h.Journal.Begin(journal.Job{
+		Kind: work.skill, Repository: work.repository, Subject: work.subject, Model: model.String(), Runs: name, BudgetUSD: work.budgetUSD,
+	})
+	result, err := do(ctx, model, work)
+	work.notes.End(result.CostUSD, err)
+	return result, err
 }
 
 // task writes down what the model has to work on. Everything from outside goes
@@ -205,7 +222,7 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Repair, data: data}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data}, task.Closed)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
@@ -235,5 +252,5 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
 		redact.Text(task.Notes), redact.Text(task.Organization),
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Workaround, data: data}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data}, task.Closed)
 }

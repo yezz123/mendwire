@@ -24,7 +24,7 @@ func keep(t *testing.T, server *githubtest.Server, state string, known record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.Issues = append(server.Issues, &githubtest.Issue{Number: len(server.Issues) + 1, Title: known.ID, Body: text, State: state, Names: []string{issueLabel}})
+	server.Issues = append(server.Issues, &githubtest.Issue{Number: len(server.Issues) + 1, Title: known.ID, Body: text, State: state, Names: []string{IssueLabel}})
 }
 
 func TestDigestOfALongTime(t *testing.T) {

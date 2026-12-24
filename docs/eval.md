@@ -14,6 +14,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `no-code` | one model call with no tools | whether the code is needed at all |
 | `single` | one agent with the notes | the baseline |
 | `single-no-notes` | one agent without the notes | what the notes add |
+| `single-graph` | one agent that can ask [a map of the code](agent.md#a-map-of-the-code) | what the map adds, and what it saves |
 | `team` | a [team](team.md) | a team against one agent |
 | `team-graph` | a team that can ask [Graphify](team.md#the-graph-of-the-code) | what the graph adds |
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
@@ -21,7 +22,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 
 All arms of a repository get the same model, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
 
-- `no-code` and the team arms need a model with a provider. `team-graph` needs Graphify.
+- `no-code`, `single-graph` and the team arms need a model with a provider. `single-graph` and `team-graph` need Graphify.
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
@@ -132,7 +133,7 @@ The reasons for what did not finish:
 | `secrets-unknown` | Gitleaks failed, so no model saw the repository |
 | `package-missing`, `development-only` | the project does not use that version, or only its development tools do |
 | `agent-failed` | the model or its program failed; the log says why, but not for held-out questions |
-| `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, graph, memory or false note never reached the agent, or no line declares the package for the false note |
+| `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, map, memory or false note never reached the agent, or no line declares the package for the false note |
 | `one-package` | `team-memory` needs real questions about two packages |
 | `same-as-single` | there are no notes, so the row repeats `single` |
 | `crashed` | a bug in Mendwire: please report it |

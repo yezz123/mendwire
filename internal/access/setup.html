@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Mendwire</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1c1917; --soft: #6b625c; --paper: #fdfbfa; --card: #fff; --line: #eae2dd; --brand: #c23632; --on-brand: #fff; --petal: #f78b86; --overlap: #d8433f }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f6f2ef; --soft: #ada39c; --paper: #151211; --card: #1c1816; --line: #302926; --brand: #f97070; --on-brand: #210d0c; --petal: #f97070; --overlap: #ffc6c2 } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 16px/1.55 ui-sans-serif, system-ui, sans-serif }
+  main { box-sizing: border-box; width: min(32rem, 100vw - 2rem); padding: 2rem; background: var(--card); border: 1px solid var(--line); border-radius: 1rem }
+  svg { display: block; margin: 0 0 1rem -.2rem }
+  h1 { margin: 0 0 .75rem; font-size: 1.375rem; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance }
+  p, ul { margin: 0 0 1rem; color: var(--soft); text-wrap: pretty }
+  ul { padding-left: 1.1rem }
+  button, .button { display: inline-block; padding: .65rem 1.1rem; border: 0; border-radius: .6rem; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer }
+  .back { margin: 1.25rem 0 0 } .back a { color: inherit }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+</style>
+<main>
+  <svg width="40" height="40" aria-hidden="true" viewBox="0 0 100 100"><defs><clipPath id="m0"><path d="M7.5 88C32.56 69.01 47.12 25.89 33.5 11C13.64 14.59 -0.92 57.71 7.5 88Z"/></clipPath><clipPath id="m1"><path d="M33.5 11C19.46 25.28 32.62 67.28 57 86C66.34 56.72 53.18 14.72 33.5 11Z"/></clipPath><clipPath id="m2"><path d="M43 86C67.38 67.28 80.54 25.28 66.5 11C46.82 14.72 33.66 56.72 43 86Z"/></clipPath></defs><path fill="var(--petal)" d="M7.5 88C32.56 69.01 47.12 25.89 33.5 11C13.64 14.59 -0.92 57.71 7.5 88ZM33.5 11C19.46 25.28 32.62 67.28 57 86C66.34 56.72 53.18 14.72 33.5 11ZM43 86C67.38 67.28 80.54 25.28 66.5 11C46.82 14.72 33.66 56.72 43 86ZM66.5 11C52.88 25.89 67.44 69.01 92.5 88C100.92 57.71 86.36 14.59 66.5 11Z"/><g fill="var(--overlap)"><path clip-path="url(#m0)" d="M33.5 11C19.46 25.28 32.62 67.28 57 86C66.34 56.72 53.18 14.72 33.5 11Z"/><path clip-path="url(#m1)" d="M43 86C67.38 67.28 80.54 25.28 66.5 11C46.82 14.72 33.66 56.72 43 86Z"/><path clip-path="url(#m2)" d="M66.5 11C52.88 25.89 67.44 69.01 92.5 88C100.92 57.71 86.36 14.59 66.5 11Z"/></g></svg>
+  <h1>{{.Title}}</h1>
+  {{- if .Problem}}
+  <p role="alert">{{.Problem}}</p>
+  {{- else if .App}}
+  <p>Its key is saved on this computer, where only your user can read it. One step is left: choose the repositories that it may open.</p>
+  <a class="button" href="{{.Install}}" rel="noreferrer">Choose repositories</a>
+  {{- if .Back}}
+  <p class="back"><a href="{{.Back}}">Back to the dashboard</a></p>
+  {{- end}}
+  {{- else}}
+  <p>GitHub shows a form that is filled in already. Confirm it there, and GitHub sends you back here. The app belongs to you, only you can install it, and it asks for nothing but this:</p>
+  <ul>{{range .Permissions}}<li>{{.}}</li>{{end}}</ul>
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="manifest" value="{{.Manifest}}">
+    <button>Continue on GitHub</button>
+  </form>
+  {{- end}}
+</main>

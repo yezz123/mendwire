@@ -54,6 +54,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Commands | `cli` | the commands, and the GitHub Action |
 | Jobs | `pipeline` | the `run` job: looks after many repositories, and cannot write to GitHub |
 | | `publish`, `tracker` | the `publish` job: pull requests, and issues with deadlines and a weekly summary |
+| | `dashboard` | shows a person what happened on this computer, and only reads |
 | | `eval` | the eval: asks the agent about labelled questions in several ways, and grades the answers |
 | Steps | `scanner` | runs Trivy, Gitleaks and zizmor |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
@@ -61,12 +62,15 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `grade` | grades answers against what people labelled |
 | | `trial` | tests whether a model is good enough |
 | | `ci` | reads what a project's own CI says |
+| | `access` | knows which key opens what on GitHub, and what is missing |
 | | `bundle`, `proposal` | save the results for the other job, and find the pull requests that exist already |
 | Data | `inventory` | reads projects and container filesystems |
 | | `source`, `scan` | ask the sources, and merge the answers |
 | | `report` | writes tables, JSON, Markdown and SARIF |
 | | `config` | reads `mendwire.yml` |
+| | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned about each repository |
+| | `journal` | writes down what happens on this computer, if a person wants that |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |
 | | `version` | compares versions and reads version ranges |
@@ -99,6 +103,8 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | answer | what the agent found out about one vulnerability in one package |
 | team | several agents with one job: a lead, and the helpers that it asks for |
 | memory | the agent's answers, and what it could not solve; it only saves money |
+| map | what calls what in a project's code, as far as Graphify can tell |
+| journal | what the commands on this computer did, one file for each; for people, and nothing depends on it |
 | baseline | an older version of the project, whose vulnerabilities are left out |
 
 Outside `internal`:
@@ -109,6 +115,7 @@ Outside `internal`:
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
 | `skills` | the instructions for the agent |
 | `team` | the program for [a team of agents](team.md), in TypeScript |
+| `dashboard` | the page of [the dashboard](dashboard.md), in TypeScript |
 | `examples` | a repository that looks after others, and a checked docker build |
 | `scripts` | what `make` and CI run: tests of the images and of updates, and the release |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |

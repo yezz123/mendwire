@@ -97,7 +97,7 @@ func TestAnExposureInAnIssueIsCheckedAgain(t *testing.T) {
 			"a run without the project": func() { sync(t, tracker, failed) },
 			"a request":                 func() { refresh(t, tracker, 1, found) },
 		} {
-			server.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: fmt.Sprintf(record, commit, tt.said), State: "open", Names: []string{issueLabel}}}
+			server.Issues = []*githubtest.Issue{{Number: 1, Title: "CVE-2026-1", Body: fmt.Sprintf(record, commit, tt.said), State: "open", Names: []string{IssueLabel}}}
 			write()
 			body := server.Issues[0].Body
 			requireText(t, body, "### acme/web: affected", tt.want)

@@ -200,7 +200,8 @@ func (c Config) checkEval(p *problems) {
 		seen[arm] = true
 	}
 	teams := len(c.Eval.Arms) == 0 || slices.ContainsFunc(c.Eval.Arms, func(arm string) bool { return strings.HasPrefix(arm, "team") })
-	blind := slices.Contains(c.Eval.Arms, "no-code") // without a list of arms, teams is true
+	// Without a list of arms, teams is true.
+	blind, graph := slices.Contains(c.Eval.Arms, "no-code"), slices.Contains(c.Eval.Arms, "single-graph")
 	for i, name := range c.EvalModels() {
 		setting := fmt.Sprintf("eval.models[%d]", i)
 		if len(c.Eval.Models) == 0 {
@@ -208,10 +209,14 @@ func (c Config) checkEval(p *problems) {
 		}
 		found, err := c.FindModel(name)
 		p.check(err == nil, "%s: %v", setting, err)
-		if err == nil && teams {
+		switch {
+		case err != nil:
+		case teams:
 			p.check(found.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
-		} else if err == nil && blind {
+		case blind:
 			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/%s", setting, name, name)
+		case graph:
+			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which reads the files in its own way; the arm single-graph needs a model with its provider, for example llmgateway/%s", setting, name, name)
 		}
 	}
 }

@@ -27,7 +27,7 @@ func (a *App) digestCommand() *cobra.Command {
 				_, err := fmt.Fprintln(a.Stdout, "Nothing to post: no tracker is configured.")
 				return err
 			}
-			issues, err := a.tracker(cfg)
+			issues, err := a.tracker(command.Context(), cfg)
 			if err != nil {
 				return err
 			}

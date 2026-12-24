@@ -61,7 +61,7 @@ func (a *App) evalReport(command *cobra.Command, options evalReportOptions) erro
 	if err != nil {
 		return err
 	}
-	issues, err := a.tracker(cfg)
+	issues, err := a.tracker(command.Context(), cfg)
 	if err != nil {
 		return err
 	}
