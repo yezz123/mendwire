@@ -54,6 +54,9 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 		{"something new", func(item *bundle.Fix) { item.Outcome.Introduced = []model.Finding{helper} }, []string{
 			"\n**The update brings in other known vulnerabilities:** [CVE-2](https://osv.dev/CVE-2) in `helper@1.0.0`.\n",
 		}, nil},
+		{"a long summary", func(item *bundle.Fix) {
+			item.Outcome.Resolved[0].Advisory.Summary = strings.Repeat("a", 70_000)
+		}, []string{strings.Repeat("a", maxSummary-1) + "… | high |"}, []string{strings.Repeat("a", maxSummary)}},
 		{"many vulnerabilities", func(item *bundle.Fix) { item.Outcome.Resolved = many }, []string{
 			"to fix 32 known vulnerabilities.\n", "[CVE-129]", "\nand 2 more.\n",
 		}, []string{"[CVE-130]"}},

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -128,7 +129,7 @@ func (r *record) unconfirmed() bool {
 
 // update takes over what the sources say about the vulnerability now.
 func (r *record) update(advisory model.Advisory) {
-	r.Severity, r.Summary, r.URL = advisory.Severity, advisory.Summary, advisory.URL
+	r.Severity, r.Summary, r.URL = advisory.Severity, report.Shorten(advisory.Summary, maxSummary), advisory.URL
 	r.Briefing, r.Published = advisory.Briefing, advisory.Published
 	r.Exploited = ""
 	if advisory.Exploited != nil {

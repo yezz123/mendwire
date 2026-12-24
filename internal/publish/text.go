@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	maxListed = 30
-	maxOutput = 4000
+	maxListed  = 30
+	maxOutput  = 4000
+	maxSummary = 500 // of an advisory
 )
 
 // word matches the names, the versions and the IDs of all registries.
@@ -127,7 +128,7 @@ func writeResolved(out *strings.Builder, findings []model.Finding) {
 			fmt.Fprintf(out, "\nand %d more.\n", len(findings)-i)
 			break
 		}
-		name := report.Link(finding.Advisory.ID, finding.Advisory.URL) + " " + report.Escape(finding.Advisory.Summary)
+		name := report.Link(finding.Advisory.ID, finding.Advisory.URL) + " " + summary(finding.Advisory)
 		severity := finding.Advisory.Severity.String()
 		if finding.Advisory.Briefing != "" {
 			severity += " (" + report.Link("urgent", finding.Advisory.Briefing) + ")"
@@ -160,7 +161,7 @@ func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
 	var out strings.Builder
 	advisory, name := item.Plan.Findings[0].Advisory, report.Code(item.Plan.Name)
 	fmt.Fprintf(&out, "**This is a temporary workaround, not a fix.** It is meant to protect the project from %s in %s until an update can be installed.\n\n%s\n",
-		report.Link(advisory.ID, advisory.URL), name, report.Escape(advisory.Summary))
+		report.Link(advisory.ID, advisory.URL), name, summary(advisory))
 	fmt.Fprintf(&out, "\nTests pass with this change. They cannot prove that it stops an attack, so check that part yourself. The tracking issue stays open until the real update is in. Then remove this change; a comment in the code marks it.\n")
 	writeAnswers(&out, item.Plan.Findings, answers)
 	if item.Agent != nil {
@@ -224,6 +225,10 @@ func testSentence(tests bundle.Tests) string {
 	default:
 		return "**No tests were run.** Mendwire has no test command for this repository."
 	}
+}
+
+func summary(advisory model.Advisory) string {
+	return report.Escape(report.Shorten(advisory.Summary, maxSummary))
 }
 
 func unique(findings []model.Finding) []model.Finding {

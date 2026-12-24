@@ -24,6 +24,8 @@ const (
 	maxIssue = 65_000
 	// maxList is for the longest list in it, and leaves room for the rest.
 	maxList = 40_000
+	// maxSummary is for what a source says about a vulnerability.
+	maxSummary = 500
 )
 
 // render writes the text of an issue. Each step leaves out more, until GitHub

@@ -91,6 +91,17 @@ func TestAnIssueAboutManyProjectsCanBeClosed(t *testing.T) {
 	}
 }
 
+func TestAnIssueWithALongSummaryFits(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	high.Advisory.Summary = strings.Repeat("a", 70_000)
+	if got := sync(t, tracker, checked([]model.Finding{high})); got != (Summary{Created: 1}) {
+		t.Fatalf("summary = %+v", got)
+	}
+	requireText(t, server.Issues[0].Body, strings.Repeat("a", maxSummary-1)+"…\n")
+}
+
 func TestTooManyPlacesAreAClearError(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
