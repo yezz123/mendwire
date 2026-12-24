@@ -28,7 +28,7 @@ runs it together with Mendwire.
 | `src/memory.ts`, `src/embed.ts` | what a team knows from earlier runs |
 | `src/graph.ts` | the graph of the code |
 | `roles/*.md` | what each agent is told |
-| `vendor/better-sqlite3` | Bun's own SQLite, under the name that mem0 asks for |
+| `vendor/better-sqlite3` | Bun's own SQLite, under the name that mem0 asks for; it waits for a lock |
 
 ## The protocol
 

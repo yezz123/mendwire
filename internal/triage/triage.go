@@ -94,7 +94,9 @@ type Result struct {
 
 // Run answers what it can within the budget, the most urgent first. Findings in
 // development tools are left out, because their priority is low whatever the
-// answer is, unless attackers use the vulnerability or a person asks.
+// answer is, unless attackers use the vulnerability or a person asks. When the
+// context ends, it returns what was answered until then, because that is paid
+// for, together with the error of the context.
 func (t *Triager) Run(ctx context.Context, request Request) (result Result, err error) {
 	request.Notes = redact.Text(request.Notes)
 	project, err := Open(request.Dir, request.Closed)
@@ -112,9 +114,6 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		}
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
 	for _, item := range topics {
 		result.Outcomes = append(result.Outcomes, item.outcome())
 		if item.answer == nil {
@@ -123,7 +122,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		}
 		result.Answers = append(result.Answers, *item.answer)
 	}
-	return result, nil
+	return result, ctx.Err()
 }
 
 // loadDetails adds the full texts of the advisories.
@@ -233,12 +232,13 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		cost += reply.CostUSD
 		if err != nil {
 			broken := errors.Is(err, ErrBroken)
-			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
+			full := most && ctx.Err() == nil // whoever was stopped could not use all the money
+			if full && errors.Is(err, ErrUnfinished) {
 				t.pause(project, request, open)
 			}
 			state := Failed
 			switch {
-			case errors.Is(err, ErrUnfinished) && !broken && most:
+			case errors.Is(err, ErrUnfinished) && !broken && full:
 				state = Unfinished
 			case errors.Is(err, ErrUnfinished) && !broken:
 				state = NotAsked

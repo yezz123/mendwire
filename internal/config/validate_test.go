@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +79,75 @@ func TestATeamNeedsAModelWithItsProvider(t *testing.T) {
 		if got := fmt.Sprint(err); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", text, got, want)
 		}
+	}
+}
+
+func TestEvalSettingsAreChecked(t *testing.T) {
+	t.Parallel()
+	const base = "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"
+	for name, test := range map[string]struct{ eval, want string }{
+		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
+		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
+		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
+		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, team, team-graph, team-memory, team-poison`},
+		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
+		"a model without its provider": {
+			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [glm-5.4]}",
+			`eval.models[0]: "glm-5.4" does not say who runs it; write provider/model, for example llmgateway/glm-5.4`,
+		},
+		"an Anthropic model for a team": {
+			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [claude-sonnet-5-6]}",
+			"eval.models[0]: claude-sonnet-5-6 runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/claude-sonnet-5-6",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Parse("mendwire.yml", []byte(base+test.eval+"\n"))
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("err = %v\nwant a problem with %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestTheTriageModelIsCheckedWhenTheEvalNamesNoModels(t *testing.T) {
+	t.Parallel()
+	const text = "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"
+	const budgets = "eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}%s}\n"
+	_, err := Parse("mendwire.yml", []byte(text+fmt.Sprintf(budgets, "")))
+	want := "eval.models: claude-sonnet-5-6 runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/claude-sonnet-5-6"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v\nwant a problem with %q", err, want)
+	}
+	_, err = Parse("mendwire.yml", []byte(text+fmt.Sprintf(budgets, ", arms: [always-not-sure, no-code]")))
+	want = "eval.models: claude-sonnet-5-6 runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/claude-sonnet-5-6"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v\nwant a problem with %q", err, want)
+	}
+	for _, extra := range []string{", arms: [single]", ", arms: [always-not-sure]", ", models: [llmgateway/m], arms: [no-code]", ", models: [claude-sonnet-5-6], arms: [single]"} {
+		if _, err := Parse("mendwire.yml", []byte(text+fmt.Sprintf(budgets, extra))); err != nil {
+			t.Errorf("%s: %v", extra, err)
+		}
+	}
+}
+
+func TestAnEmptyEvalSectionIsValidWithoutAnswers(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"version: 1\n", "version: 1\neval: {}\nrepositories: [{name: a/web}]\n"} {
+		if _, err := Parse("mendwire.yml", []byte(text)); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+func TestEvalModelsFallBackToTheTriageModel(t *testing.T) {
+	t.Parallel()
+	cfg := Default()
+	if got := cfg.EvalModels(); !slices.Equal(got, []string{"claude-sonnet-5-6"}) {
+		t.Errorf("EvalModels() = %v", got)
+	}
+	cfg.Eval.Models = []string{"llmgateway/glm-5.4"}
+	if got := cfg.EvalModels(); !slices.Equal(got, []string{"llmgateway/glm-5.4"}) {
+		t.Errorf("EvalModels() = %v", got)
 	}
 }

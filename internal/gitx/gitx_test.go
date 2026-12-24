@@ -471,3 +471,95 @@ func TestSavePatch(t *testing.T) {
 		t.Error("a branch at another commit was accepted")
 	}
 }
+
+func TestCloneAtACommit(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	first := gittest.Git(t, source, "rev-parse", "HEAD")
+	gittest.Write(t, source, "a.txt", "second\n")
+	gittest.Write(t, source, "b.txt", "new\n")
+	gittest.Commit(t, source)
+	dir := filepath.Join(t.TempDir(), "clone")
+	repo, err := CloneAt(context.Background(), execx.System{}, source, first, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, err := repo.Head(context.Background()); err != nil || head != first {
+		t.Errorf("head = %q, %v, want %s", head, err, first)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(got) != "first\n" {
+		t.Errorf("a.txt = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err == nil {
+		t.Error("b.txt is there, but it came later")
+	}
+}
+
+func TestCloneAtAnUnknownCommit(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	unknown := strings.Repeat("ab", 20)
+	dir := filepath.Join(t.TempDir(), "clone")
+	_, err := CloneAt(context.Background(), execx.System{}, source, unknown, "", dir)
+	if err == nil || !strings.Contains(err.Error(), unknown) {
+		t.Fatalf("error = %v, want one that names %s", err, unknown)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the failed clone left its folder behind")
+	}
+}
+
+func TestCloneAtRefusesAnythingButAFullCommit(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	for _, commit := range []string{"", "HEAD", "--upload-pack=x", "abc1234", strings.Repeat("AB", 20), strings.Repeat("ab", 21), strings.Repeat("zz", 20)} {
+		dir := filepath.Join(t.TempDir(), "clone")
+		if _, err := CloneAt(context.Background(), execx.System{}, source, commit, "", dir); err == nil {
+			t.Errorf("commit %q was accepted", commit)
+		}
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("commit %q left a folder behind", commit)
+		}
+	}
+}
+
+func TestCloneAtAnExistingEmptyFolderIsLeftEmptyOnFailure(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	dir := t.TempDir()
+	unknown := strings.Repeat("cd", 20)
+	if _, err := CloneAt(context.Background(), execx.System{}, source, unknown, "", dir); err == nil || !strings.Contains(err.Error(), unknown) {
+		t.Fatalf("error = %v, want one that names %s", err, unknown)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the folder holds %v, %v, want nothing", entries, err)
+	}
+}
+
+func TestCloneAtAnExistingEmptyFolderWorks(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	first := gittest.Git(t, source, "rev-parse", "HEAD")
+	dir := t.TempDir()
+	if _, err := CloneAt(context.Background(), execx.System{}, source, first, "", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(got) != "first\n" {
+		t.Errorf("a.txt = %q, %v", got, err)
+	}
+}
+
+func TestCloneAtRefusesAFolderThatHoldsFiles(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n"})
+	first := gittest.Git(t, source, "rev-parse", "HEAD")
+	dir := t.TempDir()
+	gittest.Write(t, dir, "mine.txt", "keep\n")
+	if _, err := CloneAt(context.Background(), execx.System{}, source, first, "", dir); err == nil {
+		t.Fatal("a folder with files was accepted")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "mine.txt" {
+		t.Errorf("the folder holds %v, %v, want only mine.txt", entries, err)
+	}
+}

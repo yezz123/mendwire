@@ -198,6 +198,34 @@ func TestNotes(t *testing.T) {
 	}
 }
 
+func TestTheAnswersFileMustBeBesideTheConfiguration(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "central")
+	write := func(name, text string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("answers/web.yml", "cases: []\n")
+	write("../outside.yml", "cases: []\n")
+	const eval = "eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single]}\n"
+	cfg, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"+eval))
+	if err != nil || cfg.Repositories[0].Answers != "answers/web.yml" {
+		t.Errorf("repositories = %+v, %v", cfg.Repositories, err)
+	}
+	for _, name := range []string{"answers/gone.yml", "../outside.yml", "/etc/hosts"} {
+		if _, err := Load(write("mendwire.yml", "version: 1\nrepositories: [{name: a/web, answers: "+name+"}]\n"+eval)); err == nil || !strings.Contains(err.Error(), "repositories[0]: answers: ") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
 // FuzzSecondDocument looks for a file that hides a second document. Only the
 // first one counts, so its settings would have no effect.
 func FuzzSecondDocument(f *testing.F) {

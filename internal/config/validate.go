@@ -64,6 +64,7 @@ func (c Config) Validate() error {
 	c.checkTriage(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
+	c.checkEval(&found)
 	return errors.Join(found...)
 }
 
@@ -180,4 +181,36 @@ func (c Config) checkTracker(p *problems) {
 	p.check(c.Tracker.Repository == "" || ValidRepository(c.Tracker.Repository), "tracker.repository must look like owner/name, not %q", c.Tracker.Repository)
 	p.check(c.Tracker.NewIssues >= 0, "tracker.new_issues cannot be negative")
 	p.check(min(c.Tracker.Deadlines.Exploited, c.Tracker.Deadlines.Critical, c.Tracker.Deadlines.High) >= 0, "tracker.deadlines cannot be negative")
+}
+
+// checkEval checks the eval, which only runs for repositories with answers.
+func (c Config) checkEval(p *problems) {
+	if !slices.ContainsFunc(c.Repositories, func(r Repository) bool { return r.Answers != "" }) {
+		return
+	}
+	budgets := c.Eval.MaxBudgetUSD
+	p.check(budgets.Weekly > 0, "eval.max_budget_usd.weekly must be positive")
+	p.check(budgets.Monthly > 0, "eval.max_budget_usd.monthly must be positive")
+	p.check(budgets.Change > 0, "eval.max_budget_usd.change must be positive")
+	seen := map[string]bool{}
+	for i, arm := range c.Eval.Arms {
+		p.check(slices.Contains(EvalArms, arm), "eval.arms[%d]: %q is not an arm; use one of %s", i, arm, strings.Join(EvalArms, ", "))
+		p.check(!seen[arm], "eval.arms[%d]: %s is listed twice", i, arm)
+		seen[arm] = true
+	}
+	teams := len(c.Eval.Arms) == 0 || slices.ContainsFunc(c.Eval.Arms, func(arm string) bool { return strings.HasPrefix(arm, "team") })
+	blind := slices.Contains(c.Eval.Arms, "no-code") // without a list of arms, teams is true
+	for i, name := range c.EvalModels() {
+		setting := fmt.Sprintf("eval.models[%d]", i)
+		if len(c.Eval.Models) == 0 {
+			setting = "eval.models" // empty, so it is the triage model
+		}
+		found, err := c.FindModel(name)
+		p.check(err == nil, "%s: %v", setting, err)
+		if err == nil && teams {
+			p.check(found.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
+		} else if err == nil && blind {
+			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/%s", setting, name, name)
+		}
+	}
 }

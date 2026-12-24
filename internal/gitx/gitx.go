@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -64,6 +65,78 @@ func Clone(ctx context.Context, runner execx.Runner, url, branch, token, dir str
 	repo.base = repo.head
 	return repo, repo.normalize(ctx)
 }
+
+// CloneAt makes a shallow checkout of one commit, which must be the full
+// 40-character hash in lower case. It fails with an error that names the commit
+// when the remote no longer has it. Like Clone, it needs a folder that is absent
+// or empty, and on failure it leaves the folder absent or empty again. The token
+// may be empty for public repositories.
+func CloneAt(ctx context.Context, runner execx.Runner, url, commit, token, dir string) (repo *Repo, err error) {
+	if !fullCommit.MatchString(commit) {
+		return nil, fmt.Errorf("clone %s: %q is not a full commit hash", url, commit)
+	}
+	undo, err := claim(dir)
+	if err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w", url, commit, err)
+	}
+	defer func() {
+		if err != nil {
+			undo()
+		}
+	}()
+	repo = Open(runner, dir)
+	if _, err := repo.git(ctx, "init", "--quiet"); err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w", url, commit, err)
+	}
+	output, err := runner.Run(ctx, execx.Command{
+		Dir: dir, Name: "git", Env: environment(token), Timeout: networkTimeout,
+		Args: []string{"fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, commit},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w%s", url, commit, err, detail(output))
+	}
+	if _, err := repo.git(ctx, "checkout", "--quiet", "--detach", "FETCH_HEAD"); err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w", url, commit, err)
+	}
+	if repo.head, err = repo.Head(ctx); err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w", url, commit, err)
+	}
+	if repo.head != commit {
+		return nil, fmt.Errorf("clone %s at %s: got %s", url, commit, repo.head)
+	}
+	repo.base = repo.head
+	if err = repo.normalize(ctx); err != nil {
+		return nil, fmt.Errorf("clone %s at %s: %w", url, commit, err)
+	}
+	return repo, nil
+}
+
+// claim makes sure dir is absent or empty, like git clone does, and makes it.
+// The function it returns takes back what was done: it removes dir when claim
+// made it, and empties it when it was there before.
+func claim(dir string) (undo func(), err error) {
+	entries, err := os.ReadDir(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, err
+		}
+		return func() { _ = os.RemoveAll(dir) }, nil
+	case err != nil:
+		return nil, err
+	case len(entries) > 0:
+		return nil, fmt.Errorf("%s is not empty", dir)
+	}
+	return func() {
+		left, _ := os.ReadDir(dir)
+		for _, entry := range left {
+			_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+		}
+	}, nil
+}
+
+// fullCommit matches a commit hash that is written out whole, in lower case.
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // normalize commits, in this clone only, the files that git would store in
 // another way than the project did, such as one with Windows line ends when the

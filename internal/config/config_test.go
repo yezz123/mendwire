@@ -24,6 +24,7 @@ func TestDocumentedDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Watch, got.PrivatePackages, got.ExcludePaths, got.ProductionGroups, got.Ignore, got.Repositories, got.Providers = nil, nil, nil, nil, nil, nil, nil
+	got.Eval.Models, got.Eval.Arms = nil, nil
 	if want := Default(); !reflect.DeepEqual(got, want) {
 		t.Errorf("documented:\n%+v\ndefaults:\n%+v", got, want)
 	}

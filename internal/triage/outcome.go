@@ -16,7 +16,8 @@ const (
 	// Unfinished means the agent had the full amount of money and still did not
 	// finish.
 	Unfinished State = "unfinished"
-	// NotAsked means nobody asked, or the agent had less than the full amount.
+	// NotAsked means nobody asked, or the agent had less than the full amount or
+	// was stopped before it used that up.
 	NotAsked State = "not asked"
 	// Failed means the agent or its program broke down.
 	Failed State = "failed"

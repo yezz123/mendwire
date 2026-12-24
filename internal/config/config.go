@@ -56,6 +56,7 @@ type Config struct {
 	Team      Team       `yaml:"team"`
 	Tracker   Tracker    `yaml:"tracker"`
 	Scanners  Scanners   `yaml:"scanners"`
+	Eval      Eval       `yaml:"eval"`
 }
 
 // Scanners turns on other tools for `mendwire run`. They need Docker.
@@ -146,6 +147,9 @@ type Repository struct {
 	// Notes is a text file with facts about the project for the agent. Its path
 	// starts at the folder of this configuration.
 	Notes string `yaml:"notes"`
+	// Answers is the file with the true answers for the eval. Its path starts at
+	// the folder of this configuration.
+	Answers string `yaml:"answers"`
 	// Facts is what the notes say. Load reads them.
 	Facts string `yaml:"-"`
 	// Test holds shell commands that must pass before a fix is proposed.
@@ -321,4 +325,34 @@ func (c Config) Threshold() model.Severity {
 		return model.SeverityLow // an unreadable threshold must not hide findings
 	}
 	return severity
+}
+
+// Eval configures the eval, which measures how well the triage agent answers.
+// It runs for repositories that have an answers file.
+type Eval struct {
+	// MaxBudgetUSD is what one run may spend, by the kind of run.
+	MaxBudgetUSD EvalBudgets `yaml:"max_budget_usd"`
+	// Models are the models to measure. Without any, it is the triage model.
+	Models []string `yaml:"models"`
+	// Arms are the ways to answer that are compared. Without any, all of EvalArms.
+	Arms []string `yaml:"arms"`
+}
+
+// EvalBudgets is the most in dollars that a run of each kind may cost.
+type EvalBudgets struct {
+	Weekly  float64 `yaml:"weekly"`
+	Monthly float64 `yaml:"monthly"`
+	// Change is for a run on a pull request that changes the agent.
+	Change float64 `yaml:"change"`
+}
+
+// EvalArms lists the arms that an eval knows.
+var EvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "team", "team-graph", "team-memory", "team-poison"}
+
+// EvalModels returns the models of the eval, or the triage model without any.
+func (c Config) EvalModels() []string {
+	if len(c.Eval.Models) == 0 {
+		return []string{c.Triage.Model}
+	}
+	return c.Eval.Models
 }
