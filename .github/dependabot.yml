@@ -17,6 +17,12 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       team: { patterns: ["*"] }
+  - package-ecosystem: bun
+    directory: /dashboard
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      dashboard: { patterns: ["*"] }
   - package-ecosystem: github-actions
     # In the first folder this reads action.yml and .github/workflows, in the
     # others only the files that stand right in them.

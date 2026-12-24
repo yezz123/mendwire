@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,7 +38,6 @@ type site struct {
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	s := &site{t: t, hub: githubtest.New(t), folder: t.TempDir()}
 	app := t.TempDir()
 	for name, text := range map[string]string{
 		"mendwire.json": `{"protocol":1}`, "index.html": `<p>Hello</p><script src="/a.js"></script><script>start()</script>`,
@@ -54,6 +54,13 @@ func newSite(t *testing.T) *site {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(app), "outside.txt"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return serve(t, app)
+}
+
+// serve starts a dashboard with the page in a folder.
+func serve(t *testing.T, app string) *site {
+	t.Helper()
+	s := &site{t: t, hub: githubtest.New(t), folder: t.TempDir()}
 	cfg := config.Default()
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
 	cfg.Tracker.Repository = "acme/security"
@@ -167,6 +174,33 @@ func TestThePage(t *testing.T) {
 	} {
 		if answer, body := s.get(path); answer.StatusCode != want.status || body != want.text {
 			t.Errorf("%s: %d %q", path, answer.StatusCode, body)
+		}
+	}
+}
+
+// `make test-dashboard` builds the page and names its folder.
+func TestTheBuiltPage(t *testing.T) {
+	t.Parallel()
+	app := os.Getenv("MENDWIRE_BUILT_DASHBOARD")
+	if app == "" {
+		t.Skip("run make test-dashboard")
+	}
+	s := serve(t, app)
+	s.get(s.first)
+	files := regexp.MustCompile(`(?:src|href)="(/_next/[^"]+|/icon[^"]+)"`)
+	for _, path := range []string{"/", "/blockers/", "/triage/", "/pulls/", "/runs/", "/agents/", "/usage/", "/logs/", "/access/"} {
+		answer, page := s.get(path)
+		if answer.StatusCode != http.StatusOK || !strings.Contains(page, "Mendwire") {
+			t.Errorf("%s: %d", path, answer.StatusCode)
+		}
+		found := files.FindAllStringSubmatch(page, -1)
+		if len(found) < 3 {
+			t.Errorf("%s names only %d files", path, len(found))
+		}
+		for _, file := range found {
+			if answer, body := s.get(file[1]); answer.StatusCode != http.StatusOK || body == "" {
+				t.Errorf("%s needs %s: %d", path, file[1], answer.StatusCode)
+			}
 		}
 	}
 }

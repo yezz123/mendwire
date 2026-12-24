@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test team test-team fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team test-team dashboard test-dashboard fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -32,6 +32,13 @@ team: ## Build bin/mendwire-team, for a team of agents (needs Bun)
 test-team: team ## Test the team of agents, alone and together with Mendwire
 	cd team && bun run check && bun test
 	MENDWIRE_TEAM_PROGRAM="$(CURDIR)/bin/mendwire-team" go test -race -count=1 -run '^TestTheProgram' ./internal/agent
+
+dashboard: ## Build bin/mendwire-dashboard, the page of `mendwire dashboard` (needs Bun)
+	cd dashboard && bun install --frozen-lockfile --ignore-scripts && bun run build
+
+test-dashboard: dashboard ## Test the page, alone and behind Mendwire
+	cd dashboard && bun run check && bun test
+	MENDWIRE_BUILT_DASHBOARD="$(CURDIR)/bin/mendwire-dashboard" go test -race -count=1 -run '^TestTheBuiltPage' ./internal/dashboard
 
 fuzz: ## Fuzz the parsers, each for FUZZTIME
 	@go list ./... | while read -r package; do \
