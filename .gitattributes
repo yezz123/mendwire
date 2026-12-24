@@ -1,3 +1,4 @@
 * text=auto eol=lf
 go.sum linguist-generated=true
+team/bun.lock linguist-generated=true
 internal/**/testdata/** linguist-vendored=true -text

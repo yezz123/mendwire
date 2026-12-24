@@ -2,11 +2,11 @@
 // it, and to find out whether a vulnerability affects a project.
 //
 // Models from Anthropic run in Claude Code. Mendwire itself runs all others,
-// with a few tools for files. Either way the model can only reach files inside
-// the checkout. It has no shell and no network, so Mendwire runs package
-// managers and tests itself and shows the model the output. Advisories and test
-// output are outside text, so what the model changes or answers is checked
-// afterwards rather than trusted.
+// with a few tools for files, and can let several of them work as a team. Either
+// way the model can only reach files inside the checkout. It has no shell and no
+// network, so Mendwire runs package managers and tests itself and shows the model
+// the output. Advisories and test output are outside text, so what the model
+// changes or answers is checked afterwards rather than trusted.
 //
 // What the model should do is written down in the skills folder.
 package agent
@@ -45,6 +45,9 @@ type Host struct {
 	HTTP *httpx.Client
 	// Getenv finds the API keys. A key only goes to its own provider.
 	Getenv func(string) string
+	// Memory is the folder where a team keeps facts about projects. Without it,
+	// a team remembers nothing.
+	Memory string
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -55,6 +58,10 @@ func (h Host) ready(name string) error {
 	switch {
 	case err != nil:
 		return fmt.Errorf("the model %w", err)
+	case h.Config.Team.Enabled && model.Provider.Name == config.Anthropic:
+		return config.WorksAlone(name)
+	case h.Config.Team.Enabled && !h.Runner.Available(teamProgram):
+		return errors.New("the team of agents is turned on, but its program " + teamProgram + " is not installed")
 	case model.Provider.Name != config.Anthropic:
 		if key := model.Provider.Key; key != "" && h.Getenv(key) == "" {
 			return fmt.Errorf("%s is not set, and %s needs it", key, model)
@@ -71,6 +78,7 @@ func (h Host) ready(name string) error {
 // job is one piece of work for a model.
 type job struct {
 	model, dir string
+	repository string // the name of the project; it may be empty
 	skill      string // the name of the instructions
 	data       any    // the task itself, which goes through JSON
 	edit       bool   // whether the model may change files
@@ -93,8 +101,11 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("the model %w", err)
 	}
-	if model.Provider.Name == config.Anthropic {
+	switch {
+	case model.Provider.Name == config.Anthropic:
 		return h.runClaude(ctx, model.ID, work)
+	case h.Config.Team.Enabled:
+		return h.runTeam(ctx, model, work)
 	}
 	return h.runLoop(ctx, model, work)
 }
@@ -122,22 +133,23 @@ func (a *Agent) Ready() error {
 
 // change lets the agent edit a checkout once. The files in closed hold secrets,
 // so it sees a notice in their place.
-func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
-	project, err := triage.Open(dir, closed)
+func (a *Agent) change(ctx context.Context, work job, closed []string) (Result, error) {
+	project, err := triage.Open(work.dir, closed)
 	if err != nil {
 		return Result{}, err
 	}
 	settings := a.Config.Agent
-	result, err := a.do(ctx, job{
-		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
-	})
+	work.model, work.edit, work.budgetUSD, work.timeout = settings.Model, true, settings.MaxBudgetUSD, settings.Timeout
+	result, err := a.do(ctx, work)
 	result.Summary = redact.Text(result.Summary)
 	return result, errors.Join(err, project.Close())
 }
 
 // Task is an update that did not work.
 type Task struct {
-	Dir string
+	// Repository names the project, for what a team remembers about it.
+	Repository string
+	Dir        string
 	// Closed lists files with secrets, which the agent must not see.
 	Closed  []string
 	Plan    fix.Plan
@@ -176,14 +188,15 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, task.Dir, task.Closed, skills.Repair, data)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Repair, data: data}, task.Closed)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
 type WorkaroundTask struct {
-	Dir    string
-	Closed []string
-	Plan   fix.Plan
+	Repository string // as in Task
+	Dir        string
+	Closed     []string
+	Plan       fix.Plan
 	// Answer says how the vulnerability affects the project.
 	Answer triage.Answer
 	// Failure is the output of the tests after the agent's last attempt.
@@ -193,7 +206,7 @@ type WorkaroundTask struct {
 // Workaround lets the agent make a small temporary change.
 func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, error) {
 	finding := task.Plan.Findings[0]
-	return a.change(ctx, task.Dir, task.Closed, skills.Workaround, struct {
+	data := struct {
 		Vulnerability, Summary, Package string
 		Versions                        []string
 		HowItAffectsTheProject          string
@@ -201,5 +214,6 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		FailureOutput                   string `json:",omitempty"`
 	}{
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
-	})
+	}
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Workaround, data: data}, task.Closed)
 }

@@ -1,6 +1,7 @@
 package execx
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"os"
@@ -77,6 +78,34 @@ func TestRunReportsFailureWithOutput(t *testing.T) {
 	output, err := System{}.Run(t.Context(), Command{Name: "sh", Args: []string{"-c", "echo broken; exit 3"}})
 	if err == nil || !strings.Contains(output, "broken") {
 		t.Errorf("output = %q, error = %v", output, err)
+	}
+}
+
+// The program answers before its input ends, so the two really talk.
+func TestRunTalksToAProgram(t *testing.T) {
+	t.Parallel()
+	input, questions, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	answers, output := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := System{}.Run(t.Context(), Command{Name: "sh", Args: []string{"-c", "while read -r line; do echo \"heard $line\"; done"}, Input: input, Stdout: output, Timeout: 10 * time.Second})
+		done <- errors.Join(err, output.Close())
+	}()
+	heard := bufio.NewScanner(answers)
+	for _, word := range []string{"one", "two"} {
+		if _, err := questions.WriteString(word + "\n"); err != nil {
+			t.Fatal(err)
+		}
+		if !heard.Scan() || heard.Text() != "heard "+word {
+			t.Fatalf("answer = %q, %v", heard.Text(), heard.Err())
+		}
+	}
+	if err := errors.Join(questions.Close(), <-done); err != nil {
+		t.Error(err)
 	}
 }
 

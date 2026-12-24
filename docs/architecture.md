@@ -43,7 +43,7 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
-| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on |
+| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on. With [a team](team.md), also its notes about the project |
 
 ## The code
 
@@ -94,6 +94,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |
 | answer | what the agent found out about one vulnerability in one package |
+| team | several agents with one job: a lead, and the helpers that it asks for |
 | memory | the agent's answers, and what it could not solve; it only saves money |
 | baseline | an older version of the project, whose vulnerabilities are left out |
 
@@ -104,6 +105,7 @@ Outside `internal`:
 | `cmd/mendwire` | the start of the program |
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
 | `skills` | the instructions for the agent |
+| `team` | the program for [a team of agents](team.md), in TypeScript |
 | `examples` | a repository that looks after others, and a checked docker build |
 | `scripts` | what `make` and CI run: tests of the images and of updates, and the release |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |

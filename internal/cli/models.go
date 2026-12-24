@@ -189,6 +189,7 @@ func (a *App) testModelCommand(configPath *string) *cobra.Command {
 
 func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64) error {
 	host := a.host(cfg)
+	host.Memory = "" // the examples teach nothing about a real project
 	if err := (&agent.Reader{Host: host}).Ready(); err != nil {
 		return err
 	}

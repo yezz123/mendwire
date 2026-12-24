@@ -1,0 +1,4 @@
+[install]
+exact = true
+# Most malicious releases are found within a week.
+minimumReleaseAge = 604800

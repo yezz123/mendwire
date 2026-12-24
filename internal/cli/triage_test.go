@@ -115,6 +115,41 @@ func TestAProjectCannotRedirectTheKey(t *testing.T) {
 
 // Every question costs a dollar here. The limit of a file that only lies in the
 // project may be lower than the usual $2, but not higher.
+// Nor may it decide that several agents work, which can cost more.
+func TestAProjectCannotTurnOnTheTeam(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{
+		"mendwire.yml": "version: 1\ntriage: {model: llmgateway/m}\nagent: {model: llmgateway/m}\nteam: {enabled: true, helpers: 20}\n",
+	})
+	for name, tt := range map[string]struct {
+		options triageOptions
+		enabled bool
+		helpers int
+	}{
+		"a file that was only found": {triageOptions{dir: dir}, false, 6},
+		"a file that was named":      {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml")}, true, 20},
+		"the command line":           {triageOptions{dir: dir, team: true}, true, 6},
+	} {
+		cfg, _, err := tt.options.settings()
+		if err != nil || cfg.Team.Enabled != tt.enabled || cfg.Team.Helpers != tt.helpers {
+			t.Errorf("%s: %+v, %v", name, cfg.Team, err)
+		}
+	}
+}
+
+func TestTheTeamKeepsItsMemoryOutsideTheProject(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Getenv = environment(map[string]string{teamVariable: "notes"})
+	if dir := app.teamMemory(); !filepath.IsAbs(dir) || filepath.Base(dir) != "notes" {
+		t.Errorf("the memory is in %q", dir)
+	}
+	app.Getenv = environment(nil)
+	if dir := app.teamMemory(); dir != "" && !strings.HasSuffix(filepath.ToSlash(dir), "/mendwire/team") {
+		t.Errorf("the memory is in %q", dir)
+	}
+}
+
 func TestTheCostLimit(t *testing.T) {
 	t.Parallel()
 	const own = "OWN CONFIGURATION"

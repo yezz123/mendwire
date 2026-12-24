@@ -19,6 +19,7 @@ limits: {pull_requests: 0, agent_runs: -1, parallel: 0, test_timeout: 0s}
 providers: [{name: Acme, url: "ftp://acme.test", key: TOKEN, prices: [{input: -1}]}]
 agent: {enabled: true, model: glm-5.4, attempts: 0, max_budget_usd: 0, timeout: 0s}
 triage: {mode: always, model: "", max_budget_usd: 0, timeout: 0s}
+team: {enabled: true, helpers: 0, depth: 0, parallel: 0}
 tracker: {repository: security, new_issues: -1, deadlines: {high: -1}}
 `))
 	want := `mendwire.yml: version must be 1, not 2
@@ -53,10 +54,28 @@ triage.mode must be "off", "watch", "suggest" or "lead", not "always"
 triage.model: is required
 triage.max_budget_usd must be positive
 triage.timeout must be positive
+team.helpers must be at least 1
+team.depth must be at least 1
+team.parallel must be at least 1
 tracker.repository must look like owner/name, not "security"
 tracker.new_issues cannot be negative
 tracker.deadlines cannot be negative`
 	if got := fmt.Sprint(err); got != want {
 		t.Errorf("problems:\n%s\n\nwant:\n%s", got, want)
+	}
+}
+
+func TestATeamNeedsAModelWithItsProvider(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"triage: {mode: watch}":                            "mendwire.yml: triage.model: claude-sonnet-5-6 runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/claude-sonnet-5-6",
+		"agent: {enabled: true}":                           "mendwire.yml: agent.model: claude-sonnet-5-6 runs in Claude Code, which works alone; a team needs a model with its provider, for example llmgateway/claude-sonnet-5-6",
+		"triage: {mode: watch, model: llmgateway/glm-5.4}": "<nil>",
+		"mode: report":                                     "<nil>", // no agent works at all
+	} {
+		_, err := Parse("mendwire.yml", []byte("version: 1\nteam: {enabled: true}\n"+text+"\n"))
+		if got := fmt.Sprint(err); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", text, got, want)
+		}
 	}
 }

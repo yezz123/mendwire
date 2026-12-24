@@ -25,6 +25,7 @@ type triageOptions struct {
 	dir        string
 	configPath string
 	model      string
+	team       bool
 	packages   []string
 	ids        []string
 	format     string
@@ -53,6 +54,7 @@ func (a *App) triageCommand() *cobra.Command {
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
 			"  mendwire triage --model llmgateway/glm-5.4\n" +
+			"  mendwire triage --model llmgateway/glm-5.4 --team\n" +
 			"  mendwire triage --expect answers.json      # compare with answers a person wrote\n" +
 			"  mendwire triage --issue 12                 # then: mendwire publish --issue 12",
 		Args: cobra.MaximumNArgs(1),
@@ -81,6 +83,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
 	flags.StringVarP(&options.model, "model", "m", "", "the model to ask (default: triage.model)")
+	flags.BoolVar(&options.team, "team", false, "let the agent call helpers when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
@@ -186,8 +189,9 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 	if err != nil {
 		return cfg, config.Repository{}, err
 	}
-	if o.configPath == "" { // whoever wrote the file does not pay
+	if o.configPath == "" { // whoever wrote the file does not pay, and starts no programs
 		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
+		cfg.Team = config.Default().Team
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {
@@ -205,6 +209,7 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 // apply puts what the command line says over the configuration.
 func (o triageOptions) apply(cfg *config.Config) {
 	cfg.Triage.Model = cmp.Or(o.model, cfg.Triage.Model)
+	cfg.Team.Enabled = cfg.Team.Enabled || o.team
 	if o.maxCost != nil {
 		cfg.Triage.MaxBudgetUSD = *o.maxCost
 	}

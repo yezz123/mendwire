@@ -53,6 +53,7 @@ type Config struct {
 	Providers []Provider `yaml:"providers"`
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
+	Team      Team       `yaml:"team"`
 	Tracker   Tracker    `yaml:"tracker"`
 	Scanners  Scanners   `yaml:"scanners"`
 }
@@ -204,6 +205,23 @@ func (m TriageMode) Shows() bool { return m == TriageSuggest || m == TriageLead 
 // Leads reports whether answers change what is fixed first.
 func (m TriageMode) Leads() bool { return m == TriageLead }
 
+// Team lets several agents work together on one question or one change. Their
+// costs count together, against the limit that one agent has alone.
+type Team struct {
+	Enabled bool `yaml:"enabled"`
+	// Helpers is the most agents that may join the first one.
+	Helpers int `yaml:"helpers"`
+	// Depth is how many levels of helpers there may be. With 1, no helper can
+	// have helpers of its own.
+	Depth int `yaml:"depth"`
+	// Parallel is how many requests to the model run at the same time.
+	Parallel int `yaml:"parallel"`
+	// Memory keeps facts about a project for later runs.
+	Memory bool `yaml:"memory"`
+	// Graph lets the agents ask Graphify what calls what, if it is installed.
+	Graph bool `yaml:"graph"`
+}
+
 // Tracker configures the issue kept for each advisory.
 type Tracker struct {
 	Repository string `yaml:"repository"`
@@ -291,6 +309,7 @@ func Default() Config {
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
 		},
+		Team:    Team{Helpers: 6, Depth: 2, Parallel: 3, Memory: true, Graph: true},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }

@@ -87,6 +87,14 @@ triage:                 # does a vulnerability affect the project?
   max_budget_usd: 2     # per run, for all repositories together
   timeout: 10m          # per question
 
+team:                   # several agents for one question or change; see docs/team.md
+  enabled: false
+  helpers: 6            # at most, for each question or change
+  depth: 2              # levels of helpers; 1: no helper has helpers of its own
+  parallel: 3           # requests to the model at the same time
+  memory: true          # keep facts about a project for later runs
+  graph: true           # ask Graphify what calls what, if it is installed
+
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
   allow_public: false   # public issues would show which projects are vulnerable
@@ -186,5 +194,6 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
+| `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](team.md#what-it-remembers) keeps its notes, instead of the user's cache folder |
 
 [Setup](setup.md) explains how to create the tokens.

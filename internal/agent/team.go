@@ -1,0 +1,227 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/skills"
+)
+
+// A team is several agents that work on one job. The program mendwire-team, whose
+// source is in the folder team, decides who does what. It gets no key, and asks
+// Mendwire for every request to the model and every use of a tool for files. So
+// the limits of a single agent also hold for a team, whatever its agents are
+// told by the texts they read.
+const (
+	teamProgram = "mendwire-team"
+	// teamVersion changes when an older program would not understand Mendwire.
+	teamVersion = 1
+	// teamGoodbye is how long the program may take to save its memory.
+	teamGoodbye = 15 * time.Second
+	// teamTimeout holds for a job without a limit.
+	teamTimeout = time.Hour
+)
+
+// teamStart is the first line that the program reads.
+type teamStart struct {
+	Version int    `json:"version"`
+	Skill   string `json:"skill"` // the instructions for the job
+	Task    string `json:"task"`
+	// Tools are for the project's files, and Changes names those that change them.
+	// Submit hands in the answer. Without it, the lead's last message is the
+	// answer.
+	Tools   []llm.Tool `json:"tools"`
+	Changes []string   `json:"changes"`
+	Submit  *llm.Tool  `json:"submit,omitempty"`
+	// Helpers and Depth limit the team.
+	Helpers int `json:"helpers"`
+	Depth   int `json:"depth"`
+	// Project is the name that facts are kept under. Memory is the folder for
+	// them, or empty for a team that remembers nothing.
+	Project string `json:"project"`
+	Memory  string `json:"memory,omitempty"`
+	// Graph is the folder with the code to draw a graph of, or empty.
+	Graph string `json:"graph,omitempty"`
+	// Scratch is a folder that is deleted after the work.
+	Scratch string `json:"scratch"`
+}
+
+// teamRequest is what the program asks for, one on each line.
+type teamRequest struct {
+	ID int `json:"id"`
+	// Type is "model" for the agent's next turn, "tool" for the use of a tool for
+	// files, "output" for a text from one of the program's own tools, and "finish"
+	// when the lead is done.
+	Type  string `json:"type"`
+	Agent string `json:"agent"`
+	// Messages are the whole conversation. Tools come with its first request.
+	Messages []llm.Message `json:"messages"`
+	Tools    []llm.Tool    `json:"tools"`
+	// Name is a tool for files. Arguments are for that tool, or the answer.
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+	// Text is the output, or the lead's last message.
+	Text string `json:"text"`
+	// Facts are what the lead wants to remember about the project.
+	Facts []string `json:"facts"`
+}
+
+// teamReply answers the request with the same ID.
+type teamReply struct {
+	ID      int         `json:"id"`
+	Message llm.Message `json:"message,omitempty"`
+	Output  string      `json:"output,omitempty"`
+	// Error ends the work of a helper. After "finish", it says what the lead has
+	// to do first.
+	Error string   `json:"error,omitempty"`
+	Facts []string `json:"facts,omitempty"`
+}
+
+// errTeamGone says that the program ended, so nobody waits for an answer.
+var errTeamGone = errors.New(teamProgram + " ended before the work was done")
+
+// runTeam lets a team work until its lead is done.
+func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result, error) {
+	root, err := os.OpenRoot(work.dir)
+	if err != nil {
+		return Result{}, err
+	}
+	defer root.Close()
+	// The program runs in this folder and not in the checkout, where Bun could
+	// find settings of a stranger.
+	scratch, err := os.MkdirTemp("", teamProgram+"-")
+	if err != nil {
+		return Result{}, err
+	}
+	defer os.RemoveAll(scratch)
+
+	limit := cmp.Or(work.timeout, teamTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, outOfTime(limit))
+	defer cancel()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	t := newTeam(h.client(model), model, work, root, h.Config.Team.Parallel, stop)
+	defer context.AfterFunc(ctx, t.wake)()
+
+	start, err := h.teamStart(t, scratch)
+	if err != nil {
+		return Result{}, err
+	}
+	command := execx.Command{Dir: scratch, Name: teamProgram, Timeout: limit + teamGoodbye}
+	return t.outcome(ctx, t.run(ctx, h.Runner, command, start))
+}
+
+func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
+	dir, err := filepath.Abs(t.work.dir)
+	if err != nil {
+		return teamStart{}, err
+	}
+	settings := h.Config.Team
+	start := teamStart{
+		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Tools: t.space.tools(), Changes: []string{},
+		Helpers: settings.Helpers, Depth: settings.Depth, Project: cmp.Or(t.work.repository, dir), Scratch: scratch,
+	}
+	for _, tool := range start.Tools {
+		if changes(tool.Name) {
+			start.Changes = append(start.Changes, tool.Name)
+		}
+	}
+	if t.work.schema != "" {
+		submit := submission(t.work.schema)
+		start.Submit = &submit
+	}
+	if settings.Memory {
+		start.Memory = h.Memory
+	}
+	if settings.Graph {
+		start.Graph = dir
+	}
+	return start, nil
+}
+
+// run starts the program and answers its requests until it ends.
+func (t *team) run(ctx context.Context, runner execx.Runner, command execx.Command, start teamStart) error {
+	input, to, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	from, output := io.Pipe()
+	command.Input, command.Stdout = input, output
+
+	var messages string
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		messages, err = runner.Run(ctx, command)
+		_ = input.Close() // nobody has to wait until the program reads
+		_ = output.Close()
+	}()
+	garbled := t.talk(ctx, start, to, from)
+	<-ended
+	err = cmp.Or(garbled, err, errTeamGone)
+	if message := redact.LastLine(messages); message != "" {
+		err = fmt.Errorf("%w: %s", err, message)
+	}
+	return err
+}
+
+// talk answers requests side by side, because agents mostly wait for the model.
+func (t *team) talk(ctx context.Context, start teamStart, to io.Writer, from *io.PipeReader) error {
+	var answers sync.WaitGroup
+	defer answers.Wait()
+	defer func() { _ = from.Close() }()
+	defer t.stop(errTeamGone)
+
+	var writing sync.Mutex
+	encoder := json.NewEncoder(to)
+	send := func(line any) {
+		writing.Lock()
+		defer writing.Unlock()
+		_ = encoder.Encode(line) // it fails only when the program is gone
+	}
+	send(start)
+	decoder := json.NewDecoder(from)
+	for {
+		var request teamRequest
+		switch err := decoder.Decode(&request); {
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil:
+			return fmt.Errorf("%s sent something that is no request: %w", teamProgram, err)
+		}
+		answers.Go(func() { send(t.answer(ctx, request)) })
+	}
+}
+
+// outcome says how the work ended. The problem is what the program left behind.
+func (t *team) outcome(ctx context.Context, problem error) (Result, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lost {
+		t.result.CostUSD = max(t.result.CostUSD, t.work.budgetUSD)
+	}
+	cause := context.Cause(ctx)
+	switch {
+	case t.done: // also when the memory could not be saved
+		return t.result, nil
+	case cause != nil && !errors.Is(cause, errTeamGone): // Mendwire stopped the program
+		return t.result, cause
+	case len(t.members) == 0: // it most likely did not even start
+		return t.result, fmt.Errorf("%w: %w", ErrUnavailable, problem)
+	}
+	return t.result, fmt.Errorf("%w: %w", triage.ErrUnfinished, problem)
+}
