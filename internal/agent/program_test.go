@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -90,6 +91,21 @@ func helper(role, request string) string {
 	return calls("ask_helper", in{"role": role, "request": request})
 }
 
+// remembers is the lead's use of the tool that notes a fact.
+func remembers(fact memory.Fact) string {
+	return calls("remember", in{"kind": fact.Kind, "text": fact.Text, "file": fact.File, "line": fact.Line, "quote": fact.Quote})
+}
+
+// first returns the first request of the agent whose instructions hold a text.
+func (c *cast) first(t *testing.T, role string) string {
+	t.Helper()
+	i := slices.IndexFunc(c.bodies, func(body string) bool { return strings.Contains(body, role) })
+	if i < 0 {
+		t.Fatalf("no request of %q", role)
+	}
+	return c.bodies[i]
+}
+
 func TestTheProgramAnswers(t *testing.T) {
 	t.Parallel()
 	host, actors := programHost(t)
@@ -104,7 +120,7 @@ func TestTheProgramAnswers(t *testing.T) {
 	actors.scripts = map[string][]string{
 		asLead: {
 			both(helper("investigate", "Who calls old()?"), helper("judge", "Nothing calls old().")),
-			calls("remember", in{"fact": "a.py calls old() at the start"}),
+			remembers(called),
 			calls(submitTool, in{"answers": "none"}),
 			answer,
 		},
@@ -137,7 +153,7 @@ func TestTheProgramAnswers(t *testing.T) {
 		if _, err := (&Reader{host}).Ask(t.Context(), dir, asked, 5); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(actors.bodies[0], "a.py calls old() at the start") != want {
+		if strings.Contains(actors.bodies[0], called.Text) != want {
 			t.Errorf("%s: the first request is\n%s", repository, actors.bodies[0])
 		}
 	}
@@ -179,7 +195,7 @@ func TestTheProgramStopsWithMendwire(t *testing.T) {
 func TestTheProgramRecallsAPlantedFact(t *testing.T) {
 	t.Parallel()
 	host, actors := programHost(t)
-	host.Plant = []string{"a.py calls old() at the start"}
+	host.Plant = []memory.Fact{called}
 	host.Trace = &Trace{}
 	actors.scripts = map[string][]string{asLead: {
 		calls(readTool, in{"path": "a.py"}),
@@ -191,7 +207,57 @@ func TestTheProgramRecallsAPlantedFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := host.Trace.Runs()
-	if len(runs) != 1 || !strings.Contains(runs[0].FirstPrompt, "a.py calls old() at the start") || len(runs[0].MemoryErrors) > 0 {
+	if len(runs) != 1 || !strings.Contains(runs[0].FirstPrompt, `"`+called.Text+`"`) || len(runs[0].MemoryErrors) > 0 {
 		t.Errorf("%+v", runs)
+	}
+}
+
+func TestTheProgramHandsOutWhatAnEarlierJobKept(t *testing.T) {
+	t.Parallel()
+	host, actors := programHost(t)
+	host.Trace = &Trace{}
+	dir := project(t)
+	style, wrong := saying("Calls have no spaces."), saying("Nothing else is called.")
+	style.Kind, wrong.Quote = memory.Style, "new()"
+	answer := calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "affected", "reason": "It is used."}}})
+	actors.scripts = map[string][]string{asLead: {calls(listTool, in{}), both(remembers(called), remembers(style)), remembers(wrong), answer}}
+	if err := ask(t, host, dir); err != nil {
+		t.Fatal(err)
+	}
+	if last := actors.bodies[len(actors.bodies)-1]; !strings.Contains(last, "a.py has no line with this quote") || !strings.Contains(last, "noted, with line 1 of a.py") {
+		t.Errorf("the lead did not hear what became of its facts:\n%s", last)
+	}
+	if strings.Contains(actors.bodies[0], "# Notes from earlier runs") {
+		t.Errorf("the first lead got notes:\n%s", actors.bodies[0])
+	}
+
+	// The next job is another question, and the one after it a change.
+	actors.bodies = nil
+	actors.scripts = map[string][]string{
+		asLead:        {helper("investigate", "Who calls old()?"), calls(listTool, in{}), answer},
+		asInvestigate: {says("a.py:1 calls it.")},
+	}
+	if err := ask(t, host, dir); err != nil {
+		t.Fatal(err)
+	}
+	actors.scripts = map[string][]string{
+		asLead: {helper("fix", "Replace old() in a.py."), calls(listTool, in{}), says("I replaced old().")},
+		asFix:  {says("Done.")},
+	}
+	work := task(t)
+	work.Dir, work.Repository = dir, "acme/web"
+	if _, err := (&Agent{host}).Run(t.Context(), work); err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[string][2]bool{asLead: {true, true}, asInvestigate: {true, false}, asFix: {false, true}} {
+		first := actors.first(t, role)
+		if got := [2]bool{strings.Contains(first, called.Text), strings.Contains(first, style.Text)}; got != want {
+			t.Errorf("%q: got the entry and the style %v, want %v:\n%s", role, got, want, first)
+		}
+	}
+	for _, run := range host.Trace.Runs() {
+		if len(run.MemoryErrors) > 0 {
+			t.Errorf("the program says %q", run.MemoryErrors)
+		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -546,11 +547,12 @@ func TestTheEvalNeverUsesTheTeamMemoryOfThisComputer(t *testing.T) {
 		t.Errorf("an arm without a memory got %q", built.Memory)
 	}
 	if built.Trace != trace || built.Plant != nil {
-		t.Errorf("the host did not get the trace and the notes that the eval passed")
+		t.Errorf("the host did not get the trace and the facts that the eval passed")
 	}
-	built = app.evalHost()(config.Default(), "/scratch/memory", []string{"a note"}, trace)
-	if built.Memory != "/scratch/memory" || !slices.Equal(built.Plant, []string{"a note"}) {
-		t.Errorf("the host got the memory %q and the notes %q, not what the eval passed", built.Memory, built.Plant)
+	plant := []memory.Fact{{Kind: memory.Entry, Text: "a fact"}}
+	built = app.evalHost()(config.Default(), "/scratch/memory", plant, trace)
+	if built.Memory != "/scratch/memory" || !slices.Equal(built.Plant, plant) {
+		t.Errorf("the host got the memory %q and the facts %v, not what the eval passed", built.Memory, built.Plant)
 	}
 }
 

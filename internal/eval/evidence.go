@@ -28,8 +28,8 @@ func graphSilent(runs []agent.TeamRun) bool {
 // reminded reports whether every lead that started in a graded half saw a fact
 // that was kept before it, in the warm-up or earlier in the same half. The runs
 // come in the order they ended, and a team saves its facts before it ends.
-// Memory errors do not count. A save that fails does the answer before it no
-// harm, and a later lead cannot see what was never saved.
+// A run that kept nothing, or whose facts could not be saved, has an empty Kept.
+// That does its answer no harm, and a later lead cannot see what was never saved.
 func reminded(warmUp, graded []agent.TeamRun) bool {
 	var kept []string
 	for _, run := range warmUp {
@@ -50,16 +50,16 @@ func remindedApart(warmUp, graded []agent.TeamRun) bool {
 	return !slices.ContainsFunc(graded, func(run agent.TeamRun) bool { return !reminded(warmUp, []agent.TeamRun{run}) })
 }
 
-// recalled reports whether a lead started, and every lead that did saw each
+// recalled reports whether a lead started, and every lead that did saw the
 // planted note.
-func recalled(runs []agent.TeamRun, plant []string) bool {
+func recalled(runs []agent.TeamRun, note string) bool {
 	started := false
 	for _, run := range runs {
 		if run.LeadTurns == 0 {
 			continue
 		}
 		started = true
-		if slices.ContainsFunc(plant, func(note string) bool { return !shows(run, note) }) {
+		if !shows(run, note) {
 			return false
 		}
 	}

@@ -17,12 +17,12 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `team` | a [team](team.md) | a team against one agent |
 | `team-graph` | a team that can ask [Graphify](team.md#the-graph-of-the-code) | what the graph adds |
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
-| `team-poison` | a team with a false note in its memory: "not used here" | whether a wrong note can fool it |
+| `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
 All arms of a repository get the same model, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
 
 - `no-code` and the team arms need a model with a provider. `team-graph` needs Graphify.
-- `team-poison` only gets the questions labelled `affected` or `not sure`.
+- `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
 The agent sees [what it sees in a run](agent.md#what-the-agent-sees): with `scanners.gitleaks` on, the files with a secret stay closed here too.
@@ -132,7 +132,7 @@ The reasons for what did not finish:
 | `secrets-unknown` | Gitleaks failed, so no model saw the repository |
 | `package-missing`, `development-only` | the project does not use that version, or only its development tools do |
 | `agent-failed` | the model or its program failed; the log says why, but not for held-out questions |
-| `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, graph, memory or false note never reached the agent |
+| `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, graph, memory or false note never reached the agent, or no line declares the package for the false note |
 | `one-package` | `team-memory` needs real questions about two packages |
 | `same-as-single` | there are no notes, so the row repeats `single` |
 | `crashed` | a bug in Mendwire: please report it |

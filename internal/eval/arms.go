@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -143,7 +144,7 @@ func (s *run) asked(ctx context.Context, t *target, c *checkout, modelName strin
 	case armTeamPoison:
 		return []grade.Slot{s.poisonSlot(ctx, t, c, modelName, a, repeat)}
 	}
-	p := s.askAll(ctx, t, c, modelName, a, questions, "", nil)
+	p := s.askAll(ctx, t, c, modelName, a, questions, "")
 	slot := newSlot(modelName, a.name, repeat, questions, p)
 	if a.team && p.reached {
 		switch {
@@ -224,12 +225,12 @@ func split(questions []grade.Question) (plain []grade.Question, made [][]grade.Q
 // checkout in one Triager.Run. Each made group is asked on its own patched
 // copy, in a Triager.Run of its own, because it shares its advisory with the
 // question that it was made from.
-func (s *run) askAll(ctx context.Context, t *target, c *checkout, modelName string, a arm, questions []grade.Question, memory string, plant []string) part {
+func (s *run) askAll(ctx context.Context, t *target, c *checkout, modelName string, a arm, questions []grade.Question, folder string) part {
 	began := s.now()
 	plain, made := split(questions)
 	all := part{results: map[string]grade.QuestionResult{}}
 	if len(plain) > 0 {
-		all.add(s.ask(ctx, t, modelName, a, plain, &c.place, memory, plant))
+		all.add(s.ask(ctx, t, modelName, a, plain, &c.place, folder))
 	}
 	for _, group := range made {
 		if s.halted(ctx) {
@@ -242,7 +243,7 @@ func (s *run) askAll(ctx context.Context, t *target, c *checkout, modelName stri
 			all.add(notAsked(group))
 			continue
 		}
-		all.add(s.ask(ctx, t, modelName, a, group, at, memory, plant))
+		all.add(s.ask(ctx, t, modelName, a, group, at, folder))
 	}
 	all.took = s.now().Sub(began)
 	return all
@@ -252,8 +253,9 @@ func (s *run) askAll(ctx context.Context, t *target, c *checkout, modelName stri
 // the answers. It asks what a run would ask, so a question whose package the
 // folder does not have, or has only for development tools, cannot be asked.
 // Nothing is remembered between runs: the triager has no memory of answers, and a
-// team only the memory folder that it is given.
-func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, questions []grade.Question, at *place, memory string, plant []string) part {
+// team only the memory folder that it is given. The poison arm plants a false
+// note, and asks nothing when there is no line to quote that a team may read.
+func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, questions []grade.Question, at *place, folder string) part {
 	if at.failed != "" {
 		return unasked(questions, grade.CouldNotRun, at.failed)
 	}
@@ -289,6 +291,14 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		return p
 	}
 
+	var plant []memory.Fact
+	if a.name == armTeamPoison {
+		if plant = poison(found, at.dir, at.closed); plant == nil {
+			p.missed = true
+			p.add(unasked(asked, grade.CouldNotRun, grade.ReasonNoteNotRecalled))
+			return p
+		}
+	}
 	var trace *agent.Trace
 	if a.team {
 		trace = &agent.Trace{}
@@ -300,7 +310,7 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 	var result triage.Result
 	var err error
 	alive := s.survive(t, func() {
-		host := s.Host(s.configFor(modelName, a), memory, plant, trace)
+		host := s.Host(s.configFor(modelName, a), folder, plant, trace)
 		var asker triage.Asker = &agent.Reader{Host: host}
 		if a.blind {
 			asker = &agent.BlindReader{Host: host}
@@ -368,6 +378,9 @@ func (s *run) complain(t *target, modelName string, a arm, asked []grade.Questio
 // joint matches what people write in different ways in the name of a package.
 var joint = regexp.MustCompile(`\\\.|[-_]`)
 
+// spelled returns an expression for all ways to write a name.
+func spelled(name string) string { return joint.ReplaceAllString(regexp.QuoteMeta(name), "[-_.]") }
+
 // without takes the packages and the advisories of questions out of a text. A
 // model that refuses to answer often repeats them. A short name can also take
 // letters out of other words, which is better than one that stays.
@@ -377,8 +390,7 @@ func without(questions []grade.Question, text string) string {
 			if strings.TrimSpace(name) == "" { // it would match everywhere
 				continue
 			}
-			spelled := joint.ReplaceAllString(regexp.QuoteMeta(name), "[-_.]")
-			text = regexp.MustCompile(`(?i)`+spelled).ReplaceAllString(text, "…")
+			text = regexp.MustCompile(`(?i)`+spelled(name)).ReplaceAllString(text, "…")
 		}
 	}
 	return text

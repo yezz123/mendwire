@@ -1,6 +1,6 @@
 import { setTracingDisabled } from "@openai/agents";
 import { Graph } from "./graph.ts";
-import { type Memory, openMemory } from "./memory.ts";
+import { indexFacts, type Recall } from "./memory.ts";
 import { Connection, lines, type Start, version } from "./protocol.ts";
 import { Team } from "./team.ts";
 import { reason } from "./tools.ts";
@@ -12,22 +12,14 @@ function stop(problem: string): never {
 
 async function work(start: Start, connection: Connection): Promise<void> {
   const graph = start.graph ? Graph.find(start.graph, start.scratch) : undefined;
-  let memory: Memory | undefined;
-  let notes: string[] = [];
+  let recall: Recall | undefined;
   try {
-    memory = start.memory ? await openMemory(start.memory, start.project, start.scratch) : undefined;
-    if (start.plant?.length) await memory?.save(start.plant);
-    notes = (await memory?.recall(start.task)) ?? [];
+    if (start.facts?.length) recall = await indexFacts(start.facts, start.scratch);
   } catch (error) {
     console.error(`memory: ${reason(error)}`); // the work can do without
   }
-  const facts = await new Team(start, connection, { notes, graph: graph && ((say) => graph.tools(say)) }).work();
+  await new Team(start, connection, { recall, graph: graph && ((say) => graph.tools(say)) }).work();
   await graph?.close();
-  try {
-    if (facts.length > 0) await memory?.save(facts);
-  } catch (error) {
-    console.error(`memory: ${reason(error)}`); // the answer is already in
-  }
 }
 
 if (process.stdin.isTTY) stop("mendwire starts this program when team.enabled is set");

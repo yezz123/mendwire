@@ -11,6 +11,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
 )
 
@@ -20,9 +21,6 @@ const (
 	// helpersShare is the part of the money that helpers may use, so that the lead
 	// can still finish.
 	helpersShare = 0.8
-
-	maxFacts = 5   // that one job adds to the memory
-	maxFact  = 300 // characters
 )
 
 // team is Mendwire's side of a team. All agents share the money of the job.
@@ -33,6 +31,8 @@ type team struct {
 	client   *llm.Client
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
+	project  string                  // its name or its folder, which the facts are kept under
+	noFacts  string                  // why the lead cannot add facts; empty when it can
 
 	files sync.RWMutex // a change to the files waits until nobody reads them
 
@@ -47,7 +47,8 @@ type team struct {
 	looked    bool    // the lead has heard of it
 	reminders int
 	done      bool
-	record    *TeamRun // what the trace gets; nil without one
+	facts     []memory.Fact // what the lead noted for later runs
+	record    *TeamRun      // what the trace gets; nil without one
 }
 
 // member is one agent of a team.
@@ -84,6 +85,8 @@ func (t *team) answer(ctx context.Context, request teamRequest) teamReply {
 		reply.Output = t.use(request)
 	case "output":
 		reply.Output = t.pass(request)
+	case "remember":
+		reply = t.remember(request)
 	case "finish":
 		reply = t.finish(request)
 	default:
@@ -270,25 +273,5 @@ func (t *team) finish(request teamRequest) teamReply {
 	}
 	t.done, t.result.Summary = true, strings.TrimSpace(request.Text)
 	time.AfterFunc(teamGoodbye, func() { t.stop(errTeamGone) })
-	kept := facts(request.Facts)
-	if t.record != nil {
-		t.record.Kept = kept
-	}
-	return teamReply{Facts: kept}
-}
-
-// facts prepares what the lead wants to remember. The next job reads it, so it
-// must be short and hold no keys.
-func facts(wanted []string) []string {
-	var kept []string
-	for _, fact := range wanted {
-		fact = strings.Join(strings.Fields(redact.Text(strings.ToValidUTF8(fact, "?"))), " ")
-		if runes := []rune(fact); len(runes) > maxFact {
-			fact = string(runes[:maxFact]) + "…"
-		}
-		if fact != "" && len(kept) < maxFacts {
-			kept = append(kept, fact)
-		}
-	}
-	return kept
+	return teamReply{}
 }

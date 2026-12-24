@@ -220,15 +220,10 @@ func (w *workspace) search(text, pattern string) (string, error) {
 }
 
 func (w *workspace) read(name string, from int) (string, error) {
-	name, err := w.inside(name)
+	name, lines, err := w.lines(name)
 	if err != nil {
 		return "", err
 	}
-	data, err := w.load(name)
-	if err != nil {
-		return "", err
-	}
-	lines := strings.Split(strings.TrimSuffix(redact.Text(data), "\n"), "\n")
 	first := max(from, 1)
 	if first > len(lines) {
 		return "", fmt.Errorf("%s has only %d lines", name, len(lines))
@@ -243,6 +238,20 @@ func (w *workspace) read(name string, from int) (string, error) {
 		fmt.Fprintf(&out, "[lines %d to %d of %d]", first, last, len(lines))
 	}
 	return out.String(), nil
+}
+
+// lines returns what a model may see of a file that it named, and the file's
+// path in the project. Each line still has to be cut.
+func (w *workspace) lines(name string) (string, []string, error) {
+	name, err := w.inside(name)
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := w.load(name)
+	if err != nil {
+		return "", nil, err
+	}
+	return name, strings.Split(strings.TrimSuffix(redact.Text(data), "\n"), "\n"), nil
 }
 
 func (w *workspace) load(name string) (string, error) {

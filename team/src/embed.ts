@@ -1,4 +1,4 @@
-/** How many numbers stand for one text. A change needs a new name for the memory's files. */
+/** How many numbers stand for one text. */
 export const dimensions = 512;
 
 /**

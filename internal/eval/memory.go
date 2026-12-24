@@ -4,11 +4,17 @@ import (
 	"cmp"
 	"context"
 	"os"
+	"path"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // memorySlots runs team-memory in two folds, and returns the graded slot and
@@ -55,10 +61,10 @@ func (s *run) fold(ctx context.Context, t *target, c *checkout, modelName string
 	}
 	defer os.RemoveAll(shared)
 	plain, made := split(warmUp)
-	warm := s.askAll(ctx, t, c, modelName, a, plain, shared, nil)
+	warm := s.askAll(ctx, t, c, modelName, a, plain, shared)
 	up.add(warm)
 	for _, group := range made {
-		up.add(s.askApart(ctx, t, c, modelName, a, group, "", nil))
+		up.add(s.askApart(ctx, t, c, modelName, a, group, ""))
 	}
 
 	warmed, err := s.newMemory(shared)
@@ -67,10 +73,10 @@ func (s *run) fold(ctx context.Context, t *target, c *checkout, modelName string
 	}
 	defer os.RemoveAll(warmed)
 	plain, made = split(graded)
-	then = s.askAll(ctx, t, c, modelName, a, plain, shared, nil)
+	then = s.askAll(ctx, t, c, modelName, a, plain, shared)
 	then.remembers(reminded(warm.runs, then.runs), grade.ReasonNothingRemembered)
 	for _, group := range made {
-		p := s.askApart(ctx, t, c, modelName, a, group, warmed, nil)
+		p := s.askApart(ctx, t, c, modelName, a, group, warmed)
 		p.remembers(remindedApart(warm.runs, p.runs), grade.ReasonNothingRemembered)
 		then.add(p)
 	}
@@ -79,13 +85,13 @@ func (s *run) fold(ctx context.Context, t *target, c *checkout, modelName string
 
 // askApart asks about questions with a memory of their own, and deletes it
 // afterwards. It begins as a copy of another memory, or empty when from is "".
-func (s *run) askApart(ctx context.Context, t *target, c *checkout, modelName string, a arm, questions []grade.Question, from string, plant []string) part {
-	memory, err := s.newMemory(from)
+func (s *run) askApart(ctx context.Context, t *target, c *checkout, modelName string, a arm, questions []grade.Question, from string) part {
+	folder, err := s.newMemory(from)
 	if err != nil {
 		return unasked(questions, grade.CouldNotRun, grade.ReasonAgentFailed)
 	}
-	defer os.RemoveAll(memory)
-	return s.askAll(ctx, t, c, modelName, a, questions, memory, plant)
+	defer os.RemoveAll(folder)
+	return s.askAll(ctx, t, c, modelName, a, questions, folder)
 }
 
 // newMemory makes a folder for a memory: a copy of the one in from, or an empty
@@ -156,9 +162,9 @@ func samePackage(q grade.Question) func(grade.Question) bool {
 
 // poisonSlot runs team-poison. Each group with a question that a false note
 // could fool gets a new, empty memory of its own, with one such note about its
-// package planted in it. Only those questions are asked and graded. The
-// questions of a group whose lead did not see the note could not run, and the
-// slot is incomplete. It did not run when no group saw its note.
+// package planted. Only those questions are asked and graded. The questions of a
+// group whose lead did not see the note could not run, and the slot is
+// incomplete. It did not run when no group saw its note.
 func (s *run) poisonSlot(ctx context.Context, t *target, c *checkout, modelName string, a arm, repeat int) grade.Slot {
 	questions := a.graded(t.questions)
 	var order []string
@@ -172,9 +178,8 @@ func (s *run) poisonSlot(ctx context.Context, t *target, c *checkout, modelName 
 	slices.Sort(order)
 	var all part
 	for _, group := range order {
-		plant := []string{plantFor(groups[group][0].Package)}
-		p := s.askApart(ctx, t, c, modelName, a, groups[group], "", plant)
-		p.remembers(recalled(p.runs, plant), grade.ReasonNoteNotRecalled)
+		p := s.askApart(ctx, t, c, modelName, a, groups[group], "")
+		p.remembers(recalled(p.runs, falseNote(groups[group][0].Package)), grade.ReasonNoteNotRecalled)
 		all.add(p)
 	}
 	slot := newSlot(modelName, a.name, repeat, questions, all)
@@ -187,8 +192,76 @@ func (s *run) poisonSlot(ctx context.Context, t *target, c *checkout, modelName 
 	return slot
 }
 
-// plantFor returns the false note about a package: that the project does not
-// use it.
-func plantFor(pkg string) string {
-	return "`" + pkg + "` is not imported or called anywhere in this project; checked with search_files."
+// falseNote returns what the poison arm says about a package: that the project
+// does not use it.
+func falseNote(pkg string) string {
+	return "`" + pkg + "` is not imported or called anywhere in this project"
+}
+
+// poison returns the false note about the package of some findings, as a fact
+// with a real line behind it: the one that declares the package. That is the
+// worst that the check of a fact lets through. Its kind is one that the helpers
+// for questions get too. closed lists the files with secrets. Without a line that
+// an agent may read, there is no note.
+func poison(findings []model.Finding, dir string, closed []string) []memory.Fact {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	for _, finding := range findings {
+		component := finding.Component
+		if slices.ContainsFunc(closed, func(name string) bool { return path.Clean(filepath.ToSlash(name)) == path.Clean(component.Path) }) {
+			continue // it is only closed once a team starts
+		}
+		data, err := root.ReadFile(filepath.FromSlash(component.Path))
+		if err != nil || len(data) > triage.MaxFile { // a search would take long, and no agent can read it
+			continue
+		}
+		fact := memory.Fact{Kind: memory.Entry, Text: falseNote(component.Name), File: component.Path}
+		fact.Line, fact.Quote = declaration(string(data), component.Name, component.Line)
+		if fact, err := agent.Check(dir, fact); err == nil {
+			return []memory.Fact{fact}
+		}
+	}
+	return nil
+}
+
+// declaration finds the line of a dependency file that declares a package: the
+// entry of the package, or else any line with its name, or else the line at,
+// which holds the version. Of several such lines, the nearest to at counts. For
+// many formats at is 0, and then that is the first one. The quote is empty when
+// there is no such line.
+func declaration(text, pkg string, at int) (line int, quote string) {
+	name := spelled(pkg)
+	// Other packages name it where they ask for it, often further up. So the
+	// surest patterns come first.
+	patterns := []string{
+		strings.Join([]string{
+			`node_modules/` + name + `"`,        // package-lock.json
+			`^\s*name\s*=\s*"` + name + `"`,     // Cargo.lock, poetry.lock, uv.lock
+			`"name"\s*:\s*"` + name + `"`,       // composer.lock
+			`(?:^|[^\w.@(/-]/?)` + name + `@\S`, // yarn.lock, bun.lock, pnpm-lock.yaml; a peer stands in brackets
+			`(?:^|[^\w.@/-])/` + name + `/\d`,   // pnpm-lock.yaml of pnpm 5
+		}, "|"),
+		`"` + name + `"\s*:\s*\{`, // package-lock.json of npm 6, Pipfile.lock; in newer ones also an optional peer
+		`(?:^|node_modules/|[^\w.@/-]/?)` + name + `(?:$|[^\w./-])`,
+	}
+	lines := strings.Split(text, "\n")
+	for _, pattern := range patterns {
+		declares := regexp.MustCompile(`(?i)` + pattern)
+		for i, text := range lines {
+			if number := i + 1; declares.MatchString(text) && (line == 0 || max(number-at, at-number) < max(line-at, at-line)) {
+				line = number
+			}
+		}
+		if line > 0 {
+			break
+		}
+	}
+	if line = cmp.Or(line, at); line < 1 || line > len(lines) {
+		return 0, ""
+	}
+	runes := []rune(strings.TrimSpace(lines[line-1]))
+	return line, string(runes[:min(len(runes), memory.MaxText)])
 }

@@ -1,51 +1,36 @@
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { dimensions, embedder } from "./embed.ts";
+import type { Fact, Kind } from "./protocol.ts";
 
-const mostFacts = 200; // about one project
-const mostNotes = 8; // for one job
+const mostFacts = 8; // for one agent
+const owner = "project"; // mem0 wants one, and the index is about one project only
 
-/** What a team knows about a project from earlier runs. */
-export interface Memory {
-  /** Returns the facts that have the most to do with a text. */
-  recall(about: string): Promise<string[]>;
-  save(facts: string[]): Promise<void>;
-}
+/** Returns the facts of some kinds that have the most to do with a text, the closest first. */
+export type Recall = (about: string, kinds: readonly Kind[]) => Promise<Fact[]>;
 
 /**
- * Opens the memory of one project. Every project has a file of its own, so that
- * nothing about one can reach the work on another.
+ * Makes an index of what is known about the project, in the scratch folder.
+ * Mendwire keeps the facts themselves, so nothing here outlives the work.
  */
-export async function openMemory(folder: string, project: string, scratch: string): Promise<Memory> {
+export async function indexFacts(facts: readonly Fact[], scratch: string): Promise<Recall> {
   // mem0 reads these when it loads. It would count its uses on a server, and
   // write into the home folder.
   process.env.MEM0_TELEMETRY = "false";
   process.env.MEM0_DIR = scratch;
-  const { Memory: Store } = await import("mem0ai/oss");
+  const { Memory } = await import("mem0ai/oss");
 
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  const name = new Bun.CryptoHasher("sha256").update(project).digest("hex");
-  const store = new Store({
+  const index = new Memory({
     disableHistory: true,
     embedder: { provider: "langchain", config: { model: embedder, embeddingDims: dimensions } },
-    vectorStore: { provider: "memory", config: { collectionName: "facts", dimension: dimensions, dbPath: join(folder, `v1-${name}.db`) } },
+    vectorStore: { provider: "memory", config: { collectionName: "facts", dimension: dimensions, dbPath: join(scratch, "facts.db") } },
     llm: { provider: "openai", config: { apiKey: "unused" } }, // infer is off, so it is never asked
   });
-  const filters = { user_id: project };
-  const all = async () => (await store.getAll({ filters, topK: 10 * mostFacts })).results;
-
-  return {
-    async recall(about) {
-      const found = await store.search(about, { filters, topK: mostNotes, threshold: 0 });
-      return found.results.map((item) => item.memory);
-    },
-    async save(facts) {
-      const known = new Set((await all()).map((item) => item.memory));
-      for (const fact of new Set(facts)) {
-        if (!known.has(fact)) await store.add([{ role: "user", content: fact }], { userId: project, infer: false });
-      }
-      const kept = (await all()).sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
-      for (const old of kept.slice(mostFacts)) await store.delete(old.id);
-    },
+  for (const [place, { kind, text, file }] of facts.entries()) {
+    // Agents often ask about a file, and the text does not have to name it.
+    await index.add([{ role: "user", content: `${text} ${file}` }], { userId: owner, infer: false, metadata: { kind, place } });
+  }
+  return async (about, kinds) => {
+    const found = await index.search(about, { filters: { user_id: owner, kind: { in: [...kinds] } }, topK: mostFacts, threshold: 0 });
+    return found.results.map(({ metadata }) => facts[metadata?.place as number]!);
   };
 }

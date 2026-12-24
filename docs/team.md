@@ -47,11 +47,25 @@ Mendwire sends all requests to the model itself. The program never gets your key
 
 ## What it remembers
 
-The lead can note up to five facts for each job, such as where a project takes in data from outside. The next job on the same repository gets those that fit. Each repository has its own file, and nothing is sent anywhere, except to your model.
+The lead can note up to five facts for each job. A fact is one sentence with a line of the code that shows it. Mendwire looks that line up, and refuses the fact when it is not there. A job that changes code adds no facts, because its change may never be merged.
 
-- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the team starts without notes each time.
-- To forget everything, delete the folder. `memory: false` turns it off.
-- A note is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
+Each agent of a later job on the same repository gets up to eight facts, those closest to its own task:
+
+| Kind | What it is about | Who gets it |
+| --- | --- | --- |
+| `entry` | where data from outside comes in | lead, investigate, judge |
+| `data` | which data is sensitive, and where it goes | lead, investigate, judge |
+| `style` | how the code is written | lead, fix, verify |
+| `test` | how the tests run | lead, fix, verify |
+
+- Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown.
+- The line itself is not kept, only a hash of it. So a password that nobody has noticed yet does not get into the memory with its line. Keys that Mendwire recognizes are also cut out of a fact's text.
+- A fact lives for 90 days, and a repository keeps its newest 200. When a team notes a fact again, its time starts anew.
+- A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
+- Each repository has its own file, and nothing is sent anywhere, except to your model.
+- `mendwire triage DIR` without `--repository` takes the folder's path as the name. Two projects that take turns in one folder then share their file, and a fact is shown for both when both have its line.
+- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the team starts without facts each time.
+- To forget everything, delete the folder. `memory: false` turns it off. Files there that end in `.db` are from an older version, and nothing reads them.
 
 ## The graph of the code
 

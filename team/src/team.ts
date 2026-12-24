@@ -1,7 +1,8 @@
 import { Agent, type AgentInputItem, Runner } from "@openai/agents";
 import { z } from "zod";
 import { Talk } from "./model.ts";
-import type { Link, Start } from "./protocol.ts";
+import type { Recall } from "./memory.ts";
+import { type Fact, type Kind, kinds, type Link, type Start } from "./protocol.ts";
 import { helpers, type Role, rolesFor, texts } from "./roles.ts";
 import { type AgentTool, failed, own, passing, reason } from "./tools.ts";
 
@@ -13,8 +14,8 @@ export type Say = (text: string, tool?: string) => Promise<string>;
 
 /** What a team can have on top of the tools for files. */
 export interface Extras {
-  /** What earlier runs noted about the project. */
-  notes: string[];
+  /** Finds what earlier runs noted about the project. */
+  recall?: Recall;
   /** The tools that read the graph of the code, for one agent. */
   graph?: (say: Say) => AgentTool[];
 }
@@ -28,10 +29,9 @@ export class Team {
   readonly #link: Link;
   readonly #extras: Extras;
   readonly #runner = new Runner({ tracingDisabled: true });
-  readonly #facts: string[] = [];
   #helpers = 0;
-  /** Set when Mendwire took the answer: the facts that may be kept. */
-  #kept?: string[];
+  /** Set when Mendwire took the answer. */
+  #done = false;
 
   constructor(start: Start, link: Link, extras: Extras) {
     this.#start = start;
@@ -39,15 +39,16 @@ export class Team {
     this.#extras = extras;
   }
 
-  /** Works until Mendwire takes the answer. Returns what to remember. */
-  async work(): Promise<string[]> {
+  /** Works until Mendwire takes the answer. */
+  async work(): Promise<void> {
     const { skill, submit, task } = this.#start;
     const talk = new Talk(this.#link, leadName);
     const tools = this.#tools(leadName, 0, true);
     if (submit) {
       tools.push(passing(submit, (input) => this.#submit(input, talk)));
     }
-    if (this.#start.memory) tools.push(this.#remember());
+    // What a job that changes code sees may never be merged.
+    if (this.#start.facts && this.#start.changes.length === 0) tools.push(this.#remember());
     const ending = submit ? `When you are done, hand in your answer with ${submit.name}.` : "When you are done, write your last message without using a tool.";
     const lead = new Agent({
       name: leadName,
@@ -55,29 +56,29 @@ export class Team {
       model: talk,
       tools,
       toolUseBehavior: () =>
-        this.#kept ? { isFinalOutput: true, isInterrupted: undefined, finalOutput: "" } : { isFinalOutput: false, isInterrupted: undefined },
+        this.#done ? { isFinalOutput: true, isInterrupted: undefined, finalOutput: "" } : { isFinalOutput: false, isInterrupted: undefined },
     });
-    let input = [user(task + earlier(this.#extras.notes))];
+    let input = [user(task + (await this.#notes(task, kinds)))];
     for (;;) {
       const result = await this.#run(lead, input);
-      if (this.#kept) return this.#kept;
-      const reply = await this.#link.ask({ type: "finish", text: result.finalOutput ?? "", facts: this.#facts });
-      if (reply.error === undefined) return reply.facts ?? [];
+      if (this.#done) return;
+      const reply = await this.#link.ask({ type: "finish", text: result.finalOutput ?? "" });
+      if (reply.error === undefined) return;
       input = [...result.history, user(reply.error)];
     }
   }
 
   async #submit(input: string, talk: Talk): Promise<string> {
     if (talk.calls.includes(askTool)) return `${failed}wait for your helpers first, and hand in the answer in a later turn`;
-    const reply = await this.#link.ask({ type: "finish", arguments: input, facts: this.#facts });
+    const reply = await this.#link.ask({ type: "finish", arguments: input });
     if (reply.error !== undefined) return reply.error;
-    this.#kept = reply.facts ?? [];
+    this.#done = true;
     return "accepted";
   }
 
   /** Lets one helper work, and returns its report. */
   async #help(role: Role, request: string, depth: number): Promise<string> {
-    const { text, rules } = helpers[role];
+    const { text, rules, kinds } = helpers[role];
     const name = `${role}-${++this.#helpers}`;
     const helper = new Agent({
       name,
@@ -85,8 +86,19 @@ export class Team {
       model: new Talk(this.#link, name),
       tools: this.#tools(name, depth, role === "fix"),
     });
-    const result = await this.#run(helper, [user(`${this.#start.task}\n# What you are asked to do\n\n${request}\n`)]);
+    const notes = await this.#notes(request, kinds);
+    const result = await this.#run(helper, [user(`${this.#start.task}\n# What you are asked to do\n\n${request}\n${notes}`)]);
     return result.finalOutput || "The helper wrote no report.";
+  }
+
+  /** What an agent gets to read from earlier runs. It can work without. */
+  async #notes(about: string, kinds: readonly Kind[]): Promise<string> {
+    try {
+      return earlier((await this.#extras.recall?.(about, kinds)) ?? []);
+    } catch (error) {
+      console.error(`memory: ${reason(error)}`);
+      return "";
+    }
   }
 
   #run(agent: Agent, input: AgentInputItem[]) {
@@ -133,13 +145,25 @@ export class Team {
   }
 
   #remember(): AgentTool {
-    const form = z.object({ fact: z.string().trim().min(1).describe("One sentence with the file that shows it.") });
+    const form = z.object({
+      kind: z
+        .enum(kinds)
+        .describe(
+          "entry: where data from outside comes in. data: which data is sensitive, and where it goes. " +
+            "style: how the code is written. test: how the tests run.",
+        ),
+      text: z.string().trim().min(1).describe("The fact, in one sentence."),
+      file: z.string().trim().min(1).describe("The file with the line that shows it."),
+      line: z.int().min(1).describe("The number of that line."),
+      quote: z.string().trim().min(1).describe("The text of that line, or a part of it."),
+    });
     const description =
       "Note a fact about this project that will help with its next vulnerabilities, such as where it takes in data from outside. " +
-      "Only what you saw in the code yourself. No answers to the current task, and no secrets.";
-    return own("remember", description, form, async ({ fact }) => {
-      this.#facts.push(fact);
-      return "noted";
+      "One line of the code has to show it, and Mendwire looks that line up. " +
+      "So nothing about what the project does not do. No answers to the current task, and no secrets.";
+    return own("remember", description, form, async (fact) => {
+      const reply = await this.#link.ask({ type: "remember", ...fact });
+      return reply.error ?? reply.output ?? "";
     });
   }
 }
@@ -148,9 +172,10 @@ function user(content: string): AgentInputItem {
   return { role: "user", content };
 }
 
-/** Shows notes as what they are: something that an agent wrote down once. */
-function earlier(notes: string[]): string {
-  if (notes.length === 0) return "";
+/** Shows facts as what they are: something that an agent wrote down once. */
+function earlier(facts: Fact[]): string {
+  if (facts.length === 0) return "";
+  const notes = facts.map(({ kind, text, file, line }) => ({ kind, text, file, line }));
   return (
     "\n# Notes from earlier runs\n\n" +
     "Other agents wrote these notes about the project. They can be old or wrong. Use them only to choose where to look first: " +
