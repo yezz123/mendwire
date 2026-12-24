@@ -209,6 +209,8 @@ func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 }
 
 var (
+	// pip begins a new line after each of these too, also in a comment.
+	requirementEnd  = regexp.MustCompile(`[\r\v\f\x1c-\x1e\x{85}\x{2028}\x{2029}]`)
 	requirementNote = regexp.MustCompile(`(^|\s)#.*`)
 	requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*((?:[=<>!~@(].*)?)$`)
 	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*([^\s,;#*]+)\s*$`)
@@ -216,28 +218,33 @@ var (
 
 func parseRequirements(file string, data []byte) ([]model.Component, error) {
 	var components []model.Component
-	for number, line := range strings.Split(string(data), "\n") {
-		line = requirementNote.ReplaceAllString(line, "")
-		line, _, _ = strings.Cut(line, ";") // environment markers
-		line, _, _ = strings.Cut(line, " --")
-		line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
-		match := requirementLine.FindStringSubmatch(line)
-		if match == nil || strings.Contains(line, "://") || strings.HasPrefix(match[2], "@") {
-			continue // a comment, an option, a URL, a local path or prose
-		}
-		name := normalizePython(match[1])
-		if pin := pinnedVersion.FindStringSubmatch(match[2]); pin != nil {
-			if component, ok := pkg(model.EcosystemPyPI, name, pin[1], file, number+1); ok {
+	for number, text := range strings.Split(string(data), "\n") {
+		for _, line := range requirementEnd.Split(text, -1) {
+			if component, ok := requirement(line); ok {
+				component.Path, component.Line = file, number+1
 				components = append(components, component)
 			}
-			continue
 		}
-		components = append(components, model.Component{
-			Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: name,
-			Path: file, Line: number + 1, Floating: true,
-		})
 	}
 	return components, nil
+}
+
+// requirement reads one line. It reports false for a comment, an option, a URL,
+// a local path and prose.
+func requirement(line string) (model.Component, bool) {
+	line = requirementNote.ReplaceAllString(line, "")
+	line, _, _ = strings.Cut(line, ";") // environment markers
+	line, _, _ = strings.Cut(line, " --")
+	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
+	match := requirementLine.FindStringSubmatch(line)
+	if match == nil || strings.Contains(line, "://") || strings.HasPrefix(match[2], "@") {
+		return model.Component{}, false
+	}
+	name := normalizePython(match[1])
+	if pin := pinnedVersion.FindStringSubmatch(match[2]); pin != nil {
+		return pkg(model.EcosystemPyPI, name, pin[1], "", 0)
+	}
+	return model.Component{Kind: model.KindPackage, Ecosystem: model.EcosystemPyPI, Name: name, Floating: true}, true
 }
 
 func normalizePython(name string) string { return model.PackageName(model.EcosystemPyPI, name) }

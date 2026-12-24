@@ -149,6 +149,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\nidna==3.10\t# why\n",
 			[]string{"idna@3.10:09", "pillow@11.3.0:03", "uvicorn@0.30.0:05", "~flask:07", "~requests:06"},
 		},
+		{
+			"requirements with the line ends of Python", "requirements.txt",
+			"# a\vb==1.0\n# a\fc==1.0\n# a\rd==1.0\n# a\x1ce==1.0\x1df==1.0\x1eg==1.0\n# a\u0085h==1.0\u2028i==1.0\u2029j==1.0\r\nk==1.0\r\n",
+			[]string{"b@1.0:01", "c@1.0:02", "d@1.0:03", "e@1.0:04", "f@1.0:04", "g@1.0:04", "h@1.0:05", "i@1.0:05", "j@1.0:05", "k@1.0:06"},
+		},
 		{"prose in a folder of requirements", "requirements/scope.txt", "The system must start in 2 s.\nsrc/app\nuser stories, 3rd draft\n", nil},
 		{
 			"go modules", "go.mod",
