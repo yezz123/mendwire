@@ -24,7 +24,8 @@ test("every project has its own memory, which outlives a run", async () => {
   ]);
   expect(await (await open("acme/api")).recall("yaml")).toEqual(["The admin page unpacks archives"]);
   expect(await (await open("acme/new")).recall("yaml")).toEqual([]);
-  expect(readdirSync(store).join()).not.toContain("acme"); // nor does a name become a path
+  // Each has a file, and no name becomes a path.
+  expect(readdirSync(store).filter((name) => /^v1-[0-9a-f]{64}\.db$/.test(name))).toHaveLength(3);
   expect(existsSync(home)).toBe(before);
 });
 
