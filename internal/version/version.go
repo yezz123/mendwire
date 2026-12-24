@@ -10,6 +10,7 @@ package version
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -126,8 +127,16 @@ func splitEpoch(value string) (epoch, rest string) {
 	return "0", value
 }
 
+// semanticRelease matches what stands in front of a pre-release. When that is only
+// a number, as in 1.2.4-1, the version stands before the ones with a word, such as
+// 1.2.4-rc.1. Go writes commits that come before a release that way. The commits of
+// a project without any release, 0.0.0-20260101120000-abcdefabcdef, stay behind 0,
+// where the ranges of advisories begin.
+var semanticRelease = regexp.MustCompile(`^\d+\.\d+\.\d+-`)
+
 func tokenize(value string) []token {
 	value, _, _ = strings.Cut(strings.ToLower(value), "+") // build metadata never orders
+	release := semanticRelease.FindString(value)
 	var tokens []token
 	for i := 0; i < len(value); {
 		switch {
@@ -136,13 +145,10 @@ func tokenize(value string) []token {
 			for end < len(value) && isDigit(value[end]) {
 				end++
 			}
-			part := token{numeric: true, number: trimZeros(value[i:end])}
-			// "1.24.0-0" stands before all pre-releases of 1.24.0. Go also writes
-			// commits that come before a release that way.
-			if value[i:end] == "0" && i > 0 && value[i-1] == '-' && (end == len(value) || value[end] == '.') {
-				part = token{rank: rankFirst}
+			if i > 0 && i == len(release) && (release != "0.0.0-" || value[i:end] == "0") {
+				tokens = append(tokens, token{rank: rankFirst})
 			}
-			tokens = append(tokens, part)
+			tokens = append(tokens, token{numeric: true, number: trimZeros(value[i:end])})
 			i = end
 		case isLetter(value[i]):
 			end := i

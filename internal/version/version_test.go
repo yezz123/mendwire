@@ -1,6 +1,7 @@
 package version
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -14,7 +15,8 @@ func TestCompareOrdersVersions(t *testing.T) {
 		"lengths": {"2rc1", "2.0", "2.post2", "2.0.1rc1", "2.0.1"},
 		"php":     {"8.4.0alpha1", "8.4.0RC1", "8.4.0", "8.4.29"},
 		"go":      {"1.23.5", "1.24.0-0", "1.24rc1", "1.24.0-rc.2", "1.24", "1.24.1"},
-		"commits": {"1.2.3", "1.2.4-0.20260101120000-abcdefabcdef", "1.2.4-0.20261201120000-1234567890ab", "1.2.4-rc.1", "1.2.4", "1.2.4-1"},
+		"commits": {"1.2.3", "1.2.4-0.20260101120000-abcdefabcdef", "1.2.4-0.20261201120000-1234567890ab", "1.2.4-1", "1.2.4-2", "1.2.4-rc.1", "1.2.4"},
+		"tagless": {"0", "0.0.0-20220314234659-1baeb1ce4c0b", "0.0.1", "1.0.0-20201130134442-10cb98267c6c", "1.0.0"},
 		"openssh": {"10.6", "10.6p1", "10.6p2", "10.7p1"},
 		"openssl": {"1.0.2z", "1.0.2za", "1.1.1", "1.1.1a", "1.1.1o", "1.1.1p", "1.1.1q", "1.1.1r", "1.1.1w", "1.1.2"},
 		"alpine":  {"3.3.0-r0", "3.3.3-r0", "3.3.3-r2", "3.3.3-r10"},
@@ -39,6 +41,16 @@ func TestCompareTreatsEquivalentFormsAsEqual(t *testing.T) {
 		if got := Compare(pair[0], pair[1]); got != 0 {
 			t.Errorf("Compare(%q, %q) = %d, want 0", pair[0], pair[1], got)
 		}
+	}
+}
+
+// A lockfile can hold any version. If each number led back to the start of this
+// one, the test would not end.
+func TestCompareReadsALongVersionOnce(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("1", 1<<19) + ".1.1" + strings.Repeat("-1", 1<<19)
+	if got := Compare(long, long+"2"); got != -1 {
+		t.Errorf("got %d, want -1", got)
 	}
 }
 
