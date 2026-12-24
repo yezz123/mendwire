@@ -260,6 +260,22 @@ func TestParsersReadEveryFormat(t *testing.T) {
 	}
 }
 
+// Bundler reads all of these, though it writes none of them.
+func TestNoGemIsLeftOutWithoutAWord(t *testing.T) {
+	t.Parallel()
+	for _, blank := range []string{"", "\r", "\t", "\v", "  "} {
+		components, err := parseGemfileLock("Gemfile.lock", []byte("GEM\n  specs:\n"+blank+"\n    rack (2.0.0)\n"))
+		if err != nil || len(components) != 1 || components[0].Version != "2.0.0" {
+			t.Errorf("after a line with %q: %+v, %v", blank, components, err)
+		}
+	}
+	for _, line := range []string{"rack (2.0.0)!", "rack (2.0.0) sha256=ab", "rack ( 2.0.0)", "rack"} {
+		if components, err := parseGemfileLock("Gemfile.lock", []byte("GEM\n  specs:\n    "+line+"\n")); err == nil || !strings.HasPrefix(err.Error(), "line 3: ") {
+			t.Errorf("%q: %+v, %v", line, components, err)
+		}
+	}
+}
+
 func TestUvLockScopes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
