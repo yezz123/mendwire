@@ -16,3 +16,10 @@ func TestAHookKeepsItsRepository(t *testing.T) {
 		t.Errorf("a test moved the branch from %s to %s", before, now)
 	}
 }
+
+func TestACommitStartsNothingInTheBackground(t *testing.T) {
+	t.Parallel()
+	if setting := Git(t, Repository(t, nil), "config", "maintenance.auto"); setting != "false" {
+		t.Errorf("maintenance.auto = %q", setting)
+	}
+}
