@@ -88,19 +88,19 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 // handle does the work on one repository and deletes its checkout.
 func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func() (bundle.Repository, error)) bundle.Repository {
 	started := time.Now()
-	outcome, err := work()
+	found, err := work()
 	if ctx.Err() != nil {
 		err = errors.New("the run was stopped before this repository was finished")
 	} else {
 		p.remove(checkout) // all of them together can fill the disk
 	}
 	if err != nil {
-		outcome.Error = err.Error()
+		found.Error = err.Error()
 	}
-	outcome.Name, outcome.Seconds = name, time.Since(started).Seconds()
-	p.Log.Info("checked", "repository", name, "findings", len(outcome.Scan.Findings),
-		"updates", len(outcome.Fixes), "seconds", int(outcome.Seconds), "error", outcome.Error)
-	return outcome
+	found.Name, found.Seconds = name, time.Since(started).Seconds()
+	p.Log.Info("checked", "repository", name, "findings", len(found.Scan.Findings),
+		"updates", len(found.Fixes), "seconds", int(found.Seconds), "error", found.Error)
+	return found
 }
 
 // remove also deletes read-only folders, such as Go's module cache.
@@ -117,40 +117,40 @@ func (p *Pipeline) remove(dir string) {
 }
 
 func (p *Pipeline) repository(ctx context.Context, repository config.Repository, dir, bundleDir string) (bundle.Repository, error) {
-	repo, outcome, check, err := p.checkout(ctx, repository, dir)
+	repo, found, check, err := p.checkout(ctx, repository, dir)
 	if err != nil {
-		return outcome, err
+		return found, err
 	}
 	weaknesses, closed, waits := p.weaknesses(ctx, repository, dir)
-	outcome.Weaknesses = weaknesses
+	found.Weaknesses = weaknesses
 	if p.Triager != nil && waits != nil {
-		outcome.Triage.Problems = append(outcome.Triage.Problems, waits.Error())
-	} else if p.Triager != nil && outcome.Scan.Complete() {
-		outcome.Triage, err = p.Triager.Run(ctx, question(repository, dir, outcome.Scan, closed))
+		found.Triage.Problems = append(found.Triage.Problems, waits.Error())
+	} else if p.Triager != nil && found.Scan.Complete() {
+		found.Triage, err = p.Triager.Run(ctx, question(repository, dir, found.Scan, closed))
 		if err != nil { // the findings are still good without answers
-			outcome.Triage.Problems = append(outcome.Triage.Problems, err.Error())
+			found.Triage.Problems = append(found.Triage.Problems, err.Error())
 		}
 	}
 	if p.Config.Mode == config.ModeReport {
-		return outcome, nil
+		return found, nil
 	}
-	if !outcome.Scan.Complete() {
-		return outcome, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(outcome.Scan.Problems, "; "))
+	if !found.Scan.Complete() {
+		return found, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(found.Scan.Problems, "; "))
 	}
 
-	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, outcome, true), inProtectedFile))
+	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, found, true), inProtectedFile))
 	worker := &worker{
-		pipeline: p, repository: repository, repo: repo, before: outcome.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
+		pipeline: p, repository: repository, repo: repo, before: found.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
 		fixer:  &fix.Fixer{Runner: p.Runner, Images: p.Images, Scan: check},
 		places: p.Config.Limits.PullRequests,
 	}
-	outcome.Fixes, outcome.Postponed, err = worker.updates(ctx, plans)
+	found.Fixes, found.Postponed, err = worker.updates(ctx, plans)
 	if err != nil {
-		return outcome, err
+		return found, err
 	}
-	made, err := worker.workarounds(ctx, outcome)
-	outcome.Fixes = append(outcome.Fixes, made...)
-	return outcome, err
+	made, err := worker.workarounds(ctx, found)
+	found.Fixes = append(found.Fixes, made...)
+	return found, err
 }
 
 // urgent returns the findings that need action. The agent's answers can add
@@ -205,19 +205,19 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 }
 
 func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, text string, covers func(model.Finding) bool) (bundle.Repository, error) {
-	_, outcome, _, err := p.checkout(ctx, repository, dir)
+	_, found, _, err := p.checkout(ctx, repository, dir)
 	if err != nil {
-		return outcome, err
+		return found, err
 	}
 	_, closed, err := p.weaknesses(ctx, repository, dir)
 	if err != nil {
-		return outcome, err
+		return found, err
 	}
-	request := question(repository, dir, outcome.Scan, closed)
+	request := question(repository, dir, found.Scan, closed)
 	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
 	request.Asked, request.Report = true, text
-	outcome.Triage, err = p.Triager.Run(ctx, request)
-	return outcome, err
+	found.Triage, err = p.Triager.Run(ctx, request)
+	return found, err
 }
 
 // question asks about everything that a scan of the checkout in dir found.
@@ -251,23 +251,23 @@ func (p *Pipeline) checker(repository config.Repository, trivy *source.Trivy) ch
 // checkout clones a repository and scans it. None of the project's own code has
 // run then. It also returns how to scan the checkout again after a change.
 func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string) (*gitx.Repo, bundle.Repository, checker, error) {
-	outcome := bundle.Repository{Name: repository.Name}
+	found := bundle.Repository{Name: repository.Name}
 	repo, err := gitx.Clone(ctx, p.Runner, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
 	if err != nil {
-		return nil, outcome, nil, err
+		return nil, found, nil, err
 	}
-	if outcome.Commit, err = repo.Head(ctx); err != nil {
-		return nil, outcome, nil, err
+	if found.Commit, err = repo.Head(ctx); err != nil {
+		return nil, found, nil, err
 	}
 	trivy, trivyErr := p.Scanner.Vulnerabilities(ctx, dir, p.Config.Reading(repository).Exclude)
-	if outcome.Scan, err = p.checker(repository, trivy)(ctx, dir); err != nil {
-		return nil, outcome, nil, err
+	if found.Scan, err = p.checker(repository, trivy)(ctx, dir); err != nil {
+		return nil, found, nil, err
 	}
 	if trivyErr != nil { // without its answer, finding nothing would mean little
-		outcome.Scan.Problems = append(outcome.Scan.Problems, trivyErr.Error())
+		found.Scan.Problems = append(found.Scan.Problems, trivyErr.Error())
 	}
 	if trivy != nil {
-		trivy = trivy.After(outcome.Scan.Found)
+		trivy = trivy.After(found.Scan.Found)
 	}
-	return repo, outcome, p.checker(repository, trivy), nil
+	return repo, found, p.checker(repository, trivy), nil
 }

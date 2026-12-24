@@ -20,19 +20,19 @@ import (
 // the project and that no update resolves: there is none yet, or it failed.
 // Without tests nothing could show that such a change is harmless, so then
 // there are none.
-func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository) ([]bundle.Fix, error) {
+func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bundle.Fix, error) {
 	settings := w.pipeline.Config
 	if !settings.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
 		return nil, nil
 	}
 	var made []bundle.Fix
-	plans := workaroundPlans(outcome, settings.Threshold())
+	plans := workaroundPlans(found, settings.Threshold())
 	for i, plan := range plans {
 		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
 			older, _, err := w.lookAfter(ctx, plans[i:])
 			return append(made, older...), err
 		}
-		result, err := w.workaround(ctx, plan, triage.Find(outcome.Triage.Answers, plan.Findings[0]))
+		result, err := w.workaround(ctx, plan, triage.Find(found.Triage.Answers, plan.Findings[0]))
 		if err != nil {
 			return made, err
 		}
@@ -66,17 +66,17 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 
 // workaroundPlans returns one plan for each vulnerability, the most urgent
 // first.
-func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.Plan {
+func workaroundPlans(found bundle.Repository, threshold model.Severity) []fix.Plan {
 	failed := map[string]bool{}
-	for _, item := range outcome.Fixes {
+	for _, item := range found.Fixes {
 		if status := item.Outcome.Status; status == fix.StatusFailed || status == fix.StatusUnsupported {
 			failed[item.Plan.Ecosystem+"\x00"+item.Plan.Name] = true
 		}
 	}
 	var plans []fix.Plan
 	index := map[string]int{}
-	answers := outcome.Triage.Answers
-	for _, finding := range triage.Urgent(outcome.Scan, answers, threshold, false) {
+	answers := found.Triage.Answers
+	for _, finding := range triage.Urgent(found.Scan, answers, threshold, false) {
 		component := finding.Component
 		answer := triage.Find(answers, finding)
 		possible := scan.HasUpdate(finding) && !failed[component.Ecosystem+"\x00"+component.Name]
