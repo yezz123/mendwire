@@ -25,8 +25,9 @@ type TeamRun struct {
 	// GraphMaps counts the outputs of the graph tools that drew a map, and
 	// GraphFailures those that said what went wrong.
 	GraphMaps, GraphFailures int
-	// Kept is what the lead wanted to remember. MemoryErrors are the lines that
-	// the program wrote about a memory that did not work.
+	// Kept holds the texts of the facts that were saved for later runs.
+	// MemoryErrors are the lines that the program wrote about an index of the facts
+	// that did not work.
 	Kept, MemoryErrors []string
 }
 

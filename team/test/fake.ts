@@ -1,11 +1,11 @@
-import type { Link, Message, Reply, Request, Start, ToolSpec } from "../src/protocol.ts";
+import { type Link, type Message, type Reply, type Request, type Start, type ToolSpec, version } from "../src/protocol.ts";
 
 const spec = (name: string): ToolSpec => ({ name, description: name, parameters: { type: "object", properties: { path: { type: "string" } } } });
 
 /** A job that asks a question, or with changes one that changes code. */
 export function start(changes: Partial<Start> = {}): Start {
   return {
-    version: 1,
+    version,
     skill: "# The skill",
     task: "# The task\n\n{}\n",
     tools: [spec("search_files"), spec("read_file")],
@@ -13,7 +13,6 @@ export function start(changes: Partial<Start> = {}): Start {
     submit: spec("submit_answer"),
     helpers: 6,
     depth: 2,
-    project: "acme/web",
     scratch: "/nowhere",
     ...changes,
   };
@@ -75,8 +74,10 @@ export class Mendwire implements Link {
         return { id: 0, output: `[checked] ${request.text}` };
       case "finish": {
         const error = this.#finish.shift();
-        return error ? { id: 0, error } : { id: 0, facts: request.facts };
+        return error ? { id: 0, error } : { id: 0 };
       }
+      case "remember":
+        return request.quote === "gone()" ? { id: 0, error: `error: ${request.file} has no line with this quote` } : { id: 0, output: `noted, with line ${request.line}` };
     }
   }
 

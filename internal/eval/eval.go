@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/inventory"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -86,7 +87,7 @@ type Runner struct {
 	// Host builds what a model needs. It gets the configuration of the arm, a
 	// memory folder or "", the facts to plant, and a trace to fill, and must use
 	// them as they are: the eval never uses the team memory of the computer.
-	Host func(cfg config.Config, memory string, plant []string, trace *agent.Trace) agent.Host
+	Host func(cfg config.Config, folder string, plant []memory.Fact, trace *agent.Trace) agent.Host
 	// Clone checks out one commit of a configured repository into dir, which
 	// does not exist yet.
 	Clone func(ctx context.Context, repository, commit, dir string) error

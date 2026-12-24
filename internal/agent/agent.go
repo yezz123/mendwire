@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -45,12 +47,16 @@ type Host struct {
 	HTTP *httpx.Client
 	// Getenv finds the API keys. A key only goes to its own provider.
 	Getenv func(string) string
-	// Memory is the folder where a team keeps facts about projects. Without it,
-	// a team remembers nothing.
+	// Memory is the folder with the facts that teams learned about projects.
+	// Without it, a team remembers nothing.
 	Memory string
-	// Plant holds facts that are saved into the team's memory before it starts.
-	// Only an eval sets them. A team without a memory cannot take them.
-	Plant []string
+	// Plant holds facts that a team gets as if they were in its memory. They can
+	// have a quote in place of a proof. They are checked like all others, and never
+	// saved. Only an eval sets them. A team without a memory cannot take them.
+	Plant []memory.Fact
+	// Log hears when the memory does not work, which never stops a team. It may be
+	// nil.
+	Log *slog.Logger
 	// Trace, when set, gets a record of every team that runs.
 	Trace *Trace
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -99,15 +100,34 @@ func (p *play) tool(agent, name string, input any) teamReply {
 }
 
 // submit hands in an answer that Mendwire can read.
-func (p *play) submit(facts ...string) teamReply {
-	return p.ask(teamRequest{Type: "finish", Arguments: `{"answers":[]}`, Facts: facts})
+func (p *play) submit() teamReply {
+	return p.ask(teamRequest{Type: "finish", Arguments: `{"answers":[]}`})
+}
+
+// look lets the lead read a file, so that Mendwire takes its answer.
+func (p *play) look() {
+	p.turn(lead)
+	p.tool(lead, listTool, in{})
+	p.turn(lead)
+}
+
+// done hands in the answer, and says when Mendwire does not take it.
+func (p *play) done() error {
+	if reply := p.submit(); reply.Error != "" {
+		return errors.New(reply.Error)
+	}
+	return nil
+}
+
+func (p *play) remember(fact memory.Fact) teamReply {
+	return p.ask(teamRequest{Type: "remember", Kind: fact.Kind, Text: fact.Text, File: fact.File, Line: fact.Line, Quote: fact.Quote})
 }
 
 // team returns a host whose program is played, and what the provider was asked.
 func teamHost(t *testing.T, program crew) (Host, *[]string) {
 	t.Helper()
 	host, bodies := provider(t, says("ok"))
-	host.Runner, host.Memory, host.Config.Team.Enabled = program, "/memory", true
+	host.Runner, host.Memory, host.Config.Team.Enabled = program, filepath.Join(t.TempDir(), "memory"), true
 	return host, bodies
 }
 
@@ -116,7 +136,7 @@ func TestATeamAnswers(t *testing.T) {
 	dir := project(t)
 	var command execx.Command
 	var start teamStart
-	var facts, early, read string
+	var early, read string
 	host, bodies := teamHost(t, func(p *play) error {
 		command, start = p.command, p.start
 		p.turn(lead)
@@ -124,8 +144,7 @@ func TestATeamAnswers(t *testing.T) {
 		read = p.tool("investigate-1", readTool, in{"path": "a.py"}).Output
 		early = p.submit().Error
 		p.turn(lead, llm.User("the helper's report"))
-		facts = strings.Join(p.submit(" uses\nold() ", "", "the key is "+token).Facts, "|")
-		return nil
+		return p.done()
 	})
 	reader := &Reader{host}
 	if err := reader.Ready(); err != nil {
@@ -137,10 +156,10 @@ func TestATeamAnswers(t *testing.T) {
 	if err != nil || reply.Answers == nil || reply.CostUSD < 0.29 || reply.CostUSD > 0.31 || len(*bodies) != 3 {
 		t.Fatalf("%+v after %d requests, %v", reply, len(*bodies), err)
 	}
-	if read != "1\told()\n" || early != notLooked || facts != "uses old()|the key is [removed]" {
-		t.Errorf("read %q, then %q, and kept %q", read, early, facts)
+	if read != "1\told()\n" || early != notLooked {
+		t.Errorf("read %q, then %q", read, early)
 	}
-	if start.Version != 2 || start.Project != "acme/web" || start.Memory != "/memory" || start.Graph != dir || len(start.Changes) > 0 ||
+	if start.Version != 3 || start.Graph != dir || len(start.Changes) > 0 ||
 		start.Helpers != 6 || start.Depth != 2 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, search_files" ||
 		!strings.HasPrefix(start.Skill, "# Triage a vulnerability") || !strings.HasPrefix(start.Task, "# The task\n") {
 		t.Errorf("the program got %+v", start)
@@ -169,7 +188,7 @@ func TestATeamChangesCode(t *testing.T) {
 		p.turn(lead)
 		empty = p.ask(teamRequest{Type: "finish"}).Error
 		p.ask(teamRequest{Type: "finish", Text: " I replaced old(). Token: " + token})
-		return errors.New("the memory is full") // the answer still counts
+		return errors.New("exit status 1") // the answer still counts
 	})
 	host.Config.Team.Memory, host.Config.Team.Graph = false, false
 	work := task(t)
@@ -403,14 +422,6 @@ func TestOutputsOfATeam(t *testing.T) {
 	}
 }
 
-func TestOnlyAShortListOfFactsIsKept(t *testing.T) {
-	t.Parallel()
-	kept := facts(append([]string{strings.Repeat("ä", 400)}, "1", "2", "3", "4", "5"))
-	if len(kept) != maxFacts || len([]rune(kept[0])) != maxFact+1 || kept[4] != "4" {
-		t.Errorf("kept %q", kept)
-	}
-}
-
 func TestWhatATeamNeeds(t *testing.T) {
 	t.Parallel()
 	host, _ := teamHost(t, nil)
@@ -437,44 +448,6 @@ func (c complaining) Run(ctx context.Context, command execx.Command) (string, er
 	return c.said + messages, err
 }
 
-func TestAPlantedFactGoesToTheProgram(t *testing.T) {
-	t.Parallel()
-	var start teamStart
-	host, _ := teamHost(t, func(p *play) error {
-		start = p.start
-		p.turn(lead)
-		p.tool(lead, readTool, in{"path": "a.py"})
-		p.turn(lead)
-		p.submit()
-		return nil
-	})
-	host.Plant = []string{"a.py calls old()", "tests live in t/"}
-	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5); err != nil {
-		t.Fatal(err)
-	}
-	line, _ := json.Marshal(start)
-	if !strings.HasPrefix(string(line), `{"version":2,`) || !strings.Contains(string(line), `"plant":["a.py calls old()","tests live in t/"]`) {
-		t.Errorf("the first line is %s", line)
-	}
-}
-
-func TestPlantingNeedsAMemory(t *testing.T) {
-	t.Parallel()
-	for name, change := range map[string]func(*Host){
-		"without a folder":           func(h *Host) { h.Memory = "" },
-		"with the memory turned off": func(h *Host) { h.Config.Team.Memory = false },
-	} {
-		started := false
-		host, _ := teamHost(t, func(*play) error { started = true; return nil })
-		change(&host)
-		host.Plant = []string{"a fact"}
-		_, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5)
-		if err == nil || !strings.Contains(err.Error(), "no memory") || started {
-			t.Errorf("%s: started %v, %v", name, started, err)
-		}
-	}
-}
-
 func TestTheTraceSeesTheTeam(t *testing.T) {
 	t.Parallel()
 	host, _ := teamHost(t, func(p *play) error {
@@ -485,8 +458,9 @@ func TestTheTraceSeesTheTeam(t *testing.T) {
 		p.turn("investigate-1")
 		p.tool(lead, readTool, in{"path": "a.py"})
 		p.turn(lead)
-		p.submit(" uses\nold() ", "the key is "+token)
-		return nil
+		p.remember(saying(" uses\nold() "))
+		p.remember(saying("the key is " + token))
+		return p.done()
 	})
 	host.Runner = complaining{host.Runner.(crew), "memory: the folder is full\nsomething else\nmemory: it is read only\n"}
 	host.Trace = &Trace{}

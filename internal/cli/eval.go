@@ -19,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/eval"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
@@ -109,12 +110,12 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 }
 
 // evalHost builds the hosts of the eval from what the runner passes: the memory
-// folder, the planted notes and the trace. It never uses the team memory of this
+// folder, the planted facts and the trace. It never uses the team memory of this
 // computer, so an arm without a memory has none.
-func (a *App) evalHost() func(config.Config, string, []string, *agent.Trace) agent.Host {
-	return func(cfg config.Config, memory string, plant []string, trace *agent.Trace) agent.Host {
+func (a *App) evalHost() func(config.Config, string, []memory.Fact, *agent.Trace) agent.Host {
+	return func(cfg config.Config, folder string, plant []memory.Fact, trace *agent.Trace) agent.Host {
 		host := a.host(cfg)
-		host.Memory, host.Plant, host.Trace = memory, plant, trace
+		host.Memory, host.Plant, host.Trace = folder, plant, trace
 		return host
 	}
 }

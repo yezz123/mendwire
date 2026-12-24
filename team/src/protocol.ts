@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 2;
+export const version = 3;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -11,6 +11,18 @@ export interface ToolSpec {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+}
+
+/** What a fact can be about. It decides which agents get the fact. */
+export const kinds = ["entry", "data", "style", "test"] as const;
+export type Kind = (typeof kinds)[number];
+
+/** Something that an earlier team learned about the project. Its line is there today. */
+export interface Fact {
+  kind: Kind;
+  text: string;
+  file: string;
+  line: number;
 }
 
 /** The first line, which says what to do. */
@@ -27,12 +39,8 @@ export interface Start {
   submit?: ToolSpec;
   helpers: number;
   depth: number;
-  /** The name that facts about the project are kept under. */
-  project: string;
-  /** The folder for these facts. Without it, the team remembers nothing. */
-  memory?: string;
-  /** Facts to put into the memory before the team recalls anything. */
-  plant?: string[];
+  /** What is known about the project. Without a list, the team has no memory. */
+  facts?: Fact[];
   /** The folder with the project's code. Without it, there is no graph. */
   graph?: string;
   /** A folder that Mendwire deletes after the work. */
@@ -43,14 +51,14 @@ export type Request =
   | { type: "model"; agent: string; messages: Message[]; tools?: ToolSpec[] }
   | { type: "tool"; agent: string; name: string; arguments: string }
   | { type: "output"; agent: string; text: string; tool?: string }
-  | { type: "finish"; arguments?: string; text?: string; facts: string[] };
+  | ({ type: "remember"; quote: string } & Fact)
+  | { type: "finish"; arguments?: string; text?: string };
 
 export interface Reply {
   id: number;
   message?: Message;
   output?: string;
   error?: string;
-  facts?: string[];
 }
 
 /** A way to ask Mendwire. Tests put their own in its place. */

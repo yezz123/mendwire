@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -29,8 +30,8 @@ import (
 const (
 	teamProgram = "mendwire-team"
 	// teamVersion changes when an older program would not understand Mendwire.
-	teamVersion = 2
-	// teamGoodbye is how long the program may take to save its memory.
+	teamVersion = 3
+	// teamGoodbye is how long the program may take to end after the work.
 	teamGoodbye = 15 * time.Second
 	// teamTimeout holds for a job without a limit.
 	teamTimeout = time.Hour
@@ -50,12 +51,9 @@ type teamStart struct {
 	// Helpers and Depth limit the team.
 	Helpers int `json:"helpers"`
 	Depth   int `json:"depth"`
-	// Project is the name that facts are kept under. Memory is the folder for
-	// them, or empty for a team that remembers nothing.
-	Project string `json:"project"`
-	Memory  string `json:"memory,omitempty"`
-	// Plant is saved into the memory before the team recalls anything.
-	Plant []string `json:"plant,omitempty"`
+	// Facts are what earlier teams learned about the project. A team with a memory
+	// gets an empty list when there are none, and one without a memory no list.
+	Facts []memory.Fact `json:"facts,omitzero"`
 	// Graph is the folder with the code to draw a graph of, or empty.
 	Graph string `json:"graph,omitempty"`
 	// Scratch is a folder that is deleted after the work.
@@ -66,8 +64,8 @@ type teamStart struct {
 type teamRequest struct {
 	ID int `json:"id"`
 	// Type is "model" for the agent's next turn, "tool" for the use of a tool for
-	// files, "output" for a text from one of the program's own tools, and "finish"
-	// when the lead is done.
+	// files, "output" for a text from one of the program's own tools, "remember" for
+	// a fact that the lead wants to keep, and "finish" when the lead is done.
 	Type  string `json:"type"`
 	Agent string `json:"agent"`
 	// Messages are the whole conversation. Tools come with its first request.
@@ -76,12 +74,15 @@ type teamRequest struct {
 	// Name is a tool for files. Arguments are for that tool, or the answer.
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
-	// Text is the output, or the lead's last message.
+	// Text is the output, the lead's last message, or what a fact says.
 	Text string `json:"text"`
 	// Tool is the program's tool that made the output, such as "graph_callers".
 	Tool string `json:"tool"`
-	// Facts are what the lead wants to remember about the project.
-	Facts []string `json:"facts"`
+	// Kind, File, Line and Quote belong to a fact, as in memory.Fact.
+	Kind  memory.Kind `json:"kind"`
+	File  string      `json:"file"`
+	Line  int         `json:"line"`
+	Quote string      `json:"quote"`
 }
 
 // teamReply answers the request with the same ID.
@@ -89,10 +90,9 @@ type teamReply struct {
 	ID      int         `json:"id"`
 	Message llm.Message `json:"message,omitempty"`
 	Output  string      `json:"output,omitempty"`
-	// Error ends the work of a helper. After "finish", it says what the lead has
-	// to do first.
-	Error string   `json:"error,omitempty"`
-	Facts []string `json:"facts,omitempty"`
+	// Error ends the work of a helper. After "remember", it says why the fact is
+	// not kept, and after "finish", what the lead has to do first.
+	Error string `json:"error,omitempty"`
 }
 
 // errTeamGone says that the program ended, so nobody waits for an answer.
@@ -121,22 +121,27 @@ func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result
 	t := newTeam(h.client(model), model, work, root, h.Config.Team.Parallel, stop)
 	defer context.AfterFunc(ctx, t.wake)()
 
-	start, err := h.teamStart(t, scratch)
+	start, err := h.teamStart(ctx, t, scratch)
 	if err != nil {
 		return Result{}, err
 	}
 	if h.Trace != nil {
-		t.record = &TeamRun{Project: start.Project}
+		t.record = &TeamRun{Project: t.project}
 	}
 	command := execx.Command{Dir: scratch, Name: teamProgram, Timeout: limit + teamGoodbye}
 	result, err := t.outcome(ctx, t.run(ctx, h.Runner, command, start))
+	var kept []string
+	if err == nil {
+		kept = h.keep(t.project, t.facts) // nobody adds any, now that the program is gone
+	}
 	if t.record != nil {
-		h.Trace.add(*t.record) // nobody else uses it, now that the program is gone
+		t.record.Kept = kept
+		h.Trace.add(*t.record)
 	}
 	return result, err
 }
 
-func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
+func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart, error) {
 	dir, err := filepath.Abs(t.work.dir)
 	if err != nil {
 		return teamStart{}, err
@@ -144,8 +149,9 @@ func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
 	settings := h.Config.Team
 	start := teamStart{
 		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Tools: t.space.tools(), Changes: []string{},
-		Helpers: settings.Helpers, Depth: settings.Depth, Project: cmp.Or(t.work.repository, dir), Scratch: scratch,
+		Helpers: settings.Helpers, Depth: settings.Depth, Scratch: scratch,
 	}
+	t.project = cmp.Or(t.work.repository, dir)
 	for _, tool := range start.Tools {
 		if changes(tool.Name) {
 			start.Changes = append(start.Changes, tool.Name)
@@ -155,14 +161,16 @@ func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
 		submit := submission(t.work.schema)
 		start.Submit = &submit
 	}
-	if settings.Memory {
-		start.Memory = h.Memory
-	}
-	if len(h.Plant) > 0 {
-		if start.Memory == "" {
-			return teamStart{}, errors.New("facts are planted, but the team has no memory to keep them in")
+	switch {
+	case settings.Memory && h.Memory != "":
+		start.Facts = h.recall(ctx, t.space, t.project)
+		if t.work.edit { // a line that it quotes may never be merged
+			t.noFacts = "a job that changes code adds none"
 		}
-		start.Plant = h.Plant
+	case len(h.Plant) > 0:
+		return teamStart{}, errors.New("facts are planted, but the team has no memory")
+	default:
+		t.noFacts = "this team has no memory"
 	}
 	if settings.Graph {
 		start.Graph = dir
@@ -241,7 +249,7 @@ func (t *team) outcome(ctx context.Context, problem error) (Result, error) {
 	}
 	cause := context.Cause(ctx)
 	switch {
-	case t.done: // also when the memory could not be saved
+	case t.done: // whatever happened to the program after that
 		return t.result, nil
 	case cause != nil && !errors.Is(cause, errTeamGone): // Mendwire stopped the program
 		return t.result, cause

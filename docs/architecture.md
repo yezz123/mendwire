@@ -43,7 +43,7 @@ The label `triage` works in two jobs as well: one asks the agent, the other writ
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
-| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on. With [a team](team.md), also its notes about the project |
+| Whoever runs your [model](agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads, and only when it is on. With [a team](team.md), also the facts it learned about the project |
 
 ## The code
 
@@ -66,6 +66,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `source`, `scan` | ask the sources, and merge the answers |
 | | `report` | writes tables, JSON, Markdown and SARIF |
 | | `config` | reads `mendwire.yml` |
+| | `memory` | keeps what a [team](team.md#what-it-remembers) learned about each repository |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |
 | | `version` | compares versions and reads version ranges |

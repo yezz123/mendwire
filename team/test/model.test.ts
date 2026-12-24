@@ -19,7 +19,7 @@ test("the model gets its answers back as they were", async () => {
   };
   const submit: Message = { role: "assistant", tool_calls: [{ id: "x", function: { name: "submit_answer", arguments: '{"answers":[]}' } }] };
   const mendwire = new Mendwire({ lead: [signed, submit] });
-  await new Team(start(), mendwire, { notes: [] }).work();
+  await new Team(start(), mendwire, {}).work();
 
   const [first, second] = mendwire.of("lead");
   expect(first!.messages.map((message) => message.role)).toEqual(["system", "user"]);

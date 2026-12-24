@@ -6,8 +6,8 @@ test("replies find their requests, in any order", async () => {
   const sent: string[] = [];
   const connection = new Connection((line) => sent.push(line));
   const first = connection.ask({ type: "output", agent: "lead", text: "a\nb" });
-  const second = connection.ask({ type: "finish", text: "done", facts: [] });
-  expect(sent).toEqual(['{"id":1,"type":"output","agent":"lead","text":"a\\nb"}\n', '{"id":2,"type":"finish","text":"done","facts":[]}\n']);
+  const second = connection.ask({ type: "finish", text: "done" });
+  expect(sent).toEqual(['{"id":1,"type":"output","agent":"lead","text":"a\\nb"}\n', '{"id":2,"type":"finish","text":"done"}\n']);
   connection.receive('{"id":2,"error":"no"}');
   connection.receive('{"id":7}');
   connection.receive('{"id":1,"output":"ok"}');
@@ -23,11 +23,11 @@ test("a stream is split at line breaks only", async () => {
   expect(await Array.fromAsync(lines(stream()))).toEqual(['{"a":"é\u2028\r"}', "", '{"b":1}', "rest"]);
 });
 
-test("a start line of version 1 makes the program stop and name both versions", async () => {
-  const start = JSON.stringify({ version: 1, skill: "", task: "", tools: [], changes: [], helpers: 0, depth: 0, project: "p", scratch: "/nowhere" });
+test("a start line of version 2 makes the program stop and name both versions", async () => {
+  const start = JSON.stringify({ version: 2, skill: "", task: "", tools: [], changes: [], helpers: 0, depth: 0, project: "p", scratch: "/nowhere" });
   const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts")], { stdin: new Blob([`${start}\n`]), stdout: "pipe", stderr: "pipe" });
   const [code, error] = await Promise.all([run.exited, new Response(run.stderr).text()]);
   expect(code).toBe(1);
-  expect(error).toContain(`speaks version ${version}, and Mendwire version 1`);
-  expect(version).toBe(2);
+  expect(error).toContain(`speaks version ${version}, and Mendwire version 2`);
+  expect(version).toBe(3);
 });
