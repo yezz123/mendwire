@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
 )
@@ -91,6 +92,10 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 		problems = append(problems, err) // the issues are still worth updating
 	}
 	for _, result := range published {
+		a.notes.Pull(journal.Pull{
+			Repository: result.Repository, Package: result.Package, Status: string(result.Status),
+			URL: result.URL, Reason: result.Reason, ChecksFail: result.ChecksFail,
+		})
 		fmt.Fprintln(a.Stdout, report.Plain(fmt.Sprintf("%s %s: %s %s %s", result.Repository, result.Package, result.Status, result.URL, result.Reason)))
 		if result.Status == publish.StatusFailed {
 			problems = append(problems, fmt.Errorf("%s %s: %s", result.Repository, result.Package, result.Reason))

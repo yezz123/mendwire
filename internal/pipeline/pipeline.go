@@ -51,6 +51,9 @@ type Pipeline struct {
 	// Scanner runs other tools. It may be nil.
 	Scanner *scanner.Scanner
 	Log     *slog.Logger
+	// Checked, when set, hears of each repository as soon as it is done. Several
+	// can be done at the same time.
+	Checked func(bundle.Repository)
 }
 
 // Run checks every configured repository and writes a bundle to dir. One
@@ -94,6 +97,9 @@ func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func(
 	found.Name, found.Seconds = name, time.Since(started).Seconds()
 	p.Log.Info("checked", "repository", name, "findings", len(found.Scan.Findings),
 		"updates", len(found.Fixes), "seconds", int(found.Seconds), "error", found.Error)
+	if p.Checked != nil {
+		p.Checked(found)
+	}
 	return found
 }
 
@@ -158,6 +164,11 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	made, err := worker.workarounds(ctx, found)
 	found.Fixes = append(found.Fixes, made...)
 	return found, err
+}
+
+// Urgent counts the findings of a repository that need action.
+func Urgent(cfg config.Config, found bundle.Repository) int {
+	return len(urgent(cfg, found, cfg.IgnoreUnfixed))
 }
 
 // urgent returns the findings that need action. The agent's answers can add

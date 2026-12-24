@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
@@ -29,13 +30,18 @@ const (
 	hereVariable = "GITHUB_REPOSITORY"
 	// teamVariable names the folder where a team of agents keeps what it knows.
 	teamVariable = "MENDWIRE_TEAM_MEMORY"
+	// journalVariable names the folder for the journals, or is "off".
+	journalVariable = "MENDWIRE_JOURNAL"
 )
 
 func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
 
 // host connects the models of a configuration to the outside world.
 func (a *App) host(cfg config.Config) agent.Host {
-	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv, Memory: a.teamMemory(), Log: a.logger()}
+	return agent.Host{
+		Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv,
+		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes,
+	}
 }
 
 // teamMemory returns the folder for a team's memory, or "" when this computer has
@@ -95,7 +101,7 @@ func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pip
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		Scanner:  &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners},
 		Memory:   memory,
-		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(),
+		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(), Checked: func(found bundle.Repository) { a.checked(cfg, found) },
 		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.githubToken())),
 	}
 }

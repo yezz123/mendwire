@@ -35,7 +35,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 		}
 		fmt.Fprintf(&out, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", report.Escape(repository.Name),
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow], counts[model.SeverityUnknown],
-			len(urgent(cfg, repository, cfg.IgnoreUnfixed)), ready)
+			Urgent(cfg, repository), ready)
 	}
 	if cost := results.CostUSD(); cost > 0 {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
