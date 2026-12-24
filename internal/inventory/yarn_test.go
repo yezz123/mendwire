@@ -240,9 +240,9 @@ func TestYarnScopes(t *testing.T) {
 			nil, yarnLost,
 		},
 		{
-			"berry, a member whose directory is not understood",
+			"berry, a member without its directory",
 			map[string]string{
-				"yarn.lock":    berry("\"ui@workspace:packages/ui\":\n  version: 0.0.0-use.local\n  resolution: ui@workspace:packages/ui\n\n", packages),
+				"yarn.lock":    berry("\"ui@workspace:packages/ui\":\n  version: 0.0.0-use.local\n\n", packages),
 				"package.json": `{` + yarnLostManifest,
 			},
 			nil, yarnLost,
@@ -642,8 +642,8 @@ func TestYarnExplicitKeys(t *testing.T) {
 	}
 }
 
-// A line outside an entry that is not understood must fail the whole file.
-// Reading on would give the fields below it to another entry.
+// A line that is not understood must fail the whole file. Reading on could give
+// the fields below it to another entry, or miss the version that Yarn installs.
 func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	t.Parallel()
 	const before, after = "left@^1.0.0:\n  version \"1.0.0\"\n\n", "  version \"2.0.0\"\n"
@@ -673,11 +673,17 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"a question mark alone", "?\n:\n", "line 4:"},
 		{"an explicit key in a header", "? pad@^2.0.0:\n", "line 5:"},
 		// Yarn reads all of these.
-		{"a version in quotes", "pad@^2.0.0:\n  \"version\" \"2.0.0\"\n\nlast@^2.0.0:\n", "line 4:"},
+		{"a version in quotes", "pad@^2.0.0:\n  \"version\" \"2.0.0\"\n\nlast@^2.0.0:\n", "line 5:"},
 		{"a version that is deeper", "\"pad@npm:^2.0.0\":\n    version: 2.0.0\n\nlast@^2.0.0:\n", "line 4:"},
-		{"a second version", "pad@^2.0.0:\n  version \"9.0.0\"\n", "line 4:"},
+		{"a second version", "pad@^2.0.0:\n  version \"9.0.0\"\n", "line 6:"},
+		{"a version behind another value", "pad@^2.0.0:\n  integrity sha512-a version \"9.0.0\"\n", "line 5:"},
+		{"a version behind a value in quotes", "pad@^2.0.0:\n  integrity \"sha512-a\" version v9.0.0\n", "line 5:"},
+		{"a version behind a value with a colon", "pad@^2.0.0:\n  integrity: sha512-a version: v9.0.0\n", "line 5:"},
+		{"two names for one value", "pad@^2.0.0:\n  integrity, version \"9.0.0\"\n", "line 5:"},
+		{"a value on the next line", "pad@^2.0.0:\n  resolution: >-\n    other@npm:9.0.0\n", "line 5:"},
+		{"a value from another place", "pad@^2.0.0:\n  resolution: *other\n", "line 5:"},
+		{"an escape that does not exist", "pad@^2.0.0:\n  resolved \"\\q\"\n", "line 5:"},
 		{"a name with an escape", "\"p\\u0061d@^2.0.0\":\n", "line 4:"},
-		{"a version with an escape", "pad@^2.0.0:\n  version \"2\\u002e0.0\"\n\nlast@^2.0.0:\n", "line 4:"},
 	}
 	parse := yarnLock(packageFilesIn(emptyProject(t), nil))
 	for _, tt := range tests {
@@ -700,7 +706,8 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	})
 	t.Run("what is understood still parses", func(t *testing.T) {
 		t.Parallel()
-		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n" +
+		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after +
+			"? \"tool@^3.0.0\" \n: \n  # comment\n  \n  version \"3\\u002e0.0\"\n  resolved \"file:..\\\\tool.tgz\"\n" +
 			"\"draft@https://example.test/draft.git\":\n  version \"\"\n"
 		components, err := parse("yarn.lock", []byte(lock))
 		if err != nil {

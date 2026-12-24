@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -11,9 +12,10 @@ import (
 )
 
 var (
-	yarnVersion    = regexp.MustCompile(`^  version:?\s+"?([^"\s]*)"?\s*$`)
-	yarnResolution = regexp.MustCompile(`^  resolution:\s+"(.+)@(npm|workspace):([^"]+)"\s*$`)
-	yarnName       = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
+	// yarnFieldLine matches `version "1.0.0"`, `resolution: "left@npm:1.0.0"`, and
+	// the name of a field with lines below it.
+	yarnFieldLine = regexp.MustCompile(`^  (\w+):?(?: ("(?:[^"\\]|\\.)*"|[\w(][^":]*?))?\s*$`)
+	yarnName      = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
 	// yarnFolder matches a range that leads to a folder, or to an archive when
 	// yarnArchive matches it too.
 	yarnFolder  = regexp.MustCompile(`^(?:workspace:|link:|portal:|file:|\.{0,2}/)`)
@@ -71,7 +73,7 @@ func yarnBlocks(text string) ([]yarnBlock, error) {
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\r")
-		if line == "" || line[0] == '#' {
+		if text := strings.TrimLeft(line, " "); text == "" || text[0] == '#' {
 			continue
 		}
 		if line[0] == ' ' {
@@ -122,9 +124,9 @@ type yarnEntry struct {
 // read returns what the fields of the block say.
 func (b yarnBlock) read(file string) (yarnEntry, error) {
 	entry := yarnEntry{specifiers: b.specifiers}
-	name := yarnPackageName(b.specifiers[0])
-	versions := 0
+	fields := map[string]string{}
 	field := "" // the one that the deeper lines belong to
+	versionLine := 0
 	for _, line := range b.lines {
 		switch {
 		case strings.HasPrefix(line.text, "     "): // deeper than a dependency
@@ -133,32 +135,49 @@ func (b yarnBlock) read(file string) (yarnEntry, error) {
 			entry.addDependency(field, line.text)
 			continue
 		}
-		field = strings.TrimSuffix(strings.TrimSpace(line.text), ":")
-		if match := yarnVersion.FindStringSubmatch(line.text); match != nil {
-			versions++
-			if component, ok := pkg(model.EcosystemNPM, name, match[1], file, line.number); ok {
-				entry.component = &component
-			}
+		name, value, ok := yarnField(line.text)
+		if _, twice := fields[name]; !ok || twice {
+			return entry, fmt.Errorf("line %d: not a yarn.lock line we understand", line.number)
 		}
-		match := yarnResolution.FindStringSubmatch(line.text)
-		switch {
-		case match == nil:
-		case match[2] == "workspace": // a member can answer the request for a release
-			entry.workspace, entry.component = match[3], nil
-		case entry.component != nil:
-			entry.component.Name = match[1] // resolves aliases
+		field, fields[name] = name, value
+		if name == "version" {
+			versionLine = line.number
 		}
 	}
-	// Yarn writes one for every package. A broken file has other words with a
-	// colon too, and Yarn also reads forms that it never writes, such as
-	// "version" in quotes.
-	if versions != 1 {
-		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package needs one version below it", b.number)
+	if versionLine == 0 { // Yarn writes a version for every package
+		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package needs a version below it", b.number)
 	}
-	if entry.component != nil && strings.Contains(entry.component.Name+entry.component.Version, `\`) {
-		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a name or a version has a backslash", b.number)
+	name := yarnPackageName(b.specifiers[0])
+	source, reference, _ := cutSpecifier(fields["resolution"])
+	if folder, ok := strings.CutPrefix(reference, "workspace:"); ok {
+		entry.workspace = folder // it can answer the request for a release
+		return entry, nil
+	}
+	if strings.HasPrefix(reference, "npm:") {
+		name = source // resolves aliases
+	}
+	if strings.Contains(name, `\`) {
+		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a name has a backslash", b.number)
+	}
+	if component, ok := pkg(model.EcosystemNPM, name, fields["version"], file, versionLine); ok {
+		entry.component = &component
 	}
 	return entry, nil
+}
+
+// yarnField returns the name and the value of a field. It reports false for what
+// Yarn never writes, but reads: two fields in one line, for example, could hide
+// the version that it installs.
+func yarnField(line string) (name, value string, ok bool) {
+	match := yarnFieldLine.FindStringSubmatch(line)
+	if match == nil {
+		return "", "", false
+	}
+	if strings.HasPrefix(match[2], `"`) {
+		err := json.Unmarshal([]byte(match[2]), &value)
+		return match[1], value, err == nil
+	}
+	return match[1], match[2], true
 }
 
 // addDependency reads a line below a field. It is `name "^1.0.0"` in the
