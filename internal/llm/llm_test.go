@@ -91,6 +91,29 @@ func TestCostIsAlwaysKnown(t *testing.T) {
 	}
 }
 
+func TestTokensAreCounted(t *testing.T) {
+	t.Parallel()
+	for usage, want := range map[string]Usage{
+		`{"cost":0.1,"prompt_tokens":1000,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":800}}`: {Input: 1000, Cached: 800, Output: 20},
+		`{"cost":0.1,"prompt_tokens":1000,"completion_tokens":20,"prompt_tokens_details":null}`:                  {Input: 1000, Output: 20},
+		`{"cost":0.1,"prompt_tokens":10,"prompt_tokens_details":{"cached_tokens":800}}`:                          {Input: 10, Cached: 10},
+		`{"cost":0.1,"prompt_tokens":10,"prompt_tokens_details":"none"}`:                                         {Input: 10},
+		`{"cost":0.1,"prompt_tokens":-5,"completion_tokens":1e300}`:                                              {},
+		`{"cost":0.1}`: {},
+	} {
+		for _, rest := range []string{`"choices":[{"message":{"content":"hi"}}]`, `"choices":[]`} { // also when it failed
+			client, model, _, _ := server(t, `{`+rest+`,"usage":`+usage+`}`)
+			if turn, _ := client.Start(model, nil, User("go")).Next(t.Context()); turn.Usage != want {
+				t.Errorf("%s, %s: %+v, want %+v", rest, usage, turn.Usage, want)
+			}
+		}
+	}
+	sum := Usage{Input: 1, Cached: 2, Output: 3}
+	if sum.Add(Usage{Input: 10, Cached: 20, Output: 30}); sum != (Usage{Input: 11, Cached: 22, Output: 33}) {
+		t.Errorf("%+v", sum)
+	}
+}
+
 func TestNextReportsWhatWentWrong(t *testing.T) {
 	t.Parallel()
 	const silent, broken = "m sent no answer", "m stopped in the middle of its answer" // the provider failed
