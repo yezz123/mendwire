@@ -199,3 +199,10 @@ func boolRank(value bool) int {
 	}
 	return 0
 }
+
+// SameName compares package names the way people write them: "PyYAML" and
+// "pyyaml", or "typing_extensions" and "typing-extensions".
+func SameName(a, b string) bool {
+	plain := strings.NewReplacer("_", "-", ".", "-")
+	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
+}
