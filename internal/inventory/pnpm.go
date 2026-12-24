@@ -117,7 +117,8 @@ func parsePnpmLock(file string, data []byte) ([]model.Component, error) {
 
 // PnpmDirect lists the versions of a package that the projects of a pnpm
 // lockfile ask for themselves, lowest first. Other packages can bring more along.
-// What is no version, such as a link to a folder, is listed as it is.
+// What is no version, such as a link to a folder, is listed as it is, but no
+// address, which can hold a password.
 func PnpmDirect(data []byte, name string) []string {
 	locks, err := pnpmLocks(data)
 	if err != nil {
@@ -128,13 +129,28 @@ func PnpmDirect(data []byte, name string) []string {
 		for _, project := range slices.Concat(slices.Collect(maps.Values(lock.Importers)), []pnpmProject{lock.Alone}) {
 			for _, group := range []map[string]pnpmDependency{project.Dependencies, project.Optional, project.Development} {
 				if dependency, named := group[name]; named {
-					versions = append(versions, pnpmPeers.ReplaceAllString(dependency.Version, "$1"))
+					versions = append(versions, lock.version(name, dependency.Version))
 				}
 			}
 		}
 	}
 	slices.SortFunc(versions, func(a, b string) int { return cmp.Or(version.Compare(a, b), strings.Compare(a, b)) })
 	return slices.Compact(versions)
+}
+
+// version returns the version of the package that a project gets when it asks
+// for a value.
+func (l pnpmLock) version(name, value string) string {
+	for _, key := range []string{name + "@" + value, value} {
+		key, _, _ = strings.Cut(key, "(") // the peers behind it
+		if found, release := l.Packages[key].release(key); found == name && release != "" {
+			return release
+		}
+	}
+	if strings.Contains(value, "://") {
+		return "an address"
+	}
+	return pnpmPeers.ReplaceAllString(value, "$1")
 }
 
 // pnpmLocks reads every YAML document of the file. Newer versions write two:

@@ -53,6 +53,26 @@ func TestPnpmDirect(t *testing.T) {
 			"importers:\n  a:\n    dependencies:\n      ui: {version: 'link:../my_ui'}\n  b:\n    dependencies:\n      ui: {version: other@1.0.0(react@19.0.0)}\n",
 			[]string{"link:../my_ui", "other@1.0.0(react@19.0.0)"},
 		},
+		{
+			"an address",
+			"importers:\n  .:\n    dependencies:\n      ui: {version: 'https://ci:word@example.test/ui.tgz(react@19.0.0)'}\npackages:\n  ui@https://ci:word@example.test/ui.tgz: {version: 1.2.0}\n",
+			[]string{"1.2.0"},
+		},
+		{
+			"an address before version 9",
+			"dependencies:\n  ui: '@example.test/ui.tgz'\npackages:\n  '@example.test/ui.tgz': {name: ui, version: 1.2.0}\n",
+			[]string{"1.2.0"},
+		},
+		{
+			"an address of another package",
+			"importers:\n  .:\n    dependencies:\n      ui: {version: 'other@https://ci:word@example.test/ui.tgz'}\npackages:\n  other@https://ci:word@example.test/ui.tgz: {version: 1.2.0}\n",
+			[]string{"an address"},
+		},
+		{
+			"an old release behind a new number",
+			"importers:\n  .:\n    dependencies:\n      ui: {version: 2.0.0}\npackages:\n  ui@2.0.0: {resolution: {tarball: 'https://registry.npmjs.org/ui/-/ui-1.0.0.tgz'}}\n",
+			[]string{"1.0.0"},
+		},
 		{"two documents", "importers:\n  .:\n    configDependencies: {}\n---\nimporters:\n  .:\n    dependencies:\n      ui: {version: 1.0.0}\n", []string{"1.0.0"}},
 		{"only other packages use it", "importers:\n  .:\n    dependencies:\n      other: {version: 3.0.0}\n" + packages, nil},
 		{"a broken file", "importers: [ui\n", nil},

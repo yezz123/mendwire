@@ -154,6 +154,10 @@ func TestCommands(t *testing.T) {
 		{"pnpm, only another package has the vulnerable version", "pnpm-lock.yaml", pnpmWorkspace("2.0.4") + "  ui@1.0.0: {}\n", nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
+		{"pnpm, an address", "pnpm-lock.yaml", "importers:\n  .:\n    dependencies:\n      ui: {version: https://example.com/ui.tgz}\npackages:\n  ui@https://example.com/ui.tgz: {version: 1.0.0}\n", nil, []string{
+			"pnpm update --lockfile-only --ignore-scripts ui",
+			"pnpm update --lockfile-only --ignore-scripts ui@1.1.0",
+		}, nil},
 		{"pnpm, a package of the workspace with the same name", "pnpm-lock.yaml", strings.Replace(pnpmWorkspace("1.0.0", "3.0.0"), "3.0.0(react@19.0.0)", "link:../ui", 1), nil, []string{
 			"pnpm update --lockfile-only --ignore-scripts ui",
 		}, nil},
