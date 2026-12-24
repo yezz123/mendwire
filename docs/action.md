@@ -41,7 +41,7 @@ All of them are optional.
 | `json-file` | a new temporary file | The path for the report as JSON. |
 | `markdown-file` | a new temporary file | The path for the report as Markdown. |
 | **Access** | | |
-| `github-token` | the token of the job | Reads public advisories more often than GitHub allows without a token. It needs no permission. On GitHub Enterprise Server it is empty, because github.com refuses the tokens of other servers. |
+| `github-token` | the token of the job; none on GitHub Enterprise Server, because github.com refuses the tokens of other servers | The token to read public advisories from github.com, which allows more requests with one. It needs no permission. |
 
 A misspelled input, or a value such as `yes` where only `true` and `false` work, stops the job. Otherwise a mistake could let a vulnerability pass.
 
@@ -52,11 +52,11 @@ They are also there when the check fails the job.
 | Output | Value |
 | --- | --- |
 | `result` | `passed`, `failed` because of what was found, or `error` because the check could not finish |
-| `findings` | how many vulnerabilities were found |
+| `findings` | how many vulnerabilities were found; one that is in two files counts twice |
 | `failing` | how many of them count, and so fail the job |
-| `exploited` | how many of them attackers are known to use |
+| `exploited` | how many of them attackers use, according to CISA |
 | `critical`, `high`, `medium`, `low` | how many have this severity |
-| `unknown` | how many nobody has rated yet; they count too |
+| `unknown` | how many nobody has rated yet; they count too, unless `ignore-unfixed` leaves them out |
 | `sarif-file`, `json-file`, `markdown-file` | where the reports are |
 | `version` | the version of Mendwire |
 
@@ -153,5 +153,5 @@ The image is never started. Its files are only copied out:
 - All paths start at the top of the workspace, whatever `working-directory` says.
 - A job container needs `bash`. For `only-new` it also needs `git`, before `actions/checkout` runs.
 - A pull request can also change `mendwire.yml`, and accept a vulnerability there. [Code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) can protect the file.
-- `pull_request` is the right event for forks too, because the action needs no secrets. With `pull_request_target`, GitHub checks out the branch and not the change.
+- `pull_request` is the right event for forks too, because the action needs no secrets. With `pull_request_target`, `actions/checkout` takes the default branch, such as `main`, and the action does not see the change.
 - With `only-new`, a git submodule has no older version to compare with. What it has counts as new, unless the rest of the project had it before.

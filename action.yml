@@ -3,7 +3,7 @@ description: Find dependencies, runtimes and images with known vulnerabilities, 
 author: yezz123
 branding: { icon: shield, color: green }
 
-# docs/action.md has examples for everything below.
+# docs/action.md explains everything below, with examples.
 
 inputs:
   # What to check.
@@ -42,7 +42,7 @@ inputs:
 
   # What it reads with.
   github-token:
-    description: Token to read public advisories on github.com more often than it allows without one. It needs no permission. Empty on GitHub Enterprise Server, whose tokens github.com refuses.
+    description: Token to read public advisories from github.com, which allows more requests with one. It needs no permission. By default the token of the job, or none on GitHub Enterprise Server, because github.com refuses the tokens of other servers.
     default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
 
 # They are also set when the check fails the job. After an error, the ones that
@@ -54,13 +54,13 @@ outputs:
 
   # Numbers.
   findings:
-    description: Vulnerabilities that were found.
+    description: Vulnerabilities that were found. One that is in two files counts twice.
     value: ${{ steps.check.outputs.findings }}
   failing:
     description: Vulnerabilities that count, and so fail the job.
     value: ${{ steps.check.outputs.failing }}
   exploited:
-    description: Vulnerabilities that attackers are known to use.
+    description: Vulnerabilities that attackers use, according to CISA.
     value: ${{ steps.check.outputs.exploited }}
   critical:
     description: Critical vulnerabilities.
@@ -75,7 +75,7 @@ outputs:
     description: Low vulnerabilities.
     value: ${{ steps.check.outputs.low }}
   unknown:
-    description: Vulnerabilities that nobody has rated yet. They count.
+    description: Vulnerabilities that nobody has rated yet. They count, unless ignore-unfixed leaves them out.
     value: ${{ steps.check.outputs.unknown }}
 
   # Files.

@@ -102,7 +102,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   zizmor: false         # unsafe GitHub Actions workflows
 ```
 
-A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, or when CISA or Zero Wire says that attackers use it.
+A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, when CISA says that attackers use it, or when Zero Wire calls it urgent. With `ignore_unfixed`, one that has no fix never fails it.
 
 ### Only what a change adds
 
