@@ -66,6 +66,22 @@ func TestReadChecksTheBundle(t *testing.T) {
 	}
 }
 
+func TestPrepareForgetsAnEarlierRun(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "results")
+	for range 2 { // the first time, there is no folder
+		if err := Prepare(dir); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(dir); err == nil {
+			t.Error("the results of the earlier run are still there")
+		}
+		if err := Write(dir, Bundle{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestReason(t *testing.T) {
 	t.Parallel()
 	for want, item := range map[string]Fix{
