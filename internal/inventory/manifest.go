@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -105,7 +104,7 @@ func asksForPackages(root *os.Root, name string) bool {
 	if kind.tables == nil {
 		return true
 	}
-	decode := json.Unmarshal
+	decode := decodeJSON
 	if path.Ext(name) == ".toml" {
 		decode = decodeTOML
 	}

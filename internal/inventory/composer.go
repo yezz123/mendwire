@@ -1,8 +1,6 @@
 package inventory
 
 import (
-	"encoding/json"
-
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -18,7 +16,7 @@ func parseComposerLock(file string, data []byte) ([]model.Component, error) {
 		Packages    []entry `json:"packages"`
 		PackagesDev []entry `json:"packages-dev"`
 	}
-	if err := json.Unmarshal(data, &lock); err != nil {
+	if err := decodeJSON(data, &lock); err != nil {
 		return nil, err
 	}
 	var components []model.Component

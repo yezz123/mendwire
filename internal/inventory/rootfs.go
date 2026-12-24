@@ -2,7 +2,6 @@ package inventory
 
 import (
 	"debug/buildinfo"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -108,8 +107,11 @@ var installedFiles = []struct {
 }
 
 func installedNodeModule(name string, data []byte) (model.Component, bool) {
-	var manifest struct{ Name, Version string }
-	if json.Unmarshal(data, &manifest) != nil { // test fixtures are often not valid
+	var manifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if decodeJSON(data, &manifest) != nil { // test fixtures are often not valid
 		return model.Component{}, false
 	}
 	return pkg(model.EcosystemNPM, manifest.Name, manifest.Version, name, 0)

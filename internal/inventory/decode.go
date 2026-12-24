@@ -2,6 +2,8 @@ package inventory
 
 import (
 	"bytes"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,6 +34,13 @@ const (
 )
 
 var errShape = errors.New("nested too deeply, or with too many entries, to read it safely")
+
+// decodeJSON reads a JSON file into a value. It takes only the exact names, as
+// package managers do. json.Unmarshal also takes "Version" for "version", so a
+// second entry could hide a package.
+func decodeJSON(data []byte, into any) error {
+	return jsonv2.Unmarshal(data, into, json.DefaultOptionsV1(), jsonv2.MatchCaseInsensitiveNames(false))
+}
 
 // decodeTOML reads a TOML file into a value.
 func decodeTOML(data []byte, into any) error {

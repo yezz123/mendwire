@@ -19,7 +19,7 @@ func TestRootFSReadsInstalledSoftware(t *testing.T) {
 	writeFile(t, dir, "lib/apk/db/installed", "P:libssl3\nV:3.5.0-r0\no:openssl\nF:usr/lib\n\nP:libcrypto3\nV:3.5.0-r0\no:openssl\n\nP:busybox\nV:1.37.0-r9\n\n")
 	writeFile(t, dir, "usr/local/include/node/node_version.h", "#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 14\n#define NODE_PATCH_VERSION 0\n")
 	writeFile(t, dir, "usr/lib/python3/site-packages/Pillow-11.3.0.dist-info/METADATA", "Metadata-Version: 2.4\nName: Pillow\nVersion: 11.3.0\n\nVersion: not a header\n")
-	writeFile(t, dir, "app/node_modules/@scope/lib/package.json", `{"name":"@scope/lib","version":"1.0.0"}`)
+	writeFile(t, dir, "app/node_modules/@scope/lib/package.json", `{"name":"@scope/lib","version":"1.0.0","Version":"9.9.9"}`)
 	writeFile(t, dir, "app/node_modules/lib/test/package.json", `{"name":"fixture","version":"9.9.9"}`)
 	writeFile(t, dir, "opt/java/release", "IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"21.0.5\"\n")
 	writeFile(t, dir, "proc/node_modules/x/package.json", `{"name":"x","version":"1.0.0"}`)

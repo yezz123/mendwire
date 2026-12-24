@@ -24,14 +24,14 @@ type bunDependencies struct {
 
 func parseBunLock(file string, data []byte) ([]model.Component, error) {
 	var lock bunLock
-	if err := json.Unmarshal(stripTrailingCommas(data), &lock); err != nil {
+	if err := decodeJSON(stripTrailingCommas(data), &lock); err != nil {
 		return nil, err
 	}
 	scopes := lock.scopes()
 	var components []model.Component
 	for key, entry := range lock.Packages {
 		var identifier string
-		if len(entry) == 0 || json.Unmarshal(entry[0], &identifier) != nil {
+		if len(entry) == 0 || decodeJSON(entry[0], &identifier) != nil {
 			continue
 		}
 		name, value, _ := strings.CutLast(identifier, "@")
@@ -82,7 +82,7 @@ func (l bunLock) scopes() map[string]model.Scope {
 	return graph[string]{func(key string) ([]string, bool) {
 		for _, part := range l.Packages[key][1:] {
 			var dependencies bunDependencies
-			if len(part) > 0 && part[0] == '{' && json.Unmarshal(part, &dependencies) == nil {
+			if len(part) > 0 && part[0] == '{' && decodeJSON(part, &dependencies) == nil {
 				return needs(key, dependencies)
 			}
 		}

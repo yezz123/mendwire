@@ -184,7 +184,7 @@ func poetryScope(groups, production []string) model.Scope {
 // itself, because it can be for anything.
 func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 	var lock map[string]json.RawMessage
-	if err := json.Unmarshal(data, &lock); err != nil {
+	if err := decodeJSON(data, &lock); err != nil {
 		return nil, err
 	}
 	delete(lock, "_meta") // everything else is a category
@@ -194,7 +194,7 @@ func parsePipfileLock(file string, data []byte) ([]model.Component, error) {
 		var packages map[string]struct {
 			Version string `json:"version"`
 		}
-		if err := json.Unmarshal(text, &packages); err != nil {
+		if err := decodeJSON(text, &packages); err != nil {
 			return nil, err
 		}
 		for name, entry := range packages {

@@ -131,7 +131,7 @@ func yarnMembers(dir string, entries []yarnEntry, files packageFiles) ([]package
 	for i := 0; i < len(directories); i++ {
 		data, err := files.read(directories[i])
 		var member packageJSON
-		if err != nil || json.Unmarshal(data, &member) != nil {
+		if err != nil || decodeJSON(data, &member) != nil {
 			return nil, false
 		}
 		members = append(members, member)
@@ -166,8 +166,8 @@ func yarnPatterns(workspaces json.RawMessage) ([]yarnPattern, bool) {
 	switch {
 	case len(workspaces) == 0 || string(workspaces) == "null":
 		return nil, true
-	case json.Unmarshal(workspaces, &list) == nil:
-	case json.Unmarshal(workspaces, &object) == nil:
+	case decodeJSON(workspaces, &list) == nil:
+	case decodeJSON(workspaces, &object) == nil:
 		list = object.Packages
 	default:
 		return nil, false

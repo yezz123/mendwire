@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
@@ -29,7 +28,7 @@ type packageLockDependency struct {
 // development packages need. With "devOptional" it can also be in production.
 func parsePackageLock(file string, data []byte) ([]model.Component, error) {
 	var lock packageLock
-	if err := json.Unmarshal(data, &lock); err != nil {
+	if err := decodeJSON(data, &lock); err != nil {
 		return nil, err
 	}
 	var components []model.Component

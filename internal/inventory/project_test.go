@@ -455,6 +455,34 @@ func TestProjectReadsEveryEncoding(t *testing.T) {
 	}
 }
 
+// Package managers ignore a name that is written in another way. If it counted
+// here, one more entry could hide a package.
+func TestOnlyTheExactNamesCount(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ file, text, want string }{
+		"npm, everything": {"package-lock.json", `{"packages": {"node_modules/ui": {"version": "1.0.0"}}, "Packages": null}`, "ui@1.0.0"},
+		"npm, a version":  {"package-lock.json", `{"packages": {"node_modules/ui": {"version": "1.0.0", "Version": "2.0.0"}}}`, "ui@1.0.0"},
+		"npm, a link":     {"package-lock.json", `{"packages": {"node_modules/ui": {"version": "1.0.0", "LINK": true}}}`, "ui@1.0.0"},
+		"npm 6":           {"package-lock.json", `{"dependencies": {"ui": {"version": "1.0.0"}}, "Dependencies": null}`, "ui@1.0.0"},
+		"Bun":             {"bun.lock", `{"packages": {"ui": ["ui@1.0.0", "", {}, "sha512-a"]}, "Packages": null}`, "ui@1.0.0"},
+		"Composer":        {"composer.lock", `{"packages": [{"name": "acme/ui", "version": "1.0.0"}], "Packages": []}`, "acme/ui@1.0.0"},
+		"Pipenv":          {"Pipfile.lock", `{"default": {"ui": {"version": "==1.0.0", "Version": "==2.0.0"}}}`, "ui@1.0.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFile(t, dir, tt.file, tt.text)
+			result, err := Project(dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := describe(result.Components); len(result.Problems) != 0 || !slices.Equal(got, []string{tt.want}) {
+				t.Errorf("got %v %v, want %s", got, result.Problems, tt.want)
+			}
+		})
+	}
+}
+
 func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
