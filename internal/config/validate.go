@@ -208,11 +208,13 @@ func (c Config) checkEval(p *problems) {
 		}
 		found, err := c.FindModel(name)
 		p.check(err == nil, "%s: %v", setting, err)
-		if err == nil && teams {
+		switch {
+		case err != nil:
+		case teams:
 			p.check(found.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
-		} else if err == nil && blind {
+		case blind:
 			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/%s", setting, name, name)
-		} else if err == nil && graph {
+		case graph:
 			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which reads the files in its own way; the arm single-graph needs a model with its provider, for example llmgateway/%s", setting, name, name)
 		}
 	}

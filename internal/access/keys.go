@@ -26,8 +26,8 @@ import (
 // GitHub Actions sets HereVariable to the repository of the workflow.
 const (
 	HereVariable  = "GITHUB_REPOSITORY"
-	ReadVariable  = "MENDWIRE_READ_TOKEN"  //nolint:gosec // the name of a variable
-	WriteVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
+	ReadVariable  = "MENDWIRE_READ_TOKEN"
+	WriteVariable = "MENDWIRE_WRITE_TOKEN"
 )
 
 const loginName = "the login of gh"

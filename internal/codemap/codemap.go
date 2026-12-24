@@ -296,8 +296,12 @@ func choice(name string, found []*part) string {
 
 func (u use) String() string {
 	where := u.file
-	for i, line := range u.lines[:min(len(u.lines), maxPlaces)] {
-		where += []string{":", ","}[min(i, 1)] + strconv.Itoa(line)
+	if len(u.lines) > 0 {
+		var lines []string
+		for _, line := range u.lines[:min(len(u.lines), maxPlaces)] {
+			lines = append(lines, strconv.Itoa(line))
+		}
+		where += ":" + strings.Join(lines, ",")
 	}
 	if len(u.lines) > maxPlaces {
 		where += ",…"

@@ -166,29 +166,35 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	if info, err := s.app.Stat(cmp.Or(name, ".")); err == nil && info.IsDir() {
 		name = path.Join(name, "index.html")
 	}
-	status := http.StatusOK
 	data, err := fs.ReadFile(s.app.FS(), name)
 	if err != nil {
-		name, status = "404.html", http.StatusNotFound
-		if data, err = fs.ReadFile(s.app.FS(), name); err != nil {
-			http.NotFound(w, r)
-			return
-		}
-	}
-	header := w.Header()
-	switch {
-	case strings.HasSuffix(name, ".html"):
-		header.Set("Content-Type", "text/html; charset=utf-8")
-		header.Set("Content-Security-Policy", policy(data))
-	case strings.HasPrefix(name, "_next/static/"): // the name changes with the content
-		header.Set("Cache-Control", "private, max-age=31536000, immutable")
-	}
-	if status != http.StatusOK {
-		w.WriteHeader(status)
-		_, _ = w.Write(data)
+		s.missing(w, r)
 		return
 	}
+	switch {
+	case strings.HasSuffix(name, ".html"):
+		describe(w.Header(), data)
+	case strings.HasPrefix(name, "_next/static/"): // the name changes with the content
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(s.app.FS(), "404.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	describe(w.Header(), data)
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = w.Write(data)
+}
+
+// describe says what a page is, and which scripts may run in it.
+func describe(header http.Header, page []byte) {
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Content-Security-Policy", policy(page))
 }
 
 var inlineScript = regexp.MustCompile(`(?s)<script(?:\s[^>]*)?>(.*?)</script>`)

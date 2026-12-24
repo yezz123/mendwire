@@ -159,7 +159,7 @@ func (k *Keys) checkRepositories(ctx context.Context, cfg config.Config) []Item 
 		return nil
 	})
 	if name := cfg.Tracker.Repository; name != "" {
-		items = append(items, k.checkTracker(ctx, name))
+		return slices.Concat(items, []Item{k.checkTracker(ctx, name)})
 	}
 	return items
 }

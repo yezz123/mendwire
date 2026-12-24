@@ -428,7 +428,9 @@ func TestCheck(t *testing.T) {
 			map[string]string{"Mendwire acme": "ready installed for Acme", "acme/web": "ready the GitHub App mendwire-acme", "acme/vault": "missing may not open it"},
 		},
 		{
-			"tokens", &tools{}, map[string]string{ReadVariable: "wrong", WriteVariable: "fine"}, false, settings(),
+			"tokens", &tools{},
+			map[string]string{ReadVariable: "wrong", WriteVariable: "fine"},
+			false, settings(),
 			map[string]string{ReadVariable: "broken wrong or too old", WriteVariable: "ready belongs to ana"},
 		},
 	}

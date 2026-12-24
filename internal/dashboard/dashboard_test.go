@@ -90,7 +90,14 @@ func serve(t *testing.T, app string) *site {
 	return s
 }
 
-func (s *site) do(method, path string, change func(*http.Request)) (*http.Response, string) {
+// reply is what the tests need of an answer, after its body was read.
+type reply struct {
+	StatusCode int
+	Header     http.Header
+	URL        string // after a redirect
+}
+
+func (s *site) do(method, path string, change func(*http.Request)) (reply, string) {
 	s.t.Helper()
 	request, err := http.NewRequestWithContext(s.t.Context(), method, s.server.URL+path, nil)
 	if err != nil {
@@ -108,10 +115,10 @@ func (s *site) do(method, path string, change func(*http.Request)) (*http.Respon
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return answer, string(body)
+	return reply{answer.StatusCode, answer.Header, answer.Request.URL.String()}, string(body)
 }
 
-func (s *site) get(path string) (*http.Response, string) {
+func (s *site) get(path string) (reply, string) {
 	s.t.Helper()
 	return s.do(http.MethodGet, path, nil)
 }
@@ -135,8 +142,8 @@ func TestOnlyThePersonWithTheKeyGetsIn(t *testing.T) {
 			t.Errorf("%s: %d\n%s", path, answer.StatusCode, body)
 		}
 	}
-	if answer, body := s.get(s.first); answer.StatusCode != http.StatusOK || !strings.Contains(body, "Hello") || strings.Contains(answer.Request.URL.String(), "key") {
-		t.Errorf("%s: %d\n%s", answer.Request.URL, answer.StatusCode, body)
+	if answer, body := s.get(s.first); answer.StatusCode != http.StatusOK || !strings.Contains(body, "Hello") || strings.Contains(answer.URL, "key") {
+		t.Errorf("%s: %d\n%s", answer.URL, answer.StatusCode, body)
 	}
 	address, _ := url.Parse(s.server.URL)
 	if cookies := s.browser.Jar.Cookies(address); len(cookies) != 1 {
@@ -338,7 +345,9 @@ func TestBlockers(t *testing.T) {
 		})}, Hub{}, []Kind{FromRepository, FromRepository, FromTriage, FromUpdate, FromUpdate}},
 		{"on GitHub", nil, Hub{
 			Pulls: []Pull{
-				{Checks: ChecksFailed, Created: now}, {Checks: ChecksPassed, Created: now.Add(-8 * 24 * time.Hour)}, {Checks: ChecksPassed, Created: now},
+				{Checks: ChecksFailed, Created: now},
+				{Checks: ChecksPassed, Created: now.Add(-8 * 24 * time.Hour)},
+				{Checks: ChecksPassed, Created: now},
 				{Checks: ChecksPassed, Draft: true, Created: now.Add(-8 * 24 * time.Hour)},
 			},
 			Workflows: []Workflow{{Name: "a", State: ChecksRunning}, {Name: "a", State: ChecksFailed}, {Name: "b", State: ChecksPassed}, {Name: "b", State: ChecksFailed}},
