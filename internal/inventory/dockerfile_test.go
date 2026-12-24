@@ -71,6 +71,15 @@ FROM registry.example.test:5000/node:20.0.0
 			"ARG NODE=20.0.0 GO=1.27.1\nFROM node:${NODE:?missing}\nFROM nginx:1.30.0-${VARIANT:?see-${HELP}}\nFROM php:${PHP:?missing}\nFROM ruby:${RUBY?}\nFROM golang:${GO?missing}\n",
 			[]string{"go@1.27.1:01", "nginx@1.30.0:03", "node@20.0.0:01", "~php:04", "~ruby:05"},
 		},
+		{
+			"forms that change a value", "ARG V=20.0.0 X=alpine\nFROM node:20.0.0${X:+-$X}\nFROM nginx:${V//_/.}\nFROM php:${V#v}\nFROM ruby:${V%%-*}\nFROM golang:${V:+${X}}\n",
+			[]string{"node@20.0.0:02", "~go:06", "~nginx:03", "~php:04", "~ruby:05"},
+		},
+		{
+			"a default for a changed value", "ARG TAG=v20.0.0 GONE\nARG NODE=${TAG#v}$GONE\nARG PHP=${GONE:+8.4.0}\nFROM node:${NODE:-18.0.0}\nFROM node:${NODE:+18.0.0}\nFROM php:${PHP:-8.3.0}\nFROM ruby:${TAG:+3.4.0}\n",
+			[]string{"php@8.3.0:06", "ruby@3.4.0:07", "~node:04", "~node:05"},
+		},
+		{"variables inside each other", "FROM node:${A:-${B:-18.0.0}}\nFROM nginx:${A:-${B:-${C:-1.28.0}}}\nFROM php:8.4.0-${A:-${B:-${C:-cli}}}\n", []string{"node@18.0.0:01", "php@8.4.0:03", "~nginx:02"}},
 		{"a version of two variables", "ARG MAJOR=20\nARG MINOR=1.2\nFROM node:${MAJOR}.${MINOR}\n", []string{"node@20.1.2:03"}},
 		{"variables that double each other", doubled.String() + "FROM node:20.0.0$A63\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:66", "node@20.0.0:65"}},
 		{"a word over two lines", "FROM node:20.\\\n0.0\n", []string{"node@20.0.0:01"}},

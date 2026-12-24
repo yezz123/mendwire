@@ -15,8 +15,10 @@ var (
 	fromFlag      = regexp.MustCompile(`--from=(\S+)`)
 	mountFromFlag = regexp.MustCompile(`--mount=\S*\bfrom=([^,\s]+)`)
 	// variable matches a variable, or the text up to the next one. A variable can
-	// have a default, ${A:-b}, or a message for when it is not set, ${A:?b}.
-	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*)|:?\?(?:[^{}]|\$\{[^{}]*\})*)?\}|\$([A-Za-z_]\w*)|[^$]+|\$`)
+	// have a default, ${A:-b}, or a message for when it is not set, ${A:?b}. In
+	// other forms something else stands there, as in ${A:+b} and ${A#b}. A "${" that
+	// is left holds more variables inside each other than the pattern knows.
+	variable = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-((?:[^{}]|\$\{[^{}]*\})*)|:?\?(?:[^{}]|\$\{[^{}]*\})*|(\W(?:[^{}]|\$\{[^{}]*\})*))?\}|\$([A-Za-z_]\w*)|[^$]+|\$\{?`)
 	// backtickEscapes matches the directive that lets a line go on after a
 	// backtick. Only other directives can stand above it, and each has a value.
 	backtickEscapes = regexp.MustCompile("(?i)^(?:[ \t]*#[ \t]*(?:syntax|check)[ \t]*=[^\r\n].*\n)*[ \t]*#[ \t]*escape[ \t]*=[ \t]*`[ \t\r]*\n")
@@ -299,9 +301,12 @@ func dockerInstructions(text string) []instruction {
 type expanded struct {
 	text  string
 	parts []part
-	// open says that a variable in it has no value here, so that only the build
-	// knows the whole text.
+	// open says that only the build knows the whole text, because a variable in it
+	// has no value here, or is changed.
 	open bool
+	// changed says that the build changes a variable in it. Its value is missing in
+	// the text, so nobody can tell whether a default counts.
+	changed bool
 }
 
 type part struct {
@@ -325,23 +330,40 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 	var result expanded
 	var whole strings.Builder
 	for _, match := range variable.FindAllStringSubmatch(text, -1) {
-		value := expanded{text: match[0], parts: []part{{match[0], line}}}
-		if name := match[1] + match[3]; name != "" {
-			var known bool
-			if value, known = variables[name]; !known {
-				value.open = true
-			}
-			if inline := match[2]; inline != "" && len(value.parts) == 0 {
-				value = expand(inline, line, variables)
-			}
+		if match[0] == "${" {
+			result.open = true
+			break
 		}
+		value := expandOne(match, line, variables)
 		whole.WriteString(value.text)
 		if whole.Len() > maxExpanded {
 			return expanded{open: true}
 		}
 		result.parts = append(result.parts, value.parts...)
-		result.open = result.open || value.open
+		result.open, result.changed = result.open || value.open, result.changed || value.changed
 	}
 	result.text = whole.String()
 	return result
+}
+
+// expandOne returns what a match of variable stands for.
+func expandOne(match []string, line int, variables map[string]expanded) expanded {
+	name, inline, change := match[1]+match[4], match[2], match[3]
+	if name == "" {
+		return expanded{text: match[0], parts: []part{{match[0], line}}}
+	}
+	value, known := variables[name]
+	value.open = value.open || !known
+	word, isSwitch := strings.CutPrefix(change, ":+")
+	switch {
+	case isSwitch && value.text != "":
+		return expand(word, line, variables)
+	case isSwitch:
+		return expanded{open: value.open}
+	case change != "":
+		return expanded{open: true, changed: true}
+	case inline != "" && len(value.parts) == 0 && !value.changed:
+		return expand(inline, line, variables)
+	}
+	return value
 }
