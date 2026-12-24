@@ -162,7 +162,7 @@ func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
 	advisory, name := item.Plan.Findings[0].Advisory, report.Code(item.Plan.Name)
 	fmt.Fprintf(&out, "**This is a temporary workaround, not a fix.** It is meant to protect the project from %s in %s until an update can be installed.\n\n%s\n",
 		report.Link(advisory.ID, advisory.URL), name, summary(advisory))
-	fmt.Fprintf(&out, "\nTests pass with this change. They cannot prove that it stops an attack, so check that part yourself. The tracking issue stays open until the real update is in. Then remove this change; a comment in the code marks it.\n")
+	fmt.Fprintf(&out, "\nTests pass with this change. They cannot prove that it stops an attack, so check that part yourself. The tracking issue stays open until the real update is in. Then close this pull request, or remove the change if it is merged; a comment in the code marks it.\n")
 	writeAnswers(&out, item.Plan.Findings, answers)
 	if item.Agent != nil {
 		fmt.Fprintf(&out, "\n### What the agent changed\n\nThis change was written by %s. Review it with care.\n\n> %s\n", author(item.Agent), report.Escape(item.Agent.Summary))

@@ -47,7 +47,7 @@ func TestWorkaroundPullRequest(t *testing.T) {
 	if pull.Title != "[mendwire] Temporary workaround for CVE-2026-1 in @acme/next" || !pull.Draft || pull.Head.Ref != "mendwire/workaround/acme-next/cve-2026-1" || result.Workaround != "CVE-2026-1" {
 		t.Errorf("pull request = %+v, result = %+v", pull, result)
 	}
-	for _, want := range []string{"temporary workaround, not a fix", "issue stays open until the real update", "Tests pass", "written by the AI model `llmgateway/m`", "The login page is open.", "Added a check."} {
+	for _, want := range []string{"temporary workaround, not a fix", "issue stays open until the real update", "Then close this pull request, or remove the change if it is merged", "Tests pass", "written by the AI model `llmgateway/m`", "The login page is open.", "Added a check."} {
 		if !strings.Contains(pull.Body, want) {
 			t.Errorf("missing %q in:\n%s", want, pull.Body)
 		}
