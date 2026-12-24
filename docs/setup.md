@@ -4,6 +4,8 @@ This page sets up Mendwire to look after many repositories. To check a single pr
 
 Mendwire runs from one private repository. Create it and copy [the example](../examples/central) into it, with the folder `.github`. Keep it private, because its summaries and issues show which projects are vulnerable. This page calls it `acme/security`.
 
+Leave out `.github/workflows/eval.yml`. It is only for [the eval](eval.md), which measures the agent, and it fails until you have [set that up](eval.md#set-it-up).
+
 | You want | You need |
 | --- | --- |
 | reports and issues | nothing |
