@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -130,5 +131,35 @@ FROM registry.example.test:5000/node:20.0.0
 				t.Errorf("got  %v\nwant %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Each of these files is small, and would take gigabytes of memory without a
+// limit.
+func TestVariablesThatFillTheMemory(t *testing.T) {
+	t.Parallel()
+	const enough = maxFilledIn/maxExpanded + 1
+	start := "ARG BIG=" + strings.Repeat("a", maxExpanded) + "\nFROM golang:1.27.1\nARG BIG\n"
+	for name, text := range map[string]string{
+		"many lines":  start + strings.Repeat("ENV COPY=$BIG\n", enough),
+		"one line":    start + "ENV" + strings.Repeat(" COPY=$BIG", enough) + "\n",
+		"many images": start + strings.Repeat("FROM $BIG\n", enough),
+		"many copies": start + strings.Repeat("COPY --from=$BIG /a /a\n", enough),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			components, err := parseDockerfile("Dockerfile", []byte(text))
+			if !errors.Is(err, errRepeats) || len(components) > 0 {
+				t.Errorf("got %d components, %v", len(components), err)
+			}
+		})
+	}
+	components, err := parseDockerfile("Dockerfile", []byte(start+strings.Repeat("ENV COPY=$BIG\n", 1000)))
+	if err != nil || len(components) != 1 {
+		t.Errorf("got %d components, %v", len(components), err)
+	}
+	full := dockerfile{filledIn: maxFilledIn + 1}
+	if got := full.expand("a", 1, nil); got.text != "" || !got.open {
+		t.Errorf("a full file still fills in %+v", got)
 	}
 }

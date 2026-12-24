@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -139,6 +140,8 @@ type dockerfile struct {
 	started    bool
 	images     []expanded
 	components []model.Component
+	// filledIn counts the text that expand made so far.
+	filledIn int
 }
 
 func parseDockerfile(file string, data []byte) ([]model.Component, error) {
@@ -162,8 +165,21 @@ func readDockerfile(file string, data []byte) (dockerfile, error) {
 		case "RUN":
 			d.addImages(step, mountFromFlag)
 		}
+		if d.filledIn > maxFilledIn {
+			return dockerfile{}, errRepeats
+		}
 	}
 	return d, nil
+}
+
+// expand fills in the variables that a text names, up to the limit of the file.
+func (d *dockerfile) expand(text string, line int, variables map[string]expanded) expanded {
+	if d.filledIn > maxFilledIn {
+		return expanded{open: true}
+	}
+	result := expand(text, line, variables)
+	d.filledIn += len(result.text)
+	return result
 }
 
 // addVariables remembers the variables of an ARG or ENV, and adds the runtimes
@@ -172,7 +188,7 @@ func (d *dockerfile) addVariables(step instruction) {
 	for _, set := range step.assignments() {
 		value, known := d.arguments[set.name] // a stage takes over the default
 		if set.hasValue {
-			value, known = expand(set.value, step.line, d.variables), true
+			value, known = d.expand(set.value, step.line, d.variables), true
 		}
 		if !known {
 			continue
@@ -216,7 +232,7 @@ func (d *dockerfile) addImages(step instruction, flag *regexp.Regexp) {
 
 // addImage adds the runtime in an image. The reference can also name a stage.
 func (d *dockerfile) addImage(reference string, line int) {
-	image := expand(quotes.Replace(reference), line, d.arguments)
+	image := d.expand(quotes.Replace(reference), line, d.arguments)
 	if d.stages[strings.ToLower(image.text)] {
 		return
 	}
@@ -292,9 +308,13 @@ type part struct {
 	line int
 }
 
-// maxExpanded limits a text with its variables filled in. No image has a longer
-// name, and variables that repeat each other would fill the memory.
-const maxExpanded = 1 << 10
+// Variables that repeat each other could fill the memory.
+const (
+	maxExpanded = 1 << 10 // of one text. No image has a longer name.
+	maxFilledIn = 8 << 20 // of all the texts in a file
+)
+
+var errRepeats = errors.New("its variables repeat too much text to read it safely")
 
 // expand fills in the variables that a text names.
 func expand(text string, line int, variables map[string]expanded) expanded {
@@ -302,8 +322,9 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 		return expanded{open: true}
 	}
 	var result expanded
+	var whole strings.Builder
 	for _, match := range variable.FindAllStringSubmatch(text, -1) {
-		value := expanded{parts: []part{{match[0], line}}}
+		value := expanded{text: match[0], parts: []part{{match[0], line}}}
 		if name := match[1] + match[3]; name != "" {
 			var known bool
 			if value, known = variables[name]; !known {
@@ -313,14 +334,13 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 				value = expand(inline, line, variables)
 			}
 		}
-		for _, part := range value.parts {
-			result.text += part.text
-			result.parts = append(result.parts, part)
-		}
-		if len(result.text) > maxExpanded {
+		whole.WriteString(value.text)
+		if whole.Len() > maxExpanded {
 			return expanded{open: true}
 		}
+		result.parts = append(result.parts, value.parts...)
 		result.open = result.open || value.open
 	}
+	result.text = whole.String()
 	return result
 }
