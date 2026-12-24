@@ -274,6 +274,6 @@ func codes(values []string) string {
 // writeFolded shows the end of a tool's output below a title that opens it.
 func writeFolded(out *strings.Builder, title, text string) {
 	if text = strings.TrimSpace(text[max(0, len(text)-maxOutput):]); text != "" {
-		fmt.Fprintf(out, "\n<details><summary>%s</summary>\n\n%s\n\n</details>\n", title, report.Block("text", text))
+		fmt.Fprintf(out, "\n<details><summary>%s</summary>\n\n%s\n\n</details>\n", title, report.Block("text", report.Message(text)))
 	}
 }

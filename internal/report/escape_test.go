@@ -91,6 +91,14 @@ func TestOutsideTextNamesNoIssue(t *testing.T) {
 	}
 }
 
+func TestMessagesDoNothingOnGitHub(t *testing.T) {
+	t.Parallel()
+	got := Message("ok 1 - closes #12, see acme/web#3\n[Skip CI] and [no ci]\narr[0], #define A")
+	if want := "ok 1 - closes #\u200b12, see acme/web#\u200b3\n[\u200bSkip CI] and [\u200bno ci]\narr[0], #define A"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestPrintable(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{

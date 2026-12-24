@@ -87,6 +87,16 @@ func Escape(text string) string {
 	return issue.ReplaceAllString(markdownEscapes.Replace(Plain(text)), "$1\u200b$2")
 }
 
+// skip matches the words in a commit message that stop workflows of GitHub.
+var skip = regexp.MustCompile(`(?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]`)
+
+// Message makes outside text harmless in a commit message. GitHub can take the
+// description of a pull request for one, and a code block protects nothing there:
+// the output of a test could close an issue or stop the workflows.
+func Message(text string) string {
+	return issue.ReplaceAllString(skip.ReplaceAllString(text, "[\u200b$1]"), "$1\u200b$2")
+}
+
 // plainAddress matches an HTTPS address with only the characters of RFC 3986,
 // and without parentheses, because one of them ends a Markdown link. It allows no
 // user in front of the host: "https://github.com@a.test" looks like GitHub.

@@ -76,6 +76,9 @@ func TestBodySaysWhatToDecide(t *testing.T) {
 		{"a long output", func(item *bundle.Fix) {
 			item.Tests.After, item.Tests.Output = bundle.TestsFailed, "the start\n"+strings.Repeat("x", maxOutput)+"\nthe end\n"
 		}, []string{"**Tests fail with this update** and pass without it.\n", "x\nthe end\n```\n"}, []string{"the start", "draft"}},
+		{"an output with words for GitHub", func(item *bundle.Fix) {
+			item.Tests.After, item.Tests.Output = bundle.TestsFailed, "ok 1 - fixes #7\nrelease [skip ci]\n"
+		}, []string{"fixes #\u200b7\nrelease [\u200bskip ci]\n"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
