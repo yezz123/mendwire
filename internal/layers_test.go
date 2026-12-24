@@ -34,7 +34,7 @@ func TestPackagesKeepToTheirLayers(t *testing.T) {
 	}
 	// They can write to GitHub, so they must not run what comes from a project.
 	for _, name := range []string{"publish", "tracker"} {
-		for _, other := range []string{"pipeline", "agent", "trial"} {
+		for _, other := range []string{"pipeline", "agent", "trial", "eval"} {
 			if slices.Contains(used[name], other) {
 				t.Errorf("%s uses %s, but may not run code of a project", name, other)
 			}

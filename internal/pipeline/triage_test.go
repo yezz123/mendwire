@@ -172,6 +172,60 @@ func TestAPersonAsks(t *testing.T) {
 	}
 }
 
+// stopping answers about the first package, and is stopped at the next one.
+type stopping struct {
+	reader
+	answered chan struct{}
+	stop     func()
+}
+
+func (s *stopping) Ask(ctx context.Context, dir string, question triage.Question, budgetUSD float64) (triage.Reply, error) {
+	if question.Package == "ui" {
+		defer close(s.answered)
+		return s.reader.Ask(ctx, dir, question, budgetUSD)
+	}
+	<-s.answered
+	s.stop()
+	return triage.Reply{CostUSD: 0.1}, ctx.Err()
+}
+
+// The answers from before the stop are paid for, so the results keep them.
+func TestAStoppedRunKeepsItsAnswers(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]func(context.Context, *Pipeline) (bundle.Repository, error){
+		"a run": func(ctx context.Context, p *Pipeline) (bundle.Repository, error) {
+			result, err := p.Run(ctx, t.TempDir())
+			return result.Repositories[0], err
+		},
+		"a person's question": func(ctx context.Context, p *Pipeline) (bundle.Repository, error) {
+			got, err := p.Look(ctx, p.Config.Repositories, "Is it a problem?", func(model.Finding) bool { return true })
+			return got[0], err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, stop := context.WithCancel(t.Context())
+			origin := project(t)
+			gittest.Write(t, origin, "package-lock.json", lockBoth("1.0.0"))
+			gittest.Commit(t, origin)
+			cfg := config.Default()
+			cfg.Mode, cfg.Triage.Mode, cfg.Limits.Parallel = config.ModeReport, config.TriageWatch, 1
+			cfg.Repositories = []config.Repository{{Name: "acme/web"}}
+			got, err := run(ctx, &Pipeline{
+				Config: cfg, Engine: &scan.Engine{Sources: []source.Source{sources{}}}, Runner: &tools{}, Log: slog.New(slog.DiscardHandler),
+				Triager:  &triage.Triager{Asker: &stopping{answered: make(chan struct{}), stop: stop}, Budget: triage.NewBudget(5), Now: time.Now},
+				CloneURL: func(string) string { return origin },
+			})
+			if !errors.Is(err, context.Canceled) || got.Error != "the run was stopped before this repository was finished" {
+				t.Errorf("%q, %v", got.Error, err)
+			}
+			if len(got.Triage.Answers) != 1 || got.Triage.Answers[0].Package != "ui" || got.Triage.Waiting != 1 {
+				t.Errorf("triage = %+v", got.Triage)
+			}
+		})
+	}
+}
+
 func TestTriageFailuresDoNotStopTheRun(t *testing.T) {
 	t.Parallel()
 	got := runTriage(t, &reader{err: errors.New("overloaded")}, LoadMemory(""), func(cfg *config.Config) { cfg.Triage.Mode, cfg.Agent.Enabled = config.TriageLead, false })

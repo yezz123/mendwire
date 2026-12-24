@@ -57,6 +57,7 @@ repositories:
     test: [npm ci, npm test] # what a command leaves running is stopped when it ends
     owner: sam          # GitHub user who gets the new issues
     notes: notes/web.md # facts for the agent; see "Notes about a project"
+    answers: ""         # file with true answers for the eval, like answers/web.yml; see "The eval"
     exclude_paths: []
     production_groups: []
 
@@ -94,6 +95,14 @@ team:                   # several agents for one question or change; see docs/te
   parallel: 3           # requests to the model at the same time
   memory: true          # keep facts about a project for later runs
   graph: true           # ask Graphify what calls what, if it is installed
+
+eval:                   # only for repositories that have `answers`
+  max_budget_usd:       # dollars; with `answers`, set all three above 0
+    weekly: 0           # the run every week
+    monthly: 0          # the larger run every month
+    change: 0           # the run for a pull request that changes the agent
+  models: []            # empty: the triage model; others need provider/model
+  arms: []              # empty: all of them; see "The eval"
 
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
@@ -159,6 +168,12 @@ To use the notes on your computer, name the file and the repository:
 ```bash
 mendwire triage path/to/web --config mendwire.yml --repository acme/web
 ```
+
+## The eval
+
+The eval measures how well the agent answers. It runs for each repository that names an `answers` file. Keep that file next to `mendwire.yml`, like the notes. `mendwire.yml` only checks that it is there, and the eval reads it.
+
+With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. `models` lists what to measure, and `arms` the ways to answer that are compared. These are `always-not-sure`, `no-code`, `single`, `single-no-notes`, `team`, `team-graph`, `team-memory` and `team-poison`. Name each one once. Models for the `team` arms need a provider, like `llmgateway/glm-5.4`.
 
 ## Owners and deadlines
 

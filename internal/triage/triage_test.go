@@ -498,6 +498,61 @@ func TestAStoppedRunPausesNothing(t *testing.T) {
 	}
 }
 
+// What was answered before somebody stopped the run is paid for.
+func TestAStoppedRunReturnsWhatWasAnswered(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	ctx, stop := context.WithCancel(t.Context())
+	var early sync.WaitGroup
+	early.Add(4)
+	budget := NewBudget(10)
+	target := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+		switch question.Package {
+		case "last":
+			early.Wait()
+			budget.mu.Lock()
+			for budget.running > 2 { // until only this one and "waiting" are left
+				budget.returned.Wait()
+			}
+			budget.mu.Unlock()
+			stop()
+			return Reply{CostUSD: 0.1}, ctx.Err()
+		case "waiting":
+			early.Done()
+			<-ctx.Done()
+			return Reply{CostUSD: 0.1}, fmt.Errorf("%w: it was killed", ErrUnfinished)
+		case "hard":
+			defer early.Done()
+			return Reply{CostUSD: 0.1}, ErrUnfinished
+		default:
+			defer early.Done()
+			answer := good(question, "")
+			answer.Vulnerability = question.Vulnerabilities[0].ID
+			return Reply{Answers: []Answer{answer}, CostUSD: 0.1}, nil
+		}
+	}), nil, &now)
+	target.Budget = budget
+	var findings []model.Finding
+	for _, name := range []string{"django", "starlette", "hard", "waiting", "last"} {
+		findings = append(findings, finding(name, "CVE-1"))
+	}
+	result, err := target.Run(ctx, Request{Repository: "acme/web", Dir: checkout(t), Findings: findings})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	states := map[string]State{}
+	for _, outcome := range result.Outcomes {
+		states[outcome.Package] = outcome.State
+	}
+	want := map[string]State{"django": Answered, "starlette": Answered, "hard": Unfinished, "waiting": NotAsked, "last": Failed}
+	if !reflect.DeepEqual(states, want) {
+		t.Errorf("the questions ended as %v, want %v", states, want)
+	}
+	if len(result.Answers) != 2 || result.Waiting != 3 || result.CostUSD < 0.49 || result.CostUSD > 0.51 {
+		t.Errorf("%d answers, %d waiting, $%v", len(result.Answers), result.Waiting, result.CostUSD)
+	}
+}
+
 // The file with saved answers is shared with a job that runs other people's
 // code, so an answer in it has to pass the same checks again.
 func TestTamperedMemoryIsNotTrusted(t *testing.T) {

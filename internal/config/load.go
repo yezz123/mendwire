@@ -56,6 +56,9 @@ func Load(path string) (Config, error) {
 		if err := config.Repositories[i].readNotes(filepath.Dir(path)); err != nil {
 			problems = append(problems, fmt.Errorf("%s: repositories[%d]: notes: %w", path, i, err))
 		}
+		if err := config.Repositories[i].checkAnswers(filepath.Dir(path)); err != nil {
+			problems = append(problems, fmt.Errorf("%s: repositories[%d]: answers: %w", path, i, err))
+		}
 	}
 	return config, errors.Join(problems...)
 }
@@ -81,6 +84,27 @@ func (r *Repository) readNotes(dir string) error {
 		return fmt.Errorf("%s has %d bytes, and the limit is %d", r.Notes, len(data), maxNotes)
 	}
 	r.Facts = strings.TrimSpace(string(data))
+	return nil
+}
+
+// checkAnswers makes sure that the answers file is next to the configuration, or
+// below. The eval reads it itself.
+func (r *Repository) checkAnswers(dir string) error {
+	if r.Answers == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Stat(filepath.FromSlash(r.Answers))
+	switch {
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("%s is not a file", r.Answers)
+	}
 	return nil
 }
 
