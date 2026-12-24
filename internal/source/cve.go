@@ -131,6 +131,11 @@ func (v cveVersion) ranges() (affected, unclear version.Ranges) {
 		return nil, append(unclear, affected...) // nobody checked these
 	}
 	for _, span := range affected {
+		if release, _, more := strings.Cut(span.Fixed, "+"); more {
+			// Grafana fixed 12.0.2 in 12.0.2+security-01. Both count as the same
+			// version, and the scan does not know which one is there.
+			unclear = append(unclear, version.Range{Introduced: release, LastAffected: release})
+		}
 		if span.IsExact() {
 			// Node.js names only the last affected release of a line, and MongoDB
 			// only the line. Both mean other releases too.

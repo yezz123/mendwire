@@ -231,6 +231,14 @@ func TestZeroWireReadsVersionsOfCVERecords(t *testing.T) {
 			map[string]string{"2.2": "by hand"},
 		},
 		{
+			"Grafana puts a fix behind the +, as in CVE-2025-6023", "grafana",
+			[]string{`{"vendor":"Grafana","product":"Grafana","defaultStatus":"unaffected","versions":[
+				{"version":"12.0.x","status":"affected","lessThan":"12.0.2+security-01","versionType":"semver"},
+				{"version":"11.6.x","status":"affected","lessThan":"11.6.3+security-01","versionType":"semver"}]}`},
+			map[string]string{"11.6.2": "affected, 11.6.3+security-01", "11.6.3": "by hand", "11.6.4": "safe", "12.0.1": "affected, 12.0.2+security-01", "12.0.2": "by hand", "12.0.3": "safe"},
+			map[string]string{"12.0": "Rebuild to pick up Grafana 12.0.2+security-01"},
+		},
+		{
 			"every version that is not in the list is affected", "node",
 			[]string{`{"product":"node","defaultStatus":"affected","versions":[
 				{"version":"26.0.0","status":"affected","lessThan":"26.15.1"},{"version":"24.18.0","status":"unaffected"}]}`},
