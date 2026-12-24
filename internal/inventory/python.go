@@ -233,8 +233,8 @@ func parseRequirements(file string, data []byte) ([]model.Component, error) {
 // a local path and prose.
 func requirement(line string) (model.Component, bool) {
 	line = requirementNote.ReplaceAllString(line, "")
-	line, _, _ = strings.Cut(line, ";") // environment markers
-	line, _, _ = strings.Cut(line, " --")
+	line, _, _ = strings.Cut(line, ";")  // environment markers
+	line, _, _ = strings.Cut(line, " -") // options, such as --hash and -C
 	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
 	match := requirementLine.FindStringSubmatch(line)
 	if match == nil || strings.Contains(line, "://") || strings.HasPrefix(match[2], "@") {
