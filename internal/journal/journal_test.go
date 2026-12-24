@@ -42,7 +42,7 @@ func TestJournalTellsWhatHappened(t *testing.T) {
 	work.Turn(Turn{Agent: "lead", Usage: llm.Usage{Input: 100, Cached: 50, Output: 10}, CostUSD: 0.25})
 	work.Turn(Turn{Agent: "investigate-1", Usage: llm.Usage{Input: 1000, Output: 20}, CostUSD: 0.5})
 	work.Tool(Tool{Agent: "investigate-1", Name: "read_file", Target: "a.py", Characters: 40})
-	work.Tool(Tool{Agent: "lead", Name: "graph_outline", Target: "a.py", Characters: 40, Instead: 4000})
+	work.Tool(Tool{Agent: "lead", Name: "graph_outline", Target: "a.py", Characters: 40})
 	work.Tool(Tool{Agent: "lead", Name: "graph_path", Characters: 70})
 	work.Tool(Tool{Agent: "lead", Name: "graph_path", Failed: true})
 	work.End(0.75, nil)
@@ -69,7 +69,7 @@ func TestJournalTellsWhatHappened(t *testing.T) {
 	if first.State != Finished || len(first.Agents) != 2 || first.Agents[0].Name != "lead" || first.Agents[1].Total.Usage.Input != 1000 || first.Agents[1].Last != "read_file a.py" {
 		t.Errorf("%+v", first)
 	}
-	if want := (Maps{Answers: 2, Failed: 1, Characters: 40, Instead: 4000}); first.Maps != want {
+	if want := (Maps{Answers: 2, Failed: 1, Characters: 110}); first.Maps != want {
 		t.Errorf("maps %+v, want %+v", first.Maps, want)
 	}
 	if second.State != Failed || second.Error != "it ran out of time" || second.Total.CostUSD != 2 || second.Total.Turns != 7 {

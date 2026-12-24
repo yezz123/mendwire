@@ -82,10 +82,8 @@ type Tool struct {
 	// Target is the file or the name in the code that it was about.
 	Target string `json:"target,omitempty"`
 	// Characters is the length of the output, which the model then reads.
-	Characters int `json:"characters"`
-	// Instead is how long the files are that a map of the code stood in for.
-	Instead int  `json:"instead,omitempty"`
-	Failed  bool `json:"failed,omitempty"`
+	Characters int  `json:"characters"`
+	Failed     bool `json:"failed,omitempty"`
 }
 
 // Done says how a piece of work ended.

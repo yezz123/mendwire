@@ -89,13 +89,11 @@ type AgentState struct {
 	Seen time.Time `json:"seen"`
 }
 
-// Maps compares the answers of a map of the code with the files that an agent
-// would have to read for the same.
+// Maps counts the answers of a map of the code, and their characters.
 type Maps struct {
 	Answers    int `json:"answers"`
 	Failed     int `json:"failed"`
 	Characters int `json:"characters"`
-	Instead    int `json:"instead"`
 }
 
 // LogLine is a message with its time.
@@ -289,10 +287,7 @@ func (w *WorkState) use(tool Tool, at time.Time) {
 		return
 	}
 	w.Maps.Answers++
-	if tool.Instead > 0 { // otherwise nobody can compare it
-		w.Maps.Characters += tool.Characters
-		w.Maps.Instead += tool.Instead
-	}
+	w.Maps.Characters += tool.Characters
 }
 
 // MapTool starts the names of the tools that ask a map of the code.
