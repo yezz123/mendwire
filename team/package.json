@@ -15,7 +15,8 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "better-sqlite3": "file:./vendor/better-sqlite3"
+    "better-sqlite3": "file:./vendor/better-sqlite3",
+    "zod": "4.6.7"
   },
   "trustedDependencies": [],
   "devDependencies": {
