@@ -237,24 +237,102 @@ func TestLateResultsCompareWithEveryIssue(t *testing.T) {
 	}
 }
 
-func TestARequestIsNewerThanLateResults(t *testing.T) {
+// GitHub can repeat the job that answers a request too.
+func TestALateRequestChangesNoIssue(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
 	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
-	found := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
-	sync(t, tracker, found)
-	solved := at.now.Add(2 * time.Hour)
-	at.now = solved
-	refresh(t, tracker, 1, checked(nil))
-	server.Issues[0].ClosedAt = &solved
-	for _, tt := range []struct {
-		started time.Time
-		state   string
-	}{{solved.Add(-time.Hour), "closed"}, {solved.Add(time.Hour), "open"}} {
-		at.now = at.now.Add(3 * time.Hour)
-		found.StartedAt = tt.started
-		if sync(t, tracker, found); server.Issues[0].State != tt.state {
-			t.Errorf("a run from %s: the issue is %s", tt.started, server.Issues[0].State)
+	found := finding("CVE-2026-1", model.SeverityHigh)
+	request := checked([]model.Finding{found}, answered(found, triage.Affected, triage.Proof{File: "a.py", Line: 1}))
+	request.StartedAt = at.now
+	refreshed := func() bool {
+		before := server.Issues[0].Body
+		refresh(t, tracker, 1, request)
+		return server.Issues[0].Body != before
+	}
+	newer := finding("CVE-2026-1", model.SeverityCritical)
+	newer.FixedVersion = "1.0.2"
+	at.now = at.now.Add(time.Hour)
+	again := answered(newer, triage.NotAffected, triage.Proof{Search: "ui"})
+	again.Asked = at.now
+	if sync(t, tracker, checked([]model.Finding{newer}, again)); refreshed() {
+		t.Errorf("a newer run knows better:\n%s", server.Issues[0].Body)
+	}
+	at.now = at.now.Add(time.Hour)
+	if request.StartedAt = at.now; !refreshed() {
+		t.Errorf("the request is newer:\n%s", server.Issues[0].Body)
+	}
+}
+
+// The agent can take so long that a run begins and ends in the meantime. That run
+// does not know the answer, and neither does its memory.
+func TestALateAnswerStillCounts(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []config.TriageMode{config.TriageWatch, config.TriageSuggest} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			tracker.Config.Triage.Mode = mode
+			tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+			found := finding("CVE-2026-1", model.SeverityHigh)
+			first := answered(found, triage.NotAffected, triage.Proof{Search: "ui"})
+			sync(t, tracker, checked([]model.Finding{found}, first))
+
+			answer := answered(found, triage.Affected, triage.Proof{File: "a.py", Line: 1})
+			answer.Asked = at.now.Add(2 * time.Hour)
+			request := checked([]model.Finding{found}, answer)
+			request.StartedAt = answer.Asked
+			at.now = at.now.Add(3 * time.Hour)
+			newer := found
+			newer.FixedVersion = "1.0.2"
+			sync(t, tracker, checked([]model.Finding{newer}, first))
+			at.now = at.now.Add(time.Hour)
+			refresh(t, tracker, 1, request)
+			issue := server.Issues[0]
+			requireText(t, issue.Body, "`1.0.2`")
+			if got := strings.Contains(issue.Body, "### acme/web: affected"); got != mode.Shows() {
+				t.Errorf("the answer is there: %t\n%s", got, issue.Body)
+			}
+
+			at.now = at.now.AddDate(0, 0, 1)
+			sync(t, tracker, checked([]model.Finding{newer}, first))
+			requireText(t, issue.Title, "(high)") // else it does not seem to affect the project
+		})
+	}
+}
+
+// A request notes no run, only that the place opened or closed.
+func TestARequestIsNewerThanLateResults(t *testing.T) {
+	t.Parallel()
+	found, solved := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)}), checked(nil)
+	for name, tt := range map[string]struct {
+		runs           []bundle.Bundle
+		request, after bundle.Bundle
+		late, newer    string // the state of the issue when the run after it began earlier, or later
+	}{
+		"solved since then": {[]bundle.Bundle{found}, solved, found, "closed", "open"},
+		"found since then":  {[]bundle.Bundle{found, solved}, found, solved, "open", "closed"},
+	} {
+		tracker, server, at := newTracker(t)
+		tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+		for _, run := range tt.runs {
+			sync(t, tracker, run)
+			server.Issues[0].ClosedAt = new(at.now)
+			at.now = at.now.Add(2 * time.Hour)
+		}
+		asked := at.now
+		refresh(t, tracker, 1, tt.request)
+		server.Issues[0].ClosedAt = &asked
+		for _, run := range []struct {
+			started time.Time
+			state   string
+		}{{asked.Add(-time.Hour), tt.late}, {asked.Add(time.Hour), tt.newer}} {
+			at.now = at.now.Add(3 * time.Hour)
+			tt.after.StartedAt = run.started
+			if sync(t, tracker, tt.after); server.Issues[0].State != run.state {
+				t.Errorf("%s: a run from %s, and the issue is %s", name, run.started, server.Issues[0].State)
+			}
 		}
 	}
 }

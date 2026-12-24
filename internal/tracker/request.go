@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -184,17 +185,39 @@ func (t *Tracker) Answer(ctx context.Context, request Request, results []bundle.
 }
 
 // Refresh brings an issue of Mendwire's own in line with the results of a
-// request, so that the next run does not go back to an earlier answer.
+// request, so that the next run does not go back to an earlier answer. What a
+// newer run has written stays, except for the answer.
 func (t *Tracker) Refresh(ctx context.Context, request Request, results bundle.Bundle) error {
 	own := request.own
 	if own == nil {
 		return nil
 	}
 	done := t.begin()
+	t.keepAnswers(&own.state, results, done.now)
+	results = t.withoutLate(results, own.state.Places)
 	records := map[string]*record{own.state.ID: &own.state}
 	followIDs(map[string]*github.Issue{}, records, results)
 	t.merge(records, results, nil, done.now)
 	return t.syncVulnerability(ctx, &own.issue, own.state, done)
+}
+
+// keepAnswers stores what the agent has found out for a person. A run that began
+// in the meantime does not know it, but the next one finds it in the issue.
+func (t *Tracker) keepAnswers(state *record, results bundle.Bundle, now time.Time) {
+	if !t.Config.Triage.Mode.Shows() {
+		return
+	}
+	for _, repository := range results.Repositories {
+		for _, finding := range repository.Scan.Findings {
+			p := state.find(repository.Name, finding.Component)
+			if finding.Advisory.ID != state.ID || p == nil || !p.open() || p.Component != finding.Component.String() {
+				continue
+			}
+			if found := latest(state, repository, finding, now); found != nil {
+				state.keep(repository.Name, finding.Component, found)
+			}
+		}
+	}
 }
 
 // reply is the text for what the agent found out.

@@ -37,7 +37,7 @@ An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again ear
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 
-**Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
+**Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. If a run has changed the issue in the meantime, that happens in the next run. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
 
 ## When the project's CI fails
 

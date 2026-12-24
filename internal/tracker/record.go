@@ -35,8 +35,9 @@ type place struct {
 	FirstSeen  time.Time `json:"first_seen"`
 	ResolvedAt time.Time `json:"resolved_at,omitzero"`
 	// Run is when the run began that last changed the issue, if it checked the
-	// repository. Results of an earlier run count for nothing then, also when this
-	// one could only check the project's own files.
+	// repository. GitHub can repeat the job that publishes the results of an
+	// earlier one. Those count for nothing then, also when the newer run could
+	// only check the project's own files.
 	Run         time.Time `json:"run,omitzero"`
 	PullRequest string    `json:"pull_request,omitempty"`
 	// ChecksFail says that the project's own CI fails on the pull request.
@@ -71,15 +72,15 @@ type answer struct {
 
 func (p *place) open() bool { return p.ResolvedAt.IsZero() }
 
-// changedSince reports whether the place opened or closed after a run began, or
-// whether a newer run has changed it. Then the run cannot say otherwise: GitHub
-// can repeat the job that publishes its results, also after a newer run.
+// changedSince reports whether the place opened or closed after a run began. Then
+// the run cannot say otherwise. This also covers what changed without a run in
+// the record: a request, or a run of an earlier version of Mendwire.
 func (p *place) changedSince(started, now time.Time) bool {
 	changed := p.FirstSeen
 	if !p.open() {
 		changed = p.ResolvedAt
 	}
-	return isLater(changed, started, now) || isLater(p.Run, started, now)
+	return isLater(changed, started, now)
 }
 
 // isLater reports whether something happened after a run began. A time in the

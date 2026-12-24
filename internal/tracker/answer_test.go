@@ -352,6 +352,41 @@ func TestAnAnswerToAPersonStaysInTheIssue(t *testing.T) {
 	requireText(t, issue.Title, "(low)")
 }
 
+func TestKeepAnswers(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)
+	found, other, updated := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh), finding("CVE-2026-1", model.SeverityHigh)
+	updated.Component.Version = "1.1.0"
+	known := answered(found, triage.NotSure)
+	known.Asked = now.AddDate(0, 0, -1)
+	newer, older := answered(found, triage.Affected), answered(found, triage.Affected)
+	newer.Asked, older.Asked = now, now.AddDate(0, 0, -2)
+	about := func(version string, resolved time.Time) place {
+		return place{Repository: "acme/web", Component: "@acme/ui@" + version, Path: "package-lock.json", ResolvedAt: resolved}
+	}
+	for name, tt := range map[string]struct {
+		place   place
+		finding model.Finding
+		answers []triage.Answer
+		want    triage.Verdict
+	}{
+		"a newer answer":        {about("1.0.0", time.Time{}), found, []triage.Answer{newer}, triage.Affected},
+		"an older one":          {about("1.0.0", time.Time{}), found, []triage.Answer{older}, triage.NotSure},
+		"about another version": {about("1.1.0", time.Time{}), found, []triage.Answer{newer}, triage.NotSure},
+		"about something else":  {about("1.0.0", time.Time{}), other, []triage.Answer{answered(other, triage.Affected)}, triage.NotSure},
+		"it is solved":          {about("1.0.0", now), found, []triage.Answer{newer}, triage.NotSure},
+		"without an answer":     {about("1.1.0", time.Time{}), updated, nil, triage.NotSure},
+	} {
+		tracker, _, _ := newTracker(t)
+		tracker.Config.Triage.Mode = config.TriageSuggest
+		state := record{ID: "CVE-2026-1", Places: []place{tt.place}, Answers: []answer{{"acme/web", commit, known}}}
+		tracker.keepAnswers(&state, checked([]model.Finding{tt.finding}, tt.answers...), now)
+		if len(state.Answers) != 1 || state.Answers[0].Verdict != tt.want {
+			t.Errorf("%s: %+v, want %s", name, state.Answers, tt.want)
+		}
+	}
+}
+
 // The time of an answer comes from another job, whose clock can be wrong.
 func TestAnAnswerFromTheFutureDoesNotWinForYears(t *testing.T) {
 	t.Parallel()
