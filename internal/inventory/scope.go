@@ -8,7 +8,7 @@ import (
 )
 
 // developmentGroups name the development packages of the lockfiles that have
-// only one group of them.
+// only one group of them. The others, such as uv.lock, name their groups.
 var developmentGroups = map[string]string{
 	"package-lock.json":   "devDependencies",
 	"npm-shrinkwrap.json": "devDependencies",

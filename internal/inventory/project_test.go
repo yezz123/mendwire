@@ -3,6 +3,7 @@ package inventory
 import (
 	"cmp"
 	"encoding/binary"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -710,6 +711,21 @@ func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
 				t.Errorf("reported = %v, want %v", reported, tt.want)
 			}
 		})
+	}
+}
+
+// Without its name in manifests, a new lockfile would be read, and Mendwire would
+// still say that the project has none.
+func TestEveryLockfileBelongsToAManifest(t *testing.T) {
+	t.Parallel()
+	for name := range parsersByName {
+		if strings.HasPrefix(name, ".") || name == "go.mod" { // versions of runtimes, and a list that pins by itself
+			continue
+		}
+		pins := func(m manifest) bool { return slices.Contains(m.lockfiles, name) }
+		if !slices.ContainsFunc(slices.Collect(maps.Values(manifests)), pins) {
+			t.Errorf("no manifest names %s as its lockfile", name)
+		}
 	}
 }
 

@@ -15,5 +15,5 @@ make help
 - A fix comes with a test that fails without it.
 - Tests use no network. They start their own servers instead. Only `MENDWIRE_LIVE=1 go test ./internal/source` asks the real services.
 - Code that reads other people's data, such as lockfiles and feeds, expects anything. Limit its size, and add a fuzz test for a new parser.
-- A new lockfile needs a parser in `internal/inventory`, a command in `internal/fix/tools.go`, and its place in [the table](README.md#what-it-understands).
+- A new lockfile needs a parser in `internal/inventory`, a command in `internal/fix/tools.go`, and its place in [the table](README.md#what-it-understands). Add its name to `TestDependencyFilesAreKnownEverywhere` as well. The tests then say which lists of names miss it.
 - When an option or a command changes, change its page in `docs` too.

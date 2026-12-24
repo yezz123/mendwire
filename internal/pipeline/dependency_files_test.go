@@ -26,8 +26,8 @@ func (bare) Available(string) bool { return false }
 
 // Three packages know dependency files by their names: fix updates them,
 // inventory reads them, and triage takes no line of them as a proof and no
-// change in them as a workaround. The names here are more than Mendwire knows,
-// so that a file which is new in one of them has to be in the others too.
+// change in them as a workaround. A new file needs its name here, and the test
+// then says which package does not know it. None of them knows all these names.
 func TestDependencyFilesAreKnownEverywhere(t *testing.T) {
 	t.Parallel()
 	names := []string{
