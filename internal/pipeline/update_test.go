@@ -257,6 +257,16 @@ func TestALargeChangeFailsAlone(t *testing.T) {
 	}
 }
 
+func TestTheTimeLimitOfATest(t *testing.T) {
+	t.Parallel()
+	got, _ := run(t, &tools{}, func(cfg *config.Config) {
+		cfg.Limits.TestTimeout, cfg.Repositories[0].Test = 100*time.Millisecond, []string{"sleep 5"}
+	})
+	if len(got.Fixes) != 1 || got.Fixes[0].Tests.Before != bundle.TestsFailed || got.Fixes[0].Tests.After != bundle.TestsFailed {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	t.Parallel()
 	got, _ := run(t, &tools{}, func(cfg *config.Config) { cfg.Limits.PullRequests = 0 })

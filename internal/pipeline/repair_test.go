@@ -103,6 +103,17 @@ func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 	}
 }
 
+func TestTheAgentLeavesOldFailuresAlone(t *testing.T) {
+	t.Parallel()
+	fake := &tools{claude: func(string) (string, error) {
+		return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
+	}}
+	got, _ := run(t, fake, func(cfg *config.Config) { cfg.Repositories[0].Test = []string{"false"} })
+	if len(fake.prompts) != 0 || len(got.Fixes) != 1 || got.Fixes[0].Tests.Before != bundle.TestsFailed || got.Fixes[0].Patch == "" {
+		t.Errorf("the agent started %d times, fixes = %+v", len(fake.prompts), got.Fixes)
+	}
+}
+
 // An agent can make the tests pass by taking a part of the update back, or break
 // what worked. The update without its work is worth more.
 func TestTheUpdateStandsWhenTheAgentDoesNotHelp(t *testing.T) {
