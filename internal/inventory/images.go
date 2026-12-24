@@ -51,21 +51,22 @@ var versionVariables = map[string]string{
 // release, such as 8.4.0RC4, 3.15.0a3 or 8.2.0-rc0.
 var tagVersion = regexp.MustCompile(`(?i)^v?(\d+(?:\.\d+)*(?:-?(?:rc|preview|beta|alpha)\.?\d+|[ab]\d+)?)(?:[-_].*)?$`)
 
-// registryPaths are the names of Docker Hub and its mirrors.
-var registryPaths = []string{
-	"docker.io/library/", "index.docker.io/library/", "registry.docker.com/library/", "docker.io/", "library/",
-	"public.ecr.aws/docker/library/", "mirror.gcr.io/library/", "mirror.gcr.io/",
+// hubs are the names of Docker Hub and its mirrors.
+var hubs = []string{
+	"docker.io/", "index.docker.io/", "registry-1.docker.io/", "registry.docker.com/", "registry.hub.docker.com/",
+	"public.ecr.aws/docker/", "mirror.gcr.io/",
 }
 
 // ImageName strips the registry from references to Docker Hub and its mirrors,
 // so docker.io/library/node and node are the same image.
 func ImageName(repository string) string {
-	for _, prefix := range registryPaths {
-		if name, ok := strings.CutPrefix(repository, prefix); ok {
-			return name
+	for _, hub := range hubs {
+		if name, ok := strings.CutPrefix(repository, hub); ok {
+			repository = name
+			break
 		}
 	}
-	return repository
+	return strings.TrimPrefix(repository, "library/")
 }
 
 // OfficialImage returns the Docker Hub image a runtime is published in, or ""

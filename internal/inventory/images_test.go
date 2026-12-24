@@ -19,17 +19,22 @@ func TestEveryVersionVariableHasAnImage(t *testing.T) {
 func TestImageName(t *testing.T) {
 	t.Parallel()
 	for reference, want := range map[string]string{
-		"node":                               "node",
-		"library/node":                       "node",
-		"docker.io/library/node":             "node",
-		"index.docker.io/library/node":       "node",
-		"registry.docker.com/library/node":   "node",
-		"public.ecr.aws/docker/library/node": "node",
-		"mirror.gcr.io/library/node":         "node",
-		"mirror.gcr.io/valkey/valkey":        "valkey/valkey",
-		"docker.io/valkey/valkey":            "valkey/valkey",
-		"ghcr.io/library/node":               "ghcr.io/library/node",
-		"acme/library/node":                  "acme/library/node",
+		"node":                                  "node",
+		"library/node":                          "node",
+		"docker.io/library/node":                "node",
+		"docker.io/node":                        "node",
+		"index.docker.io/library/node":          "node",
+		"index.docker.io/node":                  "node",
+		"registry-1.docker.io/library/node":     "node",
+		"registry.docker.com/library/node":      "node",
+		"public.ecr.aws/docker/library/node":    "node",
+		"registry.hub.docker.com/library/node":  "node",
+		"registry.hub.docker.com/valkey/valkey": "valkey/valkey",
+		"mirror.gcr.io/library/node":            "node",
+		"mirror.gcr.io/valkey/valkey":           "valkey/valkey",
+		"docker.io/valkey/valkey":               "valkey/valkey",
+		"ghcr.io/library/node":                  "ghcr.io/library/node",
+		"acme/library/node":                     "acme/library/node",
 	} {
 		if got := ImageName(reference); got != want {
 			t.Errorf("ImageName(%q) = %q, want %q", reference, got, want)
