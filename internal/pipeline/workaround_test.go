@@ -275,6 +275,20 @@ func TestNoWorkaround(t *testing.T) {
 	}
 }
 
+func TestAWorkaroundIsNotMadeAgainForACVENumber(t *testing.T) {
+	t.Parallel()
+	for private, skipped := range map[bool]string{false: "less than 30 days ago", true: "less than a week ago"} {
+		hub, memory := githubtest.New(t), LoadMemory("")
+		hub.Private = private
+		fake := claudeWrites(t, "code.txt", strings.ReplaceAll(goodWorkaround, "CVE-1", "GHSA-1"))
+		runWorkaround(t, fake, unfixed{"GHSA-1"}, memory, nil, hub)
+		got, _ := runWorkaround(t, fake, unfixed{"CVE-1 GHSA-1"}, memory, nil, hub)
+		if len(fake.prompts) != 1 || !strings.Contains(got.Fixes[0].Skipped, skipped) {
+			t.Errorf("the agent ran %d times, then %+v", len(fake.prompts), got.Fixes)
+		}
+	}
+}
+
 // In a public repository it gets no pull request. In a private one, GitHub can
 // refuse it.
 func TestAWorkaroundWithoutAPullRequest(t *testing.T) {
@@ -297,10 +311,10 @@ func TestAWorkaroundWithoutAPullRequest(t *testing.T) {
 			hub, path := githubtest.New(t), filepath.Join(t.TempDir(), "memory.json")
 			hub.Private = tt.private
 			fake := claudeWrites(t, "code.txt", goodWorkaround)
-			runWorkaround(t, fake, unfixed{"CVE-1"}, LoadMemory(path), nil, hub)
+			runWorkaround(t, fake, unfixed{"CVE-1 GHSA-1"}, LoadMemory(path), nil, hub)
 			later := LoadMemory(path)
 			later.now = func() time.Time { return time.Now().AddDate(0, 0, tt.days) }
-			got, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, later, nil, hub)
+			got, _ := runWorkaround(t, fake, unfixed{"CVE-1 GHSA-1"}, later, nil, hub)
 			if again := len(fake.prompts) == 2; got.Fixes[0].Skipped != tt.skipped || again != (tt.skipped == "") {
 				t.Errorf("the agent ran %d times, then %+v", len(fake.prompts), got.Fixes)
 			}

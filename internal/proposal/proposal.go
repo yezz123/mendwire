@@ -132,13 +132,13 @@ type Proposal struct {
 // covers reports whether the pull request was made for this plan, under any ID
 // that its vulnerability had.
 func (r Record) covers(plan fix.Plan) bool {
-	return slices.ContainsFunc(names(plan), func(named fix.Plan) bool { return ID(named) == r.Plan })
+	return slices.ContainsFunc(Names(plan), func(named fix.Plan) bool { return ID(named) == r.Plan })
 }
 
 // Find looks for the newest pull request made from the update's branch.
 func Find(ctx context.Context, client *github.Client, repository string, plan fix.Plan) (Proposal, error) {
-	for _, branch := range Branches(plan) {
-		all, err := client.PullRequests(ctx, repository, branch)
+	for _, named := range Names(plan) {
+		all, err := client.PullRequests(ctx, repository, Branch(named))
 		if err != nil {
 			return Proposal{}, err
 		}
@@ -200,9 +200,9 @@ func (p Proposal) UpToDate(ctx context.Context, client *github.Client, repositor
 	return current.Mergeable == nil || *current.Mergeable, nil
 }
 
-// names returns the plan under each ID that its vulnerability had. A workaround
+// Names returns the plan under each ID that its vulnerability had. A workaround
 // is about a single one, which can get its CVE number later.
-func names(plan fix.Plan) []fix.Plan {
+func Names(plan fix.Plan) []fix.Plan {
 	all := []fix.Plan{plan}
 	if !plan.Workaround {
 		return all
@@ -242,15 +242,6 @@ func ID(plan fix.Plan) string {
 }
 
 var unsafeInBranch = regexp.MustCompile(`[^a-z0-9._-]+`)
-
-// Branches returns every branch that the pull request for an update can have.
-func Branches(plan fix.Plan) []string {
-	var all []string
-	for _, named := range names(plan) {
-		all = append(all, Branch(named))
-	}
-	return all
-}
 
 // Branch returns the branch for an update. It does not depend on the version,
 // so a newer fix updates the open pull request.

@@ -141,12 +141,12 @@ func TestAWorkaroundKeepsItsPullRequest(t *testing.T) {
 			t.Errorf("%s: up to date = %t, %v", name, got, err)
 		}
 	}
-	if got := strings.Join(Branches(now), " "); got != "mendwire/workaround/acme-ui/cve-2026-1 mendwire/workaround/acme-ui/ghsa-aaaa-bbbb-cccc" {
-		t.Errorf("branches = %s", got)
+	if got := Names(now); len(got) != 2 || Branch(got[1]) != Branch(first) {
+		t.Errorf("a workaround has the names %+v", got)
 	}
 	now.Workaround = false
-	if got := strings.Join(Branches(now), " "); got != "mendwire/npm/acme-ui" {
-		t.Errorf("branches of an update = %s", got)
+	if got := Names(now); len(got) != 1 {
+		t.Errorf("an update has the names %+v", got)
 	}
 }
 

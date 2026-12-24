@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -46,7 +47,7 @@ func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bu
 func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
 	known := w.settled(ctx, plan)
 	if known.reason == "" {
-		known.reason = w.rests(ctx, w.memoryKey(plan))
+		known.reason = w.rests(ctx, plan)
 	}
 	if known.reason != "" {
 		return w.followUp(ctx, plan, known)
@@ -67,9 +68,13 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 
 // rests says why the agent leaves a workaround alone for now. One for a public
 // repository never gets a pull request, so a later run cannot find it there.
-func (w *worker) rests(ctx context.Context, key string) string {
-	memory := w.pipeline.Memory
-	written, recent := memory.hasWorkaround(key), memory.gaveUp(key)
+func (w *worker) rests(ctx context.Context, plan fix.Plan) string {
+	written, recent := false, false
+	for _, named := range proposal.Names(plan) {
+		key := w.memoryKey(named)
+		written = written || w.pipeline.Memory.hasWorkaround(key)
+		recent = recent || w.pipeline.Memory.gaveUp(key)
+	}
 	switch {
 	case written && w.isPublic(ctx):
 		return "the agent wrote a workaround less than 30 days ago"
