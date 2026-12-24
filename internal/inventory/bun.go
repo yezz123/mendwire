@@ -34,7 +34,7 @@ func parseBunLock(file string, data []byte) ([]model.Component, error) {
 		if len(entry) == 0 || decodeJSON(entry[0], &identifier) != nil {
 			continue
 		}
-		name, value, _ := strings.CutLast(identifier, "@")
+		name, value, _ := cutSpecifier(identifier)
 		if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
 			component.Scope = scopes[key]
 			components = append(components, component)

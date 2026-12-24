@@ -143,6 +143,11 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"@a/b@1.0.0", "next@16.0.1"},
 		},
 		{
+			"bun, with packages from an address", "bun.lock",
+			"{\n  \"packages\": {\n    \"a\": [\"a@http://ci:word@10.0.0.5/a.tgz\", {}],\n    \"b\": [\"b@git+ssh://git@10.0.0.5/b.git#1\", {}],\n    \"@c/d\": [\"@c/d@1.0.0\"],\n  },\n}\n",
+			[]string{"@c/d@1.0.0"},
+		},
+		{
 			"uv", "uv.lock",
 			"[[package]]\nname = \"app\"\nversion = \"1.0\"\nsource = { editable = \".\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"11.3.0\"\nsource = { registry = \"x\" }\n\n[[package]]\nname = \"pillow\"\nversion = \"12.2.0\"\nsource = { registry = \"x\" }\n",
 			[]string{"pillow@11.3.0", "pillow@12.2.0"},
