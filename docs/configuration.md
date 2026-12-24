@@ -156,7 +156,7 @@ The deadline counts from the day Mendwire first saw the vulnerability, or from t
 
 ## Other tools
 
-`scanners` starts these tools in each timed run:
+`scanners` starts these tools in every `mendwire run`:
 
 | Tool | Finds | Its results |
 | --- | --- | --- |

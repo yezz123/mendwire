@@ -33,9 +33,11 @@ lodash@4.17.20  package-lock.json
   medium  CVE-2025-13465  fixed in 4.17.23  (EPSS 2.0%) Lodash has Prototype Pollution Vulnerability in…
 
 Found 4 vulnerabilities in 1 component in 1 file: 2 high, 2 medium.
+2 of them count against this check (high or worse, unrated, or urgent).
+4 in what the project runs, 0 only in tools for development, tests or docs.
 ```
 
-EPSS is the chance of attacks in the next 30 days. Now update what is vulnerable, and look at the changes with `git diff`:
+EPSS is the chance of attacks in the next 30 days. Now update what counts against the check, or everything with `--all`. Then look at the changes with `git diff`:
 
 ```bash
 mendwire fix
@@ -69,7 +71,7 @@ Both scripts compare the checksum of the download and need no administrator. You
 | Command | What it does |
 | --- | --- |
 | `mendwire check [DIR]` | Checks a project, or with `--rootfs /` the software in a container |
-| `mendwire fix [DIR]` | Updates what is vulnerable |
+| `mendwire fix [DIR]` | Updates what counts against the check, or everything vulnerable with `--all` |
 | `mendwire triage [DIR]` | Lets an agent find out which vulnerabilities affect the project |
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices, and tests them |
 | `mendwire run`, `publish`, `digest` | Look after many repositories, usually in a workflow |
@@ -134,7 +136,7 @@ The check needs root to read every file. The last line switches back to your own
 | Images | Dockerfiles and Compose files, for the official images of Node.js, Python, PHP, Ruby, Go, Java, nginx, httpd, HAProxy, PostgreSQL, MariaDB, MongoDB, Redis, Valkey, Memcached, RabbitMQ, WordPress and Grafana | tags and digests on Docker Hub |
 | Containers | Alpine, Debian, Ubuntu, Wolfi and Chainguard packages, Node.js and Python packages, runtimes and Go binaries | no |
 
-Mendwire looks at exact versions, so a dependency without a lockfile is listed as not checked. It can also run [Trivy, Gitleaks and zizmor](docs/configuration.md#other-tools) for a second opinion, leaked secrets and unsafe workflows.
+Mendwire looks at exact versions, so a dependency without a lockfile is listed as not checked. `mendwire run` can also start [Trivy, Gitleaks and zizmor](docs/configuration.md#other-tools) for a second opinion, leaked secrets and unsafe workflows.
 
 ## Documentation
 
