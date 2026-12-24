@@ -19,6 +19,9 @@ func TestClosedFilesStillCountAsProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	project, err := Open(dir, []string{"app/policy.py", "./app/policy.py", "removed-by-the-update.py"})
 	if err != nil {
 		t.Fatal(err)
@@ -32,11 +35,17 @@ func TestClosedFilesStillCountAsProof(t *testing.T) {
 	if err := project.absent("def path(request)"); err == nil || !strings.Contains(err.Error(), "in app/policy.py") {
 		t.Errorf("a search for a text in it: %v", err)
 	}
+	if err := os.Chmod(path, 0o600); err != nil { // a model can do this with a command
+		t.Fatal(err)
+	}
 	if err := project.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(content) {
 		t.Errorf("afterwards it holds %q, %v", after, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o750 {
+		t.Errorf("afterwards it is %v, %v", info.Mode(), err)
 	}
 }
 
