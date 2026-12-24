@@ -15,7 +15,15 @@ import (
 type manifest struct {
 	lockfiles []string       // each of them pins the packages
 	tables    []string       // paths of what lists the packages, with "*" for any name
+	text      *regexp.Regexp // matches a list of packages in a file that is not read as data
 	platform  *regexp.Regexp // stands among the packages, but is none
+}
+
+// setuptools is what setup.py and setup.cfg have in common. Their projects often
+// pin the packages in a requirements.txt.
+var setuptools = manifest{
+	lockfiles: []string{"uv.lock", "poetry.lock", "pdm.lock", "requirements.txt"},
+	text:      regexp.MustCompile(`(?m)^[^#\n]*\b(?:(?:install|setup)_requires|(?:extras|tests)_require)(?:\]|\s*=\s*(?:[^\s\[{]|[\[{]\s*[^\s\]}]))`),
 }
 
 var manifests = map[string]manifest{
@@ -43,8 +51,10 @@ var manifests = map[string]manifest{
 		tables:    []string{"require", "require-dev"},
 		platform:  regexp.MustCompile(`^[^/]+$`), // php and its extensions; the name of a package has a "/"
 	},
-	"Gemfile": {lockfiles: []string{"Gemfile.lock"}},
-	"Pipfile": {lockfiles: []string{"Pipfile.lock"}},
+	"setup.py":  setuptools,
+	"setup.cfg": setuptools,
+	"Gemfile":   {lockfiles: []string{"Gemfile.lock"}},
+	"Pipfile":   {lockfiles: []string{"Pipfile.lock"}},
 }
 
 // reportUnlocked adds a notice for each manifest whose packages no other file
@@ -101,6 +111,10 @@ func isCompiled(root *os.Root, name string, files []string) bool {
 // is not understood counts, so that nothing is left out without a word.
 func asksForPackages(root *os.Root, name string) bool {
 	kind := manifests[path.Base(name)]
+	if kind.text != nil {
+		data, err := readFile(root, name)
+		return err != nil || kind.text.Match(data)
+	}
 	if kind.tables == nil {
 		return true
 	}

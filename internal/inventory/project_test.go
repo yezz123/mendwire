@@ -617,6 +617,13 @@ func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
 		{name: "composer with only the language and its extensions", manifest: "composer.json", text: `{"require": {"php": ">=8.2", "ext-json": "*"}, "require-dev": {"ext-xdebug": "*"}}`},
 		{name: "bundler", manifest: "Gemfile", text: "gem \"x\"\n", want: true},
 		{name: "pipenv", manifest: "Pipfile", text: "[packages]\nx = \"*\"\n", want: true},
+		{name: "setuptools", manifest: "setup.py", text: "setup(name=\"x\", install_requires=[\n    \"django>=3\",\n])\n", want: true},
+		{name: "setuptools, from a variable", manifest: "setup.py", text: "setup(\n    extras_require = extras,\n)\n", want: true},
+		{name: "setuptools without packages", manifest: "setup.py", text: "# install_requires=[\"django\"]\nsetup(name=\"x\", install_requires=[ ], extras_require={})\n"},
+		{name: "setuptools, pinned", manifest: "setup.py", text: "setup(install_requires=[\"django\"])\n", others: map[string]string{"requirements.txt": "django==4.2.0\n"}},
+		{name: "setup.cfg", manifest: "setup.cfg", text: "[options]\ninstall_requires =\n    django>=3\n", want: true},
+		{name: "setup.cfg, an extra", manifest: "setup.cfg", text: "[options.extras_require]\ntest = pytest\n", want: true},
+		{name: "setup.cfg, settings", manifest: "setup.cfg", text: "[metadata]\nname = x\n\n[flake8]\nmax-line-length = 100\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
