@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -79,6 +80,12 @@ const (
 	StatusFailed    Status = "failed"
 )
 
+// origin is the run that updates come from.
+type origin struct {
+	dir     string // with its patches
+	started time.Time
+}
+
 // Publish handles every update in the bundle. Problems with one update are
 // recorded in its result and do not stop the others.
 func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bundle) ([]Result, error) {
@@ -93,7 +100,7 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 		if !known {
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
-		made, err := p.updates(ctx, dir, configured, repository)
+		made, err := p.updates(ctx, origin{dir, results.StartedAt}, configured, repository)
 		all = append(all, made...)
 		if err != nil {
 			return all, err
@@ -103,7 +110,7 @@ func (p *Publisher) Publish(ctx context.Context, dir string, results bundle.Bund
 }
 
 // updates handles one repository, up to the limit of pull requests.
-func (p *Publisher) updates(ctx context.Context, dir string, configured config.Repository, found bundle.Repository) ([]Result, error) {
+func (p *Publisher) updates(ctx context.Context, from origin, configured config.Repository, found bundle.Repository) ([]Result, error) {
 	mayExplain := p.mayExplain(ctx, found)
 	var answers []triage.Answer
 	if mayExplain && p.Config.Triage.Mode.Shows() {
@@ -130,9 +137,9 @@ func (p *Publisher) updates(ctx context.Context, dir string, configured config.R
 		case ready > p.Config.Limits.PullRequests && item.Patch != "":
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
 		case item.Plan.Workaround && item.Patch != "" && !mayExplain:
-			err = p.hide(dir, item.Patch, &result)
+			err = p.hide(from.dir, item.Patch, &result)
 		default:
-			err = p.publish(ctx, dir, configured, item, answers, &result)
+			err = p.publish(ctx, from, configured, item, answers, &result)
 		}
 		if err != nil {
 			result.Status, result.Reason = StatusFailed, err.Error()
@@ -188,13 +195,18 @@ func (p *Publisher) hide(dir, name string, result *Result) error {
 }
 
 // publish decides what to do about one update, and does it.
-func (p *Publisher) publish(ctx context.Context, dir string, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
+func (p *Publisher) publish(ctx context.Context, from origin, repository config.Repository, item bundle.Fix, answers []triage.Answer, result *Result) error {
 	existing, err := proposal.Find(ctx, p.GitHub, repository.Name, item.Plan)
 	if err != nil {
 		return err
 	}
 	result.show(existing)
+	if existing.Record.Run.After(from.started) {
+		result.Status, result.Reason = StatusSkipped, "a newer run has already changed the pull request"
+		return nil
+	}
 	next := proposal.Next(item)
+	existing.Record.Run, next.Run = from.started, from.started
 	if reason := leaveAlone(item, existing, next); reason != "" {
 		result.Status, result.Reason = StatusSkipped, reason
 		return nil
@@ -207,7 +219,7 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 
-	path, err := bundle.PatchPath(dir, item.Patch)
+	path, err := bundle.PatchPath(from.dir, item.Patch)
 	if err != nil {
 		return err
 	}

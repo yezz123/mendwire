@@ -316,3 +316,19 @@ func TestReportModeWritesNothing(t *testing.T) {
 	contains(t, app.do(ExitOK, "run", "-c", config, "-o", results), "fixed in `1.0.1`")
 	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "Nothing to publish")
 }
+
+// With a wrong clock in the other job, these results would be the newest ones for
+// years, and nothing would change any more.
+func TestResultsCannotComeFromTheFuture(t *testing.T) {
+	t.Parallel()
+	dir, now := t.TempDir(), time.Now().UTC()
+	for _, started := range []time.Time{now.Add(-time.Hour), now.AddDate(9, 0, 0)} {
+		if err := bundle.Write(dir, bundle.Bundle{StartedAt: started}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readResults(config.Default(), dir)
+		if past := started.Before(now); err != nil || got.StartedAt.After(time.Now()) || got.StartedAt.Equal(started) != past {
+			t.Errorf("%s: %s, %v", started, got.StartedAt, err)
+		}
+	}
+}

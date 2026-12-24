@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
@@ -75,6 +76,10 @@ type Record struct {
 	// has no room for it, and in what earlier versions of Mendwire wrote.
 	Files map[string]fix.Effect `json:"files,omitempty"`
 
+	// Run is when the run began that last changed the pull request. The results
+	// of an earlier one can come later, because GitHub can repeat the job that
+	// publishes them.
+	Run time.Time `json:"run,omitzero"`
 	// Repairs counts how often the agent changed the pull request because the
 	// project's CI failed.
 	Repairs int `json:"repairs,omitempty"`

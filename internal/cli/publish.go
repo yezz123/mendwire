@@ -51,7 +51,8 @@ func (a *App) publishCommand() *cobra.Command {
 const maxAge = 8 * time.Hour
 
 // readResults loads the results of a run. They come from a job that handled
-// other people's code, so they cannot add repositories.
+// other people's code, so they cannot add repositories. They cannot begin in the
+// future either, or they would count as the newest ones until then.
 func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	results, err := bundle.Read(input)
 	if err != nil {
@@ -61,6 +62,9 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 		if _, known := cfg.Repository(repository.Name); !known {
 			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
 		}
+	}
+	if now := time.Now().UTC(); results.StartedAt.After(now) {
+		results.StartedAt = now
 	}
 	return results, nil
 }

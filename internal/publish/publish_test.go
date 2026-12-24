@@ -81,7 +81,14 @@ func (s *scenario) update(version string) bundle.Fix {
 
 func (s *scenario) publish(item bundle.Fix) Result {
 	s.t.Helper()
-	results, err := s.publisher.Publish(context.Background(), s.dir, bundle.Bundle{Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}}}})
+	return s.publishAt(time.Time{}, item)
+}
+
+// publishAt publishes the result of a run that began at the given time.
+func (s *scenario) publishAt(started time.Time, item bundle.Fix) Result {
+	s.t.Helper()
+	run := bundle.Bundle{StartedAt: started, Repositories: []bundle.Repository{{Name: "acme/web", Fixes: []bundle.Fix{item}}}}
+	results, err := s.publisher.Publish(context.Background(), s.dir, run)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -493,4 +500,31 @@ func TestTheBundleCannotChooseRepositories(t *testing.T) {
 	if err != nil || len(results) != 0 || s.server.Writes != 0 {
 		t.Errorf("report mode wrote: %v, %v, %d writes", results, err, s.server.Writes)
 	}
+}
+
+// GitHub can repeat the job that publishes the results of a run, also after a
+// newer run.
+func TestLateResultsChangeNoPullRequest(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	const late = "a newer run has already changed the pull request"
+	at := func(hour int) time.Time { return time.Date(2026, 12, 1, hour, 0, 0, 0, time.UTC) }
+	s.want(s.publishAt(at(1), s.update("2.0.0")), StatusCreated, "")
+	s.want(s.publishAt(at(3), s.update("2.0.1")), StatusUpdated, "")
+	s.want(s.publishAt(at(2), s.update("2.0.0")), StatusSkipped, late)
+	s.wantVersion("2.0.1")
+	newest := s.update("2.0.1")
+	s.want(s.publishAt(at(3), newest), StatusUnchanged, "") // the same run again
+
+	failing := s.news(newest, ci.Check{Name: "test"})
+	s.publishAt(at(5), failing)
+	s.publishAt(at(7), s.news(newest))
+	s.want(s.publishAt(at(6), failing), StatusSkipped, late)
+	if comments := s.server.PullComments[1]; len(comments) != 2 || s.server.Pulls[0].Draft {
+		t.Errorf("%d comments, draft = %t", len(comments), s.server.Pulls[0].Draft)
+	}
+
+	s.server.Pulls[0].State, s.server.Pulls[0].MergedAt = "closed", new(at(8))
+	s.want(s.publishAt(at(6), s.update("2.0.0")), StatusSkipped, late)
+	s.want(s.publishAt(at(9), s.update("2.0.2")), StatusCreated, "")
 }
