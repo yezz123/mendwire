@@ -2,13 +2,14 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -24,10 +25,9 @@ import (
 )
 
 const (
-	readTokenVariable  = "MENDWIRE_READ_TOKEN"  //nolint:gosec // the name of a variable
-	writeTokenVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
-	// hereVariable is set by GitHub Actions to the repository of the workflow.
-	hereVariable = "GITHUB_REPOSITORY"
+	readTokenVariable  = access.ReadVariable
+	writeTokenVariable = access.WriteVariable
+	hereVariable       = access.HereVariable
 	// teamVariable names the folder where a team of agents keeps what it knows.
 	teamVariable = "MENDWIRE_TEAM_MEMORY"
 	// journalVariable names the folder for the journals, or is "off".
@@ -35,6 +35,30 @@ const (
 )
 
 func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
+
+func (a *App) github(token string) *github.Client {
+	return github.New(a.http(), a.Endpoints.GitHub, token)
+}
+
+// keys finds the tokens for GitHub. One command shares them.
+func (a *App) keys() *access.Keys {
+	if a.found == nil {
+		a.found = a.newKeys()
+	}
+	return a.found
+}
+
+// newKeys forgets what was found before, such as that gh has no login.
+func (a *App) newKeys() *access.Keys {
+	return &access.Keys{Getenv: a.Getenv, Runner: a.Runner, GitHub: a.github, Apps: a.Apps, UseLogin: a.UseLogin}
+}
+
+// readToken returns the token for the repositories of an owner that can only
+// read, or "" when they have to be public.
+func (a *App) readToken(ctx context.Context, owner string) (string, error) {
+	key, err := a.keys().Read(ctx, owner)
+	return key.Token, err
+}
 
 // host connects the models of a configuration to the outside world.
 func (a *App) host(cfg config.Config) agent.Host {
@@ -61,9 +85,7 @@ func (a *App) teamMemory() string {
 
 // githubToken returns the everyday token of a workflow or of the gh command. It
 // reads public advisories, and the issues of the workflow's own repository.
-func (a *App) githubToken() string {
-	return cmp.Or(a.Getenv("GITHUB_TOKEN"), a.Getenv("GH_TOKEN"))
-}
+func (a *App) githubToken() string { return a.keys().Everyday().Token }
 
 func (a *App) cloneURL(name string) string {
 	return cmp.Or(a.Endpoints.Clone, "https://github.com/") + name + ".git"
@@ -81,7 +103,7 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 	}
 	if cfg.Sources.Vendor {
 		watch := append(append([]config.Watch{}, source.DefaultWatch...), cfg.Watch...)
-		engine.Sources = append(engine.Sources, source.NewVendor(github.New(client, a.Endpoints.GitHub, a.githubToken()), watch))
+		engine.Sources = append(engine.Sources, source.NewVendor(a.github(a.githubToken()), watch))
 	}
 	if cfg.Sources.KEV {
 		engine.Enrichers = append(engine.Enrichers, source.NewKEV(client, a.Endpoints.KEV))
@@ -95,14 +117,13 @@ func (a *App) engine(cfg config.Config) *scan.Engine {
 // pipeline connects what looks at the configured repositories. It gets no token
 // that can write.
 func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pipeline {
-	readToken := a.Getenv(readTokenVariable)
 	return &pipeline.Pipeline{
 		Config: cfg, Engine: a.engine(cfg), Runner: a.Runner, Images: registry.NewHub(a.http(), a.Endpoints.Hub),
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		Scanner:  &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners},
 		Memory:   memory,
-		CloneURL: a.cloneURL, ReadToken: readToken, Log: a.logger(), Checked: func(found bundle.Repository) { a.checked(cfg, found) },
-		GitHub: github.New(a.http(), a.Endpoints.GitHub, cmp.Or(readToken, a.githubToken())),
+		CloneURL: a.cloneURL, ReadToken: a.readToken, Log: a.logger(), Checked: func(found bundle.Repository) { a.checked(cfg, found) },
+		GitHub: a.github(a.githubToken()).With(a.readToken),
 	}
 }
 
@@ -122,22 +143,18 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	}, nil
 }
 
-// tracker connects to the issues. GitHub gives every workflow a token for its
-// own repository, so only issues in another repository need the personal one.
-// Outside a workflow the everyday token may be for something else.
-func (a *App) tracker(cfg config.Config) (*tracker.Tracker, error) {
+// tracker connects to the issues.
+func (a *App) tracker(ctx context.Context, cfg config.Config) (*tracker.Tracker, error) {
 	name := cfg.Tracker.Repository
 	if name == "" {
 		return nil, errors.New("this needs tracker.repository in the configuration")
 	}
-	token := a.Getenv(writeTokenVariable)
-	if here := a.Getenv(hereVariable); here == "" {
-		token = cmp.Or(token, a.githubToken())
-	} else if strings.EqualFold(here, name) {
-		token = cmp.Or(a.githubToken(), token)
+	key, err := a.keys().Issues(ctx, name)
+	if err != nil {
+		return nil, err
 	}
-	if token == "" {
+	if key.Token == "" {
 		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", name, writeTokenVariable)
 	}
-	return &tracker.Tracker{GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Log: a.logger(), Now: time.Now}, nil
+	return &tracker.Tracker{GitHub: a.github(key.Token), Config: cfg, Log: a.logger(), Now: time.Now}, nil
 }

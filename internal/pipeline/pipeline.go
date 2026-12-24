@@ -41,8 +41,9 @@ type Pipeline struct {
 	Triager *triage.Triager
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
-	// ReadToken may be empty when every repository is public.
-	ReadToken string
+	// ReadToken returns the token for the repositories of an owner, or "" when
+	// they are public. A run can take longer than a token lasts. It may be nil.
+	ReadToken func(ctx context.Context, owner string) (string, error)
 	// GitHub reads the pull requests that are already there. Without it, every
 	// update is prepared again.
 	GitHub *github.Client
@@ -266,11 +267,24 @@ func (p *Pipeline) checker(repository config.Repository, trivy *source.Trivy) ch
 	}
 }
 
+// token returns what opens a repository for reading.
+func (p *Pipeline) token(ctx context.Context, repository string) (string, error) {
+	if p.ReadToken == nil {
+		return "", nil
+	}
+	owner, _, _ := strings.Cut(repository, "/")
+	return p.ReadToken(ctx, owner)
+}
+
 // checkout clones a repository and scans it. None of the project's own code has
 // run then. It also returns how to scan the checkout again after a change.
 func (p *Pipeline) checkout(ctx context.Context, repository config.Repository, dir string) (*gitx.Repo, bundle.Repository, checker, error) {
 	found := bundle.Repository{Name: repository.Name}
-	repo, err := gitx.Clone(ctx, p.Runner, p.CloneURL(repository.Name), repository.Branch, p.ReadToken, dir)
+	token, err := p.token(ctx, repository.Name)
+	if err != nil {
+		return nil, found, nil, err
+	}
+	repo, err := gitx.Clone(ctx, p.Runner, p.CloneURL(repository.Name), repository.Branch, token, dir)
 	if err != nil {
 		return nil, found, nil, err
 	}

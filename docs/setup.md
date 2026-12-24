@@ -54,6 +54,30 @@ The pull requests are opened in your name. You can merge them, but not approve t
 
 A run has almost two hours. After that it stops, and only the projects that are done by then get their updates. If yours need longer, raise both numbers behind `timeout-minutes` in that job. GitHub allows six hours.
 
+### A GitHub App instead of tokens
+
+A GitHub App belongs to you, reaches only the repositories that you choose, and gives out tokens that last an hour. Its pull requests come from the app, so you can also approve them. Mendwire makes one with you:
+
+```bash
+mendwire access create-app
+```
+
+This opens a page that leads to GitHub's form, which is filled in already. You confirm it there, and then choose the repositories. Add `--org acme` for an organization. The app is private, has no webhook, and asks for this: read and write for contents, pull requests and issues, and read for actions. Its key is saved in the settings folder of your user, and never in a repository. Anybody who can read your files can use it.
+
+On your computer, `mendwire publish` now uses the app. `mendwire run` uses it too, with a token that can only read.
+
+In a workflow, let [GitHub's own action](https://github.com/actions/create-github-app-token) make the token. Create a private key for the workflow on the app's settings page, and save it as a secret of `acme/security`. In the job `publish`, make a token from it, and give that to the step as `MENDWIRE_WRITE_TOKEN`. Keep the key out of the job `run`, where code from strangers runs. That job can take longer than such a token lasts, so give it `MENDWIRE_READ_TOKEN`.
+
+### On your own computer
+
+```bash
+mendwire access
+```
+
+This shows what Mendwire can reach from here: the login of the [`gh`](https://cli.github.com) command, your GitHub Apps, every repository in `mendwire.yml`, and the keys and programs that it needs. It changes nothing.
+
+`publish` takes the first of these that it finds: `MENDWIRE_WRITE_TOKEN`, a GitHub App of the repository's owner, the login of `gh`. It says which one it uses. `run` never takes the login of `gh`, because that can write.
+
 ### Private repositories
 
 Save [a second token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+read&description=Reads+the+repositories&expires_in=90&contents=read&pull_requests=read&actions=read) as `MENDWIRE_READ_TOKEN`, with the same **Resource owner**. For public repositories it is optional: it lets the agent read the log when their CI fails.

@@ -99,6 +99,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, github.User{Login: "ana"}) })
 	mux.HandleFunc("GET /repos/{owner}/{name}", s.repository)
 	mux.HandleFunc("GET /repos/{owner}/{name}/assignees/{user}", s.canAssign)
 
@@ -132,7 +133,9 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) repository(w http.ResponseWriter, r *http.Request) {
-	reply(w, http.StatusOK, github.Repository{FullName: r.PathValue("owner") + "/" + r.PathValue("name"), Private: s.Private})
+	found := github.Repository{FullName: r.PathValue("owner") + "/" + r.PathValue("name"), Private: s.Private, HasIssues: true}
+	found.Permissions.Push = true
+	reply(w, http.StatusOK, found)
 }
 
 // mutation is the input of a change that GitHub only makes through GraphQL.

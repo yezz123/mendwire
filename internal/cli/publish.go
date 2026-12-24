@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
-	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
@@ -26,7 +28,8 @@ func (a *App) publishCommand() *cobra.Command {
 			"updates one pull request per update, and never merges them. When tracker.repository is\n" +
 			"set it also keeps one issue per vulnerability. It runs no project code.\n\n" +
 			"Pull requests need a personal access token in " + writeTokenVariable + ". For the issues,\n" +
-			"the GITHUB_TOKEN that GitHub gives every workflow is enough.\n\n" +
+			"the GITHUB_TOKEN that GitHub gives every workflow is enough. On your own computer, the\n" +
+			"GitHub App of `mendwire access create-app` or the login of gh works as well.\n\n" +
 			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
@@ -116,18 +119,44 @@ func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input strin
 	if cfg.Mode != config.ModePullRequest {
 		return nil, nil
 	}
-	token := a.Getenv(writeTokenVariable)
-	if token == "" {
-		return nil, fmt.Errorf("no pull requests were opened, because %s is not set; docs/setup.md explains how to create it", writeTokenVariable)
+	// Each owner can have another key, such as a GitHub App.
+	owners := map[string][]bundle.Repository{}
+	for _, repository := range results.Repositories {
+		owner, _, _ := strings.Cut(repository.Name, "/")
+		owners[owner] = append(owners[owner], repository)
 	}
-	publisher := &publish.Publisher{
-		GitHub: github.New(a.http(), a.Endpoints.GitHub, token), Config: cfg, Runner: a.Runner, CloneURL: a.cloneURL, Token: token, Log: a.logger(),
+	var published []publish.Result
+	var problems []error
+	var closed []string
+	for _, owner := range slices.Sorted(maps.Keys(owners)) {
+		key, err := a.keys().Write(ctx, owner)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Errorf("no pull requests were opened for %s: %w", owner, err))
+			continue
+		case key.Token == "":
+			closed = append(closed, owner)
+			continue
+		case key.From != writeTokenVariable: // nobody has named it, so say what it is
+			fmt.Fprintf(a.Stdout, "Pull requests for %s come from %s.\n", owner, key.From)
+		}
+		publisher := &publish.Publisher{
+			GitHub: a.github(key.Token), Config: cfg, Runner: a.Runner, CloneURL: a.cloneURL, Token: key.Token, Log: a.logger(),
+		}
+		some := results
+		some.Repositories = owners[owner]
+		made, err := publisher.Publish(ctx, input, some)
+		published = append(published, made...)
+		problems = append(problems, err)
 	}
-	return publisher.Publish(ctx, input, results)
+	if len(closed) > 0 {
+		problems = append(problems, fmt.Errorf("no pull requests were opened for %s, because %s is not set; docs/setup.md explains how to create it", strings.Join(closed, ", "), writeTokenVariable))
+	}
+	return published, errors.Join(problems...)
 }
 
 func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, published []publish.Result) error {
-	issues, err := a.tracker(cfg)
+	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
 	}

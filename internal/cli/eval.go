@@ -122,7 +122,12 @@ func (a *App) evalHost() func(config.Config, string, []memory.Fact, *agent.Trace
 
 // evalClone checks out one commit of a configured repository.
 func (a *App) evalClone(ctx context.Context, repository, commit, dir string) error {
-	_, err := gitx.CloneAt(ctx, a.Runner, a.cloneURL(repository), commit, a.Getenv(readTokenVariable), dir)
+	owner, _, _ := strings.Cut(repository, "/")
+	token, err := a.readToken(ctx, owner)
+	if err != nil {
+		return err
+	}
+	_, err = gitx.CloneAt(ctx, a.Runner, a.cloneURL(repository), commit, token, dir)
 	return err
 }
 

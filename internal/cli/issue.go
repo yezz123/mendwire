@@ -43,7 +43,7 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 		return err
 	}
 	options.apply(&cfg)
-	issues, err := a.tracker(cfg)
+	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 // reply answers the issue in which a person asked the agent to look at
 // something. It answers without results too, so that nobody waits in vain.
 func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue int) error {
-	issues, err := a.tracker(cfg)
+	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
 	}
