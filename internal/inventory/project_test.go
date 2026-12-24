@@ -83,8 +83,9 @@ func TestParsersReadEveryFormat(t *testing.T) {
 				"node_modules/next":{"version":"16.0.1"},
 				"node_modules/next/node_modules/@swc/core":{"version":"1.2.3"},
 				"node_modules/alias":{"name":"real","version":"3.0.0"},
+				"node_modules/equal":{"version":"= 4.0.0"},
 				"node_modules/git":{"version":"git+ssh://example.test/x.git"}}}`,
-			[]string{"@swc/core@1.2.3", "next@16.0.1", "real@3.0.0"},
+			[]string{"@swc/core@1.2.3", "equal@4.0.0", "next@16.0.1", "real@3.0.0"},
 		},
 		{
 			"npm lockfile v1", "package-lock.json",

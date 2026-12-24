@@ -281,9 +281,10 @@ func skipUnreadable(entry fs.DirEntry) error {
 }
 
 // pkg builds a package component, or reports false for versions that do not
-// name a release, such as Git URLs and workspace links.
+// name a release, such as Git URLs and workspace links. Like npm, it takes
+// "=1.0.0" and "v1.0.0" for 1.0.0.
 func pkg(ecosystem, name, value, file string, line int) (model.Component, bool) {
-	value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+	value = strings.TrimLeft(strings.TrimSpace(value), "v= ")
 	if name == "" || value == "" || value[0] < '0' || value[0] > '9' {
 		return model.Component{}, false
 	}
