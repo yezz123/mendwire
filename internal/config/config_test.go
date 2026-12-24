@@ -29,6 +29,16 @@ func TestDocumentedDefaults(t *testing.T) {
 	}
 }
 
+// A mistake must not hide a finding.
+func TestAnUnknownThresholdIsLow(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]model.Severity{"critical": model.SeverityCritical, "hihg": model.SeverityLow} {
+		if got := (Config{FailOn: text}).Threshold(); got != want {
+			t.Errorf("%q is %s, want %s", text, got, want)
+		}
+	}
+}
+
 func TestIgnoreMatches(t *testing.T) {
 	t.Parallel()
 	finding := model.Finding{
