@@ -55,6 +55,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"digest that is newer than its tag", "Dockerfile", "FROM node:26.14.0@" + fresh + "\n", "FROM node:26.15.1@" + fresh + "\n", ""},
 		{"argument next to a digest", "Dockerfile", "ARG NODE=26.14.0\nFROM node:${NODE}@" + old + "\n", "", "pinned by digest"},
 		{"registry in an argument, tag and digest", "Dockerfile", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.14.0-slim@" + old + "\n", "ARG REGISTRY=docker.io/library\nFROM ${REGISTRY}/node:26.15.1-slim@" + fresh + "\n", ""},
+		{"registry that only the build knows", "Dockerfile", "ARG REGISTRY\nFROM ${REGISTRY}/node:26.14.0-slim\n", "ARG REGISTRY\nFROM ${REGISTRY}/node:26.15.1-slim\n", ""},
 		{"argument with a digest that can be empty", "Dockerfile", "ARG DIGEST=" + old + "\nFROM node:26.14.0${DIGEST:+@$DIGEST}\n", "", "pinned by digest"},
 		{"argument with a digest that is empty", "Dockerfile", "ARG DIGEST=\nFROM node:26.14.0${DIGEST:+@$DIGEST}\n", "ARG DIGEST=\nFROM node:26.15.1${DIGEST:+@$DIGEST}\n", ""},
 		{"image in an argument next to a digest", "Dockerfile", "ARG BASE=node:26.14.0-alpine\nFROM ${BASE}@" + old + "\n", "", "pinned by digest"},

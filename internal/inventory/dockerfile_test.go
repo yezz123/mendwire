@@ -79,6 +79,10 @@ FROM registry.example.test:5000/node:20.0.0
 			"a default for a changed value", "ARG TAG=v20.0.0 GONE\nARG NODE=${TAG#v}$GONE\nARG PHP=${GONE:+8.4.0}\nFROM node:${NODE:-18.0.0}\nFROM node:${NODE:+18.0.0}\nFROM php:${PHP:-8.3.0}\nFROM ruby:${TAG:+3.4.0}\n",
 			[]string{"php@8.3.0:06", "ruby@3.4.0:07", "~node:04", "~node:05"},
 		},
+		{
+			"a registry that only the build knows", "ARG REGISTRY HUB=docker.io/\nFROM $REGISTRY/node:20.0.0\nFROM ${REGISTRY}/library/nginx:1.30.0\nFROM ${HUB%/}/php:8.4.0\nFROM $REGISTRY/ruby\nFROM $REGISTRY/acme/golang:1.27.0\nFROM $REGISTRY/$NAME:1.0.0\n",
+			[]string{"nginx@1.30.0:03", "node@20.0.0:02", "php@8.4.0:04", "~ruby:05"},
+		},
 		{"variables inside each other", "FROM node:${A:-${B:-18.0.0}}\nFROM nginx:${A:-${B:-${C:-1.28.0}}}\nFROM php:8.4.0-${A:-${B:-${C:-cli}}}\n", []string{"node@18.0.0:01", "php@8.4.0:03", "~nginx:02"}},
 		{"a version of two variables", "ARG MAJOR=20\nARG MINOR=1.2\nFROM node:${MAJOR}.${MINOR}\n", []string{"node@20.1.2:03"}},
 		{"variables that double each other", doubled.String() + "FROM node:20.0.0$A63\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:66", "node@20.0.0:65"}},

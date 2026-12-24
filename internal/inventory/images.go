@@ -94,9 +94,11 @@ func SplitImage(reference string) (repository, tag, digest string) {
 	return reference, "", digest
 }
 
-// imageComponent reads the runtime release out of an image reference.
+// imageComponent reads the runtime release out of an image reference. A "/" at
+// its start stands behind a registry that only the build knows, most often a
+// mirror of Docker Hub.
 func imageComponent(reference, file string, line int) (model.Component, bool) {
-	repository, tag, _ := SplitImage(reference)
+	repository, tag, _ := SplitImage(strings.TrimPrefix(reference, "/"))
 	known, ok := images[ImageName(repository)]
 	if !ok {
 		return model.Component{}, false

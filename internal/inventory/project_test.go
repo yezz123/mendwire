@@ -222,8 +222,8 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		},
 		{
 			"compose", "compose.yaml",
-			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  app:\n    build: .\n",
-			[]string{"postgresql@17.2:03", "~redis@7:05"},
+			"services:\n  db:\n    image: postgres:17.2-alpine\n  cache:\n    image: ${REGISTRY:-docker.io}/library/redis:7\n  proxy:\n    image: ${REGISTRY}/nginx:1.30.0\n  app:\n    build: .\n",
+			[]string{"nginx@1.30.0:07", "postgresql@17.2:03", "~redis@7:05"},
 		},
 		{
 			"compose with variables that have to be set", "compose.yaml",
