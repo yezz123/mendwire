@@ -67,6 +67,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"two release lines on one line", ".tool-versions", "nodejs 26.14.0 24.1.0 system\n", "nodejs 26.15.1 24.5.1 system\n", ""},
 		{"requirement for two systems", "requirements.txt", "requests==2.31.0 ; os_name == 'nt'\nrequests==2.31.0 ; os_name != 'nt'\n", "requests==2.33.0 ; os_name == 'nt'\nrequests==2.33.0 ; os_name != 'nt'\n", ""},
 		{"requirement", "requirements.txt", "requests[socks]==2.31.0 ; python_version > '3' # keep\n", "requests[socks]==2.33.0 ; python_version > '3' # keep\n", ""},
+		{"requirement with its version in the name", "requirements.txt", "python3-openid==3\n", "python3-openid==3.2.0\n", ""},
 		{"requirement with a hash", "requirements.txt", "requests==2.31.0 --hash=sha256:aa\n", "", "pinned by hash"},
 		{"requirement after a byte order mark", "requirements.txt", "\ufeffrequests==2.31.0\r\n", "\ufeffrequests==2.33.0\r\n", ""},
 		{"requirement in UTF-16", "requirements.txt", "\xff\xfer\x00e\x00q\x00u\x00e\x00s\x00t\x00s\x00=\x00=\x002\x00.\x003\x001\x00.\x000\x00\n\x00", "", "save it as UTF-8 first"},
@@ -77,7 +78,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "redis": "8.2.1", "requests": "2.33.0"})}
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "redis": "8.2.1", "requests": "2.33.0", "python3-openid": "3.2.0"})}
 			outcome := apply(t, fixer, dir)
 			if tt.detail != "" {
 				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {

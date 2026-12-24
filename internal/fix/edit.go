@@ -79,9 +79,13 @@ func (f *Fixer) edit(ctx context.Context, wanted request) error {
 }
 
 func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) error {
+	replace, isRequirement := replaceVersion, strings.HasSuffix(place.Path, ".txt")
+	if isRequirement {
+		replace = replacePin
+	}
 	index := -1
 	for i := max(place.Line-1, 0); i < min(place.Line+maxContinuation, len(lines)); i++ {
-		if _, ok := replaceVersion(lines[i], place.Version, place.to); ok {
+		if _, ok := replace(lines[i], place.Version, place.to); ok {
 			index = i
 			break
 		}
@@ -91,7 +95,7 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 	}
 	line := lines[index]
 	switch {
-	case strings.HasSuffix(place.Path, ".txt"):
+	case isRequirement:
 		if strings.Contains(line, "--hash") || strings.HasSuffix(strings.TrimSpace(line), `\`) {
 			return errors.New("the requirement is pinned by hash, so the file must be generated again")
 		}
@@ -100,8 +104,16 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 			return err
 		}
 	}
-	lines[index], _ = replaceVersion(line, place.Version, place.to)
+	lines[index], _ = replace(line, place.Version, place.to)
 	return nil
+}
+
+// replacePin replaces the version of a requirement, and no number in its name:
+// that would be the name of another package.
+func replacePin(line, from, to string) (string, bool) {
+	name, version, _ := strings.Cut(line, "==")
+	version, ok := replaceVersion(version, from, to)
+	return name + "==" + version, ok
 }
 
 // editReference updates a tag that stands in a line together with its image, and
