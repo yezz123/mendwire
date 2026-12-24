@@ -71,8 +71,9 @@ var markdownEscapes = strings.NewReplacer(
 func Escape(text string) string { return markdownEscapes.Replace(Plain(text)) }
 
 // plainAddress matches an HTTPS address with only the characters of RFC 3986,
-// and without parentheses, because one of them ends a Markdown link.
-var plainAddress = regexp.MustCompile(`^https://[\w.~:/?#\[\]@!$&'*+,;=%-]+$`)
+// and without parentheses, because one of them ends a Markdown link. It allows no
+// user in front of the host: "https://github.com@a.test" looks like GitHub.
+var plainAddress = regexp.MustCompile(`^https://[\w.:\[\]-]+([/?#][\w.~:/?#\[\]@!$&'*+,;=%-]*)?$`)
 
 // Link renders a Markdown link, or only the text when the address is not a
 // plain HTTPS URL.

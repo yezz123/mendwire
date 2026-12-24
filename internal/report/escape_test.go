@@ -91,7 +91,7 @@ func TestPrintable(t *testing.T) {
 func TestLinkNeedsAPlainAddress(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{
-		"https://osv.dev/CVE-2026-1", "https://a.test:8080/~b/?c=d&e=%20,'*!$;+@#f_g",
+		"https://osv.dev/CVE-2026-1", "https://a.test:8080/~b/?c=d&e=%20,'*!$;+@#f_g", "https://a.test", "https://a.test?b", "https://a.test/@acme/ui",
 		FileURL("acme/web", "c0ffee", "docs/[id] (1)|ü.md", 3),
 	} {
 		if got, want := Link("text", address), "[text]("+address+")"; got != want {
@@ -101,6 +101,7 @@ func TestLinkNeedsAPlainAddress(t *testing.T) {
 	for _, address := range []string{
 		"", "http://a.test", "javascript:alert(1)", "javascript:a//https://a.test", "https://a.test/|@octocat", `https://a.test/\`, "https://a.test/)",
 		"https://a.test/ b", "https://a.test/\nb", "https://a.test/\x1b[2J", "https://a.test/\u202eb", "https://a.test/<b>",
+		"https://github.com@a.test", "https://github.com:x@a.test/b", "https://github.com%2Fb@a.test/", "https://",
 	} {
 		if got := Link("text", address); got != "text" {
 			t.Errorf("Link to %q = %q, want only the text", address, got)
