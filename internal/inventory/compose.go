@@ -2,6 +2,9 @@ package inventory
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
+	"slices"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -26,17 +29,16 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 // composeImages returns the images of the services in a Compose file.
 func composeImages(data []byte) ([]composeImage, error) {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
-	var compose struct {
-		Services map[string]struct {
-			Image composeImage `yaml:"image"`
-		} `yaml:"services"`
-	}
-	if err := decodeYAML(data, &compose); err != nil {
+	file, err := parseYAML(data)
+	if err != nil {
 		return nil, err
 	}
-	var images []composeImage
-	for _, service := range compose.Services {
-		images = append(images, service.Image)
+	if len(file.Docs) == 0 || file.Docs[0].Body == nil {
+		return nil, nil
+	}
+	images, err := serviceImages(file.Docs[0].Body)
+	if err != nil {
+		return nil, fmt.Errorf("invalid YAML: %w", err)
 	}
 	return images, nil
 }
@@ -47,10 +49,112 @@ type composeImage struct {
 	line      int
 }
 
-// UnmarshalYAML implements yaml.NodeUnmarshaler.
-func (i *composeImage) UnmarshalYAML(node ast.Node) error {
-	i.line = node.GetToken().Position.Line
-	return yaml.NodeToValue(node, &i.reference)
+func (i *composeImage) expand() expanded { return expand(i.reference, i.line, nil) }
+
+func serviceImages(document ast.Node) ([]composeImage, error) {
+	tree := yamlTree{anchors: map[string]ast.Node{}, aliases: map[*ast.AliasNode]ast.Node{}}
+	ast.Walk(tree, document)
+	project, err := tree.fields(document)
+	if err != nil {
+		return nil, err
+	}
+	services, err := tree.fields(project["services"])
+	if err != nil {
+		return nil, err
+	}
+	var images []composeImage
+	for _, service := range services {
+		settings, err := tree.fields(service)
+		if err != nil {
+			return nil, err
+		}
+		if settings["image"] == nil {
+			continue
+		}
+		node := tree.resolve(settings["image"])
+		image := composeImage{line: node.GetToken().Position.Line}
+		if err := yaml.NodeToValue(node, &image.reference); err != nil {
+			return nil, err
+		}
+		images = append(images, image)
+	}
+	return images, nil
 }
 
-func (i *composeImage) expand() expanded { return expand(i.reference, i.line, nil) }
+// yamlTree looks up the values in a YAML document. The YAML package cannot
+// decode a table that sets a key itself and also merges it in with "<<", as the
+// services of Airflow do.
+type yamlTree struct {
+	anchors map[string]ast.Node
+	aliases map[*ast.AliasNode]ast.Node // what each of them stands for
+}
+
+// Visit implements ast.Visitor. An alias stands for the last anchor of its name
+// that ends before it, so nothing contains itself.
+func (t yamlTree) Visit(node ast.Node) ast.Visitor {
+	switch node := node.(type) {
+	case *ast.AnchorNode:
+		ast.Walk(t, node.Value)
+		t.anchors[node.Name.GetToken().Value] = node.Value
+		return nil
+	case *ast.AliasNode:
+		if anchor := t.anchors[node.Value.GetToken().Value]; anchor != nil {
+			t.aliases[node] = t.resolve(anchor)
+		}
+	}
+	return t
+}
+
+// resolve returns the value behind anchors, tags and aliases. An alias without
+// an anchor stays.
+func (t yamlTree) resolve(node ast.Node) ast.Node {
+	for {
+		switch wrapper := node.(type) {
+		case *ast.AnchorNode:
+			node = wrapper.Value
+		case *ast.TagNode:
+			node = wrapper.Value
+		case *ast.AliasNode:
+			return cmp.Or(t.aliases[wrapper], node)
+		default:
+			return node
+		}
+	}
+}
+
+// fields returns what is in a table. Its own keys count more than what it merges
+// in with "<<", and there the first one counts.
+func (t yamlTree) fields(node ast.Node) (map[string]ast.Node, error) {
+	fields := map[string]ast.Node{}
+	seen := map[ast.Node]bool{}
+	for waiting := []ast.Node{node}; len(waiting) > 0; {
+		last := len(waiting) - 1
+		node := t.resolve(waiting[last])
+		waiting = waiting[:last]
+		if node == nil || node.Type() == ast.NullType || seen[node] {
+			continue
+		}
+		seen[node] = true
+		table, ok := node.(*ast.MappingNode)
+		if !ok {
+			place := node.GetToken().Position
+			return nil, fmt.Errorf("[%d:%d] %s was used where mapping is expected", place.Line, place.Column, node.Type().YAMLName())
+		}
+		var merged []ast.Node
+		for _, field := range table.Values {
+			key := field.Key.GetToken().Value
+			list, several := t.resolve(field.Value).(*ast.SequenceNode)
+			switch {
+			case field.Key.IsMergeKey() && several:
+				merged = append(merged, list.Values...)
+			case field.Key.IsMergeKey():
+				merged = append(merged, field.Value)
+			case fields[key] == nil:
+				fields[key] = field.Value
+			}
+		}
+		slices.Reverse(merged) // the first one is next
+		waiting = append(waiting, merged...)
+	}
+	return fields, nil
+}

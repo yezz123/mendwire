@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/BurntSushi/toml"
-	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/lexer"
 	yamlparser "github.com/goccy/go-yaml/parser"
@@ -117,17 +116,7 @@ func tomlString(data []byte) int {
 	return len(data)
 }
 
-// decodeYAML reads the first document of a YAML file into a value.
-func decodeYAML(data []byte, into any) error {
-	if _, err := parseYAML(data); err != nil {
-		return err
-	}
-	if err := yaml.Unmarshal(data, into); err != nil {
-		return fmt.Errorf("invalid YAML: %w", err)
-	}
-	return nil
-}
-
+// parseYAML reads the documents of a YAML file.
 func parseYAML(data []byte) (*ast.File, error) {
 	if len(data) > maxYAML {
 		return nil, errShape

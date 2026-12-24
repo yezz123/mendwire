@@ -203,6 +203,16 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			"# ours\r\n# and theirs\r\nservices:\r\n  web:\r\n    image: node:26.14.0-alpine\r\n",
 			[]string{"node@26.14.0:05"},
 		},
+		{
+			"compose with keys that are also merged in", "compose.yaml",
+			"x-base: &base\n  image: redis:8.2.0\n  restart: always\nx-web: &web\n  image: node:26.14.0\nservices:\n  a:\n    <<: *base\n    restart: \"no\"\n  b:\n    image: postgres:17.2\n    <<: *base\n  c:\n    <<: [*web, *base]\n  d: {\"<<\": *base, \"image\": \"golang:1.27.1\"}\n",
+			[]string{"go@1.27.1:15", "node@26.14.0:05", "postgresql@17.2:11", "redis@8.2.0:02"},
+		},
+		{
+			"compose with services that are merged in", "compose.yaml",
+			"x-old: &services\n  a:\n    image: &cache redis:8.2.0\n  b:\n    image: node:26.14.0\nservices:\n  <<: *services\n  a:\n    image: golang:1.27.1\n  c:\n    image: *cache\nx-cache: &cache postgres:17.2\n",
+			[]string{"go@1.27.1:09", "node@26.14.0:05", "redis@8.2.0:03"},
+		},
 	}
 	root := emptyProject(t)
 	for _, tt := range tests {
