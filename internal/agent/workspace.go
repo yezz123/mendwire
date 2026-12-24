@@ -52,7 +52,7 @@ func (w *workspace) tools() []llm.Tool {
 		{Name: searchTool, Description: "Find lines in the project's files. Upper and lower case count as the same. Lockfiles are only searched when files names them.", Parameters: json.RawMessage(
 			`{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"A text or a regular expression."},"files":{"type":"string","description":"Which files, for example \"src/**\" or \"*.py\". Without it: all."}}}`)},
 		{Name: readTool, Description: fmt.Sprintf("Read a file, at most %d lines at once. Each line starts with its number and a tab, which are not part of the file.", maxLines), Parameters: json.RawMessage(
-			`{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"from":{"type":"integer","description":"The first line to read. Without it: 1."}}}`)},
+			`{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"from":{"type":"integer","description":"The first line to read. Without it: 1."},"to":{"type":"integer","description":"The last line to read. Name it when you need only a part of the file."}}}`)},
 	}
 	if w.edit {
 		tools = append(
@@ -71,7 +71,7 @@ func (w *workspace) tools() []llm.Tool {
 func (w *workspace) do(call llm.Call) string {
 	var input struct {
 		Files, Text, Path, Old, New, Content string
-		From                                 int
+		From, To                             int
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &input); err != nil {
 		return failed + "the arguments are not the expected JSON: " + err.Error()
@@ -84,7 +84,7 @@ func (w *workspace) do(call llm.Call) string {
 	case call.Name == searchTool:
 		output, err = w.search(input.Text, input.Files)
 	case call.Name == readTool:
-		output, err = w.read(input.Path, input.From)
+		output, err = w.read(input.Path, input.From, input.To)
 	case call.Name == editTool && w.edit:
 		output, err = w.replace(input.Path, input.Old, input.New)
 	case call.Name == writeTool && w.edit:
@@ -219,7 +219,9 @@ func (w *workspace) search(text, pattern string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-func (w *workspace) read(name string, from int) (string, error) {
+// read shows the lines of a file from one to another. Without a last line, it shows
+// as many as fit.
+func (w *workspace) read(name string, from, to int) (string, error) {
 	name, lines, err := w.lines(name)
 	if err != nil {
 		return "", err
@@ -228,9 +230,16 @@ func (w *workspace) read(name string, from int) (string, error) {
 	if first > len(lines) {
 		return "", fmt.Errorf("%s has only %d lines", name, len(lines))
 	}
+	if to != 0 && to < first {
+		return "", fmt.Errorf("to is %d, which is before line %d", to, first)
+	}
+	end := len(lines)
+	if to != 0 {
+		end = min(to, end)
+	}
 	var out strings.Builder
 	last := first - 1
-	for last < len(lines) && last-first+1 < maxLines && out.Len() < maxOutput {
+	for last < end && last-first+1 < maxLines && out.Len() < maxOutput {
 		fmt.Fprintf(&out, "%d\t%s\n", last+1, cut(lines[last]))
 		last++
 	}

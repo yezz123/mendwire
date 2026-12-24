@@ -122,6 +122,38 @@ func TestWorkspaceShowsTheProject(t *testing.T) {
 
 // A model would take "nothing found" for an answer, so it has to hear when it
 // looked nowhere.
+func TestWorkspaceReadsOnlySomeLines(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\nc\nd\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	space := &workspace{root: root}
+	for _, tt := range []struct {
+		from, to int
+		want     string
+	}{
+		{0, 0, "1\ta\n2\tb\n3\tc\n4\td\n"},
+		{2, 3, "2\tb\n3\tc\n[lines 2 to 3 of 4]"},
+		{0, 1, "1\ta\n[lines 1 to 1 of 4]"},
+		{3, 99, "3\tc\n4\td\n[lines 3 to 4 of 4]"},
+		{3, 2, ""},
+		{2, -1, ""},
+	} {
+		if text, err := space.read("a.txt", tt.from, tt.to); text != tt.want || (err == nil) != (tt.want != "") {
+			t.Errorf("%d to %d: %q, %v", tt.from, tt.to, text, err)
+		}
+	}
+	if got := space.do(llm.Call{Name: readTool, Arguments: `{"path":"a.txt","to":1}`}); got != "1\ta\n[lines 1 to 1 of 4]" {
+		t.Errorf("the tool ignores to: %q", got)
+	}
+}
+
 func TestWorkspaceSaysWhenNoFileWasSearched(t *testing.T) {
 	t.Parallel()
 	w, _ := space(t, false)
