@@ -43,16 +43,17 @@ func (r *Repo) WritePatch(ctx context.Context, path string) error {
 }
 
 // ModeChanges lists what a commit through GitHub's API cannot hold: files that
-// become executable, links and submodules.
+// become executable, links and submodules, also when one becomes a file.
 func (r *Repo) ModeChanges(ctx context.Context) ([]string, error) {
 	output, err := r.diff(ctx, rawOptions...)
 	if err != nil {
 		return nil, err
 	}
 	changes, err := readRaw(output)
+	isSpecial := func(mode string) bool { return mode == "120000" || mode == "160000" } // a link or a submodule
 	var names []string
 	for _, c := range changes {
-		if c.to != gone && c.to != "100644" && c.from != c.to || c.to == "120000" || c.to == "160000" {
+		if c.to != gone && (isSpecial(c.from) || isSpecial(c.to) || c.to != "100644" && c.from != c.to) {
 			names = append(names, c.name)
 		}
 	}

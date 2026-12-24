@@ -140,7 +140,7 @@ func TestWhatIsLeft(t *testing.T) {
 func TestModeChanges(t *testing.T) {
 	t.Parallel()
 	source := origin(t, map[string]string{"plain.txt": "a", "script.sh": "b", "gone.txt": "c"})
-	for _, name := range []string{"link", "same"} {
+	for _, name := range []string{"link", "same", "unlinked", "gone"} {
 		if err := os.Symlink("plain.txt", filepath.Join(source, name)); err != nil {
 			t.Skip(err)
 		}
@@ -150,7 +150,7 @@ func TestModeChanges(t *testing.T) {
 	if err := os.Chmod(filepath.Join(repo.Dir, "script.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"plain.txt", "gone.txt", "link"} {
+	for _, name := range []string{"plain.txt", "gone.txt", "link", "unlinked", "gone"} {
 		if err := os.Remove(filepath.Join(repo.Dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -160,9 +160,10 @@ func TestModeChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	gittest.Write(t, repo.Dir, "unlinked", "a file now")
 	got, err := repo.ModeChanges(context.Background())
 	slices.Sort(got)
-	if err != nil || !slices.Equal(got, []string{"link", "plain.txt", "script.sh"}) {
+	if err != nil || !slices.Equal(got, []string{"link", "plain.txt", "script.sh", "unlinked"}) {
 		t.Errorf("mode changes = %q, %v", got, err)
 	}
 }

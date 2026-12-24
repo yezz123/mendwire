@@ -16,7 +16,7 @@ Installing and testing a project runs code from many strangers. The design assum
 
 `publish` takes the list of repositories and the mode from the configuration, not from the results. It commits through GitHub's API, so nothing from the project runs there either.
 
-It refuses all results when they list a repository twice, name a tool that Mendwire does not run, or are too large: 256 MB for the list, and 32 MB for each change. It refuses a change that adds a link, a submodule or an executable file, or that touches a **protected file**. Updates hardly ever need one of those, and each could take effect before anybody has read the change:
+It refuses all results when they list a repository twice, name a tool that Mendwire does not run, or are too large: 256 MB for the list, and 32 MB for each change. It refuses a change that adds a link, a submodule or an executable file, that turns a link into a file, or that touches a **protected file**. Updates hardly ever need one of those, and each could take effect before anybody has read the change:
 
 - files of CI services, Git hooks, editors and agents
 - settings of Git and of package managers, such as `.npmrc`
