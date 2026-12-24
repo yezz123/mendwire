@@ -5,10 +5,10 @@ import "github.com/yezz123/mendwire/internal/model"
 func parseCargoLock(file string, data []byte) ([]model.Component, error) {
 	var lock struct {
 		Package []struct {
-			Name    string `toml:"name"`
-			Version string `toml:"version"`
-			Source  string `toml:"source"`
-		} `toml:"package"`
+			Name    string `json:"name"`
+			Version string `json:"version"`
+			Source  string `json:"source"`
+		} `json:"package"`
 	}
 	if err := decodeTOML(data, &lock); err != nil {
 		return nil, err

@@ -42,12 +42,21 @@ func decodeJSON(data []byte, into any) error {
 	return jsonv2.Unmarshal(data, into, json.DefaultOptionsV1(), jsonv2.MatchCaseInsensitiveNames(false))
 }
 
-// decodeTOML reads a TOML file into a value.
+// decodeTOML reads a TOML file into a value with names for JSON. The library also
+// takes "Version" for "version", and leaves it to chance which one counts.
 func decodeTOML(data []byte, into any) error {
 	if depth, tables := tomlShape(data); depth > maxNesting || tables > maxTables {
 		return errShape
 	}
-	return toml.Unmarshal(data, into)
+	var content map[string]any
+	if err := toml.Unmarshal(data, &content); err != nil {
+		return err
+	}
+	text, err := json.Marshal(content)
+	if err != nil {
+		return err
+	}
+	return decodeJSON(text, into)
 }
 
 // tomlShape returns how many levels a TOML file has, and how many lists and

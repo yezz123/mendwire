@@ -459,6 +459,10 @@ func TestProjectReadsEveryEncoding(t *testing.T) {
 // here, one more entry could hide a package.
 func TestOnlyTheExactNamesCount(t *testing.T) {
 	t.Parallel()
+	// Many tables, because it was chance which of two such names counted in TOML.
+	tables := func(more string) string {
+		return strings.Repeat("[[package]]\nname = \"ui\"\nversion = \"1.0.0\"\n"+more+"\n\n", 20)
+	}
 	for name, tt := range map[string]struct{ file, text, want string }{
 		"npm, everything": {"package-lock.json", `{"packages": {"node_modules/ui": {"version": "1.0.0"}}, "Packages": null}`, "ui@1.0.0"},
 		"npm, a version":  {"package-lock.json", `{"packages": {"node_modules/ui": {"version": "1.0.0", "Version": "2.0.0"}}}`, "ui@1.0.0"},
@@ -467,6 +471,10 @@ func TestOnlyTheExactNamesCount(t *testing.T) {
 		"Bun":             {"bun.lock", `{"packages": {"ui": ["ui@1.0.0", "", {}, "sha512-a"]}, "Packages": null}`, "ui@1.0.0"},
 		"Composer":        {"composer.lock", `{"packages": [{"name": "acme/ui", "version": "1.0.0"}], "Packages": []}`, "acme/ui@1.0.0"},
 		"Pipenv":          {"Pipfile.lock", `{"default": {"ui": {"version": "==1.0.0", "Version": "==2.0.0"}}}`, "ui@1.0.0"},
+		"Cargo":           {"Cargo.lock", tables("source = \"registry+https://github.com/rust-lang/crates.io-index\"\nVersion = \"2.0.0\""), "ui@1.0.0"},
+		"uv":              {"uv.lock", tables("source = {registry = \"https://pypi.org/simple\"}\nNAME = \"other\""), "ui@1.0.0"},
+		"Poetry":          {"poetry.lock", tables("Version = \"2.0.0\""), "ui@1.0.0"},
+		"PDM":             {"pdm.lock", tables("Path = \"./ui\""), "ui@1.0.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

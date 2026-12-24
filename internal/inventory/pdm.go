@@ -16,20 +16,20 @@ func PDMGroup(manifest, lockfile []byte, name string) string {
 	type groups map[string][]any // a group can include others, with a table in place of a text
 	var project struct {
 		Project struct {
-			Dependencies []any  `toml:"dependencies"`
-			Optional     groups `toml:"optional-dependencies"`
-		} `toml:"project"`
-		Groups groups `toml:"dependency-groups"`
+			Dependencies []any  `json:"dependencies"`
+			Optional     groups `json:"optional-dependencies"`
+		} `json:"project"`
+		Groups groups `json:"dependency-groups"`
 		Tool   struct {
 			PDM struct {
-				Groups groups `toml:"dev-dependencies"`
-			} `toml:"pdm"`
-		} `toml:"tool"`
+				Groups groups `json:"dev-dependencies"`
+			} `json:"pdm"`
+		} `json:"tool"`
 	}
 	var lock struct {
 		Metadata struct {
-			Groups []string `toml:"groups"`
-		} `toml:"metadata"`
+			Groups []string `json:"groups"`
+		} `json:"metadata"`
 	}
 	if decodeTOML(manifest, &project) != nil || decodeTOML(lockfile, &lock) != nil {
 		return "" // the scan reports the lockfile, and PDM the other one

@@ -12,20 +12,20 @@ import (
 
 // uvPackage is one package table in uv.lock.
 type uvPackage struct {
-	Name                 string                    `toml:"name"`
-	Version              string                    `toml:"version"`
-	Source               map[string]any            `toml:"source"`
-	Dependencies         []uvDependency            `toml:"dependencies"`
-	OptionalDependencies map[string][]uvDependency `toml:"optional-dependencies"`
-	DevDependencies      map[string][]uvDependency `toml:"dev-dependencies"`
+	Name                 string                    `json:"name"`
+	Version              string                    `json:"version"`
+	Source               map[string]any            `json:"source"`
+	Dependencies         []uvDependency            `json:"dependencies"`
+	OptionalDependencies map[string][]uvDependency `json:"optional-dependencies"`
+	DevDependencies      map[string][]uvDependency `json:"dev-dependencies"`
 }
 
 // uvDependency is one edge in uv.lock. Version is only written when the lock
 // holds several versions of the package.
 type uvDependency struct {
-	Name    string   `toml:"name"`
-	Version string   `toml:"version"`
-	Extra   []string `toml:"extra"`
+	Name    string   `json:"name"`
+	Version string   `json:"version"`
+	Extra   []string `json:"extra"`
 }
 
 // uvLock returns a parser that counts the production groups as part of the
@@ -33,10 +33,10 @@ type uvDependency struct {
 func uvLock(production []string) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		var lock struct {
-			Package  []uvPackage `toml:"package"`
+			Package  []uvPackage `json:"package"`
 			Manifest struct {
-				Members []string `toml:"members"`
-			} `toml:"manifest"`
+				Members []string `json:"members"`
+			} `json:"manifest"`
 		}
 		if err := decodeTOML(data, &lock); err != nil {
 			return nil, err
@@ -140,14 +140,14 @@ func poetryLock(production []string) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
 		var lock struct {
 			Package []struct {
-				Name    string   `toml:"name"`
-				Version string   `toml:"version"`
-				Groups  []string `toml:"groups"`
-				Path    string   `toml:"path"` // written by PDM, for a folder or a package file
+				Name    string   `json:"name"`
+				Version string   `json:"version"`
+				Groups  []string `json:"groups"`
+				Path    string   `json:"path"` // written by PDM, for a folder or a package file
 				Source  struct {
-					Type string `toml:"type"`
-				} `toml:"source"` // written by Poetry
-			} `toml:"package"`
+					Type string `json:"type"`
+				} `json:"source"` // written by Poetry
+			} `json:"package"`
 		}
 		if err := decodeTOML(data, &lock); err != nil {
 			return nil, err
