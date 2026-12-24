@@ -304,6 +304,9 @@ type expanded struct {
 	// open says that only the build knows the whole text, because a variable in it
 	// has no value here, or is changed.
 	open bool
+	// known is where the part of the text begins that has no such variable. For
+	// "$REGISTRY/node:20" it is 0, because the text is only "/node:20".
+	known int
 }
 
 type part struct {
@@ -328,16 +331,18 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 	var whole strings.Builder
 	for _, match := range variable.FindAllStringSubmatch(text, -1) {
 		if match[0] == "${" {
-			result.open = true
+			result.open, result.known = true, whole.Len()
 			break
 		}
 		value := expandOne(match, line, variables)
+		if value.open {
+			result.open, result.known = true, whole.Len()+value.known
+		}
 		whole.WriteString(value.text)
 		if whole.Len() > maxExpanded {
 			return expanded{open: true}
 		}
 		result.parts = append(result.parts, value.parts...)
-		result.open = result.open || value.open
 	}
 	result.text = whole.String()
 	return result
@@ -364,7 +369,7 @@ func expandOne(match []string, line int, variables map[string]expanded) expanded
 	case change == "%/": // the usual one, behind a registry
 		value.text = strings.TrimSuffix(value.text, "/")
 	case change != "" && value.text != "":
-		return expanded{text: changedValue, parts: []part{{changedValue, line}}, open: true}
+		return expanded{text: changedValue, parts: []part{{changedValue, line}}, open: true, known: len(changedValue)}
 	case inline != "" && len(value.parts) == 0:
 		return expand(inline, line, variables)
 	}

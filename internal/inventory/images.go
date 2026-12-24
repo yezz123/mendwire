@@ -111,7 +111,8 @@ func imageComponent(reference, file string, line int) (model.Component, bool) {
 }
 
 // ImagesIn lists the images that a Dockerfile or a Compose file names, with the
-// values of variables. An image that only the build knows is left out.
+// values of variables. An image is left out when only the build knows more of it
+// than its registry.
 func ImagesIn(file string, data []byte) []string {
 	data = plainText(data)
 	var images []expanded
@@ -127,8 +128,8 @@ func ImagesIn(file string, data []byte) []string {
 	}
 	var names []string
 	for _, image := range images {
-		if !image.open && image.text != "" {
-			names = append(names, image.text)
+		if name := strings.TrimPrefix(image.text, "/"); name != "" && image.known == 0 {
+			names = append(names, name)
 		}
 	}
 	return names
