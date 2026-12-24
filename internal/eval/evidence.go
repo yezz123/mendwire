@@ -88,7 +88,7 @@ func voided(q grade.QuestionResult, reason grade.Reason) grade.QuestionResult {
 	if slices.Contains(neverAsked, q.Reason) {
 		return q
 	}
-	q.Bucket, q.Reason, q.ProofMatch, q.Guessed = grade.CouldNotRun, reason, false, false
+	q.Bucket, q.Reason, q.ProofMatch, q.Guessed, q.Exposure = grade.CouldNotRun, reason, false, false, nil
 	return q
 }
 

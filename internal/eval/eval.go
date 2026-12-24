@@ -34,10 +34,11 @@ type Kind string
 
 // The kinds of run.
 const (
-	// Weekly asks every question that is not held out, once, with every arm.
+	// Weekly asks every question that is not held out, once, with every arm of the
+	// configuration.
 	Weekly Kind = grade.KindWeekly
 	// Monthly asks every question, the held-out ones too, three times, with
-	// every arm.
+	// every arm of the configuration.
 	Monthly Kind = grade.KindMonthly
 	// Change checks a pull request cheaply: the enriched questions that are not
 	// held out, once, with the arms single and team.

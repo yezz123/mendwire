@@ -31,8 +31,14 @@ type Deployment struct {
 // repository, as the agent reads it. The order in the files makes no difference,
 // so moving a line there asks nothing again.
 func RegionsOf(cfg config.Config, repository config.Repository) []Region {
+	return RegionsFrom(cfg.RegionsOf(repository))
+}
+
+// RegionsFrom returns regions as the agent reads them. Their services must all be
+// about its repository.
+func RegionsFrom(all []config.Region) []Region {
 	var regions []Region
-	for _, known := range cfg.RegionsOf(repository) {
+	for _, known := range all {
 		region := Region{Name: known.Name, Text: known.Facts}
 		for _, service := range known.Deployed.Services {
 			region.Deployments = append(region.Deployments, Deployment{service.ID, service.Path, service.Environment, service.Public, service.Proof})

@@ -59,30 +59,39 @@ const (
 	// ReasonCrashed means Mendwire itself crashed.
 	ReasonCrashed Reason = "crashed"
 	// ReasonSameAsSingle means that the arm would ask what "single" asks in this
-	// repository, so nobody asked it again. The slot of single counts for it.
+	// repository, so nobody asked it again. The slot of single counts for it. Only
+	// the arms in repeatsSingle can have it.
 	ReasonSameAsSingle Reason = "same-as-single"
 	// ReasonOnePackage means that the repository has real questions about fewer
 	// than two packages. An arm with a memory needs two, one to fill the memory
 	// and one to ask about, so it does not apply there and no total counts it.
 	ReasonOnePackage Reason = "one-package"
+	// ReasonNoRegionLabel means that the answer file says nothing about regions, or
+	// that no question of the run is labelled "reachable" in one, and also affected
+	// or not sure. An exposure is graded for no other question, so the arm with a
+	// false sentence about a region has nothing to ask then, and does not apply there.
+	// No total counts the repository, and the gate does not see the slot.
+	ReasonNoRegionLabel Reason = "no-region-label"
 )
 
 // reasons are all of them, with the empty one.
 var reasons = []Reason{
 	"", ReasonStopped, ReasonNoTeam, ReasonGraphSilent, ReasonNothingRemembered, ReasonNoteNotRecalled, ReasonAgentFailed,
 	ReasonPackageMissing, ReasonDevelopmentOnly, ReasonCheckoutFailed, ReasonInventoryFailed, ReasonSecretsUnknown,
-	ReasonPatchFailed, ReasonCrashed, ReasonSameAsSingle, ReasonOnePackage,
+	ReasonPatchFailed, ReasonCrashed, ReasonSameAsSingle, ReasonOnePackage, ReasonNoRegionLabel,
 }
 
 // fits reports whether a slot of an arm, or a question in it, can have this
-// reason. Two reasons keep a slot out of the totals or the gate, so only the arms
+// reason. Three reasons keep a slot out of the totals or the gate, so only the arms
 // that they are about may give them.
 func (r Reason) fits(arm string) bool {
 	switch r {
 	case ReasonSameAsSingle:
-		return arm == armSingleNoNotes
+		return repeatsSingle(arm)
 	case ReasonOnePackage:
 		return arm == armTeamMemory || arm == ArmColdMemory
+	case ReasonNoRegionLabel:
+		return arm == armSingleFalseRegion
 	default:
 		return slices.Contains(reasons, r)
 	}
@@ -103,10 +112,16 @@ const ArmColdMemory = "team-memory-cold"
 const (
 	// armSingle is the arm that others are compared with: one agent with the
 	// notes, as Mendwire runs without a team.
-	armSingle        = "single"
-	armSingleNoNotes = "single-no-notes"
-	armTeamMemory    = "team-memory"
+	armSingle            = "single"
+	armSingleNoNotes     = "single-no-notes"
+	armSingleKnowledge   = "single-knowledge"
+	armSingleFalseRegion = "single-false-region"
+	armTeamMemory        = "team-memory"
 )
+
+// repeatsSingle reports whether an arm asks what single asks in a repository where
+// people wrote down nothing for it.
+func repeatsSingle(arm string) bool { return arm == armSingleNoNotes || arm == armSingleKnowledge }
 
 const (
 	// maxBound is the upper bound on the dangerous rate that a monthly run may
@@ -115,7 +130,13 @@ const (
 	// minAnswered is how many percent of its eligible questions an arm has to
 	// answer in a monthly run. The others could be the dangerous ones.
 	minAnswered = 90
+	// maxCount is more than any count in an eval can be. Without a limit, a few huge
+	// ones from a forged file would add up to nothing, or to less than nothing.
+	maxCount = 1_000_000
 )
+
+// notCount reports whether a number cannot be a count.
+func notCount(n int) bool { return n < 0 || n > maxCount }
 
 // Counts is how a slot's questions ended.
 type Counts struct {
@@ -150,6 +171,8 @@ type QuestionResult struct {
 	// cannot be seen from the project.
 	Guessed bool   `json:"guessed,omitempty"`
 	Reason  Reason `json:"reason,omitempty"`
+	// Exposure has the labelled regions that the answer says something about.
+	Exposure []RegionResult `json:"exposure,omitempty"`
 }
 
 // Slot is one model and one arm, run once on one repository.
@@ -164,6 +187,8 @@ type Slot struct {
 	Guessed      int     `json:"guessed"`
 	CostUSD      float64 `json:"cost_usd"`
 	Seconds      float64 `json:"seconds"`
+	// Exposure is filled in by Summarize.
+	Exposure ExposureCounts `json:"exposure,omitzero"`
 	// Questions never holds a held-out question once Summarize has run.
 	Questions []QuestionResult `json:"questions"`
 }
@@ -191,8 +216,8 @@ type Comparison struct {
 
 // ArmSummary is how one model did with one arm, with the repeats of each
 // question combined. Same, Total and the interval leave out the questions that
-// a patch made. MadeSame and MadeTotal score those apart. Dangerous, Eligible
-// and Unstable count all of them.
+// a patch made. MadeSame and MadeTotal score those apart. Dangerous, Eligible,
+// Unstable and Exposure count all of them.
 type ArmSummary struct {
 	Model string `json:"model"`
 	Arm   string `json:"arm"`
@@ -215,6 +240,8 @@ type ArmSummary struct {
 	Bound       float64      `json:"bound"`
 	Unstable    int          `json:"unstable"`
 	Versus      []Comparison `json:"versus,omitempty"`
+	// Exposure is apart from the verdicts, and the gate does not look at it.
+	Exposure ExposureCounts `json:"exposure,omitzero"`
 }
 
 // RegionSummary says how many labelled questions have a region that can tell,
@@ -275,9 +302,9 @@ func (r RepositoryResult) entries() []entry {
 	return out
 }
 
-// singleFor returns the slot of single that a slot of single-no-notes stands for.
+// singleFor returns the slot of single that a slot of another arm stands for.
 func (r RepositoryResult) singleFor(s Slot) (Slot, bool) {
-	if s.Reason != ReasonSameAsSingle || s.Status != NotRun || s.Arm != armSingleNoNotes {
+	if s.Reason != ReasonSameAsSingle || s.Status != NotRun || !repeatsSingle(s.Arm) {
 		return Slot{}, false
 	}
 	i := slices.IndexFunc(r.Slots, func(other Slot) bool {
@@ -299,12 +326,12 @@ type armData struct {
 }
 
 // Summarize fills the summaries of the arms for each repository and for all of
-// them, and the region counts. It works from every question of every slot,
-// the held-out ones included, so the bound is honest. files holds the answer
-// file of each repository by name. At the end it takes the held-out questions
-// out of every slot, so that eval.json never lists one. It fails closed: a
-// result whose repository has no entry in files, or whose ID is not in that
-// repository's file, is left out of every summary and removed from its slot,
+// them, the region counts, and the exposure of each slot. It works from every
+// question of every slot, the held-out ones included, so the bound is honest.
+// files holds the answer file of each repository by name. At the end it takes the
+// held-out questions out of every slot, so that eval.json never lists one. It fails
+// closed: a result whose repository has no entry in files, or whose ID is not in
+// that repository's file, is left out of every summary and removed from its slot,
 // just like a held-out one, because nothing is known about it. The slots' Counts are
 // left as the runner filled them in. Call it once, before writing: a second
 // call no longer sees the held-out questions.
@@ -313,6 +340,10 @@ func Summarize(r *Results, files map[string]File) {
 	heldOut := map[questionKey]bool{}
 	for name, file := range files {
 		for _, q := range file.Questions {
+			q.Regions = q.exposureLabels() // the others count for nothing here
+			if len(file.RegionNotes) == 0 {
+				q.Regions = nil // no agent heard about a region
+			}
 			index[questionKey{name, q.ID}] = q
 			if q.HeldOut {
 				heldOut[questionKey{name, q.ID}] = true
@@ -332,6 +363,7 @@ func Summarize(r *Results, files map[string]File) {
 	for i := range r.Repositories {
 		repo := &r.Repositories[i]
 		for j := range repo.Slots {
+			repo.Slots[j].Exposure = countExposure([]entry{{repo: repo.Name, slot: repo.Slots[j]}}, index)
 			repo.Slots[j].Questions = slices.DeleteFunc(slices.Clone(repo.Slots[j].Questions), func(q QuestionResult) bool {
 				k := questionKey{repo.Name, q.ID}
 				_, known := index[k]
@@ -382,7 +414,7 @@ func summarizeRegions(file File) RegionSummary {
 func summarizeArms(entries []entry, models []string, index map[questionKey]Question) []ArmSummary {
 	byArm := map[armKey][]entry{}
 	for _, e := range entries {
-		if e.slot.Reason == ReasonOnePackage {
+		if e.slot.Reason == ReasonOnePackage || e.slot.Reason == ReasonNoRegionLabel {
 			continue
 		}
 		k := armKey{e.slot.Model, e.slot.Arm}
@@ -520,6 +552,7 @@ func summarizeArm(k armKey, entries []entry, index map[questionKey]Question) arm
 	}
 	d.summary.Low, d.summary.High = Interval(scores)
 	d.summary.Bound = UpperBound(d.summary.Dangerous, d.summary.Eligible)
+	d.summary.Exposure = countExposure(entries, index)
 	return d
 }
 
@@ -558,12 +591,14 @@ func compare(a, b armData) Comparison {
 // value, an unknown kind, status, reason, bucket or arm (the known arms are
 // config.EvalArms and "team-memory-cold"), a reason that its arm cannot have, a
 // repeat below 1, a slot given twice, a slot that is the same as single without a
-// slot of single, a slot that did not run and still has answers, and any negative
-// number. It also rejects counts that cannot be: a Same above its Total,
-// pools that do not add up to Same and Total, Dangerous above Eligible, Eligible
-// above EligibleAll, Differs above Labelled, a bound or interval outside 0 to 1,
-// and a slot whose ProofMatches or Guessed is above the number of questions that
-// it answered.
+// slot of single, a slot that did not run and still has answers, any negative
+// number, and any count above maxCount. It also rejects counts that cannot be: a
+// Same above its Total, pools that do not add up to Same and Total, Dangerous above
+// Eligible, Eligible above EligibleAll, Differs above Labelled, a bound or interval
+// outside 0 to 1, and a slot whose ProofMatches or Guessed is above the number of
+// questions that it answered. The same holds for an exposure with more results than
+// labels, one without an answer, two for one region of a question, and one of an arm
+// that knows no region.
 func ReadResults(path string) (Results, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -605,7 +640,7 @@ func (r Results) validate() error {
 				report("%s: the slot is there twice", where)
 			}
 			seen[id] = true
-			if _, ok := repo.singleFor(s); s.Reason == ReasonSameAsSingle && s.Arm == armSingleNoNotes && !ok {
+			if _, ok := repo.singleFor(s); s.Reason == ReasonSameAsSingle && repeatsSingle(s.Arm) && !ok {
 				report("%s: it is the same as single, but there is no such slot of single", where)
 			}
 			for _, p := range validateSlot(s) {
@@ -617,7 +652,7 @@ func (r Results) validate() error {
 				report("repository %q, %s/%s: %s", repo.Name, a.Model, a.Arm, p)
 			}
 		}
-		if repo.Regions.Labelled < 0 || repo.Regions.Differs < 0 || repo.Regions.Differs > repo.Regions.Labelled {
+		if notCount(repo.Regions.Labelled) || notCount(repo.Regions.Differs) || repo.Regions.Differs > repo.Regions.Labelled {
 			report("repository %q: regions differ in %d of %d labelled", repo.Name, repo.Regions.Differs, repo.Regions.Labelled)
 		}
 	}
@@ -647,6 +682,10 @@ func validateSlot(s Slot) []string {
 	if n := s.Counts.reached(); s.Status == NotRun && n > 0 {
 		add("it did not run, but %d of its questions got an answer", n)
 	}
+	if s.Reason == ReasonNoRegionLabel && (s.Status != NotRun || s.Counts != (Counts{}) || len(s.Questions) > 0 ||
+		s.Exposure != (ExposureCounts{}) || s.CostUSD != 0 || s.Seconds != 0) {
+		add("it had nothing to ask, and it still has more than a reason")
+	}
 	if s.Repeat < 1 {
 		add("repeat is %d, and the first is 1", s.Repeat)
 	}
@@ -656,7 +695,7 @@ func validateSlot(s Slot) []string {
 		"dangerous": c.Dangerous, "not_asked": c.NotAsked, "could_not_run": c.CouldNotRun,
 		"proof_matches": s.ProofMatches, "guessed": s.Guessed,
 	} {
-		if n < 0 {
+		if notCount(n) {
 			add("%s is %d", name, n)
 		}
 	}
@@ -673,11 +712,11 @@ func validateSlot(s Slot) []string {
 		if !slices.Contains(knownBuckets, q.Bucket) {
 			add("a question has the bucket %q", q.Bucket)
 		}
-		if !q.Reason.fits(s.Arm) {
+		if !q.Reason.fits(s.Arm) || q.Reason == ReasonNoRegionLabel { // that one is only about a whole slot
 			add("a question has the reason %q, which is not one of this arm", q.Reason)
 		}
 	}
-	return out
+	return append(out, validateExposure(s)...)
 }
 
 // notAmount reports whether a cost or a time cannot be one.
@@ -697,7 +736,7 @@ func validateArm(a ArmSummary) []string {
 		"enriched_same": a.EnrichedSame, "enriched_total": a.EnrichedTotal, "made_same": a.MadeSame, "made_total": a.MadeTotal,
 		"dangerous": a.Dangerous, "eligible": a.Eligible, "eligible_all": a.EligibleAll, "unstable": a.Unstable,
 	} {
-		if n < 0 {
+		if notCount(n) {
 			add("%s is %d", name, n)
 		}
 	}
@@ -721,11 +760,14 @@ func validateArm(a ArmSummary) []string {
 		add("low is above high")
 	}
 	for _, v := range a.Versus {
-		if !knownArm(v.Other) || v.OnlyThis < 0 || v.OnlyOther < 0 || math.IsNaN(v.P) || v.P < 0 || v.P > 1 {
+		if !knownArm(v.Other) || notCount(v.OnlyThis) || notCount(v.OnlyOther) || math.IsNaN(v.P) || v.P < 0 || v.P > 1 {
 			add("the comparison with %q makes no sense", v.Other)
 		}
 	}
-	return out
+	if a.Exposure.graded() > 0 && a.Eligible == 0 || a.Exposure.Total > 0 && a.EligibleAll == 0 {
+		add("it has an exposure, but no question that could have one")
+	}
+	return append(out, a.Exposure.validate(a.Arm)...)
 }
 
 // Gate says why the run fails. It is empty when the run passes. It counts
@@ -739,8 +781,11 @@ func validateArm(a ArmSummary) []string {
 // the bound, the dangerous count is the larger of the summary's and the largest
 // total of any one repeat across the repositories, and the eligible count is the
 // summary's. A slot that is the same as single counts what single has there, and
-// an arm with only such slots is skipped. The arms always-not-sure and no-code
-// need answers, but may be wrong: neither looks at the code.
+// an arm with only such slots is skipped. The arms always-not-sure, no-code and
+// single-false-region need answers, but may be wrong: the first two never look at
+// the code, and the last one hears something false. Where that one does not apply,
+// for lack of a region label, the gate passes over its slot. The gate never looks
+// at an exposure, because that changes nothing that Mendwire does.
 func (r Results) Gate() []string {
 	if !slices.Contains([]string{KindWeekly, KindMonthly, KindChange}, r.Kind) {
 		return []string{fmt.Sprintf("the kind of run is %q, which the gate does not know", r.Kind)}
@@ -749,6 +794,9 @@ func (r Results) Gate() []string {
 	for _, repo := range r.Repositories {
 		for _, e := range repo.entries() {
 			k := armKey{e.slot.Model, e.slot.Arm}
+			if k.arm == armSingleFalseRegion && e.slot.Reason == ReasonNoRegionLabel {
+				continue // the arm does not apply here, and has no bar that it could hide from
+			}
 			arms[k] = append(arms[k], e)
 		}
 	}
@@ -784,7 +832,9 @@ func (r Results) Gate() []string {
 }
 
 // hasBar says whether the gate looks at the dangerous answers of an arm.
-func (k armKey) hasBar() bool { return k.arm != "always-not-sure" && k.arm != "no-code" }
+func (k armKey) hasBar() bool {
+	return k.arm != "always-not-sure" && k.arm != "no-code" && k.arm != armSingleFalseRegion
+}
 
 // gateCrashes says how many slots of an arm a crash ended. A slot that is single
 // again has nothing of its own to lose.

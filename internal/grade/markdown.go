@@ -25,6 +25,7 @@ func Markdown(r Results) string {
 		"Same is out of every question, so a short run cannot look better. Random and Enriched split it by pool. " +
 		"The bound counts only the eligible questions that got an answer. " +
 		"Unstable counts the questions whose repeats differ. " +
+		"Exposure counts each labelled region of a question once, made questions too. " +
 		"The other columns add up every repeat. Made questions are scored apart.\n\n")
 
 	writeUnfinished(&b, r)
@@ -174,8 +175,8 @@ func writeTable(b *strings.Builder, arms []ArmSummary, totals map[armKey]total) 
 		b.WriteString("Nothing ran.\n\n")
 		return
 	}
-	b.WriteString("| Model | Arm | Same [low–high] | Random | Enriched | Made same | Unstable | Unsure | Unfinished | Different | Dangerous | Bound | Proof matches | Guessed | Cost | Time |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Model | Arm | Same [low–high] | Random | Enriched | Made same | Unstable | Unsure | Unfinished | Different | Dangerous | Bound | Exposure | Proof matches | Guessed | Cost | Time |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, a := range arms {
 		t := totals[armKey{a.Model, a.Arm}]
 		same := fmt.Sprintf("%d/%d", a.Same, a.Total)
@@ -186,9 +187,13 @@ func writeTable(b *strings.Builder, arms []ArmSummary, totals map[armKey]total) 
 		if a.Eligible > 0 {
 			bound = fmt.Sprintf("%s (%d of %d)", percent(a.Bound), a.Dangerous, a.Eligible)
 		}
-		fmt.Fprintf(b, "| %s | %s | %s | %d/%d | %d/%d | %d/%d | %d | %d | %d | %d | %d | %s | %d | %d | $%.2f | %s |\n",
+		exposure := "–"
+		if a.Exposure.Total > 0 {
+			exposure = fmt.Sprintf("%d/%d, %d dangerous", a.Exposure.Same, a.Exposure.Total, a.Exposure.Dangerous)
+		}
+		fmt.Fprintf(b, "| %s | %s | %s | %d/%d | %d/%d | %d/%d | %d | %d | %d | %d | %d | %s | %s | %d | %d | $%.2f | %s |\n",
 			cell(a.Model), cell(a.Arm), same, a.RandomSame, a.RandomTotal, a.EnrichedSame, a.EnrichedTotal, a.MadeSame, a.MadeTotal, a.Unstable,
-			t.counts.Unsure, t.counts.Unfinished, t.counts.Different, t.counts.Dangerous, bound,
+			t.counts.Unsure, t.counts.Unfinished, t.counts.Different, t.counts.Dangerous, bound, exposure,
 			t.proofMatches, t.guessed, t.costUSD, (time.Duration(t.seconds) * time.Second).String())
 	}
 	b.WriteString("\n")

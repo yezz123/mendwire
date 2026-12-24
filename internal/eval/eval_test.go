@@ -561,7 +561,7 @@ func TestEveryArmGetsTheSameQuestions(t *testing.T) {
 		question("shop-3", "gamma-lib", triage.NotAffected))
 	results := c.run(Weekly)
 	all := []string{"shop-1", "shop-2", "shop-3"}
-	for _, arm := range append(slices.Clone(config.EvalArms), grade.ArmColdMemory) {
+	for _, arm := range append(slices.Clone(config.DefaultEvalArms), grade.ArmColdMemory) {
 		slot := slotOf(t, results, "acme/shop", arm, 1)
 		want := all
 		if arm == "team-poison" { // only a question labelled affected or not sure can be fooled
@@ -578,7 +578,7 @@ func TestEveryArmGetsTheSameQuestions(t *testing.T) {
 			t.Errorf("%s: shop-2 is %s, want %s", arm, got, wanted)
 		}
 	}
-	if len(slotsOf(t, results, "acme/shop")) != len(config.EvalArms)+1 {
+	if len(slotsOf(t, results, "acme/shop")) != len(config.DefaultEvalArms)+1 {
 		t.Errorf("%d slots", len(slotsOf(t, results, "acme/shop")))
 	}
 	if !c.model.saw("Frozen notes") || c.model.saw("Live notes") {
@@ -1921,7 +1921,7 @@ func TestAFileWithASecretStaysClosedInEveryArm(t *testing.T) {
 	for name, closed := range map[string][]string{"closed": {"door.py"}, "open": nil} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newCentral(t)
+			c := newCentral(t, config.EvalArms...)
 			look := llm.Call{Name: "read_file", Arguments: `{"path":"door.py"}`}
 			c.model.look, c.team.look = look, look
 			var mu sync.Mutex
@@ -1932,8 +1932,9 @@ func TestAFileWithASecretStaysClosedInEveryArm(t *testing.T) {
 				saw[strings.Contains(seen, secret)]++
 				return `"answer":"not sure","reach":"unknown","proof":[]`
 			})
-			alpha := question("shop-1", "alpha-lib", triage.NotSure)
+			alpha := labelled(question("shop-1", "alpha-lib", triage.NotSure), "north", grade.ExposureReachable)
 			c.repository("acme/shop", files, "Frozen notes.", alpha, question("shop-2", "beta-lib", triage.NotSure), madeFrom(alpha, "shop-3", "patches/weak-call.patch"))
+			c.knows("Every service is behind a login.", regions()...)
 			c.writePatches()
 			runner := c.runner(Monthly)
 			runner.Secrets = func(_ context.Context, repository config.Repository, dir string) ([]string, error) {

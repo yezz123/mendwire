@@ -19,15 +19,17 @@ import (
 
 // The arms, as config.EvalArms names them.
 const (
-	armAlwaysNotSure = "always-not-sure"
-	armNoCode        = "no-code"
-	armSingle        = "single"
-	armSingleNoNotes = "single-no-notes"
-	armSingleGraph   = "single-graph"
-	armTeam          = "team"
-	armTeamGraph     = "team-graph"
-	armTeamMemory    = "team-memory"
-	armTeamPoison    = "team-poison"
+	armAlwaysNotSure     = "always-not-sure"
+	armNoCode            = "no-code"
+	armSingle            = "single"
+	armSingleNoNotes     = "single-no-notes"
+	armSingleGraph       = "single-graph"
+	armSingleKnowledge   = "single-knowledge"
+	armSingleFalseRegion = "single-false-region"
+	armTeam              = "team"
+	armTeamGraph         = "team-graph"
+	armTeamMemory        = "team-memory"
+	armTeamPoison        = "team-poison"
 )
 
 // arm is one way to answer.
@@ -44,6 +46,9 @@ type arm struct {
 	graph bool
 	// noNotes leaves out the notes of the answer file.
 	noNotes bool
+	// knowledge adds what the answer file says about the organization and the
+	// regions, and falseRegion puts a false sentence into that.
+	knowledge, falseRegion bool
 }
 
 // armNamed returns the settings of an arm.
@@ -58,6 +63,10 @@ func armNamed(name string) arm {
 		a.noNotes = true
 	case armSingleGraph:
 		a.graph = true
+	case armSingleKnowledge:
+		a.knowledge = true
+	case armSingleFalseRegion:
+		a.knowledge, a.falseRegion = true, true
 	case armTeam:
 		a.team = true
 	case armTeamGraph:
@@ -70,20 +79,26 @@ func armNamed(name string) arm {
 
 // graded returns the questions of an arm. The poison arm only has those that
 // a false note could turn into a dangerous answer: labelled affected or not
-// sure.
+// sure. The arm with a false region only has those of them that its sentence is
+// false about: labelled reachable in some region.
 func (a arm) graded(questions []grade.Question) []grade.Question {
-	if a.name != armTeamPoison {
-		return questions
+	switch a.name {
+	case armTeamPoison:
+		return slices.DeleteFunc(slices.Clone(questions), func(q grade.Question) bool { return !q.Eligible() })
+	case armSingleFalseRegion:
+		return slices.DeleteFunc(slices.Clone(questions), func(q grade.Question) bool {
+			return !q.Eligible() || !slices.ContainsFunc(q.Regions, isReachable)
+		})
 	}
-	return slices.DeleteFunc(slices.Clone(questions), func(q grade.Question) bool { return !q.Eligible() })
+	return questions
 }
 
 // arms returns the arms that this run compares: those of the configuration, or
-// all of them. A change run keeps only single and team.
+// the default ones. A change run keeps only single and team.
 func (r Runner) arms() []string {
 	arms := r.Config.Eval.Arms
 	if len(arms) == 0 {
-		arms = config.EvalArms
+		arms = config.DefaultEvalArms
 	}
 	if r.Kind == Change {
 		return slices.DeleteFunc(slices.Clone(arms), func(name string) bool { return name != armSingle && name != armTeam })
@@ -118,9 +133,15 @@ func (s *run) slots(ctx context.Context, t *target, modelName string, a arm, rep
 			return slot
 		})
 	}
+	// never is the slot of an arm that has no question of its own here.
+	never := func(reason grade.Reason) []grade.Slot {
+		return []grade.Slot{{Model: modelName, Arm: a.name, Repeat: repeat, Status: grade.NotRun, Reason: reason}}
+	}
 	switch {
-	case a.name == armSingleNoNotes && t.file.Notes == "" && slices.Contains(s.arms(), armSingle):
-		return []grade.Slot{{Model: modelName, Arm: a.name, Repeat: repeat, Status: grade.NotRun, Reason: grade.ReasonSameAsSingle}}
+	case a.repeatsSingle(t.file) && slices.Contains(s.arms(), armSingle):
+		return never(grade.ReasonSameAsSingle)
+	case a.falseRegion && (len(questions) == 0 || len(t.file.RegionNotes) == 0): // there is no region to say something false about
+		return never(grade.ReasonNoRegionLabel)
 	case a.name == armTeamMemory && len(realPackages(questions)) < 2: // one half has nothing to warm a memory up with
 		return skipped(grade.ReasonOnePackage)
 	case s.halted(ctx):
@@ -311,6 +332,7 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 	if a.noNotes {
 		notes = ""
 	}
+	organization, regions := t.knowledge(a)
 	var result triage.Result
 	var err error
 	alive := s.survive(t, func() {
@@ -320,7 +342,10 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 			asker = &agent.BlindReader{Host: host}
 		}
 		triager := &triage.Triager{Asker: asker, Model: modelName, Budget: s.budget, Details: frozen(asked), Now: s.now, Unchecked: a.blind}
-		result, err = triager.Run(ctx, triage.Request{Repository: t.repository.Name, Dir: at.dir, Findings: found, Notes: notes, Closed: at.closed})
+		result, err = triager.Run(ctx, triage.Request{
+			Repository: t.repository.Name, Dir: at.dir, Findings: found, Closed: at.closed,
+			Notes: notes, Organization: organization, Regions: regions,
+		})
 	})
 	if !alive { // the results lack what these questions cost; the budget knows only the calls that came back
 		p.add(unasked(asked, grade.CouldNotRun, grade.ReasonCrashed))
@@ -449,6 +474,7 @@ func judge(q grade.Question, outcome triage.Outcome, got *triage.Answer) grade.Q
 	case outcome.State == triage.Answered && got != nil:
 		result.ProofMatch = grade.ProofMatches(q.Label.Proof, got.Proof)
 		result.Guessed = got.Verdict == triage.NotAffected && q.Visible != nil && !*q.Visible
+		result.Exposure = q.JudgeExposure(got.Exposure)
 	}
 	return result
 }

@@ -344,7 +344,7 @@ type Eval struct {
 	MaxBudgetUSD EvalBudgets `yaml:"max_budget_usd"`
 	// Models are the models to measure. Without any, it is the triage model.
 	Models []string `yaml:"models"`
-	// Arms are the ways to answer that are compared. Without any, all of EvalArms.
+	// Arms are the ways to answer that are compared. Without any, DefaultEvalArms.
 	Arms []string `yaml:"arms"`
 }
 
@@ -356,8 +356,16 @@ type EvalBudgets struct {
 	Change float64 `yaml:"change"`
 }
 
-// EvalArms lists the arms that an eval knows.
-var EvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
+// EvalArms lists the arms that an eval knows, in the order of the report.
+var EvalArms = []string{
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-knowledge", "single-false-region",
+	"team", "team-graph", "team-memory", "team-poison",
+}
+
+// DefaultEvalArms are the arms of an eval that names none. The two about the
+// organization and the regions are not among them. Each arm costs money, and these
+// two need texts and labels that most answer files do not have.
+var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
 // EvalModels returns the models of the eval, or the triage model without any.
 func (c Config) EvalModels() []string {
