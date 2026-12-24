@@ -68,8 +68,8 @@ FROM registry.example.test:5000/node:20.0.0
 		{"a default that names a variable", "ARG A=20.0.0\nFROM node:${B:-$A}\nFROM nginx:${C:-${D:-1.30.0}}\n", []string{"nginx@1.30.0:03", "node@20.0.0:01"}},
 		{
 			"variables that have to be set",
-			"ARG NODE=20.0.0\nFROM node:${NODE:?missing}\nFROM nginx:1.30.0-${VARIANT:?see-${HELP}}\nFROM php:${PHP:?missing}\nFROM ruby:${RUBY?}\n",
-			[]string{"nginx@1.30.0:03", "node@20.0.0:01", "~php:04", "~ruby:05"},
+			"ARG NODE=20.0.0 GO=1.27.1\nFROM node:${NODE:?missing}\nFROM nginx:1.30.0-${VARIANT:?see-${HELP}}\nFROM php:${PHP:?missing}\nFROM ruby:${RUBY?}\nFROM golang:${GO?missing}\n",
+			[]string{"go@1.27.1:01", "nginx@1.30.0:03", "node@20.0.0:01", "~php:04", "~ruby:05"},
 		},
 		{"a version of two variables", "ARG MAJOR=20\nARG MINOR=1.2\nFROM node:${MAJOR}.${MINOR}\n", []string{"node@20.1.2:03"}},
 		{"variables that double each other", doubled.String() + "FROM node:20.0.0$A63\nFROM nginx:1.30.0\n", []string{"nginx@1.30.0:66", "node@20.0.0:65"}},

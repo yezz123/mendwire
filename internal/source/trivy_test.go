@@ -108,6 +108,7 @@ func TestNearestFix(t *testing.T) {
 		{model.KindPackage, "0.40.0, 1.0.1, 0.50.2", "0.49.3", "0.50.2"},
 		{model.KindPackage, "", "1.0", ""},
 		{model.KindPackage, " , 2.0", "1.0", "2.0"},
+		{model.KindPackage, "1.0, 1.0.1", "0.9", "1.0"},
 		{model.KindPackage, "v0.23.0", "0.17.0", "0.23.0"},
 		{model.KindOS, "2.36.1-8+deb12u1", "2.36.1-8", "2.36.1-8+deb12u1"},
 		{model.KindOS, "2.36-9+deb12u10, 2.36-9+deb12u4", "2.36-9+deb12u3", "2.36-9+deb12u4"},
