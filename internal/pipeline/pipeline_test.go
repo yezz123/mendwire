@@ -115,7 +115,7 @@ func runWith(t *testing.T, fake *tools, change func(*config.Config), adjust func
 		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{fakeSource{}}}, Runner: fake,
 		Agent:    &agent.Agent{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }},
 		CloneURL: func(name string) string { return map[string]string{"acme/web": origin}[name] },
-		Log:      slog.New(slog.DiscardHandler),
+		Log:      slog.New(slog.NewTextHandler(t.Output(), nil)), // go test shows it when the test fails
 	}
 	adjust(pipeline)
 	out := t.TempDir()
