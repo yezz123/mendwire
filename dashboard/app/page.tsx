@@ -132,12 +132,12 @@ function Number({ icon: Icon, name, value, href, children }: { icon: LucideIcon;
 
 // More or less is neither good nor bad, so it has no color.
 function Change({ now, before, show }: { now: number; before: number; show: (value: number) => string }) {
-  if (!before) return "Nothing in the 7 days before";
+  if (!before) return "Nothing the week before";
   const Icon = now >= before ? ArrowUpRight : ArrowDownRight;
   return (
     <span className="inline-flex items-center gap-1 tabular-nums">
       <Icon className="size-3.5 shrink-0" aria-label={now >= before ? "More" : "Less"} />
-      {show(before)} in the 7 days before
+      {show(before)} the week before
     </span>
   );
 }
