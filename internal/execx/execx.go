@@ -30,6 +30,9 @@ type Command struct {
 	// Env adds variables on top of the safe environment.
 	Env   []string
 	Stdin string
+	// Input takes the place of Stdin for a program that Mendwire talks to while it
+	// runs. With an *os.File, the program reads from it directly.
+	Input io.Reader
 	// Stdout receives the standard output, whole and apart from the messages,
 	// which Run still returns.
 	Stdout  io.Writer
@@ -75,7 +78,10 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 		process.Stdout = command.Stdout
 	}
 	process.WaitDelay = stopGrace
-	if command.Stdin != "" {
+	switch {
+	case command.Input != nil:
+		process.Stdin = command.Input
+	case command.Stdin != "":
 		process.Stdin = strings.NewReader(command.Stdin)
 	}
 	stopLeftovers := ownGroup(process)
