@@ -143,8 +143,10 @@ func uvRoots(packages []uvPackage, members []string) []int {
 	return roots
 }
 
-// packageFile matches a wheel or a source archive.
-var packageFile = regexp.MustCompile(`\.(whl|zip|tgz|tar(\.\w+)?)$`)
+// pythonArchive is how the name of a wheel or a source archive ends.
+const pythonArchive = `\.(?:whl|zip|tgz|tar(?:\.\w+)?)`
+
+var packageFile = regexp.MustCompile(pythonArchive + `$`)
 
 // poetryLock returns a parser that counts the production groups as part of the
 // project. It also reads pdm.lock, which uses the same package tables. PDM lists
@@ -214,26 +216,32 @@ func (r pythonRelease) installed(addresses ...string) map[pythonRelease]bool {
 
 var (
 	wheelName  = regexp.MustCompile(`^([^-]+)-(\d[^-]*)-.+\.whl$`)
-	sourceName = regexp.MustCompile(`^(.+)-(\d[^-]*)\.(?:tar\.gz|tar\.bz2|zip)$`)
+	sourceName = regexp.MustCompile(`^(.+)-(\d[^-]*)` + pythonArchive + `$`)
+	// unclearName matches where GitHub, GitLab and Bitbucket have the archive of a
+	// tag or a branch, whose name it has: release-1.2.zip. It also matches a file
+	// with two numbers, such as foo-1.2-1.zip.
+	unclearName = regexp.MustCompile(`/(?:archive|get)/|-\d[^/]*-\d[^/]*$`)
 )
 
-// behind returns the release in the name of the file at an address, such as
-// idna-3.10-py3-none-any.whl. Anything can be in a file like tool-3.10.zip, so
-// there the name has to be that of the package.
+// behind returns the release in the name of the file at an address or in a folder,
+// such as idna-3.10-py3-none-any.whl. Anything can be in a file like tool-3.10.zip,
+// so there the name has to be that of the package. If that is not known, the file
+// must not have an unclear name.
 func (r pythonRelease) behind(address string) (pythonRelease, bool) {
-	link, err := url.Parse(address)
+	address = strings.ReplaceAll(address, `\`, "/") // a path on Windows
+	link, err := url.Parse(strings.TrimPrefix(address, "file:"))
 	if err != nil {
 		return r, false
 	}
 	match := wheelName.FindStringSubmatch(path.Base(link.Path))
 	if match == nil {
 		match = sourceName.FindStringSubmatch(path.Base(link.Path))
-		if match == nil || normalizePython(match[1]) != r.name {
+		if match == nil || r.name != "" && normalizePython(match[1]) != r.name || r.name == "" && unclearName.MatchString(link.Path) {
 			return r, false
 		}
 	}
 	release := pythonRelease{normalizePython(match[1]), match[2]}
-	if release.name == r.name && version.Compare(release.version, r.version) == 0 {
+	if release.name == r.name && r.version != "" && version.Compare(release.version, r.version) == 0 {
 		return r, true // the same, but it can be written in another way: 2020.06.20
 	}
 	return release, true
