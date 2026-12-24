@@ -114,29 +114,45 @@ type Proposal struct {
 	PullRequest github.PullRequest
 }
 
+// covers reports whether the pull request was made for this plan, under any ID
+// that its vulnerability had.
+func (r Record) covers(plan fix.Plan) bool {
+	return slices.ContainsFunc(names(plan), func(named fix.Plan) bool { return ID(named) == r.Plan })
+}
+
 // Find looks for the newest pull request made from the update's branch.
 func Find(ctx context.Context, client *github.Client, repository string, plan fix.Plan) (Proposal, error) {
-	all, err := client.PullRequests(ctx, repository, Branch(plan))
-	if err != nil || len(all) == 0 {
-		return Proposal{}, err
+	for _, branch := range Branches(plan) {
+		all, err := client.PullRequests(ctx, repository, branch)
+		if err != nil {
+			return Proposal{}, err
+		}
+		if len(all) > 0 {
+			return read(all[0], plan), nil
+		}
 	}
-	found := Proposal{PullRequest: all[0]}
-	known := marker.Read(found.PullRequest.Body, &found.Record)
-	record, ours := found.Record.at(found.PullRequest.Head.SHA)
+	return Proposal{}, nil
+}
+
+// read finds out what a pull request means for a plan.
+func read(pull github.PullRequest, plan fix.Plan) Proposal {
+	found := Proposal{PullRequest: pull}
+	known := marker.Read(pull.Body, &found.Record)
+	record, ours := found.Record.at(pull.Head.SHA)
 	switch {
-	case found.PullRequest.State == "open" && known && ours:
+	case pull.State == "open" && known && ours:
 		found.Status, found.Record = Open, record
-	case found.PullRequest.State == "open":
+	case pull.State == "open":
 		found.Status = Edited
-	case plan.Workaround && found.PullRequest.MergedAt != nil && known && found.Record.Plan == ID(plan):
+	case plan.Workaround && pull.MergedAt != nil && known && found.Record.covers(plan):
 		found.Status = Merged
-	case found.PullRequest.MergedAt == nil && known && found.Record.To == plan.To():
+	case pull.MergedAt == nil && known && found.Record.To == plan.To():
 		found.Status = Declined
 		if found.Record.Left > 0 {
 			found.Status = DeclinedPart
 		}
 	}
-	return found, nil
+	return found
 }
 
 // Behind reports whether another attempt at the same update gets further than
@@ -158,7 +174,7 @@ func (p Proposal) Finished() bool { return !p.Behind(Record{}) }
 // UpToDate reports whether the open pull request already covers the plan and
 // can be merged.
 func (p Proposal) UpToDate(ctx context.Context, client *github.Client, repository string, plan fix.Plan) (bool, error) {
-	if p.Status != Open || p.Record.Plan != ID(plan) {
+	if p.Status != Open || !p.Record.covers(plan) {
 		return false, nil
 	}
 	current, err := client.PullRequest(ctx, repository, p.PullRequest.Number)
@@ -167,6 +183,27 @@ func (p Proposal) UpToDate(ctx context.Context, client *github.Client, repositor
 	}
 	// GitHub works this out in the background, so it may not be known yet.
 	return current.Mergeable == nil || *current.Mergeable, nil
+}
+
+// names returns the plan under each ID that its vulnerability had. A workaround
+// is about a single one, which can get its CVE number later.
+func names(plan fix.Plan) []fix.Plan {
+	all := []fix.Plan{plan}
+	if !plan.Workaround {
+		return all
+	}
+	for _, alias := range plan.Findings[0].Advisory.Aliases {
+		if strings.HasPrefix(alias, "CVE-") { // another vulnerability of the same advisory
+			continue
+		}
+		older := plan
+		older.Findings = slices.Clone(plan.Findings)
+		for i := range older.Findings {
+			older.Findings[i].Advisory.ID = alias
+		}
+		all = append(all, older)
+	}
+	return all
 }
 
 // ID identifies what a plan covers. It changes when the update has to reach
@@ -190,6 +227,15 @@ func ID(plan fix.Plan) string {
 }
 
 var unsafeInBranch = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// Branches returns every branch that the pull request for an update can have.
+func Branches(plan fix.Plan) []string {
+	var all []string
+	for _, named := range names(plan) {
+		all = append(all, Branch(named))
+	}
+	return all
+}
 
 // Branch returns the branch for an update. It does not depend on the version,
 // so a newer fix updates the open pull request.

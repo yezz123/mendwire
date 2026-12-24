@@ -97,7 +97,7 @@ func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (older []bundl
 	}
 	for _, plan := range plans {
 		var known settled
-		if slices.Contains(branches, proposal.Branch(plan)) {
+		if slices.ContainsFunc(proposal.Branches(plan), func(name string) bool { return slices.Contains(branches, name) }) {
 			known = w.settled(ctx, plan)
 		}
 		if known.reason == "" {

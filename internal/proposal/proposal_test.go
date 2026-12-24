@@ -103,6 +103,53 @@ func TestFindAMergedWorkaround(t *testing.T) {
 	}
 }
 
+// A vulnerability can get its CVE number when its workaround is there already.
+func TestAWorkaroundKeepsItsPullRequest(t *testing.T) {
+	t.Parallel()
+	workaround := func(id string, aliases ...string) fix.Plan {
+		advisory := model.Advisory{ID: id, Aliases: aliases}
+		return fix.Plan{Ecosystem: "npm", Name: "@acme/ui", Findings: []model.Finding{{Advisory: advisory}}, Workaround: true}
+	}
+	first := workaround("GHSA-aaaa-bbbb-cccc")
+	now := workaround("CVE-2026-1", "CVE-2026-2", "GHSA-aaaa-bbbb-cccc")
+	merged := time.Now()
+	for name, tt := range map[string]struct {
+		opened, made fix.Plan // of the pull request: the first change, and the one it has now
+		state        string
+		merged       *time.Time
+		want         Status
+	}{
+		"open":                  {first, first, "open", nil, Open},
+		"made again since":      {first, now, "open", nil, Open},
+		"closed":                {first, first, "closed", nil, Declined},
+		"merged":                {first, first, "closed", &merged, Merged},
+		"another vulnerability": {workaround("CVE-2026-2"), workaround("CVE-2026-2"), "open", nil, None},
+	} {
+		server := githubtest.New(t)
+		body, err := marker.Append("Text", Record{Head: "abc", Plan: ID(tt.made)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pull := &github.PullRequest{Number: 1, Body: body, State: tt.state, MergedAt: tt.merged}
+		pull.Head.Ref, pull.Head.SHA = Branch(tt.opened), "abc"
+		server.Pulls = append(server.Pulls, pull)
+		found, err := Find(t.Context(), server.Client(), "acme/web", now)
+		if err != nil || found.Status != tt.want {
+			t.Errorf("%s: found %+v, %v", name, found, err)
+		}
+		if got, err := found.UpToDate(t.Context(), server.Client(), "acme/web", now); err != nil || got != (tt.want == Open) {
+			t.Errorf("%s: up to date = %t, %v", name, got, err)
+		}
+	}
+	if got := strings.Join(Branches(now), " "); got != "mendwire/workaround/acme-ui/cve-2026-1 mendwire/workaround/acme-ui/ghsa-aaaa-bbbb-cccc" {
+		t.Errorf("branches = %s", got)
+	}
+	now.Workaround = false
+	if got := strings.Join(Branches(now), " "); got != "mendwire/npm/acme-ui" {
+		t.Errorf("branches of an update = %s", got)
+	}
+}
+
 // An update writes the text before it moves the branch, and can stop in between.
 func TestFindAfterAnInterruption(t *testing.T) {
 	t.Parallel()

@@ -434,6 +434,7 @@ func TestAnOpenUpdateBehindTheLimit(t *testing.T) {
 	}
 }
 
+// The vulnerability can have another name by then.
 func TestAnOpenWorkaroundBehindTheLimit(t *testing.T) {
 	t.Parallel()
 	for name, limit := range map[string]func(*config.Config){
@@ -444,24 +445,24 @@ func TestAnOpenWorkaroundBehindTheLimit(t *testing.T) {
 			t.Parallel()
 			hub := githubtest.New(t)
 			var older fix.Plan
-			run := func(change func(*config.Config)) bundle.Repository {
-				got, _ := runWith(t, claudeWrites(t, "code.txt", "uses ui 1\n# CVE-1 CVE-2\n"), func(cfg *config.Config) {
+			run := func(feed unfixed, change func(*config.Config)) bundle.Repository {
+				got, _ := runWith(t, claudeWrites(t, "code.txt", "uses ui 1\n# CVE-1 CVE-2 GHSA-2\n"), func(cfg *config.Config) {
 					cfg.Triage.Mode = config.TriageLead
 					change(cfg)
 				}, func(p *Pipeline) {
 					if older.Workaround {
 						gittest.Git(t, p.CloneURL("acme/web"), "branch", proposal.Branch(older))
 					}
-					p.Engine = &scan.Engine{Sources: []source.Source{unfixed{"CVE-1", "CVE-2"}}}
+					p.Engine = &scan.Engine{Sources: []source.Source{feed}}
 					p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
 					p.GitHub = hub.Client()
 				})
 				return got
 			}
-			older = run(func(*config.Config) {}).Fixes[1].Plan
+			older = run(unfixed{"CVE-1", "GHSA-2"}, func(*config.Config) {}).Fixes[1].Plan
 			hub.Pulls = append(hub.Pulls, pullRequest(t, older, proposal.Record{Head: "made by Mendwire"}))
 
-			got := run(limit).Fixes
+			got := run(unfixed{"CVE-1", "CVE-2 GHSA-2"}, limit).Fixes
 			if len(got) != 2 || got[0].Patch == "" || got[1].Skipped != "a pull request is open" {
 				t.Errorf("fixes = %+v", got)
 			}

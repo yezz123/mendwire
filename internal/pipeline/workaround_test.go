@@ -22,15 +22,18 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-// unfixed lists vulnerabilities of ui for which there is no update yet.
+// unfixed lists vulnerabilities of ui for which there is no update yet. Other
+// names can follow after a space.
 type unfixed []string
 
 func (unfixed) Name() string { return "unfixed" }
 
 func (u unfixed) Find(_ context.Context, components []model.Component) (source.Result, error) {
 	var result source.Result
-	for _, id := range u {
-		result.Matches = append(result.Matches, source.Match{Component: components[0], Advisory: model.Advisory{ID: id, Severity: model.SeverityHigh}})
+	for _, text := range u {
+		names := strings.Fields(text)
+		advisory := model.Advisory{ID: names[0], Aliases: names[1:], Severity: model.SeverityHigh}
+		result.Matches = append(result.Matches, source.Match{Component: components[0], Advisory: advisory})
 	}
 	return result, nil
 }
