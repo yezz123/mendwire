@@ -564,18 +564,22 @@ func TestYarnWorkspacesLeftOut(t *testing.T) {
 // A crafted package.json could keep a run busy with its patterns.
 func TestYarnWorkspacesWithManyPatterns(t *testing.T) {
 	t.Parallel()
-	for count, want := range map[int]bool{2_000: true, 10_000: false} {
-		workspaces, _ := json.Marshal(slices.Repeat([]string{"ui"}, count))
+	for _, tt := range []struct {
+		name  string
+		count int
+		want  bool
+	}{{"ui", 2_000, true}, {"packages/with-a-longer-name-than-most", 500, true}, {"ui", 10_000, false}, {strings.Repeat("a", 250), 300, false}} {
+		workspaces, _ := json.Marshal(slices.Repeat([]string{tt.name}, tt.count))
 		reads := 0
 		files := packageFiles{
 			read: func(string) ([]byte, error) { reads++; return nil, fs.ErrNotExist },
 			list: func(string) packageList {
-				return packageList{directories: slices.Repeat([]string{"ui"}, count), unread: []string{"ui"}}
+				return packageList{directories: slices.Repeat([]string{tt.name}, tt.count), unread: []string{tt.name}}
 			},
 		}
 		found, ok := yarnWorkspaces(".", workspaces, files)
-		if ok != want || want && (len(found) != count || reads != 1) {
-			t.Errorf("%d patterns: found %d members after %d reads, complete = %v", count, len(found), reads, ok)
+		if ok != tt.want || tt.want && (len(found) != tt.count || reads != 1) {
+			t.Errorf("%d patterns: found %d members after %d reads, complete = %v", tt.count, len(found), reads, ok)
 		}
 	}
 }

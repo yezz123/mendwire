@@ -247,10 +247,13 @@ func (p yarnPattern) couldMatchIn(directory []string, isPackage func() bool) boo
 	return deeper || isPackage()
 }
 
-// maxPatternSteps limits how many parts of patterns are compared with how many
-// parts of paths. A crafted package.json could keep a run busy for hours. A large
-// project needs less than a million.
-const maxPatternSteps = 100_000_000
+// These limit how many parts of patterns are compared with how many parts of
+// paths, and the same for their letters. A crafted package.json could keep a run
+// busy for hours. A large project needs less than a hundredth of it.
+const (
+	maxPatternSteps   = 100_000_000
+	maxPatternLetters = 5_000_000_000
+)
 
 // yarnWorkspaces returns the directories that the workspace patterns of a
 // package.json match. It reports false when a member could have been missed:
@@ -266,14 +269,15 @@ func yarnWorkspaces(dir string, workspaces json.RawMessage, files packageFiles) 
 	if listed.failed {
 		return nil, false
 	}
-	parts, places := 0, 0
+	parts, places, letters := 0, 0, 0
 	for _, pattern := range patterns {
 		parts += len(pattern.segments)
 	}
 	for _, name := range slices.Concat(listed.directories, listed.unread) {
 		places += strings.Count(name, "/") + 2
+		letters += len(name)
 	}
-	if parts*places > maxPatternSteps {
+	if parts*places > maxPatternSteps || len(workspaces)*letters > maxPatternLetters {
 		return nil, false
 	}
 	segments := func(name string) []string {
