@@ -76,13 +76,13 @@ func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bo
 // the CI said. The result has to be a different change that passes the test
 // commands. Whether the CI agrees shows in a later run.
 func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Record, log string) (bundle.Fix, error) {
-	baseline, err := w.testBaseline(ctx)
+	tests, err := w.testBefore(ctx)
 	if err != nil {
 		return bundle.Fix{}, err
 	}
 	earlier := bundle.Fix{
 		Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan),
-		Tests: bundle.Tests{Before: baseline.status, After: bundle.TestsFailed, Output: log},
+		Tests: bundle.Tests{Before: tests.status, After: bundle.TestsFailed, Output: log},
 	}
 	if earlier.Outcome, err = w.reproduce(ctx, earlier, record.Head); err != nil {
 		return earlier, err
@@ -97,7 +97,7 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 		return repaired, err
 	case !repaired.Agent.Changed:
 		return repaired, errors.New(cmp.Or(repaired.Agent.Error, "the agent changed nothing that helps"))
-	case repaired.Tests.After == bundle.TestsFailed && baseline.status != bundle.TestsFailed:
+	case repaired.Tests.After == bundle.TestsFailed && tests.status != bundle.TestsFailed:
 		return repaired, errors.New("the tests fail after the repair")
 	}
 	return repaired, nil

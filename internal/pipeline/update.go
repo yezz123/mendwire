@@ -33,8 +33,8 @@ type worker struct {
 	closed     []string // files that the agent must not see
 	agentWaits bool     // because nobody knows which files these are
 
-	baseline  *testRun
-	agentRuns int
+	testsBefore *testRun // without any update
+	agentRuns   int
 	// places is how many more updates may have a pull request, a new or an open
 	// one. The most urgent take them first. Updates that never work, or that a
 	// person declined, cannot hold up the rest.
@@ -149,11 +149,11 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 // enough.
 func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
-	baseline, err := w.testBaseline(ctx)
+	tests, err := w.testBefore(ctx)
 	if err != nil {
 		return result, err
 	}
-	result.Tests.Before = baseline.status
+	result.Tests.Before = tests.status
 
 	if err := w.repo.Reset(ctx); err != nil {
 		return result, err
@@ -253,15 +253,16 @@ type testRun struct {
 	output string
 }
 
-func (w *worker) testBaseline(ctx context.Context) (testRun, error) {
-	if w.baseline == nil {
+// testBefore runs the tests without any update, once for all updates.
+func (w *worker) testBefore(ctx context.Context) (testRun, error) {
+	if w.testsBefore == nil {
 		if err := w.repo.Reset(ctx); err != nil {
 			return testRun{}, err
 		}
 		run := w.test(ctx)
-		w.baseline = &run
+		w.testsBefore = &run
 	}
-	return *w.baseline, ctx.Err()
+	return *w.testsBefore, ctx.Err()
 }
 
 // test runs the project's test commands, stopping at the first failure. They see

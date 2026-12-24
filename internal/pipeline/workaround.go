@@ -99,12 +99,12 @@ func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.
 // it follows the rules and the tests pass.
 func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
-	baseline, err := w.testBaseline(ctx)
+	tests, err := w.testBefore(ctx)
 	if err != nil {
 		return result, err
 	}
-	result.Tests.Before = baseline.status
-	if baseline.status != bundle.TestsPassed {
+	result.Tests.Before = tests.status
+	if tests.status != bundle.TestsPassed {
 		return result, errors.New("the tests fail without any change, so they could not check a workaround")
 	}
 
