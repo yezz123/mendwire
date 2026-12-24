@@ -163,7 +163,12 @@ func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart
 	}
 	switch {
 	case settings.Memory && h.Memory != "":
-		start.Facts = h.recall(ctx, t.space, t.project)
+		// A job that changes code writes a pull request that everybody can read,
+		// unless GitHub said that the repository is private. So it reads no facts.
+		start.Facts = []memory.Fact{}
+		if !t.work.edit || t.work.private {
+			start.Facts = h.recall(ctx, t.space, t.project)
+		}
 		if t.work.edit { // a line that it quotes may never be merged
 			t.noFacts = "a job that changes code adds none"
 		}

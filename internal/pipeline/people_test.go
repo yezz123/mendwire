@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/githubtest"
@@ -159,6 +160,66 @@ func TestOnlyPrivateRepairsAndWorkaroundsHaveWhatPeopleKnow(t *testing.T) {
 		}}
 		runWorkaround(t, workaround, unfixed{"CVE-1"}, LoadMemory(""), tt.change, newHub())
 		check("a workaround", workaround, 2)
+	}
+}
+
+// The facts of a team can hold a part of a private text, and its pull request is
+// public. So the agent hears that the repository is private only when GitHub says so,
+// and GitHub is asked once for the texts and the facts together.
+func TestTheAgentHearsThatARepositoryIsPrivateOnlyWhenGitHubSaysSo(t *testing.T) {
+	t.Parallel()
+	remembering := func(cfg *config.Config) { cfg.Team.Enabled = true }
+	for name, tt := range map[string]struct {
+		change         func(cfg *config.Config)
+		public, silent bool
+		offline        bool
+		memory         bool
+		private        bool
+		told           bool
+		asked          int
+	}{
+		"a private repository with texts":          {change: peopleKnow, private: true, told: true, asked: 1},
+		"a private repository and a team's memory": {change: func(cfg *config.Config) { remembering(cfg) }, memory: true, private: true, asked: 1},
+		"a private one with both":                  {change: func(cfg *config.Config) { peopleKnow(cfg); remembering(cfg) }, memory: true, private: true, told: true, asked: 1},
+		"a public repository with both":            {change: func(cfg *config.Config) { peopleKnow(cfg); remembering(cfg) }, memory: true, public: true, asked: 1},
+		"GitHub does not say what it is":           {change: func(cfg *config.Config) { peopleKnow(cfg); remembering(cfg) }, memory: true, silent: true, asked: 1},
+		"there is no GitHub to ask":                {change: func(cfg *config.Config) { peopleKnow(cfg); remembering(cfg) }, memory: true, offline: true},
+		"nothing to give and no memory":            {change: func(*config.Config) {}},
+		"a team with the memory turned off":        {change: func(cfg *config.Config) { remembering(cfg); cfg.Team.Memory = false }, memory: true},
+		"a team without a folder for its memory":   {change: remembering},
+	} {
+		cfg := config.Default()
+		cfg.Repositories = []config.Repository{{Name: "acme/web"}}
+		tt.change(&cfg)
+		asked := 0
+		pipeline := &Pipeline{Config: cfg, Log: slog.New(slog.DiscardHandler)}
+		host := agent.Host{Config: cfg}
+		if tt.memory {
+			host.Memory = t.TempDir()
+		}
+		pipeline.Agent = &agent.Agent{Host: host}
+		if !tt.offline {
+			hub := githubtest.New(t)
+			hub.Private = !tt.public
+			hub.Refuse = func(r *http.Request) bool {
+				if r.URL.Path != "/repos/acme/web" {
+					return false
+				}
+				asked++
+				return tt.silent
+			}
+			pipeline.GitHub = hub.Client()
+		}
+		w := &worker{pipeline: pipeline, repository: cfg.Repositories[0]}
+		for range 2 { // a repair asks the agent again, and a workaround too
+			notes, organization, private := w.facts(t.Context())
+			if private != tt.private || (notes != "") != tt.told || (organization != "") != tt.told {
+				t.Errorf("%s: got %q, %q and private %t, want the texts: %t and private %t", name, notes, organization, private, tt.told, tt.private)
+			}
+		}
+		if asked != tt.asked {
+			t.Errorf("%s: GitHub was asked %d times, want %d", name, asked, tt.asked)
+		}
 	}
 }
 

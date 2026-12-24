@@ -145,7 +145,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 	settings := w.pipeline.Config
 	record := bundle.Agent{Model: settings.Agent.Model}
 	result.Agent = &record
-	notes, organization := w.facts(ctx)
+	notes, organization, private := w.facts(ctx)
 	failure := ""
 	for record.Attempts < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns {
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
@@ -153,7 +153,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		}
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{
 			Repository: w.repository.Name, Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure,
-			Notes: notes, Organization: organization,
+			Notes: notes, Organization: organization, PrivateRepository: private,
 		})
 		w.count(&record, reply, err)
 		if err != nil {

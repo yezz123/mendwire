@@ -97,6 +97,7 @@ type job struct {
 	skill      string // the name of the instructions
 	data       any    // the task itself, which goes through JSON
 	edit       bool   // whether the model may change files
+	private    bool   // whether GitHub said that the repository is private
 	blind      bool   // whether the model has no tools to read the project
 	budgetUSD  float64
 	timeout    time.Duration
@@ -152,6 +153,12 @@ func (j job) task() string {
 // Agent changes code.
 type Agent struct{ Host }
 
+// Remembers reports whether a team of agents reads the facts that earlier teams
+// learned about a repository.
+func (h Host) Remembers() bool {
+	return h.Config.Team.Enabled && h.Config.Team.Memory && h.Memory != ""
+}
+
 // Ready explains why the agent cannot run, or returns nil.
 func (a *Agent) Ready() error {
 	if !a.Config.Agent.Enabled {
@@ -188,6 +195,10 @@ type Task struct {
 	// Notes and Organization hold facts that people wrote down about the project
 	// and about all projects.
 	Notes, Organization string
+	// PrivateRepository is true only when GitHub said that the repository is
+	// private. Without it a team gets no facts, because the pull request is public
+	// and the lead could repeat a fact there that came from a private text.
+	PrivateRepository bool
 }
 
 // Run lets the agent repair the update.
@@ -222,7 +233,7 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data, private: task.PrivateRepository}, task.Closed)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
@@ -236,6 +247,7 @@ type WorkaroundTask struct {
 	// Failure is the output of the tests after the agent's last attempt.
 	Failure             string
 	Notes, Organization string // as in Task
+	PrivateRepository   bool   // as in Task
 }
 
 // Workaround lets the agent make a small temporary change.
@@ -252,5 +264,5 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
 		redact.Text(task.Notes), redact.Text(task.Organization),
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data, private: task.PrivateRepository}, task.Closed)
 }

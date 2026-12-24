@@ -245,7 +245,7 @@ func TestTheProgramHandsOutWhatAnEarlierJobKept(t *testing.T) {
 		asFix:  {says("Done.")},
 	}
 	work := task(t)
-	work.Dir, work.Repository = dir, "acme/web"
+	work.Dir, work.Repository, work.PrivateRepository = dir, "acme/web", true
 	if _, err := (&Agent{host}).Run(t.Context(), work); err != nil {
 		t.Fatal(err)
 	}
