@@ -48,6 +48,19 @@ func Text(text string) string {
 	})
 }
 
+// minKey is shorter than any real key. What people set for a server that needs
+// none can be a normal word, such as "none".
+const minKey = 8
+
+// Key hides one key that is known, whatever it looks like, and all that Text
+// hides. Spaces around the key are not part of it.
+func Key(text, key string) string {
+	if key = strings.TrimSpace(key); len(key) >= minKey {
+		text = strings.ReplaceAll(text, key, Removed)
+	}
+	return Text(text)
+}
+
 const maxLine = 300 // characters
 
 // LastLine returns the last line of a program's messages, for an error text. It

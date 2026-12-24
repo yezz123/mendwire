@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yezz123/mendwire/internal/redact"
 )
 
 const (
@@ -107,7 +109,7 @@ func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Heade
 		return header, err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return header, fmt.Errorf("decode response from %s: %w", redact(request.URL), err)
+		return header, fmt.Errorf("decode response from %s: %w", publicURL(request.URL), err)
 	}
 	return header, nil
 }
@@ -162,23 +164,23 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 		if urlError, ok := errors.AsType[*url.Error](err); ok {
 			err = urlError.Err // the wrapper repeats the full URL
 		}
-		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, redact(request.URL), err)
+		return nil, nil, fmt.Errorf("%s %s: %w", request.Method, publicURL(request.URL), err)
 	}
 	defer response.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
 	if err != nil {
-		return response.Header, nil, fmt.Errorf("read response from %s: %w", redact(request.URL), err)
+		return response.Header, nil, fmt.Errorf("read response from %s: %w", publicURL(request.URL), err)
 	}
 	if len(body) > maxResponseSize {
-		return response.Header, nil, fmt.Errorf("response from %s is %w", redact(request.URL), errTooLarge)
+		return response.Header, nil, fmt.Errorf("response from %s is %w", publicURL(request.URL), errTooLarge)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return response.Header, nil, &StatusError{
 			Method:  request.Method,
-			URL:     redact(request.URL),
+			URL:     publicURL(request.URL),
 			Code:    response.StatusCode,
-			Message: errorMessage(body),
+			Message: errorMessage(body, credential(request.Header)),
 		}
 	}
 	return response.Header, body, nil
@@ -211,10 +213,17 @@ func retryDelay(request Request, header http.Header, err error, attempt int) (ti
 	return backoff + rand.N(backoff/2), true //nolint:gosec // jitter is not a secret
 }
 
+// credential returns what a request signs in with, or "".
+func credential(header http.Header) string {
+	_, key, _ := strings.Cut(header.Get("Authorization"), " ")
+	return key
+}
+
 // errorMessage extracts the "message" field most APIs use, or the one inside
 // "error" that model providers use. GitHub lists in "errors" what is wrong with
-// a request. The text is shortened so that an HTML error page cannot flood a log.
-func errorMessage(body []byte) string {
+// a request. Some repeat the key that they refuse. The text is shortened so that
+// an HTML error page cannot flood a log.
+func errorMessage(body []byte, key string) string {
 	var decoded struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
@@ -227,6 +236,7 @@ func errorMessage(body []byte) string {
 	if list, _ := decoded.Errors.([]any); len(list) > 0 {
 		message = strings.Trim(message+": "+errorText(list[0]), ": ")
 	}
+	message = redact.Key(message, key) // before cutting, which could split it
 	if len(message) > maxErrorMessage {
 		return strings.ToValidUTF8(message[:maxErrorMessage], "") + "…"
 	}
@@ -247,8 +257,8 @@ func errorText(value any) string {
 	return cmp.Or(message, strings.TrimSpace(field+" "+code))
 }
 
-// redact drops the query and user info, where credentials tend to hide.
-func redact(raw string) string {
+// publicURL drops the query and user info, where credentials tend to hide.
+func publicURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return "(invalid URL)"

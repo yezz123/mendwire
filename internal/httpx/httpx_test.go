@@ -235,6 +235,22 @@ func TestErrorsHideCredentials(t *testing.T) {
 	}
 }
 
+// Some providers of models repeat the key that they refuse.
+func TestErrorsHideTheKeyOfTheRequest(t *testing.T) {
+	t.Parallel()
+	const key = "the-key-of-acme" // not one of the kinds that redact knows
+	for _, before := range []string{"Wrong key: ", strings.Repeat("a", 290) + " "} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"error":{"message":"`+before+key+`"}}`, http.StatusUnauthorized)
+		}))
+		_, err := newTestClient().JSON(t.Context(), Request{URL: server.URL, Header: http.Header{"Authorization": {"Bearer " + key}}}, nil)
+		server.Close()
+		if err == nil || !strings.HasSuffix(err.Error(), before+"[removed]") {
+			t.Errorf("error = %v", err)
+		}
+	}
+}
+
 func TestErrorsQuoteTheServer(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]string{
@@ -246,13 +262,13 @@ func TestErrorsQuoteTheServer(t *testing.T) {
 		`{"message":"Invalid","errors":[]}`: "Invalid", `{"message":"Invalid","errors":[[7]]}`: "Invalid",
 		`{"message":"Invalid","errors":{"name":["is missing"]}}`: "Invalid", `{"errors":["No such page"]}`: "No such page",
 	} {
-		if got := errorMessage([]byte(body)); got != want {
+		if got := errorMessage([]byte(body), ""); got != want {
 			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
 	long := strings.Repeat("é", 400)
 	for _, body := range []string{`{"error":"` + long + `"}`, `{"message":"Invalid","errors":["` + long + `"]}`} {
-		if got := errorMessage([]byte(body)); len(got) > maxErrorMessage+3 || !strings.HasSuffix(got, "é…") {
+		if got := errorMessage([]byte(body), ""); len(got) > maxErrorMessage+3 || !strings.HasSuffix(got, "é…") {
 			t.Errorf("a long message became %q", got)
 		}
 	}

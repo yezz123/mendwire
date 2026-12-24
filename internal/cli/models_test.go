@@ -54,3 +54,21 @@ func TestModels(t *testing.T) {
 		})
 	}
 }
+
+// What these commands print often ends up in a log or in a chat.
+func TestModelsHideTheKey(t *testing.T) {
+	t.Parallel()
+	const key = "the-key-of-acme"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":{"message":"Wrong key `+key+`"}}`, http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+	own := settings(t, "version: 1\nproviders: [{name: acme, url: '"+server.URL+"', key: ACME_KEY}]\n")
+	for _, args := range [][]string{{"models", "-c", own, "--provider", "acme"}, {"models", "test", "-c", own, "acme/m"}} {
+		app := newApp(t)
+		app.Getenv = environment(map[string]string{"ACME_KEY": key})
+		if text := app.do(ExitError, args...); !strings.Contains(text, "Wrong key [removed]") || strings.Contains(text, key) {
+			t.Errorf("%v:\n%s", args, text)
+		}
+	}
+}

@@ -97,6 +97,7 @@ func TestNextReportsWhatWentWrong(t *testing.T) {
 	for answer, want := range map[string]string{
 		`{"error":{"message":"No credits left","code":402}}`: silent + ": No credits left",
 		`{"error":"Wrong key ghp_abcdefghijklmnopqrst"}`:     silent + ": Wrong key [removed]",
+		`{"error":{"message":"Wrong key sk-secret"}}`:        silent + ": Wrong key [removed]",
 		`{"choices":[],"usage":{"cost":0.1}}`:                silent,
 		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error","error":{"message":"No room"}}]}`:                   broken + ": No room",
 		`{"choices":[{"message":{"content":"It was removed, so I"},"finish_reason":"error"}],"error":{"message":"No room"}}`:                   broken + ": No room",

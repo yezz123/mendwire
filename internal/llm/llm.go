@@ -148,6 +148,7 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 		return Turn{}, err
 	}
 	var turn Turn
+	detail := c.client.detail
 	turn.CostUSD, err = c.cost(answer) // a provider that fails may leave the cost out
 	if len(answer.Choices) == 0 {
 		return turn, fmt.Errorf("%s sent no answer%s", c.model, detail(answer.Error))
@@ -175,7 +176,7 @@ func (c *Conversation) Next(ctx context.Context) (Turn, error) {
 }
 
 // detail returns what a provider says about a problem, ready to append.
-func detail(raw json.RawMessage) string {
+func (c *Client) detail(raw json.RawMessage) string {
 	var text string
 	var object struct {
 		Message string `json:"message"`
@@ -183,7 +184,7 @@ func detail(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &text) != nil {
 		_ = json.Unmarshal(raw, &object)
 	}
-	if text = redact.Text(cmp.Or(text, object.Message)); text == "" {
+	if text = redact.Key(cmp.Or(text, object.Message), c.key); text == "" {
 		return ""
 	}
 	if runes := []rune(text); len(runes) > 300 {

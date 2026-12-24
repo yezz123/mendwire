@@ -67,6 +67,21 @@ func FuzzText(f *testing.F) {
 	})
 }
 
+func TestKey(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ text, key, want string }{
+		{"wrong key the-key-of-acme, not the-key-of-acme-2", "the-key-of-acme", "wrong key [removed], not [removed]-2"},
+		{"wrong key the-key-of-acme.", " the-key-of-acme\n", "wrong key [removed]."},
+		{"wrong key ghp_" + body, "the-key-of-acme", "wrong key [removed]"},
+		{"none of the models is loaded", "none", "none of the models is loaded"},
+		{"no key", "", "no key"},
+	} {
+		if got := Key(tt.text, tt.key); got != tt.want {
+			t.Errorf("%q became %q, want %q", tt.text, got, tt.want)
+		}
+	}
+}
+
 func TestLastLine(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 290)
