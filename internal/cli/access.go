@@ -130,7 +130,8 @@ func (a *App) createAppCommand() *cobra.Command {
 const setupTime = time.Hour
 
 func (a *App) createApp(ctx context.Context, organization, name string, browser bool) error {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	var listen net.ListenConfig
+	listener, err := listen.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}

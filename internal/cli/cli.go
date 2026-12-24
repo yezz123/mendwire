@@ -93,7 +93,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
 	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand())
-	root.AddCommand(a.accessCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
+	root.AddCommand(a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	code, err := a.exit(root.ExecuteContext(ctx))
 	if err := a.notes.Close(code, err); err != nil {
