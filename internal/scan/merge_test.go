@@ -155,3 +155,14 @@ func TestFixesOfLinuxPackagesAreCompared(t *testing.T) {
 		t.Errorf("RequiredVersion = %s", got)
 	}
 }
+
+func TestAnOlderVersionIsNoUpdate(t *testing.T) {
+	t.Parallel()
+	ui := model.Component{Kind: model.KindPackage, Ecosystem: "npm", Name: "ui", Version: "2.0.5"}
+	for fixed, want := range map[string]string{"": "", "1.5.1": "", "2.0.5": "", "2.0.6": "2.0.6"} {
+		findings := []model.Finding{{Component: ui, FixedVersion: fixed}}
+		if got := RequiredVersion(findings); got != want || HasUpdate(findings[0]) != (want != "") {
+			t.Errorf("a fix in %q: the update is %q, want %q", fixed, got, want)
+		}
+	}
+}

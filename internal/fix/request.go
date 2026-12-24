@@ -39,7 +39,7 @@ func newRequest(dir string, plan Plan, file string, now scan.Result) request {
 	wanted := request{root: dir, file: file, name: plan.Name}
 	places := map[model.Component]int{}
 	for _, finding := range stillThere(plan, now) {
-		if finding.Component.Path != file || finding.FixedVersion == "" {
+		if finding.Component.Path != file || !scan.HasUpdate(finding) {
 			continue
 		}
 		i, known := places[finding.Component]

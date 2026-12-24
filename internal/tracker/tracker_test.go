@@ -207,6 +207,16 @@ func TestIssuesLinkWhatWasPublished(t *testing.T) {
 	}
 }
 
+func TestAnIssueLinksNoUpdateThatDoesNotHelp(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	found := finding("CVE-2026-1", model.SeverityHigh)
+	found.FixedVersion = "0.9.0" // only an older version has a fix, and the update is for something else
+	made := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	sync(t, tracker, checked([]model.Finding{found}), made)
+	requireText(t, server.Issues[0].Body, " | open since 2026-12-01 |\n")
+}
+
 func TestIssuesForgetClosedPullRequests(t *testing.T) {
 	t.Parallel()
 	const (

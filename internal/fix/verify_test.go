@@ -26,7 +26,7 @@ func TestResolved(t *testing.T) {
 			component := model.Component{Ecosystem: "PyPI", Name: "pillow", Version: fields[0], Path: "uv.lock"}
 			result.Found = append(result.Found, component)
 			for _, id := range fields[1:] {
-				result.Findings = append(result.Findings, model.Finding{Component: component, FixedVersion: "13.0.0", Advisory: model.Advisory{ID: id}})
+				result.Findings = append(result.Findings, model.Finding{Component: component, FixedVersion: "99.0.0", Advisory: model.Advisory{ID: id}})
 			}
 		}
 		return result

@@ -63,6 +63,25 @@ func claudeWrites(t *testing.T, name, text string) *tools {
 
 const goodWorkaround = "uses ui 1\n# Temporary workaround for CVE-1. Remove it after the update of ui.\ncheck()\n"
 
+// olderFix is a vulnerability that only an older version of ui has a fix for.
+type olderFix struct{ unfixed }
+
+func (o olderFix) Find(ctx context.Context, components []model.Component) (source.Result, error) {
+	result, err := o.unfixed.Find(ctx, components)
+	for i := range result.Matches {
+		result.Matches[i].Fixed = "0.9.0"
+	}
+	return result, err
+}
+
+func TestWorkaroundWhenOnlyAnOlderVersionHasAFix(t *testing.T) {
+	t.Parallel()
+	got, _ := runWorkaround(t, claudeWrites(t, "code.txt", goodWorkaround), olderFix{unfixed{"CVE-1"}}, LoadMemory(""), nil, nil)
+	if len(got.Fixes) != 1 || !got.Fixes[0].Plan.Workaround || got.Fixes[0].Outcome.Status != fix.StatusWorkaround {
+		t.Errorf("fixes = %+v", got.Fixes)
+	}
+}
+
 func TestWorkaroundWithoutAnUpdate(t *testing.T) {
 	t.Parallel()
 	fake := claudeWrites(t, "code.txt", goodWorkaround)

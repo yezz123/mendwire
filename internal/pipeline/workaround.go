@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -78,7 +79,7 @@ func workaroundPlans(outcome bundle.Repository, threshold model.Severity) []fix.
 	for _, finding := range triage.Urgent(outcome.Scan, answers, threshold, false) {
 		component := finding.Component
 		answer := triage.Find(answers, finding)
-		possible := finding.FixedVersion != "" && !failed[component.Ecosystem+"\x00"+component.Name]
+		possible := scan.HasUpdate(finding) && !failed[component.Ecosystem+"\x00"+component.Name]
 		if possible || component.Kind != model.KindPackage || answer == nil || answer.Verdict != triage.Affected ||
 			triage.Decide(finding, answer).Priority < model.SeverityHigh {
 			continue

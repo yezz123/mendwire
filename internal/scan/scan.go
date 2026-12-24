@@ -270,13 +270,20 @@ func openNotices(notices []model.Notice, matches []source.Match) []model.Notice 
 	})
 }
 
-// RequiredVersion returns the version that resolves every finding that has a
-// fix, or "" when none has.
+// HasUpdate reports whether a newer version fixes a finding. Trivy names the fix
+// of an older release line when the installed one has none, and going back to
+// that is no update.
+func HasUpdate(finding model.Finding) bool {
+	return version.NearestFix(finding.Component, []string{finding.FixedVersion}) != ""
+}
+
+// RequiredVersion returns the version that resolves every finding that has an
+// update, or "" when none has.
 func RequiredVersion(findings []model.Finding) string {
 	required := ""
 	for _, finding := range findings {
 		compare := version.Order(finding.Component)
-		if finding.FixedVersion != "" && (required == "" || compare(finding.FixedVersion, required) > 0) {
+		if HasUpdate(finding) && (required == "" || compare(finding.FixedVersion, required) > 0) {
 			required = finding.FixedVersion
 		}
 	}

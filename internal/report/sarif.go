@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scan"
 )
 
 // The types below are the part of SARIF 2.1.0 that a report needs.
@@ -160,7 +161,7 @@ func newResult(finding model.Finding, file, hash string) sarifResult {
 	advisory, component := finding.Advisory, finding.Component
 	address := url.URL{Path: file}
 	message, update := fmt.Sprintf("%s is affected by %s.", component, advisory.ID), ""
-	if finding.FixedVersion != "" {
+	if scan.HasUpdate(finding) {
 		update = fmt.Sprintf("Update to %s or later.", finding.FixedVersion)
 	}
 	message = joinNonEmpty(" ", message, update, attacks(advisory))

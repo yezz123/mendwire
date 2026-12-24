@@ -205,9 +205,10 @@ func (t *Tracker) findings(records map[string]*record, repository bundle.Reposit
 }
 
 // link takes over what this run has published. An update is for every
-// vulnerability of a package that has a fix, and a workaround is for one.
+// vulnerability of a package that has one, and a workaround is for one.
 func (p *place) link(published []publish.Result, finding model.Finding) {
-	if finding.FixedVersion == "" {
+	hasUpdate := scan.HasUpdate(finding)
+	if !hasUpdate {
 		p.PullRequest, p.ChecksFail = "", false
 	}
 	for _, made := range published {
@@ -216,7 +217,7 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 		case !about:
 		case made.Workaround == finding.Advisory.ID:
 			p.linkWorkaround(made)
-		case made.Workaround == "" && finding.FixedVersion != "":
+		case made.Workaround == "" && hasUpdate:
 			p.linkUpdate(made)
 		}
 	}

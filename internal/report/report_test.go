@@ -78,6 +78,20 @@ func TestTable(t *testing.T) {
 	}
 }
 
+// Trivy can name the fix of an older release line. That is worth knowing, but
+// nobody should go back to it.
+func TestNoReportAdvisesAnOlderVersion(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.Findings = report.Findings[1:2]
+	report.Findings[0].FixedVersion = "15.4.8"
+	requireContains(t, render(t, "table", report), "fixed in 15.4.8")
+	requireContains(t, render(t, "markdown", report), "| no fix yet |")
+	if text := render(t, "sarif", report); strings.Contains(text, "Update to") {
+		t.Errorf("code scanning advises it:\n%s", text)
+	}
+}
+
 func TestScopes(t *testing.T) {
 	t.Parallel()
 	component := func(name, path string, scope model.Scope) model.Component {

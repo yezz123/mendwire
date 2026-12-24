@@ -65,15 +65,15 @@ func (p Plan) CrossesMajor(installed []string) bool {
 	})
 }
 
-// Plans groups findings into updates, keeping their order. Findings without a
-// fix are left out, and so are distribution packages, which are updated by
+// Plans groups findings into updates, keeping their order. Findings without an
+// update are left out, and so are distribution packages, which are updated by
 // rebuilding the image.
 func Plans(findings []model.Finding) []Plan {
 	var order []string
 	grouped := map[string][]model.Finding{}
 	for _, finding := range findings {
 		component := finding.Component
-		if finding.FixedVersion == "" || component.Kind == model.KindOS {
+		if !scan.HasUpdate(finding) || component.Kind == model.KindOS {
 			continue
 		}
 		key := component.Ecosystem + "\x00" + component.Name
