@@ -91,6 +91,35 @@ You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what ea
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
+## A map of the code
+
+Every turn sends the whole conversation again, so what an agent reads early is sent many times. That is why an agent can read only some lines of a file. And with [Graphify](https://github.com/Graphify-Labs/graphify) installed, it can ask a map which lines those are: which functions a file has, and what calls them.
+
+```bash
+uv tool install graphifyy==0.9.133
+```
+
+Nothing else needs to be set up. Mendwire draws the map in a temporary folder, only when the agent asks, without a language model and without your keys. It never reads a map that comes with a project. `graph: false` turns it off.
+
+This is how much an agent reads to find out what a function does and what calls it, in tokens. It is the mean of 60 functions each, counted as four characters for a token:
+
+| | Express | Cobra | Flask |
+| --- | --- | --- | --- |
+| up to 400 lines at once, as before | 5,700 | 8,300 | 9,900 |
+| only the lines around each match | 2,700 | 4,000 | 3,900 |
+| the map, and then every match that it missed | 2,600 | 3,700 | 3,400 |
+| only what the map shows | 1,100 | 2,100 | 1,800 |
+
+**The map misses a lot:** it led to only 29% to 53% of the lines that a search found. So the last row is no goal. The agent hears with every answer that an empty one proves nothing, the map does not count as having looked at the project, and "not affected" still needs a proof that Mendwire can check.
+
+No model took part in this, so it shows what the tools can save, and not what your model saves. For that, compare the arms `single` and `single-graph` of the [eval](eval.md). To measure your own projects:
+
+```bash
+MENDWIRE_MEASURE=../web:../api go test -run TestMeasureTheMap -v ./internal/agent
+```
+
+Models that run in Claude Code read files in their own way, and do not use the map. [A team](team.md#the-graph-of-the-code) has more tools for it.
+
 ## Several agents
 
 One agent does each job alone, unless you turn on [a team](team.md): then it can ask for helpers, within the same limits.

@@ -251,6 +251,10 @@ type offered struct {
 	} `json:"function"`
 }
 
+func offers(tools []offered, name string) bool {
+	return slices.ContainsFunc(tools, func(tool offered) bool { return tool.Function.Name == name })
+}
+
 func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	data, _ := io.ReadAll(r.Body)
 	var request struct {
@@ -271,7 +275,7 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	seen := strings.Join(outputs, "")
-	files := slices.ContainsFunc(request.Tools, func(tool offered) bool { return tool.Function.Name == "list_files" })
+	files := offers(request.Tools, "list_files")
 	topic := taskIn(texts).Package
 	p.mu.Lock()
 	if !p.topics[topic] {
@@ -295,6 +299,8 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	message := `{"content":"ok"}`
 	switch {
 	case len(texts) > 0 && strings.Contains(texts[0], lead):
+	case files && seen == "" && offers(request.Tools, "graph_outline"):
+		message = call(look.Name, look.Arguments, "graph_outline", `{"path":"app.py"}`)
 	case files && seen == "":
 		message = call(look.Name, look.Arguments)
 	default:
@@ -317,9 +323,14 @@ func (p *provider) saw(text string) bool {
 	return slices.ContainsFunc(p.bodies, func(body string) bool { return strings.Contains(body, text) })
 }
 
-func call(tool, arguments string) string {
-	encoded, _ := json.Marshal(arguments)
-	return `{"tool_calls":[{"id":"1","function":{"name":"` + tool + `","arguments":` + string(encoded) + `}}]}`
+// call uses tools, each with its arguments.
+func call(tools ...string) string {
+	var calls []string
+	for use := range slices.Chunk(tools, 2) {
+		encoded, _ := json.Marshal(use[1])
+		calls = append(calls, fmt.Sprintf(`{"id":"%d","function":{"name":"%s","arguments":%s}}`, len(calls)+1, use[0], encoded))
+	}
+	return `{"tool_calls":[` + strings.Join(calls, ",") + `]}`
 }
 
 // taskIn finds the question among the texts that an agent was given.
@@ -348,14 +359,14 @@ func answers(task triage.Question, seen string, script func(id, seen string) str
 	return `{"answers":[` + strings.Join(list, ",") + `]}`
 }
 
-// program plays mendwire-team. Its lead looks at the list of files and hands in
+// program plays mendwire-team, and Graphify. The lead of a team looks at the list of files and hands in
 // the script's answers, after it noted one fact about the package. Like the real
 // program, it shows the facts that it gets in the lead's first request.
 type program struct {
 	// script answers from what the lead saw: its first request and the list of
 	// files.
 	script func(id, seen string) string
-	silent bool // its graph never draws a map
+	silent bool // no graph ever draws a map
 	// forgets says, for a task, that the lead's first request leaves out the facts.
 	forgets func(task triage.Question) bool
 	// refused says, for a package and the number of facts that the team got, that
@@ -368,9 +379,25 @@ type program struct {
 	started [][]memory.Fact // the facts that each team got
 }
 
-func (*program) Available(name string) bool { return name == "mendwire-team" }
+func (*program) Available(name string) bool { return name == "mendwire-team" || name == "graphify" }
+
+// draw plays Graphify, for an agent that works alone.
+func (p *program) draw(command execx.Command) (string, error) {
+	if p.silent {
+		return "", errors.New("exit status 1")
+	}
+	folder := filepath.Join(command.Dir, "graphify-out")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		return "", err
+	}
+	const drawn = `{"nodes":[{"id":"1","label":"render()","source_file":"app.py","source_location":"L4"}]}`
+	return "", os.WriteFile(filepath.Join(folder, "graph.json"), []byte(drawn), 0o600)
+}
 
 func (p *program) Run(ctx context.Context, command execx.Command) (string, error) {
+	if command.Name == "graphify" {
+		return p.draw(command)
+	}
 	type ending struct {
 		messages string
 		err      error
@@ -1276,22 +1303,24 @@ func TestATeamArmThatNeverStartedIsNotRun(t *testing.T) {
 
 func TestAGraphThatNeverAnsweredIsNotRun(t *testing.T) {
 	t.Parallel()
-	c := newCentral(t, "team", "team-graph")
+	c := newCentral(t, "single", "single-graph", "team", "team-graph")
 	c.team.silent = true
 	c.repository("acme/shop", shop, "", question("shop-1", "alpha-lib", triage.NotSure))
 	results := c.run(Weekly)
 	if team := slotOf(t, results, "acme/shop", "team", 1); team.Status != grade.Done {
 		t.Errorf("team: %s %s", team.Status, team.Reason)
 	}
-	graph := slotOf(t, results, "acme/shop", "team-graph", 1)
-	if graph.Status != grade.NotRun || graph.Reason != grade.ReasonGraphSilent || graph.Counts.CouldNotRun != 1 {
-		t.Errorf("team-graph: %s %s, %+v", graph.Status, graph.Reason, graph.Counts)
+	for _, arm := range []string{"single-graph", "team-graph"} {
+		graph := slotOf(t, results, "acme/shop", arm, 1)
+		if graph.Status != grade.NotRun || graph.Reason != grade.ReasonGraphSilent || graph.Counts.CouldNotRun != 1 {
+			t.Errorf("%s: %s %s, %+v", arm, graph.Status, graph.Reason, graph.Counts)
+		}
 	}
-	var graphs []bool
+	var graphs [][2]bool // of one agent, and of a team
 	for _, b := range c.hosts.all() {
-		graphs = append(graphs, b.cfg.Team.Graph)
+		graphs = append(graphs, [2]bool{b.cfg.Graph, b.cfg.Team.Graph})
 	}
-	if !slices.Equal(graphs, []bool{false, true}) {
+	if !slices.Equal(graphs, [][2]bool{{false, false}, {true, false}, {false, false}, {false, true}}) {
 		t.Errorf("the hosts had the graph %v", graphs)
 	}
 }

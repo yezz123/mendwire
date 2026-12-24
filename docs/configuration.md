@@ -88,6 +88,8 @@ triage:                 # does a vulnerability affect the project?
   max_budget_usd: 2     # per run, for all repositories together
   timeout: 10m          # per question
 
+graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
+
 team:                   # several agents for one question or change; see docs/team.md
   enabled: false
   helpers: 6            # at most, for each question or change

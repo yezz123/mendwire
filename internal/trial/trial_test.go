@@ -67,6 +67,7 @@ func host(t *testing.T, change func(name, answer string) string) agent.Host {
 	settings := config.Default()
 	settings.Providers = []config.Provider{{Name: "test", URL: server.URL}}
 	settings.Agent.Enabled, settings.Agent.Model, settings.Triage.Model = true, "test/m", "test/m"
+	settings.Graph = false // it would take a runner
 	return agent.Host{Config: settings, HTTP: httpx.New("test"), Getenv: func(string) string { return "" }}
 }
 

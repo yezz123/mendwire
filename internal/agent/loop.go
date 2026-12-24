@@ -66,6 +66,7 @@ ask for files; nobody can answer.
 type session struct {
 	work   job
 	space  *workspace
+	atlas  *atlas // nil without a map of the code
 	talk   *llm.Conversation
 	ending string // how the model ends the work
 
@@ -88,6 +89,9 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 		defer cancel()
 	}
 	s := h.start(model, work, root)
+	if h.Trace != nil && s.atlas != nil {
+		defer func() { h.Trace.add(TeamRun{Project: work.repository, GraphMaps: s.atlas.answers}) }()
+	}
 	for turn := 1; ctx.Err() == nil; turn++ {
 		answer, err := work.next(ctx, lead, s.talk)
 		s.result.CostUSD += answer.CostUSD
@@ -101,7 +105,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 		default:
 			return s.result, meaning(err, answer, turn == 1)
 		}
-		finished, problem := s.take(answer)
+		finished, problem := s.take(ctx, answer)
 		if finished {
 			return s.result, nil
 		}
@@ -128,12 +132,12 @@ func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (ll
 }
 
 // used writes down that an agent used a tool. The arguments can hold code, so
-// only the name of the file or the pattern for files stays.
+// only the name of the file, of a part of the code, or the pattern for files stays.
 func (j job) used(agent string, call llm.Call, output string) {
-	var about struct{ Path, Files string }
+	var about struct{ Path, Files, Name string }
 	_ = json.Unmarshal([]byte(call.Arguments), &about)
 	j.notes.Tool(journal.Tool{
-		Agent: agent, Name: call.Name, Target: cmp.Or(about.Path, about.Files), Characters: len(output), Failed: strings.HasPrefix(output, failed),
+		Agent: agent, Name: call.Name, Target: cmp.Or(about.Path, about.Files, about.Name), Characters: len(output), Failed: strings.HasPrefix(output, failed),
 	})
 }
 
@@ -188,6 +192,9 @@ func (h Host) start(model config.Model, work job, root *os.Root) *session {
 	if work.blind { // nothing to read, so nothing has to be read first
 		tools, note, s.looked = nil, blindNote, true
 	}
+	if s.atlas = h.atlas(work, s.space); s.atlas != nil {
+		tools, note = append(tools, s.atlas.tools()...), note+mapNote
+	}
 	if work.schema != "" {
 		s.ending = "When you are done, hand in your answer with " + submitTool + "."
 		tools = append(tools, submission(work.schema))
@@ -206,7 +213,7 @@ func submission(schema string) llm.Tool {
 
 // take carries out what the model asks for in one turn. It reports whether the
 // work is done, or else what the model has to hear.
-func (s *session) take(answer llm.Turn) (finished bool, problem string) {
+func (s *session) take(ctx context.Context, answer llm.Turn) (finished bool, problem string) {
 	if len(answer.Calls) == 0 {
 		finished, problem = s.work.finish(answer.Text)
 		switch {
@@ -235,11 +242,18 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 			output = failed + "there is no such tool"
 		case room <= 0 && !changes(call.Name): // half a repair is worse than a long conversation
 			output = noRoom
+		case s.atlas.has(call.Name): // a map is not the project, so nothing was looked at
+			output = s.atlas.do(ctx, call)
+			s.work.used(lead, call, output)
+			room -= len(output)
 		default:
 			output = s.space.do(call)
 			s.work.used(lead, call, output)
 			room -= len(output)
 			looked = looked || !strings.HasPrefix(output, failed)
+			if changes(call.Name) {
+				s.atlas.changed()
+			}
 		}
 		s.talk.Messages = append(s.talk.Messages, llm.Output(call, output))
 	}
