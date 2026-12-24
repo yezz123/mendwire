@@ -111,12 +111,13 @@ func TestManyProblemsFitIntoOneIssue(t *testing.T) {
 	for name, tt := range map[string]struct {
 		rules, files, lines int
 		folder              string
+		left                string // of the table
 	}{
-		"in many files":        {1, 400, 1, ".github/workflows/"},
-		"in one file":          {1, 1, 3000, ".github/workflows/"},
-		"with long names":      {1, 400, 2, long},
-		"of many kinds":        {150, 12, 1, "src/testdata/"},
-		"with very long names": {30, 10, 1, long + long + long + long},
+		"in many files":        {1, 400, 1, ".github/workflows/", ""},
+		"in one file":          {1, 1, 3000, ".github/workflows/", ""},
+		"with long names":      {1, 400, 2, long, ""},
+		"of many kinds":        {150, 12, 1, "src/testdata/", "\nand 1575 more.\n"},
+		"with very long names": {30, 10, 1, long + long + long + long, "\nand 291 more.\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -135,7 +136,7 @@ func TestManyProblemsFitIntoOneIssue(t *testing.T) {
 				t.Fatalf("summary = %+v", got)
 			}
 			issue := server.Issues[0]
-			requireText(t, issue.Body, fmt.Sprintf("have %d unsafe settings", len(found)))
+			requireText(t, issue.Body, fmt.Sprintf("have %d unsafe settings", len(found)), tt.left)
 			if len(issue.Body) > maxIssue {
 				t.Errorf("the issue has %d bytes", len(issue.Body))
 			}

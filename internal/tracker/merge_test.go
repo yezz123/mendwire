@@ -3,6 +3,7 @@ package tracker
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -161,6 +162,37 @@ func TestAFileThatMovesKeepsItsDeadline(t *testing.T) {
 	sync(t, tracker, checked([]model.Finding{before}))
 	if issue.State != "closed" {
 		t.Error("moving the file opened the issue again")
+	}
+}
+
+// Only a place that leaves its file in the same run has moved, and nobody has
+// accepted that one.
+func TestANewFileIsNoMove(t *testing.T) {
+	t.Parallel()
+	app := finding("CVE-2026-1", model.SeverityHigh)
+	docs := app
+	docs.Component.Path = "docs/package-lock.json"
+	for name, run := range map[string]func(*testing.T, *Tracker, *clock) bundle.Bundle{
+		"resolved earlier": func(t *testing.T, tracker *Tracker, at *clock) bundle.Bundle {
+			sync(t, tracker, checked(nil))
+			at.now = at.now.AddDate(0, 0, 1)
+			return checked([]model.Finding{docs})
+		},
+		"accepted": func(*testing.T, *Tracker, *clock) bundle.Bundle {
+			run := checked([]model.Finding{docs})
+			run.Repositories[0].Scan.Ignored = []scan.Ignored{{Finding: app, Reason: "not used"}}
+			return run
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			sync(t, tracker, checked([]model.Finding{app}))
+			at.now = at.now.AddDate(0, 0, 9)
+			sync(t, tracker, run(t, tracker, at))
+			requireText(t, server.Issues[0].Body, "| package-lock.json |",
+				"| docs/package-lock.json | `1.0.1` | "+at.day(30).Format(time.DateOnly)+" | open since "+at.now.Format(time.DateOnly)+" |\n")
+		})
 	}
 }
 

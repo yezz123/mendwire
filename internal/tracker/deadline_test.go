@@ -27,6 +27,7 @@ func TestDeadlines(t *testing.T) {
 		{"gets less urgent", []int{3, 30}, "2026-12-31"},
 		{"needs no deadline any more", []int{30, 0}, ""},
 		{"needs one later", []int{0, 0, 7}, "2026-12-10"},
+		{"gets a little less urgent late", []int{0, 0, 7, 8}, "2026-12-10"}, // 8 days from the first one are less
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

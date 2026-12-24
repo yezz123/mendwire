@@ -65,19 +65,28 @@ func TestAnIssueAboutManyProjectsCanBeClosed(t *testing.T) {
 	t.Parallel()
 	const projects = 140
 	high := finding("CVE-2026-1", model.SeverityHigh)
-	for name, reason := range map[string]string{"resolved": "", "accepted": strings.Repeat("Nobody calls it. ", 20)} {
+	accepted := strings.Repeat("Nobody calls it. ", 20)
+	for name, tt := range map[string]struct {
+		reason string
+		runs   []int // how many projects are done after each
+		want   string
+	}{
+		"resolved":         {"", []int{projects - 1, projects}, "resolved on 2026-12-10"},
+		"accepted":         {accepted, []int{projects - 1, projects}, "accepted on 2026-12-10"},
+		"accepted at once": {accepted, []int{projects}, "accepted on 2026-12-10"}, // no row has to stay, but the title needs one
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			tracker, server, at := newTracker(t)
 			sync(t, tracker, spread(projects, high))
 			issue := server.Issues[0]
 			at.now = at.now.AddDate(0, 0, 9)
-			for _, done := range []int{projects - 1, projects} {
+			for _, done := range tt.runs {
 				run := spread(projects, high)
 				for i := range run.Repositories[:done] {
 					run.Repositories[i].Scan.Findings = nil
-					if reason != "" {
-						run.Repositories[i].Scan.Ignored = []scan.Ignored{{Finding: high, Reason: reason}}
+					if tt.reason != "" {
+						run.Repositories[i].Scan.Ignored = []scan.Ignored{{Finding: high, Reason: tt.reason}}
 					}
 				}
 				sync(t, tracker, run)
@@ -86,7 +95,7 @@ func TestAnIssueAboutManyProjectsCanBeClosed(t *testing.T) {
 				}
 			}
 			requireText(t, issue.Title, "CVE-2026-1 in @acme/ui (high)")
-			requireText(t, issue.Body, "**Priority: high**", name+" on 2026-12-10")
+			requireText(t, issue.Body, "**Priority: high**", tt.want)
 		})
 	}
 }

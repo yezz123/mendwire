@@ -320,6 +320,21 @@ func TestTheSummaryCountsOnlyWhatWorked(t *testing.T) {
 	try(checked(nil), "", Summary{Closed: 1})
 }
 
+// The issues about files are another list, which GitHub can refuse on its own.
+func TestVulnerabilitiesDoNotWaitForTheIssuesAboutFiles(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	server.Refuse = func(r *http.Request) bool {
+		return r.Method == http.MethodGet && r.URL.Query().Get("labels") == weaknessLabel
+	}
+	run := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh))
+	run.Repositories[0].Scan.Findings = []model.Finding{finding("CVE-2026-1", model.SeverityHigh)}
+	got, err := tracker.Sync(t.Context(), run, nil)
+	if err == nil || got != (Summary{Created: 1}) {
+		t.Errorf("summary = %+v, error = %v", got, err)
+	}
+}
+
 // Else one source that does not answer would close every issue.
 func TestAnIncompleteScanChangesNothing(t *testing.T) {
 	t.Parallel()
