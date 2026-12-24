@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,17 @@ func readOne(t *testing.T, name, text string) Result {
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestAYAMLFileThatIsTooLarge(t *testing.T) {
+	t.Parallel()
+	const want = "compose.yaml: larger than 8 MB, the limit for a YAML file"
+	if result := readOne(t, "compose.yaml", strings.Repeat("#", 8<<20)+"\n"); !slices.Equal(result.Problems, []string{want}) {
+		t.Errorf("problems = %q, want %q", result.Problems, want)
+	}
+	if result := readOne(t, "compose.yaml", strings.Repeat("#", 8<<20-1)+"\n"); len(result.Problems) != 0 {
+		t.Errorf("at the limit: problems = %q", result.Problems)
+	}
 }
 
 // Without the limits, larger ones of these files end the program, take all of
@@ -70,7 +82,6 @@ func TestFilesWithAnOddShape(t *testing.T) {
 			"importers:\n" + lines(2000, numbered("  aNEW: {dependencies: *x}"))},
 		"YAML, copies that double": {"compose.yaml", doubled(22) + "services: {web: *x22}"},
 		"YAML, too many words":     {"compose.yaml", "x: [" + strings.Repeat("1,", 1_500_001) + "]"},
-		"YAML, too large":          {"compose.yaml", strings.Repeat("#", 8<<20) + "\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

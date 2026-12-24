@@ -126,7 +126,7 @@ func tomlString(data []byte) int {
 // parseYAML reads the documents of a YAML file.
 func parseYAML(data []byte) (*ast.File, error) {
 	if len(data) > maxYAML {
-		return nil, errShape
+		return nil, fmt.Errorf("larger than %d MB, the limit for a YAML file", maxYAML>>20)
 	}
 	tokens := yamlTokens(data)
 	if len(tokens) > maxTokens {
