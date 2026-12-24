@@ -111,6 +111,10 @@ func TestNearestFix(t *testing.T) {
 		{model.KindPackage, "v0.23.0", "0.17.0", "0.23.0"},
 		{model.KindOS, "2.36.1-8+deb12u1", "2.36.1-8", "2.36.1-8+deb12u1"},
 		{model.KindOS, "2.36-9+deb12u10, 2.36-9+deb12u4", "2.36-9+deb12u3", "2.36-9+deb12u4"},
+		// The advisories about gems have signs: CVE-2020-8184 and CVE-2022-21831.
+		{model.KindPackage, "~> 2.1.4, >= 2.2.3", "2.1.0", "2.1.4"},
+		{model.KindPackage, "~> 2.1.4, >= 2.2.3", "2.2.2", "2.2.3"},
+		{model.KindPackage, "~> 6.0.4, >= 6.0.4.7, ~> 6.1.4, >= 6.1.4.7, >= 7.0.2.3", "6.1.3", "6.1.4.7"},
 		// Trivy says these are affected; a fix it names is never dropped.
 		{model.KindPackage, "1.0.1, 0.9", "1.0.1", "1.0.1"},
 	}

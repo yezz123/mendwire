@@ -206,10 +206,18 @@ func sameComponent(components []model.Component, wanted model.Component) (model.
 // none.
 func nearestFix(component model.Component, fixed string) string {
 	var fixes []string
+	// A gem has one fix written as "~> 6.1.4, >= 6.1.4.7". Its first half only
+	// names the release line, and 6.1.4 itself is vulnerable.
+	onlyLine := false
 	for candidate := range strings.SplitSeq(fixed, ",") {
-		if candidate = trivyVersion(component.Kind, candidate); candidate != "" {
-			fixes = append(fixes, candidate)
+		fix := trivyVersion(component.Kind, strings.TrimLeft(candidate, "~>= "))
+		if fix == "" {
+			continue
 		}
+		if last := len(fixes) - 1; onlyLine && strings.HasPrefix(fix, fixes[last]+".") {
+			fixes = fixes[:last]
+		}
+		fixes, onlyLine = append(fixes, fix), strings.Contains(candidate, "~>")
 	}
 	if len(fixes) == 0 {
 		return ""
