@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Mendwire</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1c1917; --soft: #6b625c; --paper: #fdfbfa; --card: #fff; --line: #ebe5e1; --brand: #d8433f; --on-brand: #fff }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f6f2ef; --soft: #a8a09a; --paper: #151211; --card: #1e1a18; --line: #35302d; --brand: #f97070; --on-brand: #1c0d0c } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 16px/1.55 ui-sans-serif, system-ui, sans-serif }
+  main { box-sizing: border-box; width: min(32rem, 100vw - 2rem); padding: 2rem; background: var(--card); border: 1px solid var(--line); border-radius: 1rem }
+  h1 { margin: 0 0 .75rem; font-size: 1.375rem; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance }
+  p, ul { margin: 0 0 1rem; color: var(--soft); text-wrap: pretty }
+  ul { padding-left: 1.1rem }
+  button, .button { display: inline-block; padding: .65rem 1.1rem; border: 0; border-radius: .6rem; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+</style>
+<main>
+  <h1>{{.Title}}</h1>
+  {{- if .Problem}}
+  <p role="alert">{{.Problem}}</p>
+  {{- else if .App}}
+  <p>Its key is saved on this computer, where only your user can read it. One step is left: choose the repositories that it may open.</p>
+  <a class="button" href="{{.Install}}" rel="noreferrer">Choose repositories</a>
+  {{- else}}
+  <p>GitHub shows a form that is filled in already. Confirm it there, and GitHub sends you back here. The app belongs to you, only you can install it, and it asks for nothing but this:</p>
+  <ul>{{range .Permissions}}<li>{{.}}</li>{{end}}</ul>
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="manifest" value="{{.Manifest}}">
+    <button>Continue on GitHub</button>
+  </form>
+  {{- end}}
+</main>

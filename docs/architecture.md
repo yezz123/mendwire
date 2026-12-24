@@ -61,6 +61,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `grade` | grades answers against what people labelled |
 | | `trial` | tests whether a model is good enough |
 | | `ci` | reads what a project's own CI says |
+| | `access` | knows which key opens what on GitHub, and what is missing |
 | | `bundle`, `proposal` | save the results for the other job, and find the pull requests that exist already |
 | Data | `inventory` | reads projects and container filesystems |
 | | `source`, `scan` | ask the sources, and merge the answers |
