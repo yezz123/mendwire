@@ -94,10 +94,15 @@ func (r request) nearest(file string) string {
 	return ""
 }
 
+// read returns a file from the folder of the request, like readFile.
+func (r request) read(name string) []byte {
+	return readFile(r.root, path.Join(path.Dir(r.file), name))
+}
+
 // readJSON decodes a file from the folder of the request. A file that is
 // missing, too large or broken gives false.
 func (r request) readJSON(name string, into any) bool {
-	return json.Unmarshal(readFile(r.root, path.Join(path.Dir(r.file), name)), into) == nil
+	return json.Unmarshal(r.read(name), into) == nil
 }
 
 // readFile returns nothing for a file that is missing or too large, or that

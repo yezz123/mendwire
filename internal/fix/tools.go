@@ -3,6 +3,8 @@ package fix
 import (
 	"path"
 	"slices"
+
+	"github.com/yezz123/mendwire/internal/inventory"
 )
 
 // step returns the arguments of the commands that answer a request, or the
@@ -55,7 +57,7 @@ var tools = map[string]tool{
 	},
 	"pdm.lock": {
 		program:  "pdm",
-		attempts: []step{named("update", "--no-sync")},
+		attempts: []step{pdmUpdate},
 		sync:     []step{always("lock", "--update-reuse")},
 	},
 	"go.mod": {
@@ -88,6 +90,16 @@ func toolFor(file string) (tool, bool) {
 }
 
 var poetryUpdate = named("update", "--no-interaction", "--lock")
+
+// pdmUpdate names the group that asks for the package. Without it, PDM only looks
+// at what the project itself asks for.
+func pdmUpdate(r request) ([][]string, error) {
+	args := []string{"update", "--no-sync"}
+	if group := inventory.PDMGroup(r.read("pyproject.toml"), r.read(path.Base(r.file)), r.name); group != "" {
+		args = append(args, "--group="+group)
+	}
+	return [][]string{append(args, r.name)}, nil
+}
 
 var composerFlags = []string{"--no-install", "--no-scripts", "--no-plugins", "--no-interaction"}
 

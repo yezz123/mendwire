@@ -159,6 +159,9 @@ func TestCommands(t *testing.T) {
 		{"uv", "uv.lock", tomlLock, nil, []string{"uv lock --upgrade-package ui"}, nil},
 		{"Poetry", "poetry.lock", tomlLock, nil, []string{"poetry update --no-interaction --lock ui"}, nil},
 		{"PDM", "pdm.lock", tomlLock, nil, []string{"pdm update --no-sync ui"}, nil},
+		{"PDM, a group", "pdm.lock", "[metadata]\ngroups = [\"default\", \"test\"]\n" + tomlLock, map[string]string{"pyproject.toml": "[dependency-groups]\ntest = [\"ui>=1\"]\n"}, []string{
+			"pdm update --no-sync --group=test ui",
+		}, nil},
 		{"Go", "go.mod", goMod, nil, []string{goEnv + "go get example.com/ui@v1.1.0"}, []string{goEnv + "go mod tidy"}},
 		{"Go, a module that go.mod names twice", "go.mod", "module example.com/app\n\ngo 1.0\n\nrequire example.com/ui v0.2.0\nrequire example.com/ui v1.0.0\n", nil, []string{
 			goEnv + "go get example.com/ui@v1.1.0",

@@ -94,7 +94,7 @@ func uvScopes(packages []uvPackage, members, production []string) map[uvStep]mod
 			runtime = append(runtime, find(dependencies)...)
 		}
 		for group, dependencies := range packages[i].DevDependencies {
-			if deployed(group, production) {
+			if hasGroup(production, group) {
 				runtime = append(runtime, find(dependencies)...)
 			} else {
 				development = append(development, find(dependencies)...)
@@ -109,9 +109,9 @@ func uvScopes(packages []uvPackage, members, production []string) map[uvStep]mod
 	}}.scopes(runtime, development)
 }
 
-// deployed reports whether a dependency group runs in production.
-func deployed(group string, production []string) bool {
-	return slices.ContainsFunc(production, func(name string) bool { return normalizePython(name) == normalizePython(group) })
+// hasGroup reports whether a list names a dependency group.
+func hasGroup(groups []string, group string) bool {
+	return slices.ContainsFunc(groups, func(name string) bool { return normalizePython(name) == normalizePython(group) })
 }
 
 // uvRoots returns the workspace members, or the project at the lock's own
@@ -174,7 +174,7 @@ func poetryScope(groups, production []string) model.Scope {
 	if len(groups) == 0 {
 		return ""
 	}
-	if slices.ContainsFunc(groups, func(group string) bool { return group == "main" || deployed(group, production) }) {
+	if slices.ContainsFunc(groups, func(group string) bool { return group == "main" || hasGroup(production, group) }) {
 		return model.ScopeRuntime
 	}
 	return model.ScopeDevelopment
