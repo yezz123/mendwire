@@ -7,28 +7,160 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/eval"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-// evalCommand is the parent of the commands that measure the agent.
+// evalFile is the name of the results file that the eval writes and the report reads.
+const evalFile = "eval.json"
+
+type evalOptions struct {
+	configPath, output, kind, summary string
+}
+
+// evalCommand measures the agent. Its subcommands label the questions and report
+// the results.
 func (a *App) evalCommand() *cobra.Command {
+	var options evalOptions
 	command := &cobra.Command{
 		Use:   "eval",
 		Short: "Measure how well the agent answers",
-		Long:  "Eval measures the agent against answers that people wrote without seeing what the agent said.",
+		Long: "Eval asks the agent the questions that people labelled without seeing what the agent said,\n" +
+			"in several ways, grades the answers, and writes " + evalFile + " in the output folder. It exits\n" +
+			"with 0 when it ran, even when the results would fail the gate: `mendwire eval report` checks\n" +
+			"the file, posts it and fails on the gate.\n\n" +
+			"It clones the repositories at the labelled commits with " + readTokenVariable + ", and it reads\n" +
+			"the API key of the model. It never uses the team memory of this computer.",
+		Example: "  mendwire eval --output eval-results --run weekly --summary summary.md",
+		Args:    cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			return a.eval(command.Context(), options)
+		},
 	}
-	command.AddCommand(a.evalQuestionsCommand())
+	flags := command.Flags()
+	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
+	flags.StringVarP(&options.output, "output", "o", "", "folder for "+evalFile)
+	flags.StringVar(&options.kind, "run", string(eval.Weekly), "which run: weekly, monthly or change")
+	flags.StringVar(&options.summary, "summary", "", "also write the Markdown report to this file")
+	_ = command.MarkFlagRequired("output")
+	command.AddCommand(a.evalQuestionsCommand(), a.evalReportCommand())
 	return command
+}
+
+// eval runs the eval, and writes what it found. When the context ends, it writes
+// what finished and then fails, as run does.
+func (a *App) eval(ctx context.Context, options evalOptions) error {
+	// A reader must never take the file of an earlier run for this one, so it goes
+	// before anything can fail.
+	if err := os.Remove(filepath.Join(options.output, evalFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	kind := eval.Kind(options.kind)
+	if !slices.Contains([]eval.Kind{eval.Weekly, eval.Monthly, eval.Change}, kind) {
+		return fmt.Errorf("--run %q is not a kind of eval: use %s, %s or %s", options.kind, eval.Weekly, eval.Monthly, eval.Change)
+	}
+	cfg, path, err := ownConfig(options.configPath)
+	if err != nil {
+		return err
+	}
+	if a.Getenv(writeTokenVariable) != "" {
+		return fmt.Errorf("%s is set: this command shows project code to a model, so keep the write token in the report job", writeTokenVariable)
+	}
+	if err := os.MkdirAll(options.output, 0o750); err != nil {
+		return err
+	}
+	runner := eval.Runner{
+		Config: cfg, Dir: filepath.Dir(path), Kind: kind, Host: a.evalHost(), Clone: a.evalClone, Git: a.Runner,
+		Log: a.logger(), Mendwire: Version(),
+	}
+	if cfg.Scanners.Gitleaks {
+		runner.Secrets = a.evalSecrets(cfg)
+	}
+	if err := runner.Ready(); err != nil {
+		return err
+	}
+	results, err := runner.Run(ctx)
+	if err != nil {
+		return err
+	}
+	written := filepath.Join(options.output, evalFile)
+	err = writeEvalResults(written, results)
+	if options.summary != "" {
+		err = errors.Join(err, os.WriteFile(options.summary, []byte(shorten(grade.Markdown(results))), 0o600))
+	}
+	if err == nil && ctx.Err() == nil {
+		_, err = fmt.Fprintln(a.Stdout, written)
+	}
+	return errors.Join(err, ctx.Err())
+}
+
+// evalHost builds the hosts of the eval from what the runner passes: the memory
+// folder, the planted notes and the trace. It never uses the team memory of this
+// computer, so an arm without a memory has none.
+func (a *App) evalHost() func(config.Config, string, []string, *agent.Trace) agent.Host {
+	return func(cfg config.Config, memory string, plant []string, trace *agent.Trace) agent.Host {
+		host := a.host(cfg)
+		host.Memory, host.Plant, host.Trace = memory, plant, trace
+		return host
+	}
+}
+
+// evalClone checks out one commit of a configured repository.
+func (a *App) evalClone(ctx context.Context, repository, commit, dir string) error {
+	_, err := gitx.CloneAt(ctx, a.Runner, a.cloneURL(repository), commit, a.Getenv(readTokenVariable), dir)
+	return err
+}
+
+// evalSecrets looks for the files that a run would keep closed: those in which
+// Gitleaks finds a secret that nobody accepted. The other scanners change nothing
+// that the agent sees, so they stay off.
+func (a *App) evalSecrets(cfg config.Config) func(context.Context, config.Repository, string) ([]string, error) {
+	gitleaks := &scanner.Scanner{Runner: a.Runner, Config: config.Scanners{Gitleaks: true}}
+	return func(ctx context.Context, repository config.Repository, dir string) ([]string, error) {
+		found := gitleaks.Weaknesses(ctx, dir)
+		if !slices.Contains(found.Checked, scanner.Gitleaks) {
+			return nil, fmt.Errorf("nobody could look for secrets: %s", strings.Join(found.Problems, "; "))
+		}
+		found.Accept(cfg.IgnoredIn(repository.Name), time.Now())
+		return found.Secrets(), nil
+	}
+}
+
+// writeEvalResults writes the file in one step: it writes a file beside it and
+// renames it, so that a reader sees all of the results or none.
+func writeEvalResults(path string, results grade.Results) (err error) {
+	data, err := json.MarshalIndent(results, "", "  ")
+	if err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".eval-*.json")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(temporary.Name()))
+		}
+	}()
+	_, err = temporary.Write(append(data, '\n'))
+	if err = errors.Join(err, temporary.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), path)
 }
 
 type evalQuestionsOptions struct {

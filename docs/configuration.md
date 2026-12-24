@@ -57,7 +57,7 @@ repositories:
     test: [npm ci, npm test] # what a command leaves running is stopped when it ends
     owner: sam          # GitHub user who gets the new issues
     notes: notes/web.md # facts for the agent; see "Notes about a project"
-    answers: ""         # file with true answers for the eval, like answers/web.yml; see "The eval"
+    answers: ""         # file with true answers for the eval, like answers/web.json; see "The eval"
     exclude_paths: []
     production_groups: []
 
@@ -171,9 +171,15 @@ mendwire triage path/to/web --config mendwire.yml --repository acme/web
 
 ## The eval
 
-The eval measures how well the agent answers. It runs for each repository that names an `answers` file. Keep that file next to `mendwire.yml`, like the notes. `mendwire.yml` only checks that it is there, and the eval reads it.
+The [eval](eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
-With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. `models` lists what to measure, and `arms` the ways to answer that are compared. These are `always-not-sure`, `no-code`, `single`, `single-no-notes`, `team`, `team-graph`, `team-memory` and `team-poison`. Name each one once. Models for the `team` arms need a provider, like `llmgateway/glm-5.4`.
+With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
+
+`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run. Name each one once. A `change` run only uses `single` and `team`.
+
+Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
+
+`mendwire eval report` posts to `tracker.repository`, so set it. A public tracker is refused unless `tracker.allow_public` is set, because the report names your private repositories.
 
 ## Owners and deadlines
 

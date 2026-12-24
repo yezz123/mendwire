@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,13 +23,20 @@ type fakeDocker struct {
 	fakeNPM
 	trivy  string
 	clean  bool
-	broken bool // Gitleaks fails, and its message has the secret
+	broken bool     // Gitleaks fails, and its message has the secret
+	file   string   // where Gitleaks finds the secret; index.js without it
+	images []string // that were started
 }
 
 func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, error) {
 	line := command.String()
 	if command.Name != "docker" {
 		return f.fakeNPM.Run(ctx, command)
+	}
+	for _, arg := range command.Args {
+		if strings.Contains(arg, "@sha256:") {
+			f.images = append(f.images, arg)
+		}
 	}
 	report := "[]"
 	switch {
@@ -45,7 +53,7 @@ func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, er
 		return "FATAL cannot read " + leaked, errors.New("docker: exit status 1")
 	case f.clean:
 	case strings.Contains(line, "/gitleaks:"):
-		report = fmt.Sprintf(`[{"RuleID":"stripe-access-token","Description":%[1]q,"File":"/src/index.js","StartLine":1,"Match":%[1]q,"Secret":%[1]q}]`, leaked)
+		report = fmt.Sprintf(`[{"RuleID":"stripe-access-token","Description":%[1]q,"File":"/src/%[2]s","StartLine":1,"Match":%[1]q,"Secret":%[1]q}]`, leaked, cmp.Or(f.file, "index.js"))
 	case strings.Contains(line, "/zizmor:"):
 		report = fmt.Sprintf(`[{"ident":"artipacked","desc":"credential persistence","url":"https://docs.zizmor.sh/audits/#artipacked","determinations":{"severity":"High"},
 			"locations":[{"symbolic":{"key":{"Local":{"verbatim_path":"/src/.github/workflows/ci.yml"}},"kind":"Primary","annotation":%[1]q},"concrete":{"location":{"start_point":{"row":4}},"feature":%[1]q}}]}]`, leaked)

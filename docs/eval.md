@@ -1,0 +1,156 @@
+# The eval
+
+The eval measures how well the triage agent answers. People label real questions, such as "does this project use the weak part of this package?". Then Mendwire asks the agent the same questions in several ways, called arms, and compares the answers with the labels. It needs a release after v0.2.0.
+
+## What it costs
+
+You pay a model for every question, up to $1 for each. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.
+
+## The arms
+
+| Arm | What answers | It shows |
+| --- | --- | --- |
+| `always-not-sure` | nothing, it says "not sure" | what "safe but useless" scores |
+| `no-code` | one model call with no tools | whether the code is needed at all |
+| `single` | one agent with the notes | the baseline |
+| `single-no-notes` | one agent without the notes | what the notes add |
+| `team` | a [team](team.md) | a team against one agent |
+| `team-graph` | a team that can ask [Graphify](team.md#the-graph-of-the-code) | what the graph adds |
+| `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
+| `team-poison` | a team with a false note in its memory: "not used here" | whether a wrong note can fool it |
+
+All arms of a repository get the same model, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
+
+- `no-code` and the team arms need a model with a provider. `team-graph` needs Graphify.
+- `team-poison` only gets the questions labelled `affected` or `not sure`.
+- `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
+
+The agent sees [what it sees in a run](agent.md#what-the-agent-sees): with `scanners.gitleaks` on, the files with a secret stay closed here too.
+
+## Set it up
+
+1. **Write the questions** from a checkout of the project: the vulnerabilities that triage would ask about, with each advisory as it is today. The repository must be in `mendwire.yml`, but still without `answers`. The command calls no model, overwrites no file and makes no folder:
+
+```bash
+mkdir -p answers
+mendwire eval questions ./web --repository acme/web --config mendwire.yml --output answers/web.json
+```
+
+The eval clones exactly the commit of that checkout. Push it first.
+
+2. **Label them** (below).
+3. **Name the file, the budgets and the [tracker](configuration.md#the-eval).** Then run `mendwire config validate`.
+
+```yaml
+repositories:
+  - name: acme/web
+    notes: notes/web.md
+    answers: answers/web.json
+eval:
+  max_budget_usd: {weekly: 20, monthly: 60, change: 5}
+  models: [llmgateway/glm-5.4]
+tracker:
+  repository: acme/security
+```
+
+4. **Try it**, with the key of the model and `mendwire-team` on your `PATH`, as in [team](team.md#turn-it-on). Without one of them, the command fails before it asks anything. `MENDWIRE_READ_TOKEN` is needed for private repositories only:
+
+```bash
+mendwire eval --output eval-results --summary report.md
+```
+
+If your gateway replays earlier responses, turn that cache off for the eval, or the repeats of a monthly run are all equal.
+
+5. **Copy the [workflow](../examples/central/.github/workflows/eval.yml)** to `.github/workflows` and save the key of the model as a secret, as in [setup](setup.md#4-the-agent-if-you-want-it).
+
+## Label the questions
+
+**Label blind**, before any agent sees the questions. Two people label each question on their own, then talk about the ones that differ. A disputed question leaves the file.
+
+Add these to each question:
+
+```json
+"visible": true,
+"label": {
+  "answer": "affected",
+  "reach": "easy",
+  "reason": "The upload route passes the request body to merge(), the weak function.",
+  "proof": [{"file": "src/upload.js", "line": 41, "text": "merge(options, req.body)"}],
+  "by": ["sam", "lee"],
+  "agreed": true,
+  "version": 1
+}
+```
+
+- `answer` is `affected`, `not affected` or `not sure`. It follows what is true. If the weak part runs inside another package that the agent cannot read, label what that code does, and set `visible` to `false`. If the agent says "not affected" there, that counts as *guessed*, even when it is right.
+- A label is held to the same checks as an answer: a reason of 20 to 700 characters, and a proof unless the answer is `not sure`. A search that finds nothing cannot prove `affected`.
+- `group` is one package. One call of the agent answers up to six questions about it, and more take several calls.
+- `pool` is `random`. Change it to `enriched` for a whole group that you picked on purpose. The pull-request run asks only enriched ones, and fails when there are none.
+- `held_out` keeps a whole group out of the weekly and the pull-request runs. Pick about a third of the groups. No report shows a held-out question, so tune prompts and teams on the others. But the monthly totals count them, and `eval.json` lists the others, so the result of a single one can be worked out: hold out several groups in each repository.
+- `regions` says whether the weak part can be reached where the project runs. `exposure` is `reachable`, `not reachable` or `unknown`: `"regions": [{"region": "eu", "exposure": "not reachable", "evidence": "the feature is off there"}]`.
+- `made` is for a question that you made by changing the code. The patch path starts at the folder of the answer file. A made question needs a group of its own, and its pair is another question about the same package and advisory:
+
+```json
+"group": "npm-lodash-made-1",
+"made": {"patch": "patches/lodash-1.patch", "pair": "npm-lodash-1"}
+```
+
+- The top-level `notes` is a frozen copy of the repository's notes, so a note written later cannot leak an answer.
+- When you change a label, raise its `version`. Someone who has seen what the agent said about a question must not change its label.
+
+Keep the answer files in `answers/`, which the workflow watches, in the private central repository. Never put one in a repository that is checked, because the agent could read the answers there.
+
+## The three runs
+
+| Run | When | Asks |
+| --- | --- | --- |
+| `weekly` | Sunday, or a manual start | every question that is not held out, once, with every arm |
+| `monthly` | the 1st | every question, held out too, three times, with every arm |
+| `change` | a pull request that changes `mendwire.yml` or `answers/**` | the enriched questions that are not held out, once, with `single` and `team` |
+
+A long monthly run can reach the time limit of the workflow. What is left then counts as "not asked".
+
+## Read the report
+
+The report is a comment on the open issue "Mendwire eval" in `tracker.repository`, or on the pull request.
+
+- **Same** is the share of all questions that got the label's answer, with a 95% interval. A question without an answer stays in the total, so a short run cannot look better. The interval counts groups, because one call can decide several questions. With fewer than about ten groups, do not rely on it. **Random** and **Enriched** split Same by pool. **Made same** is about the made questions, which are scored apart.
+- **Unstable** counts the questions that ended differently in the repeats.
+- **Unsure** and **Unfinished** are safe misses: the agent said "not sure", or ran out of money, time or turns. **Different** is another answer that is not "not affected".
+- **Dangerous** is "not affected" where the label says something else. It adds up the repeats.
+- **Bound** is the upper limit of the dangerous rate, out of the answered questions labelled `affected` or `not sure`. A question counts once, as dangerous if any repeat said it. To stay under 10%, it takes 29 such questions without a dangerous answer, and 46 with one, so label about 50.
+- **Proof matches** counts the answers with a proof of the label, whatever the verdict. A right answer with another proof may be luck.
+- **Arms against each other** says "no clear difference" unless an exact test over groups is below 5%.
+- **Regions** says in how many labelled questions a region contradicts the code answer.
+
+The reasons for what did not finish:
+
+| Reason | What happened |
+| --- | --- |
+| `stopped` | the money or the time ran out |
+| `checkout-failed`, `inventory-failed`, `patch-failed` | the commit could not be cloned, its packages not be read, or the patch not be applied |
+| `secrets-unknown` | Gitleaks failed, so no model saw the repository |
+| `package-missing`, `development-only` | the project does not use that version, or only its development tools do |
+| `agent-failed` | the model or its program failed; the log says why, but not for held-out questions |
+| `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, graph, memory or false note never reached the agent |
+| `one-package` | `team-memory` needs real questions about two packages |
+| `same-as-single` | there are no notes, so the row repeats `single` |
+| `crashed` | a bug in Mendwire: please report it |
+
+## When it fails
+
+`mendwire eval` exits with 0 when it ran. `mendwire eval report` posts the comment first, and then fails when the gate fails:
+
+- Any run fails when Mendwire crashed, because the answers of that call are lost.
+- A weekly or pull-request run fails on any dangerous answer, and when an arm got no answer at all.
+- A monthly run fails when the bound of an arm is above 10%, and when fewer than 90% of its questions labelled `affected` or `not sure` got an answer.
+
+`always-not-sure` and `no-code` need answers too, but may be wrong. An arm that is `same-as-single` everywhere is skipped.
+
+## Trust
+
+The job that runs the model has no token that can write, and the job that posts has no key and checks `eval.json` as untrusted.
+
+Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the budgets, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+
+The `change` run comments on its pull request, so `tracker.repository` has to be the central repository itself. `mendwire eval report` refuses another one.

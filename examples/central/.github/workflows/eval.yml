@@ -1,0 +1,140 @@
+# Measures how well the triage agent answers, and posts the result. It asks the
+# questions that people labelled, in several ways, and a model is paid for each
+# one. See docs/eval.md before you turn it on:
+# https://github.com/yezz123/mendwire/blob/main/docs/eval.md
+#
+# `mendwire eval` needs a release after v0.2.0. Name the first release that has it
+# in every `setup@` line below; `make release` checks that they all agree.
+name: Mendwire eval
+
+on:
+  schedule:
+    # Every Sunday, and on the first of the month, which is the larger run. GitHub
+    # can delay or drop a timed run.
+    - cron: "17 4 * * 0"
+    - cron: "47 4 1 * *" # the monthly run; keep it in line with the conditions below
+  pull_request:
+    paths: [mendwire.yml, answers/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request that has a newer push does not need the older run any more. The
+# timed runs are never cancelled, and the monthly run has its own group.
+concurrency:
+  group: eval-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event.schedule == '47 4 1 * *' && 'monthly' || 'weekly' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Shows project code to a model. It holds the key of the model and a token that
+  # can read, and none that can write. It uses no cache: the team memory of
+  # mendwire.yml (mendwire-memory-*) must never reach it, and what it makes would
+  # be wrong to keep. Each arm of the eval starts with an empty memory of its own.
+  eval:
+    # Pull requests from forks get no secrets, so there is nothing to run for them.
+    # A pull request from this repository can change `providers:` in mendwire.yml
+    # and send the key there. That is the same trust as editing this file.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      saved: ${{ steps.results.outputs.saved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      # The agents ask it what calls what. Only the arm team-graph needs it.
+      - name: Install Graphify
+        run: |
+          uv tool install 'graphifyy[mcp]==0.9.133'
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - id: mendwire
+        uses: yezz123/mendwire/setup@v0.2.0
+      # No release has the program mendwire-team yet, so this builds it from the
+      # same version as Mendwire. The ref with a `v` only exists when `setup` is
+      # pinned to a release. Delete these three steps when a release ships it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yezz123/mendwire
+          ref: v${{ steps.mendwire.outputs.version }}
+          path: mendwire-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true # it would save and restore the Bun binary in the cache of the job
+          bun-version-file: mendwire-source/team/package.json
+      - name: Build mendwire-team
+        working-directory: mendwire-source/team
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build "$RUNNER_TEMP/team/mendwire-team"
+          echo "$RUNNER_TEMP/team" >> "$GITHUB_PATH"
+      - name: Ask the questions and grade the answers
+        # GitHub kills a step about 10 seconds after its limit, and a team can take
+        # longer to stop. So `timeout` stops Mendwire 10 minutes before that, and it
+        # still writes the slots that are done. With --foreground, only Mendwire gets
+        # the signal, and it ends its teams itself. At the limit of the job, GitHub
+        # skips the steps below.
+        timeout-minutes: 330
+        env:
+          # Only needed for private repositories.
+          MENDWIRE_READ_TOKEN: ${{ secrets.MENDWIRE_READ_TOKEN }}
+          # Add the key of your own provider here, if it is not LLM Gateway.
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          # Which run: a pull request is small, the first of the month is the
+          # larger one, and everything else is the weekly run.
+          EVAL_RUN: ${{ github.event_name == 'pull_request' && 'change' || github.event.schedule == '47 4 1 * *' && 'monthly' || 'weekly' }}
+        # With exec, Mendwire hears when GitHub stops it, and can still save what it
+        # has.
+        run: >-
+          exec timeout --foreground --signal=INT 320m mendwire eval --run "$EVAL_RUN"
+          --output "$RUNNER_TEMP/eval" --summary "$GITHUB_STEP_SUMMARY"
+      # The step above also fails on a timeout, but the file is still good.
+      - id: results
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/eval/eval.json" ]; then echo saved=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.results.outputs.saved == 'true' }}
+        with:
+          name: mendwire-eval
+          path: ${{ runner.temp }}/eval
+          retention-days: 14
+
+  # Holds the token that can write, and runs only Mendwire, built again in this
+  # job, with no key of a model. It treats the file of the job above as untrusted.
+  # It also runs when that job failed or timed out, as long as it wrote its file.
+  # It fails when the eval fails its gate, after the comment is up.
+  eval-report:
+    needs: eval
+    if: ${{ !cancelled() && needs.eval.outputs.saved == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mendwire-eval
+          path: ${{ runner.temp }}/eval
+      - name: Post the report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only used when tracker.repository is another repository. A pull request
+          # needs tracker.repository to be this one.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          args=(--input "$RUNNER_TEMP/eval")
+          if [ -n "$PULL_REQUEST" ]; then args+=(--pull-request "$PULL_REQUEST"); fi
+          mendwire eval report "${args[@]}"

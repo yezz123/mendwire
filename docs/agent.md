@@ -76,7 +76,7 @@ Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows and for `mendwire run` you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
+- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](eval.md) you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - your [notes](configuration.md#notes-about-a-project), your reasons in `ignore`, and earlier answers about the same package
 - what a person wrote in the issue, or the output of the test or CI job that failed

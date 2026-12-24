@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,9 +16,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // watchedTools runs the programs of this computer, and remembers which ones
@@ -198,6 +204,262 @@ func TestEvalQuestionsFreezesTheAdvisories(t *testing.T) {
 	}
 }
 
+// evalCentral makes a central repository with two made-up projects, each with
+// one question, and the arm that needs no model. It returns the configuration
+// file and the folder that holds the projects as Git hosts them.
+func evalCentral(t *testing.T) (configPath, hosting string) {
+	t.Helper()
+	hosting = t.TempDir()
+	central := t.TempDir()
+	for _, name := range []string{"one", "two"} {
+		dir := filepath.Join(hosting, "acme", name+".git")
+		gittest.Write(t, dir, "requirements.txt", "alpha-lib==1.0.0\n")
+		gittest.Init(t, dir)
+		visible := true
+		file := grade.File{Commit: gittest.Git(t, dir, "rev-parse", "HEAD"), Questions: []grade.Question{{
+			ID: name + "-1", Group: "alpha-lib", Ecosystem: "PyPI", Package: "alpha-lib", Versions: []string{"1.0.0"},
+			Advisory: model.Advisory{ID: "ADV-" + name, Summary: "alpha-lib has a made-up weakness", Severity: model.SeverityHigh},
+			Fetched:  "2026-12-01", Pool: grade.PoolRandom, Visible: &visible,
+			Label: &grade.Label{Verdict: triage.NotSure, Reach: triage.ReachUnknown, Reason: "The labellers could not tell.", By: []string{"ana", "ben"}, Agreed: true, Version: 1},
+		}}}
+		data, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gittest.Write(t, central, "answers/"+name+".json", string(data))
+	}
+	configPath = filepath.Join(central, "mendwire.yml")
+	gittest.Write(t, central, "mendwire.yml", `version: 1
+providers: [{name: test, url: "http://127.0.0.1:1"}]
+triage: {model: test/m}
+tracker: {repository: acme/security}
+eval:
+  max_budget_usd: {weekly: 10, monthly: 10, change: 10}
+  arms: [always-not-sure]
+repositories:
+  - {name: acme/one, answers: answers/one.json}
+  - {name: acme/two, answers: answers/two.json}
+`)
+	return configPath, hosting + "/"
+}
+
+// stopsAtClone ends the context when a command touches the repository that it
+// is named for.
+type stopsAtClone struct {
+	localTools
+
+	repository string
+	stop       context.CancelFunc
+}
+
+func (s stopsAtClone) Run(ctx context.Context, command execx.Command) (string, error) {
+	if slices.ContainsFunc(command.Args, func(arg string) bool { return strings.Contains(arg, s.repository) }) {
+		s.stop()
+	}
+	return s.localTools.Run(ctx, command)
+}
+
+func TestEvalWritesResultsAlsoWhenStopped(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	app := newApp(t)
+	app.Runner = stopsAtClone{repository: "acme/two", stop: stop}
+	app.Endpoints = Endpoints{Clone: hosting}
+	output := filepath.Join(t.TempDir(), "out")
+	summary := filepath.Join(t.TempDir(), "summary.md")
+
+	code := app.Run(ctx, []string{"eval", "--config", configPath, "--output", output, "--summary", summary})
+
+	if code != ExitError {
+		t.Errorf("exit %d, want %d, like a run that is stopped", code, ExitError)
+	}
+	results, err := grade.ReadResults(filepath.Join(output, "eval.json"))
+	if err != nil {
+		t.Fatalf("eval.json cannot be read: %v", err)
+	}
+	if len(results.Repositories) != 2 {
+		t.Fatalf("%d repositories, want 2", len(results.Repositories))
+	}
+	first, second := results.Repositories[0].Slots, results.Repositories[1].Slots
+	if len(first) != 1 || first[0].Status != grade.Done {
+		t.Errorf("the first slot is %+v, and it ran before the stop", first)
+	}
+	if len(second) != 1 || second[0].Status != grade.Incomplete || second[0].Reason != grade.ReasonStopped {
+		t.Errorf("the second slot is %+v, want incomplete for the reason stopped", second)
+	}
+	if text := read(t, summary); !strings.Contains(text, "## Mendwire eval: weekly run") {
+		t.Errorf("the summary is %q", text)
+	}
+	if entries, _ := os.ReadDir(output); len(entries) != 1 {
+		t.Errorf("the folder holds %d entries, and only eval.json belongs there", len(entries))
+	}
+}
+
+func TestEvalRunsTheKindThatWasAsked(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+	output := filepath.Join(t.TempDir(), "out")
+
+	app.do(ExitOK, "eval", "--config", configPath, "--output", output, "--run", "monthly")
+
+	results, err := grade.ReadResults(filepath.Join(output, "eval.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results.Kind != "monthly" {
+		t.Errorf("the kind is %q, want monthly", results.Kind)
+	}
+}
+
+func TestEvalFailsWhenAChangeRunHasNothingToAsk(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t) // its questions are in the random pool
+	change(t, configPath, "arms: [always-not-sure]", "arms: [single]")
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+	output := filepath.Join(t.TempDir(), "out")
+
+	contains(t, app.do(ExitError, "eval", "--config", configPath, "--output", output, "--run", "change"), `"pool": "enriched"`)
+
+	if _, err := os.Stat(filepath.Join(output, "eval.json")); err == nil {
+		t.Error("there is a results file, and nothing was asked")
+	}
+}
+
+// change replaces a text in a file.
+func change(t *testing.T, path, old, text string) {
+	t.Helper()
+	before := read(t, path)
+	if !strings.Contains(before, old) {
+		t.Fatalf("%s has no %q", path, old)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(before, old, text, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEvalFailsBeforeItClonesWhenAModelCannotRunAnArm(t *testing.T) {
+	t.Parallel()
+	for arm, want := range map[string]string{
+		"single":  "test/m cannot run the arm single: SHOP_KEY is not set",
+		"no-code": "test/m cannot run the arm no-code: SHOP_KEY is not set",
+		"team":    "test/m cannot run the arm team: the team of agents is turned on, but its program mendwire-team is not installed",
+	} {
+		configPath, hosting := evalCentral(t)
+		change(t, configPath, `url: "http://127.0.0.1:1"`, `url: "http://127.0.0.1:1", key: SHOP_KEY`)
+		change(t, configPath, "arms: [always-not-sure]", "arms: [always-not-sure, "+arm+"]")
+		tools := &watchedTools{}
+		app := newApp(t)
+		app.Runner, app.Endpoints = noTeam{tools}, Endpoints{Clone: hosting}
+		output := filepath.Join(t.TempDir(), "out")
+
+		contains(t, app.do(ExitError, "eval", "--config", configPath, "--output", output), want)
+
+		if len(tools.started) > 0 {
+			t.Errorf("%s: %v ran, and nothing may run before the check", arm, tools.started)
+		}
+		if _, err := os.Stat(filepath.Join(output, "eval.json")); err == nil {
+			t.Errorf("%s: there is a results file, and nothing was asked", arm)
+		}
+	}
+}
+
+// noTeam is a computer without mendwire-team, whatever this one has.
+type noTeam struct{ *watchedTools }
+
+func (n noTeam) Available(name string) bool {
+	return name != "mendwire-team" && n.watchedTools.Available(name)
+}
+
+// readsTheDoor is a model that reads door.py, and then hands in its answer. It
+// returns its address, and what it was sent.
+func readsTheDoor(t *testing.T) (address string, sent func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	var bodies strings.Builder
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies.Write(body)
+		mu.Unlock()
+		name, arguments := "read_file", `{"path":"door.py"}`
+		if strings.Contains(string(body), `"role":"tool"`) {
+			name, arguments = "submit_answer", `{"answers":[{"vulnerability":"ADV-one","answer":"not sure","reach":"unknown","reason":"Nothing in the project shows it.","proof":[]}]}`
+		}
+		fmt.Fprintf(w, `{"choices":[{"message":{"tool_calls":[{"id":"1","function":{"name":%q,"arguments":%q}}]}}],"usage":{"cost":0.01}}`, name, arguments)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return bodies.String()
+	}
+}
+
+// The eval shows the same code to the same model as a run, so the same files
+// stay closed.
+func TestEvalKeepsFilesWithSecretsClosedLikeARun(t *testing.T) {
+	t.Parallel()
+	const door = "plum-tree-42" // no known kind of key, so only a closed file hides it
+	for name, tt := range map[string]struct {
+		scanners string
+		extra    string
+		broken   bool
+		seen     bool
+		status   grade.Status
+		reason   grade.Reason
+	}{
+		"Gitleaks finds a secret":   {scanners: "{trivy: true, gitleaks: true, zizmor: true}", status: grade.Done},
+		"a person accepted it":      {scanners: "{gitleaks: true}", extra: "ignore: [{id: gitleaks/stripe-access-token, reason: it is no secret}]\n", seen: true, status: grade.Done},
+		"Gitleaks is off":           {scanners: "{trivy: true, zizmor: true}", seen: true, status: grade.Done},
+		"Gitleaks cannot tell them": {scanners: "{gitleaks: true}", broken: true, status: grade.NotRun, reason: grade.ReasonSecretsUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			configPath, hosting := evalCentral(t)
+			address, sent := readsTheDoor(t)
+			dir := filepath.Join(hosting, "acme", "one.git")
+			gittest.Write(t, dir, "door.py", "door_code = \""+door+"\"\n")
+			gittest.Git(t, dir, "add", ".")
+			gittest.Git(t, dir, "commit", "-q", "-m", "a door")
+			answers := filepath.Join(filepath.Dir(configPath), "answers", "one.json")
+			change(t, answers, gittest.Git(t, dir, "rev-parse", "HEAD~1"), gittest.Git(t, dir, "rev-parse", "HEAD"))
+			change(t, configPath, "http://127.0.0.1:1", address)
+			change(t, configPath, "arms: [always-not-sure]", "arms: [single]")
+			change(t, configPath, "  - {name: acme/two, answers: answers/two.json}\n", tt.extra+"scanners: "+tt.scanners+"\n")
+			docker := &fakeDocker{broken: tt.broken, file: "door.py"}
+			app := newApp(t)
+			app.Runner, app.Endpoints = docker, Endpoints{Clone: hosting}
+			output, summary := filepath.Join(t.TempDir(), "out"), filepath.Join(t.TempDir(), "summary.md")
+
+			printed := app.do(ExitOK, "eval", "--config", configPath, "--output", output, "--summary", summary)
+
+			results, err := grade.ReadResults(filepath.Join(output, "eval.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slot := results.Repositories[0].Slots[0]; slot.Status != tt.status || slot.Reason != tt.reason {
+				t.Errorf("%s %s, want %s %s", slot.Status, slot.Reason, tt.status, tt.reason)
+			}
+			if seen := strings.Contains(sent(), door); seen != tt.seen || tt.broken && sent() != "" {
+				t.Errorf("the model saw the file: %t, want %t; it was sent:\n%s", seen, tt.seen, sent())
+			}
+			if text := printed + read(t, summary) + read(t, filepath.Join(output, "eval.json")); strings.Contains(text, leaked) {
+				t.Errorf("the secret is in the output:\n%s", text)
+			}
+			for _, image := range docker.images {
+				if !strings.Contains(image, "/gitleaks:") {
+					t.Errorf("the eval started %s, and it needs only Gitleaks", image)
+				}
+			}
+		})
+	}
+}
+
 func TestEvalQuestionsWriteOnePackageInOneSpelling(t *testing.T) {
 	t.Parallel()
 	finding := func(name, version, advisory string) model.Finding {
@@ -227,5 +489,357 @@ func TestEvalQuestionsWriteOnePackageInOneSpelling(t *testing.T) {
 	}
 	if err := (grade.File{Commit: strings.Repeat("a", 40), Questions: questions}).Validate(false); err != nil {
 		t.Errorf("the command would refuse its own file: %v", err)
+	}
+}
+
+func TestEvalRefusesAnUnknownKind(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+	output := filepath.Join(t.TempDir(), "out")
+
+	text := app.do(ExitError, "eval", "--config", configPath, "--output", output, "--run", "daily")
+
+	contains(t, text, "weekly", "monthly", "change", "daily")
+	if _, err := os.Stat(output); err == nil {
+		t.Error("the output folder was made for a kind that does not exist")
+	}
+}
+
+func TestEvalNeedsAnOutputFolder(t *testing.T) {
+	t.Parallel()
+	configPath, _ := evalCentral(t)
+	app := newApp(t)
+	contains(t, app.do(ExitError, "eval", "--config", configPath), "output")
+}
+
+func TestEvalRemovesTheResultsOfAnEarlierRunWhenItCannotRun(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(configPath), "answers", "one.json"), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+	output := t.TempDir()
+	stale := filepath.Join(output, "eval.json")
+	if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app.do(ExitError, "eval", "--config", configPath, "--output", output)
+
+	if _, err := os.Stat(stale); err == nil {
+		t.Error("the file of an earlier run is still there, and a reader would take it for this run")
+	}
+}
+
+func TestTheEvalNeverUsesTheTeamMemoryOfThisComputer(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Getenv = environment(map[string]string{teamVariable: "/home/somebody/real-team-memory"})
+	trace := &agent.Trace{}
+
+	built := app.evalHost()(config.Default(), "", nil, trace)
+	if built.Memory != "" {
+		t.Errorf("an arm without a memory got %q", built.Memory)
+	}
+	if built.Trace != trace || built.Plant != nil {
+		t.Errorf("the host did not get the trace and the notes that the eval passed")
+	}
+	built = app.evalHost()(config.Default(), "/scratch/memory", []string{"a note"}, trace)
+	if built.Memory != "/scratch/memory" || !slices.Equal(built.Plant, []string{"a note"}) {
+		t.Errorf("the host got the memory %q and the notes %q, not what the eval passed", built.Memory, built.Plant)
+	}
+}
+
+// reportApp returns an App that talks to a made-up GitHub, and the folder of a
+// central repository whose tracker is acme/security.
+func reportApp(t *testing.T) (app *testApp, server *githubtest.Server, configPath string) {
+	t.Helper()
+	server = githubtest.New(t)
+	app = newApp(t)
+	app.Endpoints.GitHub = server.URL()
+	app.Getenv = environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
+	return app, server, settings(t, "version: 1\ntracker: {repository: acme/security}\n")
+}
+
+// writeEval writes eval.json into a new folder.
+func writeEval(t *testing.T, results grade.Results) string {
+	t.Helper()
+	dir := t.TempDir()
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "eval.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// weekly returns the results of a weekly run with one slot.
+func weekly(repository string, counts grade.Counts) grade.Results {
+	slot := grade.Slot{Model: "test/m", Arm: "single", Repeat: 1, Status: grade.Done, Counts: counts}
+	arm := grade.ArmSummary{Model: "test/m", Arm: "single", Total: 2, Same: 1, RandomTotal: 2, RandomSame: 1, Dangerous: counts.Dangerous, Eligible: 2, EligibleAll: 2}
+	return grade.Results{
+		Kind: "weekly", Mendwire: "dev", Started: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), Models: []string{"test/m"},
+		Repositories: []grade.RepositoryResult{{Name: repository, Slots: []grade.Slot{slot}, Arms: []grade.ArmSummary{arm}}},
+		Arms:         []grade.ArmSummary{arm},
+	}
+}
+
+func TestEvalReportPostsAndFailsOnTheGate(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 1, Dangerous: 1}))
+
+	text := app.do(ExitError, "eval", "report", "--config", configPath, "--input", input)
+
+	if len(server.Issues) != 1 || len(server.Issues[0].Comments) != 1 {
+		t.Fatalf("%d issues, but the comment should be posted before the failure", len(server.Issues))
+	}
+	if body := server.Issues[0].Comments[0].Body; !strings.Contains(body, "## Mendwire eval: weekly run") || !strings.Contains(body, "acme/shop") {
+		t.Errorf("the comment is %q", body)
+	}
+	contains(t, text, "test/m", "single", "1 dangerous answer")
+}
+
+func TestEvalReportPassesWhenTheGatePasses(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 2}))
+
+	app.do(ExitOK, "eval", "report", "--config", configPath, "--input", input)
+
+	if len(server.Issues) != 1 || len(server.Issues[0].Comments) != 1 {
+		t.Errorf("the comment was not posted")
+	}
+}
+
+func TestEvalReportCommentsOnThePullRequest(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 2}))
+
+	app.do(ExitOK, "eval", "report", "--config", configPath, "--input", input, "--pull-request", "9")
+
+	if got := server.PullComments[9]; len(got) != 1 || !strings.Contains(got[0], "Mendwire eval") {
+		t.Errorf("the comments on the pull request are %q", got)
+	}
+	if len(server.Issues) != 0 || server.Writes != 1 {
+		t.Errorf("%d issues and %d writes: a pull request needs no issue and no label", len(server.Issues), server.Writes)
+	}
+}
+
+// GitHub numbers the pull requests of each repository on their own.
+func TestEvalReportRefusesAPullRequestOfAnotherRepository(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 2}))
+	report := []string{"eval", "report", "--config", configPath, "--input", input, "--pull-request", "9"}
+
+	app.Getenv = environment(map[string]string{hereVariable: "acme/shop", writeTokenVariable: githubtest.Token})
+	contains(t, app.do(ExitError, report...), "acme/shop", "acme/security")
+	if server.Writes != 0 {
+		t.Errorf("%d writes, want none", server.Writes)
+	}
+
+	app.Getenv = environment(map[string]string{hereVariable: "Acme/Security", "GITHUB_TOKEN": githubtest.Token})
+	app.do(ExitOK, report...)
+	if len(server.PullComments[9]) != 1 {
+		t.Error("the comment is missing in the repository of the tracker")
+	}
+}
+
+func TestEvalReportRefusesAPullRequestBelowOne(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 2}))
+	for _, number := range []string{"0", "-3"} {
+		contains(t, app.do(ExitError, "eval", "report", "--config", configPath, "--input", input, "--pull-request", number), "pull-request")
+	}
+	if server.Writes != 0 {
+		t.Errorf("%d writes", server.Writes)
+	}
+}
+
+func TestEvalReportRejectsAForgedFile(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	results := weekly("acme/shop", grade.Counts{Same: 2})
+	results.Repositories[0].Slots[0].Arm = "a-made-up-arm"
+	input := writeEval(t, results)
+
+	app.do(ExitError, "eval", "report", "--config", configPath, "--input", input)
+
+	if server.Writes != 0 || len(server.Issues) != 0 {
+		t.Errorf("%d writes and %d issues: a refused file posts nothing", server.Writes, len(server.Issues))
+	}
+}
+
+func TestEvalReportRejectsAMissingFile(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	app.do(ExitError, "eval", "report", "--config", configPath, "--input", t.TempDir())
+	if server.Writes != 0 {
+		t.Errorf("%d writes", server.Writes)
+	}
+}
+
+func TestEvalReportCannotBeUsedToMentionPeopleOrLink(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	input := writeEval(t, weekly("@everyone [x](https://evil.test/a) <b>x</b>", grade.Counts{Same: 2}))
+
+	app.do(ExitOK, "eval", "report", "--config", configPath, "--input", input)
+
+	body := server.Issues[0].Comments[0].Body
+	for _, bad := range []string{"@everyone", "](https://evil.test", "<b>"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("the comment keeps %q:\n%s", bad, body)
+		}
+	}
+}
+
+func TestEvalQuestionsStillWorksBesideTheEval(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	contains(t, app.do(ExitOK, "eval", "--help"), "questions", "report", "--run")
+}
+
+func TestEvalReportRefusesAPublicTracker(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	server.Private = false
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 2}))
+	for _, extra := range [][]string{nil, {"--pull-request", "9"}} {
+		contains(t, app.do(ExitError, append([]string{"eval", "report", "--config", configPath, "--input", input}, extra...)...), "allow_public")
+	}
+	if server.Writes != 0 {
+		t.Errorf("%d writes to a public tracker", server.Writes)
+	}
+}
+
+func TestEvalRefusesToRunWithTheWriteToken(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+	app.Getenv = environment(map[string]string{writeTokenVariable: "a-token"})
+	output := filepath.Join(t.TempDir(), "out")
+
+	contains(t, app.do(ExitError, "eval", "--config", configPath, "--output", output), writeTokenVariable)
+
+	if _, err := os.Stat(output); err == nil {
+		t.Error("the eval started although the write token is set")
+	}
+}
+
+func TestEvalReportKeepsAForgedModelNameOutOfTheErrorAndTheLog(t *testing.T) {
+	t.Parallel()
+	app, _, configPath := reportApp(t)
+	forged := "evil\n::error::x\r\n" + strings.Repeat("m", 10_000)
+	results := weekly("acme/shop", grade.Counts{Same: 1, Dangerous: 1})
+	results.Repositories[0].Slots[0].Model = forged
+	input := writeEval(t, results)
+
+	text := app.do(ExitError, "eval", "report", "--config", configPath, "--input", input)
+
+	if len(text) > 5000 {
+		t.Errorf("the output has %d bytes", len(text))
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "::") || strings.HasPrefix(line, "x") {
+			t.Errorf("the forged name made a line of its own: %q", line)
+		}
+	}
+}
+
+func TestACutReportStillHoldsTheTableOfAllRepositories(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	results := weekly("acme/shop-0", grade.Counts{Same: 2})
+	for i := 1; i < 300; i++ {
+		repository := results.Repositories[0]
+		repository.Name = fmt.Sprintf("acme/shop-%d-%s", i, strings.Repeat("x", 60))
+		results.Repositories = append(results.Repositories, repository)
+	}
+	input := writeEval(t, results)
+
+	app.do(ExitOK, "eval", "report", "--config", configPath, "--input", input)
+
+	body := server.Issues[0].Comments[0].Body
+	if !strings.Contains(body, "left out") || !strings.Contains(body, "### All repositories") {
+		t.Errorf("the comment (%d bytes) lacks the cut note or the table of all repositories", len(body))
+	}
+}
+
+func TestEvalDropsTheResultsOfAnEarlierRunBeforeAnythingCanFail(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	for name, setup := range map[string]func(app *testApp) string{
+		"a bad configuration": func(*testApp) string { return filepath.Join(t.TempDir(), "missing.yml") },
+		"the write token": func(app *testApp) string {
+			app.Getenv = environment(map[string]string{writeTokenVariable: "a-token"})
+			return configPath
+		},
+	} {
+		app := newApp(t)
+		app.Endpoints = Endpoints{Clone: hosting}
+		output := t.TempDir()
+		stale := filepath.Join(output, "eval.json")
+		if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		app.do(ExitError, "eval", "--config", setup(app), "--output", output)
+		if _, err := os.Stat(stale); err == nil {
+			t.Errorf("%s: the file of an earlier run is still there", name)
+		}
+	}
+}
+
+func TestEvalReportPrintsNoAddressWhenThePostFailsAndListsTheGate(t *testing.T) {
+	t.Parallel()
+	app, server, configPath := reportApp(t)
+	server.Refuse = func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/comments") }
+	input := writeEval(t, weekly("acme/shop", grade.Counts{Same: 1, Dangerous: 1}))
+
+	text := app.do(ExitError, "eval", "report", "--config", configPath, "--input", input)
+
+	if strings.Contains(text, "https://github.test/") {
+		t.Errorf("an address is printed, but no comment is there:\n%s", text)
+	}
+	contains(t, text, "1 dangerous answer")
+}
+
+// These tests change the working folder, so they cannot run in parallel.
+
+func TestEvalWithAnEmptyOutputLeavesTheWorkingFolderAlone(t *testing.T) {
+	configPath, hosting := evalCentral(t)
+	here := t.TempDir()
+	t.Chdir(here)
+	if err := os.WriteFile("eval.json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := newApp(t)
+	app.Endpoints = Endpoints{Clone: hosting}
+
+	contains(t, app.do(ExitError, "eval", "--config", configPath, "--output", ""), "--output")
+
+	if read(t, filepath.Join(here, "eval.json")) != "{}" {
+		t.Error("the eval.json of the working folder is gone or changed")
+	}
+}
+
+func TestEvalReportWithAnEmptyInputReadsNothingFromTheWorkingFolder(t *testing.T) {
+	app, server, configPath := reportApp(t)
+	t.Chdir(writeEval(t, weekly("acme/shop", grade.Counts{Same: 2})))
+
+	contains(t, app.do(ExitError, "eval", "report", "--config", configPath, "--input", ""), "--input")
+
+	if server.Writes != 0 {
+		t.Errorf("%d writes: a file of the working folder was posted", server.Writes)
 	}
 }
