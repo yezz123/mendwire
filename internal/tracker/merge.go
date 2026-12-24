@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -96,12 +97,19 @@ func decided(repository bundle.Repository) bool {
 }
 
 // followIDs moves a record when its vulnerability has a better known ID now, as
-// when a GHSA gets a CVE number. Its issue and its deadlines stay then.
+// when a GHSA gets a CVE number. Its issue and its deadlines stay then. An
+// advisory can also name several CVEs, and each of them has an issue of its own.
 func followIDs(known map[string]*github.Issue, records map[string]*record, results bundle.Bundle) {
-	for _, advisory := range advisories(results) {
+	found := advisories(results)
+	inUse := map[string]bool{}
+	for _, advisory := range found {
+		inUse[advisory.ID] = true
+	}
+	for _, advisory := range found {
 		id := advisory.ID
 		for _, alias := range advisory.Aliases {
-			if records[id] == nil && records[alias] != nil {
+			ofAnother := inUse[alias] || strings.HasPrefix(alias, "CVE-")
+			if records[id] == nil && records[alias] != nil && !ofAnother {
 				records[alias].rename(id)
 				records[id], known[id] = records[alias], known[alias]
 				delete(records, alias)

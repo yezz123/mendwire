@@ -277,3 +277,41 @@ func TestAnOldIssueDoesNotReplaceTheNewOne(t *testing.T) {
 		t.Errorf("the issues are %s and %s", server.Issues[0].State, server.Issues[1].State)
 	}
 }
+
+// One advisory can name several CVEs, as Go's does for two flaws of HTTP/2. The
+// other CVE has an issue of its own.
+func TestAnAdvisoryTakesNoIssueOfAnother(t *testing.T) {
+	t.Parallel()
+	const secondCVE, ghsa = "CVE-2026-101", "GHSA-aaaa-bbbb-cccc"
+	for name, tt := range map[string]struct{ other, problem string }{
+		"two CVEs":                            {other: secondCVE},
+		"two CVEs, and one cannot be checked": {other: secondCVE, problem: "the clone failed"},
+		"a report knows only the GHSA number": {other: ghsa},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			other := finding(tt.other, model.SeverityHigh)
+			sync(t, tracker, results(map[string][]model.Finding{"acme/api": {other}, "acme/web": nil}))
+			issue := server.Issues[0]
+
+			at.now = at.now.AddDate(0, 0, 20)
+			both := finding("CVE-2026-100", model.SeverityHigh)
+			both.Component.Name, both.Advisory.Aliases = "@acme/server", []string{secondCVE, ghsa}
+			run := results(map[string][]model.Finding{"acme/api": {other}, "acme/web": {both}})
+			for i := range run.Repositories {
+				if run.Repositories[i].Name == "acme/api" {
+					run.Repositories[i].Error = tt.problem
+				}
+			}
+			if got := sync(t, tracker, run); got != (Summary{Created: 1}) {
+				t.Errorf("summary = %+v", got)
+			}
+			requireText(t, issue.Title, tt.other+" in @acme/ui")
+			requireText(t, issue.Body, "| acme/api | `@acme/ui@1.0.0` | package-lock.json | `1.0.1` | 2026-12-31 | open since 2026-12-01 |\n")
+			if strings.Contains(issue.Body, "acme/web") {
+				t.Errorf("the issue has a row of another vulnerability:\n%s", issue.Body)
+			}
+		})
+	}
+}
