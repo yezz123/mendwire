@@ -175,3 +175,23 @@ func TestTheProgramStopsWithMendwire(t *testing.T) {
 		t.Errorf("$%v after %d requests, %v", reply.CostUSD, len(actors.bodies), err)
 	}
 }
+
+func TestTheProgramRecallsAPlantedFact(t *testing.T) {
+	t.Parallel()
+	host, actors := programHost(t)
+	host.Plant = []string{"a.py calls old() at the start"}
+	host.Trace = &Trace{}
+	actors.scripts = map[string][]string{asLead: {
+		calls(readTool, in{"path": "a.py"}),
+		calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "affected", "reason": "It is used."}}}),
+	}}
+	asked := question()
+	asked.Repository = "acme/web"
+	if _, err := (&Reader{host}).Ask(t.Context(), project(t), asked, 5); err != nil {
+		t.Fatal(err)
+	}
+	runs := host.Trace.Runs()
+	if len(runs) != 1 || !strings.Contains(runs[0].FirstPrompt, "a.py calls old() at the start") || len(runs[0].MemoryErrors) > 0 {
+		t.Errorf("%+v", runs)
+	}
+}

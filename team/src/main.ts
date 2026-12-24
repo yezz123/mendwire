@@ -16,13 +16,18 @@ async function work(start: Start, connection: Connection): Promise<void> {
   let notes: string[] = [];
   try {
     memory = start.memory ? await openMemory(start.memory, start.project, start.scratch) : undefined;
+    if (start.plant?.length) await memory?.save(start.plant);
     notes = (await memory?.recall(start.task)) ?? [];
   } catch (error) {
     console.error(`memory: ${reason(error)}`); // the work can do without
   }
   const facts = await new Team(start, connection, { notes, graph: graph && ((say) => graph.tools(say)) }).work();
   await graph?.close();
-  if (facts.length > 0) await memory?.save(facts);
+  try {
+    if (facts.length > 0) await memory?.save(facts);
+  } catch (error) {
+    console.error(`memory: ${reason(error)}`); // the answer is already in
+  }
 }
 
 if (process.stdin.isTTY) stop("mendwire starts this program when team.enabled is set");

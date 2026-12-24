@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,7 +29,7 @@ import (
 const (
 	teamProgram = "mendwire-team"
 	// teamVersion changes when an older program would not understand Mendwire.
-	teamVersion = 1
+	teamVersion = 2
 	// teamGoodbye is how long the program may take to save its memory.
 	teamGoodbye = 15 * time.Second
 	// teamTimeout holds for a job without a limit.
@@ -53,6 +54,8 @@ type teamStart struct {
 	// them, or empty for a team that remembers nothing.
 	Project string `json:"project"`
 	Memory  string `json:"memory,omitempty"`
+	// Plant is saved into the memory before the team recalls anything.
+	Plant []string `json:"plant,omitempty"`
 	// Graph is the folder with the code to draw a graph of, or empty.
 	Graph string `json:"graph,omitempty"`
 	// Scratch is a folder that is deleted after the work.
@@ -75,6 +78,8 @@ type teamRequest struct {
 	Arguments string `json:"arguments"`
 	// Text is the output, or the lead's last message.
 	Text string `json:"text"`
+	// Tool is the program's tool that made the output, such as "graph_callers".
+	Tool string `json:"tool"`
 	// Facts are what the lead wants to remember about the project.
 	Facts []string `json:"facts"`
 }
@@ -120,8 +125,15 @@ func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	if h.Trace != nil {
+		t.record = &TeamRun{Project: start.Project}
+	}
 	command := execx.Command{Dir: scratch, Name: teamProgram, Timeout: limit + teamGoodbye}
-	return t.outcome(ctx, t.run(ctx, h.Runner, command, start))
+	result, err := t.outcome(ctx, t.run(ctx, h.Runner, command, start))
+	if t.record != nil {
+		h.Trace.add(*t.record) // nobody else uses it, now that the program is gone
+	}
+	return result, err
 }
 
 func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
@@ -145,6 +157,12 @@ func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
 	}
 	if settings.Memory {
 		start.Memory = h.Memory
+	}
+	if len(h.Plant) > 0 {
+		if start.Memory == "" {
+			return teamStart{}, errors.New("facts are planted, but the team has no memory to keep them in")
+		}
+		start.Plant = h.Plant
 	}
 	if settings.Graph {
 		start.Graph = dir
@@ -172,6 +190,13 @@ func (t *team) run(ctx context.Context, runner execx.Runner, command execx.Comma
 	}()
 	garbled := t.talk(ctx, start, to, from)
 	<-ended
+	if t.record != nil {
+		for line := range strings.Lines(messages) {
+			if line = strings.TrimRight(line, "\r\n"); strings.HasPrefix(line, "memory: ") {
+				t.record.MemoryErrors = append(t.record.MemoryErrors, line)
+			}
+		}
+	}
 	err = cmp.Or(garbled, err, errTeamGone)
 	if message := redact.LastLine(messages); message != "" {
 		err = fmt.Errorf("%w: %s", err, message)

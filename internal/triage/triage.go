@@ -53,6 +53,9 @@ type Triager struct {
 	// Memory may be nil.
 	Memory Memory
 	Now    func() time.Time
+	// Unchecked takes answers as given, without looking up their proofs. Only
+	// the eval's no-code arm sets it, to grade what the agent says.
+	Unchecked bool
 }
 
 // Request describes what to look at.
@@ -322,6 +325,9 @@ func (t *Triager) check(project *Project, item *topic, replies []Answer) (Answer
 	answer.Reason = tidy(answer.Reason)
 	answer.Reach = cmp.Or(answer.Reach, ReachUnknown)
 	t.complete(&answer, item)
+	if t.Unchecked {
+		return answer, nil
+	}
 	return project.verify(answer, item.text(), item.files())
 }
 

@@ -36,9 +36,9 @@ Mendwire and this program send each other lines of JSON, over the standard input
 and output. Messages for people go to the standard error.
 
 The first line comes from Mendwire. It has the `version` of the protocol, which is
-1, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
+2, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
 `submit` (the tool that hands in an answer), `helpers`, `depth`, `project`,
-`memory`, `graph` and `scratch`. `src/protocol.ts` explains each of them. The
+`memory`, `plant` (facts to put into the memory first), `graph` and `scratch`. `src/protocol.ts` explains each of them. The
 program ends when it does not know the version.
 
 After that, the program asks and Mendwire answers. Every request has an `id`, and
@@ -48,7 +48,7 @@ its answer has the same one, so many can be open at once.
 | --- | --- | --- |
 | `model` | `agent`, `messages`, and `tools` with the agent's first request | `message`, the model's answer as it came, or `error` |
 | `tool` | `agent`, `name`, `arguments` | `output` |
-| `output` | `agent` and the `text` from one of the program's own tools | `output`, which the agent may see |
+| `output` | `agent`, the `text` and the name of the `tool` that made it, from one of the program's own tools | `output`, which the agent may see |
 | `finish` | `arguments` of the answer or the last `text`, and `facts` to remember | `error` with what is missing, or `facts` that may be kept |
 
 The agent that has the job is called `lead`. When a request of the lead to the

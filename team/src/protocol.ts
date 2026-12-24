@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 1;
+export const version = 2;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -31,6 +31,8 @@ export interface Start {
   project: string;
   /** The folder for these facts. Without it, the team remembers nothing. */
   memory?: string;
+  /** Facts to put into the memory before the team recalls anything. */
+  plant?: string[];
   /** The folder with the project's code. Without it, there is no graph. */
   graph?: string;
   /** A folder that Mendwire deletes after the work. */
@@ -40,7 +42,7 @@ export interface Start {
 export type Request =
   | { type: "model"; agent: string; messages: Message[]; tools?: ToolSpec[] }
   | { type: "tool"; agent: string; name: string; arguments: string }
-  | { type: "output"; agent: string; text: string }
+  | { type: "output"; agent: string; text: string; tool?: string }
   | { type: "finish"; arguments?: string; text?: string; facts: string[] };
 
 export interface Reply {

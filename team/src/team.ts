@@ -9,7 +9,7 @@ const leadName = "lead";
 const askTool = "ask_helper";
 
 /** Hands a text of this program to Mendwire, which returns what the agent may see. */
-export type Say = (text: string) => Promise<string>;
+export type Say = (text: string, tool?: string) => Promise<string>;
 
 /** What a team can have on top of the tools for files. */
 export interface Extras {
@@ -102,7 +102,7 @@ export class Team {
   /** The tools of one agent: for files, for the graph, and to ask for helpers. */
   #tools(agent: string, depth: number, mayChange: boolean): AgentTool[] {
     const { changes, tools } = this.#start;
-    const say: Say = async (text) => (await this.#link.ask({ type: "output", agent, text })).output ?? "";
+    const say: Say = async (text, tool) => (await this.#link.ask({ type: "output", agent, text, ...(tool && { tool }) })).output ?? "";
     const list = tools
       .filter(({ name }) => mayChange || !changes.includes(name))
       .map((spec) =>
@@ -125,7 +125,7 @@ export class Team {
       if (this.#helpers >= this.#start.helpers) return `${failed}the team has no helper left; do it yourself`;
       try {
         const report = await this.#help(role, request, depth + 1);
-        return await say(report);
+        return await say(report, askTool);
       } catch (error) {
         return `${failed}the helper could not finish: ${reason(error)}`;
       }

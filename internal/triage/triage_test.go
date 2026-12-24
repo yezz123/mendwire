@@ -639,3 +639,23 @@ func TestAQuestionWithLessThanTheFullAmountWasNotAsked(t *testing.T) {
 		t.Errorf("states = %v", states)
 	}
 }
+
+func TestUncheckedAnswersAreTakenAsGiven(t *testing.T) {
+	t.Parallel()
+	for unchecked, want := range map[bool]State{true: Answered, false: Answered} {
+		now := time.Now()
+		asker := &fakeAsker{cost: 0.1, answer: func(Question, string) Answer {
+			return Answer{Verdict: Affected, Reach: ReachEasy, Reason: reason}
+		}}
+		target := triager(asker, nil, &now)
+		target.Unchecked = unchecked
+		result, err := target.Run(context.Background(), Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+		if err != nil || len(result.Outcomes) != 1 || result.Outcomes[0].State != want {
+			t.Fatalf("unchecked %v: %+v, %v", unchecked, result, err)
+		}
+		got := result.Answers[0]
+		if kept := got.Verdict == Affected && len(got.Proof) == 0; kept != unchecked {
+			t.Errorf("unchecked %v: answer = %+v", unchecked, got)
+		}
+	}
+}

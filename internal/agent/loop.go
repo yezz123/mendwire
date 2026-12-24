@@ -49,6 +49,17 @@ use several tools at once. Work without asking, because nobody can answer.
 %s
 `
 
+// blindNote tells a model that has no tools to read the project how to work.
+const blindNote = `
+## Your tools
+
+You work through this tool: %s. There are no other tools, so any instruction
+in the skill to read, list or search files does not apply. You cannot see the
+project's files, so answer from what the task says and what you know. Do not
+ask for files; nobody can answer.
+%s
+`
+
 // session is one conversation with a model that uses Mendwire's own tools.
 type session struct {
 	work   job
@@ -149,13 +160,17 @@ func (h Host) start(model config.Model, work job, root *os.Root) *session {
 	s := &session{work: work, space: &workspace{root: root, edit: work.edit}}
 	s.ending = "When you are done, write your last message without using a tool."
 	tools := s.space.tools()
+	note := toolNote
+	if work.blind { // nothing to read, so nothing has to be read first
+		tools, note, s.looked = nil, blindNote, true
+	}
 	if work.schema != "" {
 		s.ending = "When you are done, hand in your answer with " + submitTool + "."
 		tools = append(tools, submission(work.schema))
 	}
 	s.talk = h.client(model).Start(
 		model, tools,
-		llm.System(skills.Text(work.skill)+fmt.Sprintf(toolNote, names(tools), s.ending)), llm.User(work.task()),
+		llm.System(skills.Text(work.skill)+fmt.Sprintf(note, names(tools), s.ending)), llm.User(work.task()),
 	)
 	return s
 }
@@ -192,6 +207,8 @@ func (s *session) take(answer llm.Turn) (finished bool, problem string) {
 				return true, ""
 			}
 			output = refused + err.Error()
+		case s.work.blind: // there is no workspace to reach, whatever the name
+			output = failed + "there is no such tool"
 		case room <= 0 && !changes(call.Name): // half a repair is worse than a long conversation
 			output = noRoom
 		default:
