@@ -198,7 +198,7 @@ func (a *App) evalQuestionsCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVarP(&options.output, "output", "o", "", "the file to write; it must not exist")
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
-	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its notes and ignore entries")
+	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its ignore entries, and what people wrote about it, its regions and the organization")
 	_ = command.MarkFlagRequired("output")
 	return command
 }
@@ -233,11 +233,27 @@ func (a *App) evalQuestions(ctx context.Context, options evalQuestionsOptions) e
 	if err != nil {
 		return err
 	}
-	file := grade.File{Commit: commit, Notes: repository.Facts, Questions: questions}
+	file := grade.File{Commit: commit, Notes: repository.Facts, RegionNotes: freezeRegions(cfg.RegionsOf(repository)), Questions: questions}
+	if options.repository != "" { // any other folder may not belong to the organization
+		file.Organization = cfg.Organization.Facts
+	}
 	if err := file.Validate(false); err != nil {
 		return err
 	}
 	return writeQuestions(options.output, file)
+}
+
+// freezeRegions returns what people know about the regions of one repository today.
+func freezeRegions(regions []config.Region) []grade.RegionNotes {
+	var frozen []grade.RegionNotes
+	for _, region := range regions {
+		notes := grade.RegionNotes{Name: region.Name, Text: region.Facts, Deployments: slices.Clone(region.Deployed.Services)}
+		for i := range notes.Deployments {
+			notes.Deployments[i].Repository = "" // the file is about one repository
+		}
+		frozen = append(frozen, notes)
+	}
+	return frozen
 }
 
 // freezeQuestions turns findings into questions, the most urgent first, as

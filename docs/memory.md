@@ -23,6 +23,15 @@ An agent that changes the code of a public repository gets none of the texts fro
 
 Mendwire looks up each reason why an attacker can or cannot reach something in a region. It does that when the agent answers, when a saved answer is used again, and once more in the job that writes the issues. What it cannot find becomes `unknown`. Only whole sentences count, but it cannot tell whether a sentence really supports the answer. So read it when it matters.
 
+## Does it help?
+
+The [eval](eval.md#the-arms) measures that for the texts about the organization and the regions, with the arm `single-knowledge`:
+
+- **The organization's text** can change the answers. Keep it when this arm has no more dangerous answers than `single`, and is right more often or costs less.
+- **The texts about regions** only count for who can reach the weak part there, so do not expect them to make this arm right more often. Judge them by the column [Exposure](eval.md#read-the-report): keep them when the agent is often right there, and never or hardly ever dangerous.
+
+The arm `single-false-region` shows whether a false sentence about a region can fool the agent.
+
 ## Leave out
 
 - **Secrets.** Mendwire hides only common kinds of keys, and whoever runs your [model](agent.md) receives these texts.

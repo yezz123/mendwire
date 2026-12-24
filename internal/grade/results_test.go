@@ -3,6 +3,7 @@ package grade
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -198,7 +199,7 @@ func TestTheGate(t *testing.T) {
 		t.Errorf("monthly, 1 dangerous of 30: gate = %q, want one failure naming the arm", got)
 	}
 	for _, kind := range []string{KindWeekly, KindMonthly, KindChange} {
-		for _, arm := range []string{"no-code", "always-not-sure"} {
+		for _, arm := range []string{"no-code", "always-not-sure", "single-false-region"} {
 			if got := run(kind, arm, 30, 5); len(got) != 0 {
 				t.Errorf("a dangerous answer in %s must not fail a %s run: gate = %q", arm, kind, got)
 			}
@@ -284,7 +285,22 @@ func TestResultsReadBackAndRejectNonsense(t *testing.T) {
 	}
 
 	bad := map[string]func(r *Results){
-		"a negative count":       func(r *Results) { r.Repositories[0].Slots[0].Counts.Same = -1 },
+		"a negative count": func(r *Results) { r.Repositories[0].Slots[0].Counts.Same = -1 },
+		"answers so many that a slot looks like it never ran": func(r *Results) {
+			r.Repositories[0].Slots[0] = Slot{
+				Model: "m1", Arm: "single", Repeat: 1, Status: NotRun, Reason: ReasonCheckoutFailed,
+				Counts: Counts{Same: huge, Unsure: huge, Different: huge, Dangerous: huge},
+			}
+		},
+		"dangerous answers so many that one more is below zero": func(r *Results) {
+			r.Repositories[0].Slots[0].Counts, r.Repositories[0].Slots[0].ProofMatches = Counts{Dangerous: math.MaxInt}, 0
+		},
+		"a summary with a huge total":  func(r *Results) { r.Arms[0].RandomTotal, r.Arms[0].Total = huge, huge },
+		"huge eligible counts":         func(r *Results) { r.Arms[0].Eligible, r.Arms[0].EligibleAll = huge, huge },
+		"huge counts of region labels": func(r *Results) { r.Repositories[0].Regions = RegionSummary{Labelled: huge, Differs: huge} },
+		"a huge comparison": func(r *Results) {
+			r.Arms[0].Versus = []Comparison{{Other: "team", OnlyThis: huge, P: 1}}
+		},
 		"an unknown arm":         func(r *Results) { r.Repositories[0].Slots[0].Arm = "magic" },
 		"an unknown arm summary": func(r *Results) { r.Arms[0].Arm = "magic" },
 		"an unknown reason":      func(r *Results) { r.Repositories[0].Slots[0].Reason = "boredom" },
@@ -621,7 +637,7 @@ func TestTheReportCannotBeBrokenByANameFromTheFile(t *testing.T) {
 		}
 	}
 	for line := range strings.SplitSeq(md, "\n") {
-		if strings.HasPrefix(line, "| ") && strings.Count(strings.ReplaceAll(line, `\|`, ""), "|") != 17 {
+		if strings.HasPrefix(line, "| ") && strings.Count(strings.ReplaceAll(line, `\|`, ""), "|") != 18 {
 			t.Errorf("a table row has the wrong number of cells: %q", line)
 		}
 	}
@@ -687,7 +703,7 @@ func TestTheGateFailsWhenNothingWasAsked(t *testing.T) {
 func TestAnArmWithoutAnyAnswerFailsEveryGate(t *testing.T) {
 	file, results := manyEligible(4)
 	for _, kind := range []string{KindWeekly, KindMonthly, KindChange} {
-		for _, arm := range []string{"no-code", "team"} {
+		for _, arm := range []string{"no-code", "single-false-region", "team"} {
 			broken := slotOf("m1", arm, 1, couldNotRun(file)...)
 			broken.Status, broken.Reason = NotRun, ReasonCheckoutFailed
 			r, files := oneRepository(kind, file, broken)
@@ -836,7 +852,7 @@ func TestACrashFailsEveryGate(t *testing.T) {
 		"in the whole slot": func(s *Slot) { s.Status, s.Reason = NotRun, ReasonCrashed },
 	} {
 		for _, kind := range []string{KindWeekly, KindMonthly, KindChange} {
-			for _, arm := range []string{"single", "no-code"} {
+			for _, arm := range []string{"single", "no-code", "single-false-region"} {
 				crashed := slotOf("m1", arm, 2, slices.Clone(results)...)
 				change(&crashed)
 				r, files := oneRepository(kind, file, slotOf("m1", arm, 1, results...), crashed)

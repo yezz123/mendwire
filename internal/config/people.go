@@ -153,27 +153,71 @@ func (d Deployments) validate() error {
 	var found problems
 	_, err := time.Parse(time.DateOnly, d.Made)
 	found.check(err == nil, "made must be a day such as 2026-12-24, not %q", d.Made)
-	seen := map[string]bool{}
+	found.checkServices("services", d.Services)
 	for i, service := range d.Services {
-		found.check(!blank(service.ID), "services[%d]: id is required", i)
-		tidy := strings.Join(strings.Fields(service.ID), " ") == service.ID // the agent copies it, and has to hit it
-		found.check(blank(service.ID) || tidy && utf8.RuneCountInString(service.ID) <= maxServiceID, "services[%d]: id must be one line of at most %d characters, without spaces around it", i, maxServiceID)
-		id := strings.ToLower(service.ID) // an answer may name it in other letters
-		found.check(!seen[id], "services[%d]: %s is listed twice", i, service.ID)
-		seen[id] = true
 		found.check(ValidRepository(service.Repository), "services[%d]: repository must look like owner/name, not %q", i, service.Repository)
-		found.check(!blank(service.Environment), "services[%d]: environment is required", i)
 	}
 	return errors.Join(found...)
 }
 
-func (c Config) checkRegions(p *problems) {
+// checkServices checks entries without their repository. name is what the file
+// calls the list.
+func (p *problems) checkServices(name string, services []Service) {
 	seen := map[string]bool{}
+	for i, service := range services {
+		p.check(!blank(service.ID), "%s[%d]: id is required", name, i)
+		tidy := strings.Join(strings.Fields(service.ID), " ") == service.ID // the agent copies it, and has to hit it
+		p.check(blank(service.ID) || tidy && utf8.RuneCountInString(service.ID) <= maxServiceID, "%s[%d]: id must be one line of at most %d characters, without spaces around it", name, i, maxServiceID)
+		id := strings.ToLower(service.ID) // an answer may name it in other letters
+		p.check(!seen[id], "%s[%d]: %s is listed twice", name, i, service.ID)
+		seen[id] = true
+		p.check(!blank(service.Environment), "%s[%d]: environment is required", name, i)
+	}
+}
+
+// checkNames checks the names of regions. name is what the file calls the list.
+func (p *problems) checkNames(name string, regions []Region) {
+	seen := map[string]bool{}
+	for i, region := range regions {
+		id := strings.ToLower(region.Name) // north and North would be hard to tell apart
+		p.check(regionPattern.MatchString(region.Name), "%s[%d]: name must have only letters, digits, - and _, not %q", name, i, region.Name)
+		p.check(!seen[id], "%s[%d]: %s is listed twice", name, i, region.Name)
+		seen[id] = true
+	}
+}
+
+// CheckFrozen checks what an answer file kept of the texts about a repository, its
+// organization and its regions. They came from a configuration, so its checks and
+// limits hold for what somebody writes there by hand too. A region may have only a
+// name, because its file can say nothing about this repository.
+func CheckFrozen(notes, organization string, regions []Region) error {
+	var found problems
+	checkSize := func(name, text string, limit int) {
+		found.check(written(text) <= limit, "%s has %d bytes, and the limit is %d", name, written(text), limit)
+	}
+	checkSize("notes", notes, maxNotes)
+	checkSize("organization", organization, maxText)
+	found.checkNames("region_notes", regions)
+	for i, region := range regions {
+		checkSize(fmt.Sprintf("region_notes[%d]: text", i), region.Facts, maxText)
+		list := fmt.Sprintf("region_notes[%d]: deployments", i)
+		found.checkServices(list, region.Deployed.Services)
+		for j, service := range region.Deployed.Services {
+			found.check(service.Repository == "", "%s[%d]: leave out repository, because the file is about one, and so is each entry", list, j)
+		}
+	}
+	size := sizeOf(regions)
+	found.check(size <= maxRegions, "region_notes: the agent would read %d bytes about them with every question, and the limit is %d", size, maxRegions)
+	return errors.Join(found...)
+}
+
+// written returns how many bytes a text had in the file that people wrote. JSON
+// turns each byte that is no UTF-8 into a character of three.
+func written(text string) int { return len(text) - 2*strings.Count(text, "\uFFFD") }
+
+func (c Config) checkRegions(p *problems) {
+	p.checkNames("regions", c.Regions)
 	for i, region := range c.Regions {
-		name := strings.ToLower(region.Name) // north and North would be hard to tell apart
-		p.check(regionPattern.MatchString(region.Name), "regions[%d]: name must have only letters, digits, - and _, not %q", i, region.Name)
-		p.check(!seen[name], "regions[%d]: %s is listed twice", i, region.Name)
-		seen[name] = true
 		p.check(region.Notes != "" || region.Deployments != "", "regions[%d]: notes or deployments is required", i)
 	}
 	for i, repository := range c.Repositories {

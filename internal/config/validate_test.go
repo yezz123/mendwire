@@ -89,7 +89,7 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
 		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
 		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
-		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, team, team-graph, team-memory, team-poison`},
+		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-knowledge, single-false-region, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
 			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [glm-5.4]}",
@@ -153,5 +153,20 @@ func TestEvalModelsFallBackToTheTriageModel(t *testing.T) {
 	cfg.Eval.Models = []string{"llmgateway/glm-5.4"}
 	if got := cfg.EvalModels(); !slices.Equal(got, []string{"llmgateway/glm-5.4"}) {
 		t.Errorf("EvalModels() = %v", got)
+	}
+}
+
+// The two arms about the organization and the regions need more than most answer
+// files have, so they start only when somebody names them.
+func TestAnEvalWithoutAListOfArmsLeavesOutTheTwoWithTexts(t *testing.T) {
+	t.Parallel()
+	want := slices.DeleteFunc(slices.Clone(EvalArms), func(arm string) bool { return arm == "single-knowledge" || arm == "single-false-region" })
+	if !slices.Equal(DefaultEvalArms, want) || !slices.Contains(want, "single-graph") {
+		t.Errorf("the arms without a list are %v, want %v", DefaultEvalArms, want)
+	}
+	named := "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n" +
+		"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [claude-sonnet-5-6], arms: [single, single-knowledge, single-false-region]}\n"
+	if _, err := Parse("mendwire.yml", []byte(named)); err != nil {
+		t.Errorf("the new arms need no team: %v", err)
 	}
 }

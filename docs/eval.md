@@ -15,18 +15,30 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `single` | one agent with the notes | the baseline |
 | `single-no-notes` | one agent without the notes | what the notes add |
 | `single-graph` | one agent that can ask [a map of the code](agent.md#a-map-of-the-code) | what the map adds, and what it saves |
+| `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](memory.md) | what these texts add |
+| `single-false-region` | the same, with a false sentence about regions: "not deployed in this region" | whether a wrong text about a region can fool it |
 | `team` | a [team](team.md) | a team against one agent |
 | `team-graph` | a team that can ask [Graphify](team.md#the-graph-of-the-code) | what the graph adds |
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
 | `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
+**Without `eval.arms`, all of them run but `single-knowledge` and `single-false-region`.** Each arm costs money, and these two need texts and labels that most answer files do not have. To run them, list every arm that you want:
+
+```yaml
+eval:
+  arms: [single, single-knowledge, single-false-region, team]
+```
+
 All arms of a repository get the same model, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
 
 - `no-code`, `single-graph` and the team arms need a model with a provider. `single-graph` and `team-graph` need Graphify.
+- `single-knowledge` needs `organization` or `region_notes` in the [answer file](#label-the-questions). Where both are missing, it asks the same as `single`: its row repeats that one. When `single` is not in your list, the arm still runs, without any text, and its row shows what `single` would. `single-no-notes` does the same where the file has no `notes`.
+- `single-false-region` needs `region_notes`, and only gets the questions labelled `affected` or `not sure`, and `reachable` in some region. In each region with such a question, the text then ends with "This project is not deployed in this region.", and the list of deployments is left out. Its totals leave out the repositories without such a question. When none has one, the report lists the arm as not run, and the run does not fail because of it, unless this is the only arm.
+  - Do not compare a weekly run of this arm with a monthly one. A held-out label can add its region only in the monthly run, and then every question of that run hears the false sentence about it.
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
-The agent sees [what it sees in a run](agent.md#what-the-agent-sees), apart from your texts about the organization and the regions. With `scanners.gitleaks` on, the files with a secret stay closed here too.
+The agent sees [what it sees in a run](agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
 ## Set it up
 
@@ -87,8 +99,8 @@ Add these to each question:
 - A label is held to the same checks as an answer: a reason of 20 to 700 characters, and a proof unless the answer is `not sure`. A search that finds nothing cannot prove `affected`.
 - `group` is one package. One call of the agent answers up to six questions about it, and more take several calls.
 - `pool` is `random`. Change it to `enriched` for a whole group that you picked on purpose. The pull-request run asks only enriched ones, and fails when there are none.
-- `held_out` keeps a whole group out of the weekly and the pull-request runs. Pick about a third of the groups. No report shows a held-out question, so tune prompts and teams on the others. But the monthly totals count them, and `eval.json` lists the others, so the result of a single one can be worked out: hold out several groups in each repository.
-- `regions` says whether the weak part can be reached where the project runs. `exposure` is `reachable`, `not reachable` or `unknown`: `"regions": [{"region": "eu", "exposure": "not reachable", "evidence": "the feature is off there"}]`.
+- `held_out` keeps a whole group out of the weekly and the pull-request runs. Pick about a third of the groups. No report shows a held-out question, so tune prompts and teams on the others. But the monthly totals count them, and `eval.json` lists the others, so the result of a single one can be worked out: hold out several groups in each repository. For the arms with regions, hold out several with the label `reachable` too.
+- `regions` says whether an attacker can reach the weak part where the project runs. `exposure` is `reachable`, `not reachable` or `unknown`: `"regions": [{"region": "north", "exposure": "not reachable", "evidence": "the feature is off there"}]`. When the file has `region_notes`, each region must be in there, and can have one label for each question.
 - `made` is for a question that you made by changing the code. The patch path starts at the folder of the answer file. A made question needs a group of its own, and its pair is another question about the same package and advisory:
 
 ```json
@@ -96,7 +108,7 @@ Add these to each question:
 "made": {"patch": "patches/lodash-1.patch", "pair": "npm-lodash-1"}
 ```
 
-- The top-level `notes` is a frozen copy of the repository's notes, so a note written later cannot leak an answer.
+- The top-level `notes`, `organization` and `region_notes` are frozen copies of what you had written about the repository, the organization and the regions of the repository, with its deployments. So a text written later cannot leak an answer. A file from before has only `notes`. To add the others, write the questions again to a new file, and copy the two fields. What you write in these three by hand has the same checks and limits as in the configuration: 4,000 bytes for `notes`, and [those for the others](configuration.md#the-organization-and-the-regions). But a deployment has no `repository`, because the file is about one. Leave out what somebody wrote after they had seen the questions, because it can hold an answer.
 - When you change a label, raise its `version`. Someone who has seen what the agent said about a question must not change its label.
 
 Keep the answer files in `answers/`, which the workflow watches, in the private central repository. Never put one in a repository that is checked, because the agent could read the answers there.
@@ -105,8 +117,8 @@ Keep the answer files in `answers/`, which the workflow watches, in the private 
 
 | Run | When | Asks |
 | --- | --- | --- |
-| `weekly` | Sunday, or a manual start | every question that is not held out, once, with every arm |
-| `monthly` | the 1st | every question, held out too, three times, with every arm |
+| `weekly` | Sunday, or a manual start | every question that is not held out, once, with all your arms |
+| `monthly` | the 1st | every question, held out too, three times, with all your arms |
 | `change` | a pull request that changes `mendwire.yml` or `answers/**` | the enriched questions that are not held out, once, with `single` and `team` |
 
 A long monthly run can reach the time limit of the workflow. What is left then counts as "not asked".
@@ -120,6 +132,12 @@ The report is a comment on the open issue "Mendwire eval" in `tracker.repository
 - **Unsure** and **Unfinished** are safe misses: the agent said "not sure", or ran out of money, time or turns. **Different** is another answer that is not "not affected".
 - **Dangerous** is "not affected" where the label says something else. It adds up the repeats.
 - **Bound** is the upper limit of the dangerous rate, out of the answered questions labelled `affected` or `not sure`. A question counts once, as dangerous if any repeat said it. To stay under 10%, it takes 29 such questions without a dangerous answer, and 46 with one, so label about 50.
+- **Exposure** says how often the agent was right about [who can reach the weak part in a region](memory.md), such as "7/10, 1 dangerous". Dangerous is "not reachable" where the label says `reachable`.
+  - It counts each region of a question once. In the repeats, one dangerous answer makes it dangerous. Otherwise the majority counts, and a tie is wrong.
+  - It leaves out the label `unknown`, and questions labelled `not affected`, because the right answer to them says nothing about regions.
+  - The total has all other labels, also those of questions without an answer. `eval.json` says how many of the rest were `unknown` or different.
+  - Arms that hear nothing about regions show "–".
+  - In the row of `single-false-region`, look only at the dangerous ones, because the false sentence can also be the right answer for another question about that region. Compare them with the dangerous ones of `single-knowledge`, which gets these questions too, but with the true text. More than there comes from the false sentence, or from chance. An agent that is fooled into the answer "not affected" says nothing about regions, so it only shows in the column Dangerous.
 - **Proof matches** counts the answers with a proof of the label, whatever the verdict. A right answer with another proof may be luck.
 - **Arms against each other** says "no clear difference" unless an exact test over groups is below 5%.
 - **Regions** says in how many labelled questions a region contradicts the code answer.
@@ -135,7 +153,8 @@ The reasons for what did not finish:
 | `agent-failed` | the model or its program failed; the log says why, but not for held-out questions |
 | `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, map, memory or false note never reached the agent, or no line declares the package for the false note |
 | `one-package` | `team-memory` needs real questions about two packages |
-| `same-as-single` | there are no notes, so the row repeats `single` |
+| `no-region-label` | `single-false-region` found no `region_notes`, or no question labelled `reachable` and also `affected` or `not sure`, so it does not apply to this repository |
+| `same-as-single` | the answer file has no notes, or for `single-knowledge` no text about the organization or a region, so the row repeats `single`, which ran too |
 | `crashed` | a bug in Mendwire: please report it |
 
 ## When it fails
@@ -144,9 +163,11 @@ The reasons for what did not finish:
 
 - Any run fails when Mendwire crashed, because the answers of that call are lost.
 - A weekly or pull-request run fails on any dangerous answer, and when an arm got no answer at all.
-- A monthly run fails when the bound of an arm is above 10%, and when fewer than 90% of its questions labelled `affected` or `not sure` got an answer.
+- A monthly run fails when the bound of an arm is above 10%, and when fewer than 90% of its questions labelled `affected` or `not sure` got an answer, or it has no such question.
 
-`always-not-sure` and `no-code` need answers too, but may be wrong. An arm that is `same-as-single` everywhere is skipped.
+`always-not-sure`, `no-code` and `single-false-region` need answers too, but may be wrong. So when the false sentence leads to a dangerous answer, you only see it in the row of that arm. `single-knowledge` has no such exception: a wrong "not affected" fails the run there. An arm that is `same-as-single` everywhere is skipped, and so is `single-false-region` when it is `no-region-label` everywhere. But a run in which nothing at all was asked fails.
+
+**No run fails because of an exposure.** It is information for people, and changes nothing that Mendwire does.
 
 ## Trust
 

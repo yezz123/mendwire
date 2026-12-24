@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -22,9 +23,13 @@ import (
 // labelled.
 type File struct {
 	// Commit is the commit of the repository that the questions are about.
-	Commit    string     `json:"commit"`
-	Notes     string     `json:"notes,omitempty"`
-	Questions []Question `json:"questions"`
+	Commit string `json:"commit"`
+	Notes  string `json:"notes,omitempty"`
+	// Organization and RegionNotes are what people knew when the questions were
+	// made, like Notes. Only the arms that measure them show them to an agent.
+	Organization string        `json:"organization,omitempty"`
+	RegionNotes  []RegionNotes `json:"region_notes,omitempty"`
+	Questions    []Question    `json:"questions"`
 }
 
 // Question is one vulnerability in one package, with the advisory as it was
@@ -123,13 +128,17 @@ func Load(root *os.Root, name string) (File, error) {
 
 // Validate checks the form of the file. An advisory in a package is one question,
 // because the agent gives one answer for it, or one for each patch. A group is
-// about one package, in one pool, and held out as a whole. With labelled set,
-// every question must also have a label and a visibility.
+// about one package, in one pool, and held out as a whole. The texts are held to
+// the checks and limits of the configuration. With labelled set, every question must
+// also have a label and a visibility.
 func (f File) Validate(labelled bool) error {
 	if !commitPattern.MatchString(f.Commit) {
 		return fmt.Errorf("commit must be 40 hexadecimal characters in lower case, not %q", f.Commit)
 	}
 	var problems []error
+	if err := config.CheckFrozen(f.Notes, f.Organization, f.KnownRegions()); err != nil {
+		problems = append(problems, err)
+	}
 	ids := map[string]bool{}
 	groups := map[string]Question{}
 	for i, q := range f.Questions {
@@ -149,6 +158,9 @@ func (f File) Validate(labelled bool) error {
 			problems = append(problems, fmt.Errorf("question %q: %w", q.ID, err))
 		}
 		if err := f.checkPair(q); err != nil {
+			problems = append(problems, fmt.Errorf("question %q: %w", q.ID, err))
+		}
+		if err := f.checkRegionLabels(q); err != nil {
 			problems = append(problems, fmt.Errorf("question %q: %w", q.ID, err))
 		}
 		if q.Group == "" {

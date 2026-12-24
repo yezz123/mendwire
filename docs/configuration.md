@@ -109,7 +109,7 @@ eval:                   # only for repositories that have `answers`
     monthly: 0          # the larger run every month
     change: 0           # the run for a pull request that changes the agent
   models: []            # empty: the triage model; others need provider/model
-  arms: []              # empty: all of them; see "The eval"
+  arms: []              # empty: the usual ones; see "The eval"
 
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
@@ -250,7 +250,7 @@ The [eval](eval.md) measures how well the agent answers. It runs for each reposi
 
 With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
 
-`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run. Name each one once. A `change` run only uses `single` and `team`.
+`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
 Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
 
