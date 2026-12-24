@@ -284,14 +284,17 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | --- | --- | --- |
 | `GITHUB_TOKEN` or `GH_TOKEN` | `check`, `fix`, `triage`, `run` | a higher rate limit; needs no permissions |
 | the same | `publish`, `digest`, `triage --issue` | the issues in `tracker.repository` |
-| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests; `run` refuses to start when it is set |
+| `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests; `run` and `memory` refuse to start when it is set |
 | the same | `publish`, `digest`, `triage --issue` | the issues, on a computer or in a workflow of another repository than `tracker.repository`; then it also has to be allowed to write issues there |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and their CI |
 | `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
 | `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](team.md#what-it-remembers) keeps its facts, instead of the user's cache folder |
-| `MENDWIRE_JOURNAL` | all commands that do work | the folder of [the journal](dashboard.md#the-journal), or `off` |
+| `MENDWIRE_MEMORY_READ_URL` | `memory pull` | the address of [the database](memory-database.md) with those facts, for a user who can only read; `run`, `fix`, `triage` and `eval` refuse to start when it is set |
+| `MENDWIRE_MEMORY_WRITE_URL` | `memory push` | the same, for a user who can write |
+| `MENDWIRE_MEMORY_CA` | `memory pull`, `memory push` | a file with the certificate of the database's own authority, if it has one |
+| `MENDWIRE_JOURNAL` | all commands that do work, except `memory` | the folder of [the journal](dashboard.md#the-journal), or `off` |
 | `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](dashboard.md#open-it) |
 
 [Setup](setup.md) explains how to create the tokens.

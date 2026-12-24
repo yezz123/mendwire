@@ -37,6 +37,9 @@ func (a *App) fixCommand() *cobra.Command {
 			"did not work, and 2 when fix could not finish.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
+			if err := a.refuseDatabase(); err != nil {
+				return err
+			}
 			options.dir = "."
 			if len(args) == 1 {
 				options.dir = args[0]

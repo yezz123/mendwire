@@ -177,13 +177,13 @@ func TestTheOldestFactsMakeRoom(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
 	var many []Fact
-	for i := range maxFacts {
+	for i := range MaxFacts {
 		many = append(many, about(fmt.Sprint("fact ", i)))
 	}
 	save(t, folder, "acme/web", today, many...)
 	save(t, folder, "acme/web", today.AddDate(0, 0, 1), about("one more"), about("fact 7"))
 	got := texts(t, folder, "acme/web", today.AddDate(0, 0, 1))
-	if len(got) != maxFacts || got[0] != "fact 1" || slices.Index(got, "fact 7") != maxFacts-1 || got[maxFacts-2] != "one more" {
+	if len(got) != MaxFacts || got[0] != "fact 1" || slices.Index(got, "fact 7") != MaxFacts-1 || got[MaxFacts-2] != "one more" {
 		t.Errorf("%d facts, from %q to %q", len(got), got[0], got[len(got)-2:])
 	}
 }

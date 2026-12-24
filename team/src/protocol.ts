@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 3;
+export const version = 4;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -59,6 +59,56 @@ export interface Reply {
   message?: Message;
   output?: string;
   error?: string;
+}
+
+/** A fact as Mendwire keeps it. */
+export interface StoredFact extends Fact {
+  /** Stands for the line of code that shows it, which nobody keeps. */
+  proof: string;
+  /** The day on which an agent stated it, such as 2026-12-24. */
+  learned: string;
+}
+
+/** The only line that Mendwire sends when it starts this program with the argument "memory". */
+export interface StoreRequest {
+  version: number;
+  action: "pull" | "push";
+  /** The address of the database, with its user and password. Nobody may ever see it. */
+  address: string;
+  /** The certificate of the server's own authority, when no public one signed for it. */
+  ca?: string;
+  /**
+   * How many facts about one repository a push can add, how many are kept, and for
+   * how many days. The whole work has this many seconds.
+   */
+  limits: { added: number; kept: number; days: number; seconds: number };
+  /** The facts are only there for a push, the oldest first. */
+  repositories: { name: string; facts?: StoredFact[] }[];
+  scratch: string;
+}
+
+/** What a push did with the facts about one repository. */
+export interface Pushed {
+  name: string;
+  added: number;
+  /** How many of those took the place of an older fact that says the same. */
+  replaced: number;
+  known: number;
+  /** New ones over the limit of a push. */
+  dropped: number;
+  /** The oldest facts, which had to make room. */
+  removed: number;
+}
+
+/** The only line that this program answers. */
+export interface StoreAnswer {
+  pulled?: { name: string; facts: StoredFact[] }[];
+  /** Those that are done, in the order of the request. */
+  pushed?: Pushed[];
+  /** How many facts of all repositories were too old, and are deleted. */
+  expired?: number;
+  /** Why the push ended before all repositories were done. */
+  problem?: string;
 }
 
 /** A way to ask Mendwire. Tests put their own in its place. */

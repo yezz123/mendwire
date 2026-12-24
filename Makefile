@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test team test-team dashboard test-dashboard fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team test-team dashboard test-dashboard test-memory fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -40,6 +40,9 @@ test-dashboard: dashboard ## Test the page, alone and behind Mendwire
 	cd dashboard && bun run check && bun test
 	MENDWIRE_BUILT_DASHBOARD="$(CURDIR)/bin/mendwire-dashboard" go test -race -count=1 -run '^TestTheBuiltPage' ./internal/dashboard
 
+test-memory: team ## Test the memory with a real Postgres (needs Docker and openssl)
+	./scripts/test-memory.sh bin/mendwire-team
+
 fuzz: ## Fuzz the parsers, each for FUZZTIME
 	@go list ./... | while read -r package; do \
 		go test -list '^Fuzz' "$$package" | grep '^Fuzz' | while read -r name; do \
@@ -53,8 +56,8 @@ lint-go: ## Lint the Go code
 	docker buildx bake lint
 
 # This version of actionlint does not know the key cache-mode yet.
-lint-workflows: ## Lint our workflows and those of the example
-	$(IN_DOCKER) $(ACTIONLINT) -ignore 'unexpected key "cache-mode"' .github/workflows/*.yml examples/central/.github/workflows/*.yml
+lint-workflows: ## Lint our workflows and those of the examples
+	$(IN_DOCKER) $(ACTIONLINT) -ignore 'unexpected key "cache-mode"' .github/workflows/*.yml examples/*/.github/workflows/*.yml
 
 lint-scripts: ## Lint the scripts
 	$(IN_DOCKER) --entrypoint shellcheck $(ACTIONLINT) install.sh scripts/*.sh setup/*.sh

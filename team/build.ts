@@ -9,7 +9,7 @@ const unused = [
   "@google/genai", "@huggingface/transformers", "@langchain/core/documents", "@langchain/core/messages", "@mistralai/mistralai",
   "@mochow/mochow-sdk-node", "@opensearch-project/opensearch", "@pinecone-database/pinecone", "@qdrant/js-client-rest",
   "@supabase/supabase-js", "@turbopuffer/turbopuffer", "@upstash/vector", "cassandra-driver", "chromadb", "cloudflare", "cohere-ai",
-  "fastembed", "groq-sdk", "iovalkey", "mongodb", "mysql2/promise", "ollama", "oracledb", "pg", "redis", "weaviate-client", "zeroentropy",
+  "fastembed", "groq-sdk", "iovalkey", "mongodb", "mysql2/promise", "ollama", "oracledb", "redis", "weaviate-client", "zeroentropy",
 ];
 
 const outfile = resolve(process.argv[2] ?? `${import.meta.dir}/../bin/mendwire-team`);

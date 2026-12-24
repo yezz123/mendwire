@@ -2,4 +2,5 @@
 fb54a2dd9000f785dfa7d133aa04926fbb6b5dd5:internal/scanner/scanner_test.go:generic-api-key:19
 13f358abba2e79a1403d7af164729f451b6aedd2:internal/agent/workspace_test.go:generic-api-key:13
 24d5bd85493ee4ff042625b6f04bd7d804504d4d:internal/triage/project_test.go:private-key:143
+e37796095d6d2ded0790710734bc529198b54fe0:internal/memory/fact_test.go:generic-api-key:9
 internal/redact/redact_test.go:private-key:13

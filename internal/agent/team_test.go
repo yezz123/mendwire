@@ -159,7 +159,7 @@ func TestATeamAnswers(t *testing.T) {
 	if read != "1\told()\n" || early != notLooked {
 		t.Errorf("read %q, then %q", read, early)
 	}
-	if start.Version != 3 || start.Graph != dir || len(start.Changes) > 0 ||
+	if start.Version != 4 || start.Graph != dir || len(start.Changes) > 0 ||
 		start.Helpers != 6 || start.Depth != 2 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, search_files" ||
 		!strings.HasPrefix(start.Skill, "# Triage a vulnerability") || !strings.HasPrefix(start.Task, "# The task\n") {
 		t.Errorf("the program got %+v", start)

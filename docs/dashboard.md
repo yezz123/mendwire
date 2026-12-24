@@ -53,7 +53,7 @@ Some models report no cost. Their tokens count, and their cost shows as zero.
 The first start of the dashboard turns on a journal. From then on, commands on this computer write down what they do. If you never start the dashboard, there is no journal.
 
 - **What is in it:** names of repositories, packages and files, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, so treat the journal like the code itself.
-- **What is not:** prompts, lines of your code, and keys.
+- **What is not:** prompts, lines of your code, and keys. `mendwire memory` writes nothing into it, because it holds the address of [a database](memory-database.md).
 - **Where it is:** in the folder `mendwire/journal` in your user's cache folder. Only your user can read it. Nothing sends it anywhere.
 - **How long it stays:** 90 days, and never more than 1,000 commands.
 

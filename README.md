@@ -81,6 +81,7 @@ Both scripts compare the checksum of the download and need no administrator. You
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices, and tests them |
 | `mendwire eval` | Measures how well the agent answers, on questions that people labelled |
 | `mendwire run`, `publish`, `digest` | Look after many repositories, usually in a workflow |
+| `mendwire memory pull`, `push` | Keep what a team of agents learned in a database between two runs |
 | `mendwire access` | Shows what Mendwire can reach on GitHub, and what is missing |
 | `mendwire dashboard` | Shows what Mendwire does on this computer, on a page in your browser |
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
@@ -170,6 +171,7 @@ Mendwire looks at exact versions, so a dependency without a lockfile is listed a
 | [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
 | [A team of agents](docs/team.md) | let several agents work on one question or change |
 | [What the agents know](docs/memory.md) | tell the agents about your organization and your regions |
+| [A memory in a database](docs/memory-database.md) | keep what a team learned from run to run in a workflow |
 | [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you |
 | [The eval](docs/eval.md) | measure how well the agent answers |
 | [How it works](docs/how-it-works.md) | understand a run, the priorities and the limits |

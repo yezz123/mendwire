@@ -18,7 +18,8 @@ import (
 )
 
 // working lists the commands that a journal is for. The others only show
-// something.
+// something, except for those of memory: they hold the address of a database, so
+// nothing about them is written down.
 var working = []string{"check", "triage", "fix", "run", "publish", "digest", "eval", "eval report", "models test"}
 
 // writeDown begins the journal of a command, if a person has turned the journal

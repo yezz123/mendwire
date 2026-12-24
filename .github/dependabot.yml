@@ -26,7 +26,7 @@ updates:
   - package-ecosystem: github-actions
     # In the first folder this reads action.yml and .github/workflows, in the
     # others only the files that stand right in them.
-    directories: [/, /setup, /examples/central/.github/workflows]
+    directories: [/, /setup, /examples/central/.github/workflows, /examples/central-with-memory/.github/workflows]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups:

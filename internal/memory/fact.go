@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/redact"
@@ -21,13 +23,18 @@ import (
 const (
 	// MaxNew is how many facts one job can add.
 	MaxNew = 5
+	// MaxPush is how many facts about one repository a run can add to a database.
+	MaxPush = 20
+	// MaxFacts is how many facts the memory keeps about one repository.
+	MaxFacts = 200
+	// MaxDays is how long a fact lives, so that a wrong one ends by itself.
+	MaxDays = 90
 	// MaxText is the length of a text, of a quote and of a file's name, in
 	// characters.
 	MaxText = 300
 
-	minQuote = 3                   // characters; less is in every file
-	maxFacts = 200                 // about one repository
-	maxAge   = 90 * 24 * time.Hour // so that a wrong fact ends by itself
+	minQuote = 3 // characters; less is in every file
+	maxAge   = MaxDays * 24 * time.Hour
 )
 
 // Kind says what a fact is about, which decides who gets it.
@@ -80,14 +87,21 @@ func (f Fact) Clean() (Fact, error) {
 		return Fact{}, errors.New("the text is empty")
 	case tooLong(f.Text):
 		return Fact{}, fmt.Errorf("the text is longer than %d characters", MaxText)
+	case strings.ContainsFunc(f.Text, unicode.IsControl): // a database refuses some of them
+		return Fact{}, errors.New("the text holds a control character")
 	case tooLong(f.File):
 		return Fact{}, fmt.Errorf("the file's name is longer than %d characters", MaxText)
 	case redact.Text(f.File) != f.File:
 		return Fact{}, errors.New("the file's name holds a key")
+	case strings.ContainsFunc(f.File, unicode.IsControl):
+		return Fact{}, errors.New("the file's name holds a control character")
 	}
 	if f.Proof != "" {
-		if !proofForm.MatchString(f.Proof) {
+		switch {
+		case !proofForm.MatchString(f.Proof):
 			return Fact{}, errors.New("the proof has the wrong form")
+		case f.Line < 0 || f.Line > math.MaxInt32: // other programs round a larger one
+			return Fact{}, errors.New("the line has no possible number")
 		}
 		f.Quote = ""
 		return f, nil

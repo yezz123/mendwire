@@ -43,36 +43,49 @@ var errUnusable = errors.New("the memory file is of no use")
 // first. The folder can come from a cache, so nothing in it is taken on trust.
 // The error says why a file is there and cannot be used. Then nothing is known.
 func Load(folder, repository string, now time.Time) ([]Fact, error) {
+	facts, _, err := Review(folder, repository, now)
+	return facts, err
+}
+
+// Review is Load, and also says how many facts it left out.
+func Review(folder, repository string, now time.Time) (facts []Fact, left int, err error) {
 	using.Lock() // Windows cannot open a file while another one takes its place
 	defer using.Unlock()
 	return load(folder, repository, now)
 }
 
-func load(folder, repository string, now time.Time) ([]Fact, error) {
+func load(folder, repository string, now time.Time) (facts []Fact, left int, err error) {
 	saved, err := read(path(folder, repository))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, nil
+		return nil, 0, nil
 	case err != nil:
-		return nil, err
+		return nil, 0, err
 	case saved.Version != version:
-		return nil, fmt.Errorf("%w: it has the version %d, and not %d", errUnusable, saved.Version, version)
+		return nil, 0, fmt.Errorf("%w: it has the version %d, and not %d", errUnusable, saved.Version, version)
 	case key(saved.Repository) != key(repository):
-		return nil, fmt.Errorf("%w: it is about another repository", errUnusable)
+		return nil, 0, fmt.Errorf("%w: it is about another repository", errUnusable)
 	}
-	var facts []Fact
-	for _, fact := range saved.Facts {
+	facts = usable(saved.Facts, now)
+	return facts, len(saved.Facts) - len(facts), nil
+}
+
+// usable returns the facts in the right form that are not too old, the oldest
+// first, and no more than the memory keeps.
+func usable(facts []Fact, now time.Time) []Fact {
+	var good []Fact
+	for _, fact := range facts {
 		if fact, err := fact.Clean(); err == nil && fact.lives(now) {
-			facts = append(facts, fact)
+			good = append(good, fact)
 		}
 	}
-	slices.SortStableFunc(facts, func(a, b Fact) int { return cmp.Compare(a.Learned, b.Learned) })
-	return newest(facts), nil
+	slices.SortStableFunc(good, func(a, b Fact) int { return cmp.Compare(a.Learned, b.Learned) })
+	return newest(good)
 }
 
 func read(name string) (file, error) {
 	var saved file
-	info, err := os.Stat(name)
+	info, err := os.Lstat(name) // a link could lead anywhere
 	switch {
 	case err != nil:
 		return saved, err
@@ -86,7 +99,8 @@ func read(name string) (file, error) {
 		return saved, err
 	}
 	if err := json.Unmarshal(data, &saved); err != nil {
-		return saved, fmt.Errorf("%w: it is broken: %w", errUnusable, err)
+		// It can repeat a number, and one in this file can be as long as the file.
+		return saved, fmt.Errorf("%w: it is broken: %.200s", errUnusable, err.Error())
 	}
 	return saved, nil
 }
@@ -97,7 +111,7 @@ func read(name string) (file, error) {
 func Save(folder, repository string, learned []Fact, now time.Time) error {
 	using.Lock()
 	defer using.Unlock()
-	facts, err := load(folder, repository, now)
+	facts, _, err := load(folder, repository, now)
 	if err != nil && !errors.Is(err, errUnusable) {
 		return err
 	}
@@ -134,7 +148,7 @@ func write(name string, content file) (err error) {
 }
 
 // newest leaves out the oldest facts, when there are too many.
-func newest(facts []Fact) []Fact { return facts[max(0, len(facts)-maxFacts):] }
+func newest(facts []Fact) []Fact { return facts[max(0, len(facts)-MaxFacts):] }
 
 // path returns the file for a repository. Its name is made of the repository's
 // name, but no name from outside becomes a path.

@@ -82,6 +82,34 @@ func TestJournalFollowsATeam(t *testing.T) {
 	}
 }
 
+// A fact can say where private data is, and the memory is the only place for it.
+func TestJournalLeavesOutWhatATeamRemembers(t *testing.T) {
+	t.Parallel()
+	host, _ := teamHost(t, func(p *play) error {
+		p.turn(lead)
+		p.tool(lead, readTool, in{"path": "a.py"})
+		p.remember(called)
+		p.remember(saying("the new one"))
+		p.turn(lead)
+		p.submit()
+		return nil
+	})
+	store(t, host, "acme/web", time.Now(), saying("the old one"))
+	_, text := written(t, host, func(host Host) {
+		if err := ask(t, host, project(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := stored(t, host, "acme/web"); len(got) != 3 {
+		t.Errorf("the memory has %q", got)
+	}
+	for _, part := range []string{called.Text, "the new one", "the old one"} {
+		if strings.Contains(text, part) {
+			t.Errorf("%q is in the journal:\n%s", part, text)
+		}
+	}
+}
+
 func TestJournalCountsClaudeCodesTokens(t *testing.T) {
 	t.Parallel()
 	const reply = `{"subtype":"success","result":"Done.","total_cost_usd":0.5,"num_turns":4,"usage":{"input_tokens":1},"modelUsage":{` +

@@ -1,13 +1,23 @@
 import { setTracingDisabled } from "@openai/agents";
 import { Graph } from "./graph.ts";
 import { indexFacts, type Recall } from "./memory.ts";
-import { Connection, lines, type Start, version } from "./protocol.ts";
+import { Connection, lines, type Start, type StoreRequest, version } from "./protocol.ts";
+import { problem, store } from "./store.ts";
 import { Team } from "./team.ts";
 import { reason } from "./tools.ts";
 
-function stop(problem: string): never {
-  console.error(problem);
+const print = console.error;
+
+function stop(why: string): never {
+  print(why);
   process.exit(1);
+}
+
+/** Both sides have to speak the same version. */
+function compare(theirs: number): void {
+  if (theirs !== version) {
+    stop(`this mendwire-team speaks version ${version}, and Mendwire version ${theirs}: install both from the same release`);
+  }
 }
 
 async function work(start: Start, connection: Connection): Promise<void> {
@@ -22,18 +32,39 @@ async function work(start: Start, connection: Connection): Promise<void> {
   await graph?.close();
 }
 
-if (process.stdin.isTTY) stop("mendwire starts this program when team.enabled is set");
+/** Does one piece of work in the database of the memory. */
+async function serve(line: string | undefined): Promise<void> {
+  const fail = (error: unknown) => stop(problem(error));
+  // pg and mem0 print errors that name the server and the user. And an idle
+  // connection of mem0 that breaks is an error that nobody else catches.
+  for (const name of ["debug", "log", "info", "warn", "error"] as const) console[name] = () => {};
+  process.on("uncaughtException", fail).on("unhandledRejection", fail);
+
+  let request: StoreRequest;
+  try {
+    request = JSON.parse(line ?? "") as StoreRequest;
+  } catch {
+    stop("Mendwire sent no request that can be read"); // the error itself can repeat a part of it
+  }
+  compare(request.version);
+  const answer = await store(request).catch(fail);
+  // Bun.write would wait forever for a large answer, because a library here uses process.stdout.
+  await new Promise((written) => process.stdout.write(`${JSON.stringify(answer)}\n`, written));
+  process.exit(0);
+}
+
+if (process.stdin.isTTY) stop("mendwire starts this program when team.enabled is set, and for mendwire memory");
+const input = lines(Bun.stdin.stream());
+const first = await input.next();
+if (process.argv[2] === "memory") await serve(first.value);
+
 console.log = console.info = console.error; // the standard output is for Mendwire
 setTracingDisabled(true); // the SDK would send every step to OpenAI
 
 const connection = new Connection((line) => process.stdout.write(line));
-const input = lines(Bun.stdin.stream());
-const first = await input.next();
 if (first.done) stop("Mendwire sent nothing");
 const start = JSON.parse(first.value) as Start;
-if (start.version !== version) {
-  stop(`this mendwire-team speaks version ${version}, and Mendwire version ${start.version}: install both from the same release`);
-}
+compare(start.version);
 work(start, connection).then(
   () => process.exit(0),
   (error) => stop(reason(error)),
