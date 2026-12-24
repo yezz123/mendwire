@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -109,7 +107,7 @@ func asksForPackages(root *os.Root, name string) bool {
 	}
 	decode := json.Unmarshal
 	if path.Ext(name) == ".toml" {
-		decode = toml.Unmarshal
+		decode = decodeTOML
 	}
 	var content map[string]any
 	data, err := readFile(root, name)

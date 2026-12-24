@@ -2,7 +2,6 @@ package inventory
 
 import (
 	"bytes"
-	"fmt"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -32,8 +31,8 @@ func composeImages(data []byte) ([]composeImage, error) {
 			Image composeImage `yaml:"image"`
 		} `yaml:"services"`
 	}
-	if err := yaml.Unmarshal(data, &compose); err != nil {
-		return nil, fmt.Errorf("invalid YAML: %w", err)
+	if err := decodeYAML(data, &compose); err != nil {
+		return nil, err
 	}
 	var images []composeImage
 	for _, service := range compose.Services {

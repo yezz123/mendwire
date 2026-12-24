@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/yezz123/mendwire/internal/model"
 )
 
@@ -40,7 +38,7 @@ func uvLock(production []string) parser {
 				Members []string `toml:"members"`
 			} `toml:"manifest"`
 		}
-		if err := toml.Unmarshal(data, &lock); err != nil {
+		if err := decodeTOML(data, &lock); err != nil {
 			return nil, err
 		}
 		scopes := uvScopes(lock.Package, lock.Manifest.Members, production)
@@ -151,7 +149,7 @@ func poetryLock(production []string) parser {
 				} `toml:"source"` // written by Poetry
 			} `toml:"package"`
 		}
-		if err := toml.Unmarshal(data, &lock); err != nil {
+		if err := decodeTOML(data, &lock); err != nil {
 			return nil, err
 		}
 		var components []model.Component

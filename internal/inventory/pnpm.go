@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
-	yamlparser "github.com/goccy/go-yaml/parser"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/version"
@@ -119,9 +118,9 @@ func PnpmDirect(data []byte, name string) []string {
 func pnpmLocks(data []byte) ([]pnpmLock, error) {
 	var locks []pnpmLock
 	for _, document := range yamlDocuments(data) {
-		parsed, err := yamlparser.ParseBytes(document, 0)
+		parsed, err := parseYAML(document)
 		if err != nil {
-			return nil, fmt.Errorf("invalid YAML: %w", err)
+			return nil, err
 		}
 		// One part is one document. Anything else means that the parser found a
 		// border that the split did not, and it may have dropped what follows.

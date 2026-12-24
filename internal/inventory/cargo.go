@@ -1,10 +1,6 @@
 package inventory
 
-import (
-	"github.com/BurntSushi/toml"
-
-	"github.com/yezz123/mendwire/internal/model"
-)
+import "github.com/yezz123/mendwire/internal/model"
 
 func parseCargoLock(file string, data []byte) ([]model.Component, error) {
 	var lock struct {
@@ -14,7 +10,7 @@ func parseCargoLock(file string, data []byte) ([]model.Component, error) {
 			Source  string `toml:"source"`
 		} `toml:"package"`
 	}
-	if err := toml.Unmarshal(data, &lock); err != nil {
+	if err := decodeTOML(data, &lock); err != nil {
 		return nil, err
 	}
 	var components []model.Component
