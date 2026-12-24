@@ -13,6 +13,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
@@ -208,6 +209,28 @@ func TestTheTokenStaysAwayFromAUsedCheckout(t *testing.T) {
 	}
 }
 
+// GitHub shows a private repository only to those with the token.
+func TestAPrivateRepository(t *testing.T) {
+	t.Parallel()
+	for name, limit := range map[string]int{"a pull request to repair": 1, "one behind the limit": 0} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := claudeWrites(t, "code.txt", "uses ui 2\n")
+			fake.fails = func(git execx.Command) bool {
+				reads := git.Args[0] == "clone" || git.Args[0] == "ls-remote"
+				return reads && !strings.Contains(strings.Join(git.Env, "\n"), "extraHeader")
+			}
+			got, _ := runWith(t, fake, func(cfg *config.Config) { cfg.Limits.PullRequests = limit }, func(p *Pipeline) {
+				p.ReadToken = "secret"
+				openPull(t, p, "failure", nil)
+			})
+			if len(got.Fixes) != 1 || got.Fixes[0].Checks == nil || (got.Fixes[0].Patch != "") != (limit > 0) {
+				t.Errorf("result = %+v", got)
+			}
+		})
+	}
+}
+
 // The agent gets one attempt for each commit. A run that could not ask it does
 // not use that up, and neither does one that was stopped.
 func TestOneAttemptForEachCommit(t *testing.T) {
@@ -232,8 +255,8 @@ func TestOneAttemptForEachCommit(t *testing.T) {
 					}
 					return `{"subtype":"success","result":"I found nothing.","total_cost_usd":0.1}`, nil
 				},
-				fails: func(git []string) bool {
-					return first && tt.offline && strings.Contains(strings.Join(git, " "), "mendwire/npm/ui")
+				fails: func(git execx.Command) bool {
+					return first && tt.offline && strings.Contains(git.String(), "mendwire/npm/ui")
 				},
 			}
 			var asked [2]int

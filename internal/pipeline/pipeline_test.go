@@ -43,7 +43,7 @@ func (fakeSource) Find(_ context.Context, components []model.Component) (source.
 // tools runs git and sh for real, and replaces npm and claude.
 type tools struct {
 	npm, claude func(dir string) (string, error)
-	fails       func(git []string) bool // which commands of git end with an error
+	fails       func(git execx.Command) bool // which commands of git end with an error
 	mu          sync.Mutex
 	prompts     []string
 }
@@ -62,7 +62,7 @@ func (f *tools) Run(ctx context.Context, command execx.Command) (string, error) 
 		_, _ = io.WriteString(command.Stdout, reply)
 		return "", err
 	default:
-		if command.Name == "git" && f.fails != nil && f.fails(command.Args) {
+		if command.Name == "git" && f.fails != nil && f.fails(command) {
 			return "out of luck", errors.New("exit status 128")
 		}
 		return execx.System{}.Run(ctx, command)

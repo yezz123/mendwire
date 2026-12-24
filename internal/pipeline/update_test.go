@@ -10,6 +10,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -193,8 +194,8 @@ func TestNoPatchIsLeftBehind(t *testing.T) {
 				return `{"subtype":"success","result":"Done.","total_cost_usd":0.1}`, nil
 			}
 			applied := 0
-			fake.fails = func(git []string) bool {
-				if git[0] == "apply" {
+			fake.fails = func(git execx.Command) bool {
+				if git.Args[0] == "apply" {
 					applied++
 				}
 				return applied == 2

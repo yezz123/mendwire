@@ -12,6 +12,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gittest"
@@ -202,8 +203,8 @@ func TestAWorkaroundThatCannotBeSaved(t *testing.T) {
 		return `{"subtype":"success","result":"Added a check.","total_cost_usd":0.25}`, nil
 	}}
 	full := claudeWrites(t, "code.txt", goodWorkaround)
-	full.fails = func(git []string) bool {
-		return slices.ContainsFunc(git, func(argument string) bool { return strings.HasPrefix(argument, "--output=") })
+	full.fails = func(git execx.Command) bool {
+		return slices.ContainsFunc(git.Args, func(argument string) bool { return strings.HasPrefix(argument, "--output=") })
 	}
 	for name, tt := range map[string]struct {
 		fake    *tools
