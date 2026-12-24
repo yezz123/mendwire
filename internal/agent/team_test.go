@@ -140,7 +140,7 @@ func TestATeamAnswers(t *testing.T) {
 	if read != "1\told()\n" || early != notLooked || facts != "uses old()|the key is [removed]" {
 		t.Errorf("read %q, then %q, and kept %q", read, early, facts)
 	}
-	if start.Version != 1 || start.Project != "acme/web" || start.Memory != "/memory" || start.Graph != dir || start.Edit ||
+	if start.Version != 1 || start.Project != "acme/web" || start.Memory != "/memory" || start.Graph != dir || len(start.Changes) > 0 ||
 		start.Helpers != 6 || start.Depth != 2 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, search_files" ||
 		!strings.HasPrefix(start.Skill, "# Triage a vulnerability") || !strings.HasPrefix(start.Task, "# The task\n") {
 		t.Errorf("the program got %+v", start)
@@ -160,7 +160,9 @@ func TestATeamChangesCode(t *testing.T) {
 	t.Parallel()
 	dir := project(t)
 	var empty string
+	var changing []string
 	host, _ := teamHost(t, func(p *play) error {
+		changing = p.start.Changes
 		p.turn(lead)
 		p.turn("fix-1")
 		p.tool("fix-1", editTool, in{"path": "a.py", "old": "old()", "new": "new()"})
@@ -173,8 +175,8 @@ func TestATeamChangesCode(t *testing.T) {
 	work := task(t)
 	work.Dir = dir
 	done, err := (&Agent{host}).Run(t.Context(), work)
-	if err != nil || done.Summary != "I replaced old(). Token: [removed]" || !strings.HasPrefix(empty, "Your last message was empty") {
-		t.Fatalf("%+v, %q, %v", done, empty, err)
+	if err != nil || done.Summary != "I replaced old(). Token: [removed]" || !strings.HasPrefix(empty, "Your last message was empty") || !slices.Equal(changing, []string{editTool, writeTool}) {
+		t.Fatalf("%+v, %q, %q, %v", done, empty, changing, err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "a.py")); string(data) != "new()\n" {
 		t.Errorf("a.py = %q", data)

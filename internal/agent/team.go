@@ -40,11 +40,12 @@ type teamStart struct {
 	Version int    `json:"version"`
 	Skill   string `json:"skill"` // the instructions for the job
 	Task    string `json:"task"`
-	Edit    bool   `json:"edit"`
-	// Tools are for the project's files. Submit hands in the answer. Without it,
-	// the lead's last message is the answer.
-	Tools  []llm.Tool `json:"tools"`
-	Submit *llm.Tool  `json:"submit,omitempty"`
+	// Tools are for the project's files, and Changes names those that change them.
+	// Submit hands in the answer. Without it, the lead's last message is the
+	// answer.
+	Tools   []llm.Tool `json:"tools"`
+	Changes []string   `json:"changes"`
+	Submit  *llm.Tool  `json:"submit,omitempty"`
 	// Helpers and Depth limit the team.
 	Helpers int `json:"helpers"`
 	Depth   int `json:"depth"`
@@ -130,8 +131,13 @@ func (h Host) teamStart(t *team, scratch string) (teamStart, error) {
 	}
 	settings := h.Config.Team
 	start := teamStart{
-		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Edit: t.work.edit, Tools: t.space.tools(),
+		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Tools: t.space.tools(), Changes: []string{},
 		Helpers: settings.Helpers, Depth: settings.Depth, Project: cmp.Or(t.work.repository, dir), Scratch: scratch,
+	}
+	for _, tool := range start.Tools {
+		if changes(tool.Name) {
+			start.Changes = append(start.Changes, tool.Name)
+		}
 	}
 	if t.work.schema != "" {
 		submit := submission(t.work.schema)
