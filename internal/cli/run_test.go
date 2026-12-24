@@ -92,6 +92,41 @@ func TestRunPublishDigest(t *testing.T) {
 	}
 }
 
+// noDocker is a computer that cannot run the other scanners.
+type noDocker struct{ localTools }
+
+func (noDocker) Available(name string) bool { return name != "docker" }
+
+// The exit code is all that makes a workflow red.
+func TestARunFailsWhenItCouldNotCheckEverything(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ lockfile, scanners string }{
+		"a file that nobody can read": {"{", "{}"},
+		"a scanner that cannot run":   {lockfile("1.0.0"), "{gitleaks: true}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			app.Runner, app.Endpoints.Clone = noDocker{}, repository(t, map[string]string{"package-lock.json": tt.lockfile})+"/"
+			config := settings(t, "version: 1\nmode: report\nsources: {vendor: false}\nscanners: "+tt.scanners+"\nrepositories:\n  - name: acme/web\n")
+			contains(t, app.do(ExitError, "run", "-c", config, "-o", filepath.Join(t.TempDir(), "results")), "could not fully check: acme/web")
+		})
+	}
+}
+
+func TestPublishFailsWhenGitHubRefusesAnUpdate(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Runner, app.Endpoints.Clone = fakeNPM{}, origin(t)+"/"
+	hub := githubtest.New(t)
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Getenv, app.Endpoints.GitHub = environment(map[string]string{writeTokenVariable: githubtest.Token}), hub.URL()
+	hub.Refuse = func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/graphql") }
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "left-pad: failed")
+}
+
 // The token that GitHub gives every workflow is enough for the issues in the
 // workflow's own repository, and for nothing else.
 func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
