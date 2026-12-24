@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -147,19 +148,16 @@ func (b yarnBlock) read(file string) (yarnEntry, error) {
 	if versionLine == 0 { // Yarn writes a version for every package
 		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package needs a version below it", b.number)
 	}
-	name := yarnPackageName(b.specifiers[0])
-	source, reference, _ := cutSpecifier(fields["resolution"])
-	if folder, ok := strings.CutPrefix(reference, "workspace:"); ok {
+	_, resolution, _ := cutSpecifier(fields["resolution"])
+	if folder, ok := strings.CutPrefix(resolution, "workspace:"); ok {
 		entry.workspace = folder // it can answer the request for a release
 		return entry, nil
 	}
-	if strings.HasPrefix(reference, "npm:") {
-		name = source // resolves aliases
-	}
+	name, release := yarnRelease(b.specifiers[0], fields)
 	if strings.Contains(name, `\`) {
 		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a name has a backslash", b.number)
 	}
-	if component, ok := pkg(model.EcosystemNPM, name, fields["version"], file, versionLine); ok {
+	if component, ok := pkg(model.EcosystemNPM, name, release, file, versionLine); ok {
 		entry.component = &component
 	}
 	return entry, nil
@@ -178,6 +176,23 @@ func yarnField(line string) (name, value string, ok bool) {
 		return match[1], value, err == nil
 	}
 	return match[1], match[2], true
+}
+
+// yarnRelease returns the name and the version of the package that Yarn installs
+// for an entry. The classic version of Yarn goes by the address in "resolved",
+// and later ones by the "resolution", such as "left@npm:1.0.0".
+func yarnRelease(specifier string, fields map[string]string) (name, release string) {
+	name, release, address := yarnPackageName(specifier), fields["version"], fields["resolved"]
+	source, reference, _ := cutSpecifier(fields["resolution"])
+	reference, parameters, _ := strings.Cut(reference, "::")
+	if exact, ok := strings.CutPrefix(reference, "npm:"); ok && npmRelease.MatchString(exact) {
+		name, release = source, exact // resolves aliases
+		query, _ := url.ParseQuery(parameters)
+		address = query.Get("__archiveUrl") // for a registry with other addresses
+	} else if reference != "" {
+		address = reference
+	}
+	return downloaded(address, name, release)
 }
 
 // addDependency reads a line below a field. It is `name "^1.0.0"` in the

@@ -41,6 +41,13 @@ func decodeJSON(data []byte, into any) error {
 	return jsonv2.Unmarshal(data, into, json.DefaultOptionsV1(), jsonv2.MatchCaseInsensitiveNames(false))
 }
 
+// jsonText returns a value that is a text, and "" for any other.
+func jsonText(value json.RawMessage) string {
+	var text string
+	_ = json.Unmarshal(value, &text)
+	return text
+}
+
 // decodeTOML reads a TOML file into a value with names for JSON. The library also
 // takes "Version" for "version", and leaves it to chance which one counts.
 func decodeTOML(data []byte, into any) error {

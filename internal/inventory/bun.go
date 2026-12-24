@@ -30,11 +30,13 @@ func parseBunLock(file string, data []byte) ([]model.Component, error) {
 	scopes := lock.scopes()
 	var components []model.Component
 	for key, entry := range lock.Packages {
-		var identifier string
-		if len(entry) == 0 || decodeJSON(entry[0], &identifier) != nil {
+		if len(entry) == 0 {
 			continue
 		}
-		name, value, _ := cutSpecifier(identifier)
+		name, value, _ := cutSpecifier(jsonText(entry[0]))
+		if len(entry) > 1 { // the address is empty for the public registry
+			name, value = downloaded(jsonText(entry[1]), name, value)
+		}
 		if component, ok := pkg(model.EcosystemNPM, name, value, file, 0); ok {
 			component.Scope = scopes[key]
 			components = append(components, component)
