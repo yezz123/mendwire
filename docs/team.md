@@ -69,4 +69,6 @@ A graph can miss code, so an empty answer proves nothing. The agents are told so
 
 The agents read the code of strangers, so they can do no more than a single agent: they reach only files in the checkout, and have no shell, no network and no token. Files that may hold secrets stay closed. A project's own `mendwire.yml` cannot turn the team on when you check it with `mendwire triage DIR`.
 
+The [eval](eval.md) measures what a team adds, and what its graph and memory add.
+
 [The program's own page](../team/README.md) explains its code and how it talks to Mendwire.
