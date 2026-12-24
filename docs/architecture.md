@@ -98,7 +98,9 @@ Outside `internal`:
 
 | Folder | Holds |
 | --- | --- |
+| `cmd/mendwire` | the start of the program |
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
 | `skills` | the instructions for the agent |
 | `examples` | a repository that looks after others, and a checked docker build |
+| `scripts` | what `make` and CI run: tests of the images and of updates, and the release |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |
