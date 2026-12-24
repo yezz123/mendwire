@@ -48,6 +48,7 @@ func TestTrivyAttachesEntriesToTheInventory(t *testing.T) {
 		openssl,
 		{Kind: model.KindPackage, Ecosystem: model.EcosystemGo, Name: "golang.org/x/net", Version: "0.17.0", Path: "go.mod", Line: 5},
 		{Kind: model.KindRuntime, Ecosystem: model.EcosystemRuntime, Name: "go", Version: "1.27.1", Path: "usr/local/go/bin/go"},
+		{Kind: model.KindPackage, Ecosystem: model.EcosystemNPM, Name: "zope-interface", Version: "7.0", Path: "package-lock.json"},
 	}
 	result, err := trivy.Find(t.Context(), components)
 	if err != nil {

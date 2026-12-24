@@ -51,11 +51,10 @@ func (t *Trivy) After(before []model.Component) *Trivy {
 // means for another version of the project, one that Trivy has not seen: only
 // what both versions have is known to be vulnerable in both.
 func (t *Trivy) About(components []model.Component) *Trivy {
-	results := slices.Clone(t.results)
+	results, known := slices.Clone(t.results), byRelease(components)
 	for i, report := range results {
 		results[i].Vulnerabilities = slices.DeleteFunc(slices.Clone(report.Vulnerabilities), func(entry trivyVulnerability) bool {
-			wanted := report.component(entry)
-			return !slices.ContainsFunc(components, func(component model.Component) bool { return sameVersion(component, wanted) })
+			return len(known[releaseOf(report.component(entry))]) == 0
 		})
 	}
 	return &Trivy{results: results, before: t.before}
@@ -107,14 +106,15 @@ func (*Trivy) Name() string { return "trivy" }
 // component of its own, never dropped.
 func (t *Trivy) Find(_ context.Context, components []model.Component) (Result, error) {
 	var result Result
+	now, before := byRelease(components), byRelease(t.before)
 	for _, report := range t.results {
 		for _, entry := range report.Vulnerabilities {
 			if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Name) == "" {
 				continue
 			}
 			wanted := report.component(entry)
-			component, found := sameComponent(components, wanted)
-			if _, known := sameComponent(t.before, wanted); known && !found {
+			component, found := sameComponent(now, wanted)
+			if _, known := sameComponent(before, wanted); known && !found {
 				continue
 			}
 			if !found {
@@ -178,19 +178,32 @@ func trivyVersion(kind model.Kind, value string) string {
 	return strings.TrimPrefix(value, "v")
 }
 
-// sameVersion reports whether the inventory's component is the one in a report,
-// in whatever file. Trivy names distributions differently, so packages of the
-// operating system are compared by name and version alone.
-func sameVersion(component, wanted model.Component) bool {
-	sameEcosystem := component.Ecosystem == wanted.Ecosystem || wanted.Kind == model.KindOS
-	return component.Kind == wanted.Kind && sameEcosystem && component.Name == wanted.Name && component.Version == wanted.Version
+// release is one version of a package, in whatever file.
+type release struct{ ecosystem, name, version string }
+
+// releaseOf leaves the ecosystem out for packages of the operating system,
+// because Trivy names distributions differently.
+func releaseOf(component model.Component) release {
+	if component.Kind == model.KindOS {
+		return release{name: component.Name, version: component.Version}
+	}
+	return release{component.Ecosystem, component.Name, component.Version}
+}
+
+// byRelease groups the components of the inventory for sameComponent.
+func byRelease(components []model.Component) map[release][]model.Component {
+	groups := map[release][]model.Component{}
+	for _, component := range components {
+		key := releaseOf(component)
+		groups[key] = append(groups[key], component)
+	}
+	return groups
 }
 
 // sameComponent finds the inventory's component for the one in a report: the
 // one in the same file, or else the only one with that name and version.
-func sameComponent(components []model.Component, wanted model.Component) (model.Component, bool) {
-	candidates := slices.DeleteFunc(slices.Clone(components), func(component model.Component) bool { return !sameVersion(component, wanted) })
-	slices.SortFunc(candidates, model.CompareComponents)
+func sameComponent(components map[release][]model.Component, wanted model.Component) (model.Component, bool) {
+	candidates := components[releaseOf(wanted)]
 	if index := slices.IndexFunc(candidates, func(component model.Component) bool { return component.Path == wanted.Path }); index >= 0 {
 		return candidates[index], true
 	}
