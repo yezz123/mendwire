@@ -221,26 +221,42 @@ var (
 	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*([^\s,;#*]+)\s*$`)
 )
 
+// parseRequirements puts a line that ends in "\" together with the next one, as
+// pip does.
 func parseRequirements(file string, data []byte) ([]model.Component, error) {
 	var components []model.Component
-	for number, text := range strings.Split(string(data), "\n") {
-		for _, line := range requirementEnd.Split(text, -1) {
-			if component, ok := requirement(line); ok {
-				component.Path, component.Line = file, number+1
+	var begun strings.Builder // the lines before in a requirement of several lines
+	first := 0
+	for number, text := range strings.Split(string(data)+"\n", "\n") {
+		for _, line := range requirementEnd.Split(strings.TrimSuffix(text, "\r"), -1) {
+			if begun.Len() == 0 {
+				first = number + 1
+			}
+			isNote := strings.HasPrefix(strings.TrimSpace(line), "#") // it does not go on, whatever its end is
+			if strings.HasSuffix(line, `\`) && !isNote {
+				begun.WriteString(strings.Trim(line, `\`))
+				continue
+			}
+			if isNote {
+				line = ""
+			}
+			if component, ok := requirement(begun.String() + line); ok {
+				component.Path, component.Line = file, first
 				components = append(components, component)
 			}
+			begun.Reset()
 		}
 	}
 	return components, nil
 }
 
-// requirement reads one line. It reports false for a comment, an option, a URL,
-// a local path and prose.
+// requirement reads one requirement. It reports false for a comment, an option,
+// a URL, a local path and prose.
 func requirement(line string) (model.Component, bool) {
 	line = requirementNote.ReplaceAllString(line, "")
 	line, _, _ = strings.Cut(line, ";")  // environment markers
 	line, _, _ = strings.Cut(line, " -") // options, such as --hash and -C
-	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), `\`))
+	line = strings.TrimSpace(line)
 	match := requirementLine.FindStringSubmatch(line)
 	if match == nil || strings.Contains(line, "://") || strings.HasPrefix(match[2], "@") {
 		return model.Component{}, false
