@@ -83,6 +83,10 @@ type Result struct {
 	Waiting int `json:"waiting,omitempty"`
 	// Problems says why, when it is not only the cost limit.
 	Problems []string `json:"problems,omitempty"`
+	// Outcomes says how each question ended, in the order of the topics. They
+	// are for callers in the same process, such as the eval, and stay out of
+	// saved results.
+	Outcomes []Outcome `json:"-"`
 }
 
 // Run answers what it can within the budget, the most urgent first. Findings in
@@ -109,6 +113,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		return result, err
 	}
 	for _, item := range topics {
+		result.Outcomes = append(result.Outcomes, item.outcome())
 		if item.answer == nil {
 			result.Waiting++
 			continue
@@ -224,8 +229,19 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
 		if err != nil {
+			broken := errors.Is(err, ErrBroken)
 			if most && errors.Is(err, ErrUnfinished) && ctx.Err() == nil {
 				t.pause(project, request, open)
+			}
+			state := Failed
+			switch {
+			case errors.Is(err, ErrUnfinished) && !broken && most:
+				state = Unfinished
+			case errors.Is(err, ErrUnfinished) && !broken:
+				state = NotAsked
+			}
+			for _, item := range open {
+				item.state, item.problem = state, redact.Text(err.Error()) // a provider may repeat the key that it refuses
 			}
 			return cost, err
 		}

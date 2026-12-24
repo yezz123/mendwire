@@ -25,10 +25,25 @@ type topic struct {
 	answer   *Answer
 	waits    string // why nobody asks about it today, although it has no answer
 	refused  string // why the agent's last answer did not count
+	state    State  // how the question ended, when it ended without an answer
+	problem  string // what went wrong
 }
 
 func (t *topic) key(repository string) string {
 	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")
+}
+
+// outcome says how the question about the topic ended.
+func (t *topic) outcome() Outcome {
+	component := t.finding.Component
+	outcome := Outcome{Vulnerability: t.finding.Advisory.ID, Ecosystem: component.Ecosystem, Package: component.Name, State: NotAsked, Problem: t.waits}
+	switch {
+	case t.answer != nil:
+		outcome.State, outcome.Problem = Answered, ""
+	case t.state != "" && t.waits == "":
+		outcome.State, outcome.Problem = t.state, t.problem
+	}
+	return outcome
 }
 
 // text is everything the advisory says.

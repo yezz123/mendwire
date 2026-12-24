@@ -575,3 +575,67 @@ func TestWhatTheTeamKnows(t *testing.T) {
 		t.Errorf("answer = %+v", got)
 	}
 }
+
+func TestOutcomesSayHowEachQuestionEnded(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		budget  float64
+		err     error
+		answer  func(Question, string) Answer
+		want    State
+		problem bool
+	}{
+		"an accepted answer with a valid proof":                {budget: 5, answer: good, want: Answered},
+		"the agent did not finish":                             {budget: 5, err: ErrUnfinished, want: Unfinished, problem: true},
+		"the agent did not finish with all the money of a run": {budget: 0.5, err: ErrUnfinished, want: Unfinished, problem: true},
+		"nothing was asked":                                    {budget: 0.2, answer: good, want: NotAsked},
+		"the agent's program broke down":                       {budget: 5, err: fmt.Errorf("%w: %w", ErrUnfinished, ErrBroken), want: Failed, problem: true},
+		"a plain error":                                        {budget: 5, err: errors.New("the provider said no"), want: Failed, problem: true},
+		"no valid proof after every attempt": {budget: 5, want: Answered, answer: func(Question, string) Answer {
+			return Answer{Verdict: NotAffected, Reason: reason}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Now()
+			asker := &fakeAsker{answer: tt.answer, err: tt.err, cost: 0.1}
+			target := triager(asker, nil, &now)
+			target.Budget = NewBudget(tt.budget)
+			result, err := target.Run(context.Background(), Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+			if err != nil || len(result.Outcomes) != 1 {
+				t.Fatalf("%+v, %v", result, err)
+			}
+			got := result.Outcomes[0]
+			if got.State != tt.want || (got.Problem != "") != tt.problem || got.Vulnerability != "CVE-1" || got.Ecosystem != "PyPI" || got.Package != "starlette" {
+				t.Errorf("outcome = %+v, want state %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A question that gets less than the full amount of a run ends in nothing but
+// a cost, so it is not counted as asked.
+func TestAQuestionWithLessThanTheFullAmountWasNotAsked(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := askerFunc(func(question Question, budget float64) (Reply, error) {
+		if budget < questionBudget {
+			return Reply{}, ErrUnfinished
+		}
+		answer := good(question, "")
+		answer.Vulnerability = question.Vulnerabilities[0].ID
+		return Reply{Answers: []Answer{answer}, CostUSD: questionBudget}, nil
+	})
+	target := triager(asker, nil, &now)
+	target.Budget = NewBudget(1.5)
+	findings := []model.Finding{finding("starlette", "CVE-1"), finding("django", "CVE-2")}
+	result, err := target.Run(context.Background(), Request{Repository: "acme/web", Dir: checkout(t), Findings: findings})
+	if err != nil || len(result.Outcomes) != 2 {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	states := []State{result.Outcomes[0].State, result.Outcomes[1].State}
+	slices.Sort(states)
+	if !slices.Equal(states, []State{Answered, NotAsked}) {
+		t.Errorf("states = %v", states)
+	}
+}

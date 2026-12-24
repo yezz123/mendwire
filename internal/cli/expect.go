@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -41,20 +42,23 @@ func (a *App) compare(expected []triage.Answer, report triageReport) error {
 		index := slices.IndexFunc(report.Findings, func(d triage.Decided) bool {
 			return hasID(d.Finding, want.Vulnerability) && sameName(d.Package, want.Package)
 		})
-		got := triage.Verdict("no answer")
+		got := triage.Verdict("")
 		if index >= 0 {
 			got = report.Findings[index].Verdict
 		}
-		switch got {
-		case want.Verdict:
+		switch grade.Judge(want.Verdict, got) {
+		case grade.Same:
 			same++
 			continue
-		case triage.NotAffected:
+		case grade.Dangerous:
 			dangerous++
-		case triage.NotSure:
+		case grade.Unsure:
 			unsure++
 		default:
 			wrong++
+		}
+		if got == "" {
+			got = "no answer"
 		}
 		fmt.Fprintf(a.Stderr, "%s in %s: expected %q, got %q\n", want.Vulnerability, want.Package, want.Verdict, got)
 	}
