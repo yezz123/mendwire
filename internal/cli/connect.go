@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,13 +27,30 @@ const (
 	writeTokenVariable = "MENDWIRE_WRITE_TOKEN" //nolint:gosec // the name of a variable
 	// hereVariable is set by GitHub Actions to the repository of the workflow.
 	hereVariable = "GITHUB_REPOSITORY"
+	// teamVariable names the folder where a team of agents keeps what it knows.
+	teamVariable = "MENDWIRE_TEAM_MEMORY"
 )
 
 func (a *App) http() *httpx.Client { return httpx.New("mendwire/" + Version()) }
 
 // host connects the models of a configuration to the outside world.
 func (a *App) host(cfg config.Config) agent.Host {
-	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv}
+	return agent.Host{Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv, Memory: a.teamMemory()}
+}
+
+// teamMemory returns the folder for a team's memory, or "" when this computer has
+// no place for it. It is never in a checkout, where a stranger could write it.
+func (a *App) teamMemory() string {
+	if dir := a.Getenv(teamVariable); dir != "" {
+		if dir, err := filepath.Abs(dir); err == nil {
+			return dir
+		}
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "mendwire", "team")
 }
 
 // githubToken returns the everyday token of a workflow or of the gh command. It
