@@ -83,6 +83,19 @@ type task struct {
 	sync     func() error
 }
 
+// syncAll begins with what is most urgent, because a run opens only so many new
+// issues. One that fails does not stop the others.
+func syncAll(tasks []task) error {
+	slices.SortStableFunc(tasks, func(a, b task) int { return cmp.Compare(b.priority, a.priority) })
+	var problems []error
+	for _, task := range tasks {
+		if err := task.sync(); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", task.name, err))
+		}
+	}
+	return errors.Join(problems...)
+}
+
 // Check makes sure the tracker cannot reveal which projects are vulnerable.
 func (t *Tracker) Check(ctx context.Context) error {
 	repository, err := t.GitHub.Repository(ctx, t.Config.Tracker.Repository)
@@ -167,19 +180,9 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 			return t.syncVulnerability(ctx, known[id], *records[id], done)
 		}})
 	}
-	var problems []error
 	aboutFiles, err := t.weaknessTasks(ctx, results, done)
-	if err != nil {
-		problems = append(problems, err)
-	}
-	tasks = append(tasks, aboutFiles...)
-	slices.SortStableFunc(tasks, func(a, b task) int { return cmp.Compare(b.priority, a.priority) })
-	for _, task := range tasks {
-		if err := task.sync(); err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", task.name, err))
-		}
-	}
-	return done.Summary, errors.Join(problems...)
+	err = errors.Join(err, syncAll(append(tasks, aboutFiles...)))
+	return done.Summary, err
 }
 
 // syncVulnerability brings one issue in line with its record. The issue is nil
