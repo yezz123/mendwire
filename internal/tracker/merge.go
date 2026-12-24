@@ -43,7 +43,7 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 		repository.Scan.Findings = attacked(records, repository.Scan)
 		resolve(records, repository, now)
-		found = append(found, t.findings(records, repository)...)
+		found = append(found, t.findings(records, repository, now)...)
 	}
 	slices.SortStableFunc(found, compareCurrent)
 	answers := answersIn(found)
@@ -168,7 +168,7 @@ func onePerPlace(found []current) []current {
 }
 
 // findings lists what needs an issue in a repository, and what has one.
-func (t *Tracker) findings(records map[string]*record, repository bundle.Repository) []current {
+func (t *Tracker) findings(records map[string]*record, repository bundle.Repository, now time.Time) []current {
 	shows := t.Config.Triage.Mode.Shows()
 	var answers []triage.Answer
 	if shows {
@@ -186,7 +186,7 @@ func (t *Tracker) findings(records map[string]*record, repository bundle.Reposit
 	for _, finding := range wanted {
 		item := current{repository: repository.Name, finding: finding, decision: triage.Decide(finding, nil)}
 		if shows {
-			item.answer = latest(records[finding.Advisory.ID], repository, finding)
+			item.answer = latest(records[finding.Advisory.ID], repository, finding, now)
 		}
 		if item.answer != nil {
 			item.decision = triage.Decide(finding, &item.answer.Answer)
@@ -257,13 +257,16 @@ func resolve(records map[string]*record, repository bundle.Repository, now time.
 // latest returns the newest answer about a finding: from this run, or the one in
 // the issue, as long as it is about the same version. That one can be newer than
 // what the run remembers, because a person can ask at any time.
-func latest(state *record, repository bundle.Repository, finding model.Finding) *answer {
+func latest(state *record, repository bundle.Repository, finding model.Finding, now time.Time) *answer {
 	var newest *answer
 	if found := triage.Find(repository.Triage.Answers, finding); found != nil {
 		kept := *found
 		kept.Basis, kept.Proof = "", slices.Clone(found.Proof)
 		for i := range kept.Proof {
 			kept.Proof[i].Text = "" // the link shows it to those who may see the code
+		}
+		if kept.Asked.After(now) { // the other job had a wrong clock; this answer would win for years
+			kept.Asked = now
 		}
 		newest = &answer{repository.Name, repository.Commit, kept}
 	}
@@ -272,7 +275,7 @@ func latest(state *record, repository bundle.Repository, finding model.Finding) 
 	}
 	for _, earlier := range state.Answers {
 		about := earlier.Repository == repository.Name && earlier.Matches(finding) && slices.Contains(earlier.Versions, finding.Component.Version)
-		if about && (newest == nil || earlier.Asked.After(newest.Asked)) {
+		if about && (newest == nil || earlier.Asked.After(newest.Asked) && !earlier.Asked.After(now)) {
 			newest = &earlier
 		}
 	}

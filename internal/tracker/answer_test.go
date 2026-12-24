@@ -319,6 +319,33 @@ func TestAnAnswerToAPersonStaysInTheIssue(t *testing.T) {
 	requireText(t, issue.Title, "(low)")
 }
 
+// The time of an answer comes from another job, whose clock can be wrong.
+func TestAnAnswerFromTheFutureDoesNotWinForYears(t *testing.T) {
+	t.Parallel()
+	critical := finding("CVE-2026-1", model.SeverityCritical)
+	first := answered(critical, triage.NotAffected, triage.Proof{Search: "ui"})
+	first.Asked = time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC)
+	second := answered(critical, triage.Affected, triage.Proof{File: "a.py", Line: 1})
+	for name, saved := range map[string]time.Time{
+		"a run brings it":  second.Asked,
+		"the issue has it": first.Asked, // since a day on which this job had the wrong clock, too
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			tracker.Config.Triage.Mode = config.TriageSuggest
+			at.now = saved
+			sync(t, tracker, checked([]model.Finding{critical}, first))
+			requireText(t, server.Issues[0].Title, "(low)")
+			requireText(t, server.Issues[0].Body, "An agent answered this on "+saved.Format(time.DateOnly))
+
+			at.now = second.Asked.Add(time.Hour)
+			sync(t, tracker, checked([]model.Finding{critical}, second))
+			requireText(t, server.Issues[0].Title, "(critical)")
+		})
+	}
+}
+
 func TestWorkaroundsAreShownUntilTheUpdate(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
