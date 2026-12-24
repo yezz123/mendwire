@@ -33,7 +33,6 @@ func TestPlainUpdateNeedsNoAgent(t *testing.T) {
 	}
 }
 
-// The publisher refuses a change to such a file, and the whole update with it.
 // It cannot run beside others, because it changes the environment.
 func TestTheEnvironmentOfATest(t *testing.T) {
 	t.Setenv("CI", "")
@@ -62,6 +61,7 @@ func TestTestsFindTheUpdateCommitted(t *testing.T) {
 	}
 }
 
+// The publisher refuses a change to such a file, and the whole update with it.
 func TestUpdatesLeaveProtectedFilesAlone(t *testing.T) {
 	t.Parallel()
 	const action = ".github/actions/scan/package-lock.json"

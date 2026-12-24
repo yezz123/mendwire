@@ -150,8 +150,6 @@ func TestReportModeOnlyScans(t *testing.T) {
 	}
 }
 
-// People have to review what the agent wrote, so the result says whether any of
-// it is in the patch.
 // GitHub stops a run that takes too long. What is done by then is still good.
 func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 	t.Parallel()

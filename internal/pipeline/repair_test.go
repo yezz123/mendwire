@@ -37,6 +37,8 @@ func TestAgentAdaptsTheCode(t *testing.T) {
 	}
 }
 
+// People have to review what the agent wrote, so the result says whether any of
+// it is in the patch.
 func TestTheResultSaysWhatTheAgentChanged(t *testing.T) {
 	t.Parallel()
 	type attempt struct {
