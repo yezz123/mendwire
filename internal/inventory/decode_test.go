@@ -87,14 +87,52 @@ func TestFilesWithAnOddShape(t *testing.T) {
 		"YAML, too many anchors":          {"compose.yaml", "x: " + strings.Repeat("&a !a ", 5001) + "x"},
 		"YAML, too many copies": {"pnpm-lock.yaml", "x: &x\n" + lines(2000, numbered("  aNEW: 1")) +
 			"importers:\n" + lines(2000, numbered("  aNEW: {dependencies: *x}"))},
-		"YAML, copies that double": {"compose.yaml", doubled(22) + "services: {web: *x22}"},
-		"YAML, too many words":     {"compose.yaml", "x: [" + strings.Repeat("1,", 1_500_001) + "]"},
+		"YAML, too many question marks":       {"compose.yaml", strings.Repeat("? ", 1_400_000)},
+		"YAML, a long key above many entries": {"pnpm-lock.yaml", strings.Repeat("k", 50_000) + ":\n" + strings.Repeat("- 1\n", 5000)},
+		"YAML, keys that belong to tags":      {"pnpm-lock.yaml", "x:\n" + lines(9_000, numbered("- !a\nkNEW:"))},
+		"YAML, copies that double":            {"compose.yaml", doubled(22) + "services: {web: *x22}"},
+		"YAML, too many words":                {"compose.yaml", "x: [" + strings.Repeat("1,", 1_500_001) + "]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			result := readOne(t, tt.file, tt.text)
 			if want := tt.file + ": " + errShape.Error(); len(result.Problems) != 1 || result.Problems[0] != want {
 				t.Errorf("problems = %.300q, want %q", result.Problems, want)
+			}
+		})
+	}
+}
+
+// The library takes many odd files, and what it makes of them is not what the
+// columns say. Each of these texts would hide its long keys from the count.
+func TestLongKeysAreCounted(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{
+		"a list":                 "KEY:\n- 1\n- 2\n",
+		"a key of a tag":         "- !a\nKEY:\n",
+		"a key of an anchor":     "- &a\nKEY:\n",
+		"a key with an anchor":   "&a KEY:\n- &a !b\n",
+		"a key with a tag":       "- &a\n!b KEY:\n",
+		"an alias as a key":      "KEY: !a\n*b :\n",
+		"a dash without a value": "-\n&a KEY:\n",
+		"a block as a key":       "- !a\n>\n  KEY\n:\n",
+		"a question mark":        "? KEY\n: a: 1\n  b: 2\n  c: 3\n  d: 4\n  e: 5\n  f: 6\n  g: 7\n",
+		"an empty question mark": " ? \nKEY: !a\n",
+		"brackets":               "KEY: [1, 2, 3, 4, 5, 6, 7, {a: [8, 9, 10]}]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tokens := yamlTokens([]byte(lines(60, func(i int) string {
+				return strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "KEY", strings.Repeat("k", 100)+strconv.Itoa(i))
+			})))
+			file, err := yamlparser.Parse(tokens, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths, counted := 0, measureYAML(tokens).paths
+			ast.Walk(yamlPaths{&paths}, file.Docs[0].Body)
+			if paths > 4*counted {
+				t.Errorf("%d letters in paths, but only %d are counted", paths, counted)
 			}
 		})
 	}
@@ -218,6 +256,7 @@ func FuzzYAMLShape(f *testing.F) {
 		"a: &a [1, 2]\nb: &b [*a, *a]\nc: [*b, *b]\n", "a: &a {x: 1}\nb: {<<: [*a, *a], y: 2}\n", "&a a: 1\n!b b: 2\n\"c\": 'd: ['\n{e: f}: g\n", "a: # [\n  \"b: [\n  c\"\n",
 		"a: 1\nb\n c: 2\n\"d\n  e\": 3\n", "a:\n-\nb:\n-\nc:\n- d\n",
 		"a: !b\nc: !b\nd: !b\ne: 1\n", "a: [\nb: 1\nc: 2\n]\nd: {\n e: 1, f: [g: 1,\n h: 2\n]}\n", "a: &a b\n*a : 1\nc: 2\n",
+		"a:\n- !b\nc:\n- &d\ne:\n-\n", "&a b:\n- &c !d\n&e f:\n- g\n", "  |\n 0\n: 0:", "a: !b\n ? \nc: !d\n ? \ne: f\n",
 	} {
 		f.Add([]byte(text))
 	}
@@ -226,22 +265,36 @@ func FuzzYAMLShape(f *testing.F) {
 		if err != nil {
 			return
 		}
-		depth, entries, marks := yamlShape(yamlTokens(text))
+		tokens, paths := yamlTokens(text), 0
+		shape := measureYAML(tokens)
 		for _, document := range file.Docs {
 			if document.Body == nil {
 				continue // nothing but comments
 			}
 			levels, longest := yamlContent(document.Body)
-			if levels > 2*depth+marks || longest > entries+marks { // a list can start in the column of its key
-				t.Errorf("%d levels and %d entries, but the shape is %d and %d, with %d marks", levels, longest, depth, entries, marks)
+			if levels > 2*(shape.depth+shape.marks) || longest > shape.entries+shape.marks+shape.depth { // a list can start in the column of its key
+				t.Errorf("%d levels and %d entries, but the shape is %d and %d, with %d marks", levels, longest, shape.depth, shape.entries, shape.marks)
 			}
+			ast.Walk(yamlPaths{&paths}, document.Body)
 			var content any
 			aliases := yamlAliases{sizes: map[string]int{}}
 			if size := aliases.size(document.Body); yaml.NodeToValue(document.Body, &content) == nil && yamlSize(content) > size {
 				t.Errorf("%d values, but %d were expected", yamlSize(content), size)
 			}
 		}
+		// A word can stand for some values: a table, its entry, and the key.
+		if paths > 4*shape.paths+20*(len(tokens)+1) {
+			t.Errorf("%d letters in paths, but the shape has %d", paths, shape.paths)
+		}
 	})
+}
+
+// yamlPaths adds up the letters in the paths of all nodes.
+type yamlPaths struct{ letters *int }
+
+func (p yamlPaths) Visit(node ast.Node) ast.Visitor {
+	*p.letters += len(node.GetPath())
+	return p
 }
 
 // yamlContent returns how many levels a node has, and how many entries its

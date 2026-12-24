@@ -25,11 +25,12 @@ const (
 	maxTables  = 1_000_000 // in a TOML file
 	maxTokens  = 3_000_000 // the words and signs of a YAML file
 	maxEntries = 50_000    // in one list or table
-	maxMarks   = 10_000    // anchors, tags and aliases
+	maxMarks   = 10_000    // the signs & ! * and ? in a YAML file
+	maxPaths   = 200 << 20 // letters in the paths of a YAML file
 	maxCopies  = 1_000_000 // of values, made by the aliases
 )
 
-var errShape = errors.New("nested too deeply, or with too many entries, to read it safely")
+var errShape = errors.New("nested too deeply, or with too many entries or too long keys, to read it safely")
 
 // decodeJSON reads a JSON file into a value. It takes only the exact names, as
 // package managers do. json.Unmarshal also takes "Version" for "version", so a
@@ -126,7 +127,7 @@ func parseYAML(data []byte) (*ast.File, error) {
 	if len(tokens) > maxTokens {
 		return nil, errShape
 	}
-	if depth, entries, marks := yamlShape(tokens); depth > maxNesting || entries > maxEntries || marks > maxMarks {
+	if shape := measureYAML(tokens); shape.tooLarge() {
 		return nil, errShape
 	}
 	file, err := yamlparser.Parse(tokens, 0)
@@ -150,60 +151,141 @@ func yamlTokens(data []byte) token.Tokens {
 	})
 }
 
-// yamlShape returns how many levels a YAML file has, how many entries its
-// longest list or table, and how many anchors, tags and aliases there are. Each
-// of these can hide one more level or entry. The documents count as a list.
-func yamlShape(tokens token.Tokens) (depth, entries, marks int) {
-	bracket := yamlLevel{column: -1}
-	levels := []yamlLevel{bracket} // the first one is for the documents
-	outside := func() int {        // the innermost bracket that is open
-		last := len(levels) - 1
-		for levels[last] != bracket && last > 0 {
-			last--
-		}
-		return last
-	}
-	enter := func(at int) { // the token with which an entry starts
-		column, last := tokens[at].Position.Column, len(levels)-1
-		for levels[last].column > column {
-			last--
-		}
-		levels = levels[:last+1]
-		if levels[last].column < column || inEmptyDash(tokens, at) {
-			levels = append(levels, yamlLevel{column: column})
-			last++
-		}
-		levels[last].entries++
-		entries = max(entries, levels[last].entries)
-	}
-	for at, item := range tokens {
-		switch item.Type {
-		case token.DocumentHeaderType, token.DocumentEndType: // "---" and "..."
-			levels = levels[:1]
-			levels[0].entries++
-			entries = max(entries, levels[0].entries)
-		case token.SequenceEntryType, token.MappingKeyType: // "-" and "?"
-			enter(at)
-		case token.MappingValueType: // ":" behind a key
-			enter(max(at-1, 0))
-		case token.SequenceStartType, token.MappingStartType: // "[" and "{"
-			levels = append(levels, bracket)
-		case token.CollectEntryType: // ","
-			levels = levels[:outside()+1]
-		case token.SequenceEndType, token.MappingEndType: // "]" and "}"
-			levels = levels[:max(outside(), 1)]
-		case token.AnchorType, token.TagType, token.AliasType: // "&", "!" and "*"
-			marks++
-		default: // a value does not change the shape
-		}
-		depth = max(depth, len(levels)-1)
-	}
-	return depth, entries, marks
+// A yamlShape says how large a YAML file is once it is read.
+type yamlShape struct {
+	depth   int         // how many lists and tables are within each other
+	entries int         // of the longest list or table; the documents count as a list
+	marks   int         // the signs & ! * and ?; each can hide another entry, or two levels
+	paths   int         // the letters in the paths of all words and signs
+	levels  []yamlLevel // around the last word or sign
 }
 
-// A yamlLevel is a list or table around a place in a YAML file. The column in
-// which its entries start tells it from the others.
-type yamlLevel struct{ column, entries int }
+// A yamlLevel is a list or table around a place in a YAML file.
+type yamlLevel struct {
+	column  int // in which its entries start; it tells one level from another
+	entries int
+	// The library stores the path of each value, such as $.packages.ui.version.
+	// So a long key counts again for everything below it. These are the letters in
+	// the path of the level, of its last key, and of its last entry.
+	outside, key, path int
+}
+
+// yamlBracket is the column of a list or table in brackets, and of the documents.
+const yamlBracket = -1
+
+func (s *yamlShape) tooLarge() bool {
+	return s.depth > maxNesting || s.entries > maxEntries || s.marks > maxMarks || s.paths > maxPaths
+}
+
+// measureYAML looks only at the words and signs, before the library builds
+// anything from them. It stops at the first limit.
+func measureYAML(tokens token.Tokens) yamlShape {
+	shape := yamlShape{levels: []yamlLevel{{column: yamlBracket, path: len("$")}}}
+	for at, item := range tokens {
+		if shape.tooLarge() {
+			break
+		}
+		switch item.Type {
+		case token.DocumentHeaderType, token.DocumentEndType: // "---" and "..."
+			shape.levels = shape.levels[:1]
+			shape.count()
+		case token.MappingKeyType: // "?"
+			shape.marks++
+			shape.enter(tokens, at)
+		case token.SequenceEntryType: // "-"
+			shape.enter(tokens, at)
+		case token.MappingValueType: // ":" behind a key
+			shape.enter(tokens, max(at-1, 0))
+		case token.SequenceStartType, token.MappingStartType: // "[" and "{"
+			path := shape.last().path
+			shape.levels = append(shape.levels, yamlLevel{column: yamlBracket, outside: path, path: path + indexLetters})
+		case token.CollectEntryType: // ","
+			shape.levels = shape.levels[:shape.bracket()+1]
+		case token.SequenceEndType, token.MappingEndType: // "]" and "}"
+			shape.levels = shape.levels[:max(shape.bracket(), 1)]
+		case token.AnchorType, token.TagType, token.AliasType: // "&", "!" and "*"
+			shape.marks++
+		default: // a value does not change the shape
+		}
+		shape.depth = max(shape.depth, len(shape.levels)-1)
+		shape.paths += shape.last().path
+	}
+	return shape
+}
+
+// indexLetters is room for the number of an entry in a path, such as [12345].
+const indexLetters = 8
+
+func (s *yamlShape) last() *yamlLevel { return &s.levels[len(s.levels)-1] }
+
+// bracket returns the place of the innermost bracket that is open.
+func (s *yamlShape) bracket() int {
+	last := len(s.levels) - 1
+	for s.levels[last].column != yamlBracket {
+		last--
+	}
+	return last
+}
+
+func (s *yamlShape) count() {
+	s.last().entries++
+	s.entries = max(s.entries, s.last().entries)
+}
+
+// enter begins an entry with the token at a place.
+func (s *yamlShape) enter(tokens token.Tokens, at int) {
+	first := yamlEntryStart(tokens, at)
+	column, before := tokens[first].Position.Column, s.last().path
+	for s.last().column > column {
+		s.levels = s.levels[:len(s.levels)-1]
+	}
+	if s.last().column < column || inEmptyDash(tokens, first) {
+		s.levels = append(s.levels, yamlLevel{column: column, outside: s.last().path})
+	}
+	s.count()
+	level := s.last()
+	if first > 0 && (isYAMLMark(tokens, first-1) || tokens[first-1].Type == token.MappingKeyType) {
+		level.outside = max(level.outside, before) // below "- !tag", the next key belongs to the tag
+	}
+	if tokens[at].Type == token.SequenceEntryType { // it can start in the column of the key above it
+		level.path = max(level.key, level.outside) + indexLetters
+		return
+	}
+	level.key = level.outside + yamlKeyLetters(tokens[at:])
+	level.path = level.key
+}
+
+// yamlEntryStart returns the place of what stands before the first word of an
+// entry and belongs to it: the sign of an alias or a block of text, and the
+// anchors and tags in the same line.
+func yamlEntryStart(tokens token.Tokens, at int) int {
+	for ; at > 0; at-- {
+		switch before := tokens[at-1]; {
+		case before.Type == token.AliasType, before.Type == token.LiteralType, before.Type == token.FoldedType:
+		case isYAMLMark(tokens, at-1) && before.Position.Line == tokens[at].Position.Line:
+		default:
+			return at
+		}
+	}
+	return at
+}
+
+// yamlKeyLetters returns how many letters the key at the start of some tokens
+// adds to a path, with the dot and the quotes.
+func yamlKeyLetters(tokens token.Tokens) int {
+	for at, item := range tokens {
+		if item.Type != token.MappingKeyType && !isYAMLMark(tokens, at) { // "? !tag key" has it behind them
+			return len(item.Value) + len(".''")
+		}
+	}
+	return 0
+}
+
+// isYAMLMark tells whether a token is a tag, or the sign or the name of an anchor.
+func isYAMLMark(tokens token.Tokens, at int) bool {
+	kind := tokens[at].Type
+	return kind == token.TagType || kind == token.AnchorType || at > 0 && tokens[at-1].Type == token.AnchorType
+}
 
 // inEmptyDash tells whether an entry starts below a "-" without a value, in the
 // same column. The library takes it for that value.
