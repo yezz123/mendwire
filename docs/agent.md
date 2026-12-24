@@ -89,7 +89,7 @@ You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what ea
 - When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
-- When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is.
+- When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
 ## The instructions
 
