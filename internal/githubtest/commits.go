@@ -32,7 +32,15 @@ func (s *Server) moveBranch(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "Reference does not exist")
 		return
 	}
-	s.Branches[branch] = decode[struct{ SHA string }](r).SHA
+	sent := decode[struct {
+		SHA   string
+		Force bool
+	}](r)
+	if !sent.Force && s.Commits[sent.SHA].Parent != s.Branches[branch] {
+		refuse(w, http.StatusUnprocessableEntity, "Update is not a fast forward")
+		return
+	}
+	s.Branches[branch] = sent.SHA
 	for _, pull := range s.Pulls {
 		if pull.Head.Ref == branch && pull.State == "open" {
 			pull.Head.SHA = s.Branches[branch]
