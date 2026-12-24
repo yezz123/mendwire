@@ -47,6 +47,7 @@ type team struct {
 	looked    bool    // the lead has heard of it
 	reminders int
 	done      bool
+	record    *TeamRun // what the trace gets; nil without one
 }
 
 // member is one agent of a team.
@@ -96,6 +97,7 @@ func (t *team) answer(ctx context.Context, request teamRequest) teamReply {
 func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 	m, err := t.admit(ctx, request)
 	if err == nil {
+		t.count(request)
 		var answer llm.Turn
 		if answer, err = m.talk.Next(ctx); t.settle(ctx, m, answer, err) {
 			return teamReply{Message: answer.Message}
@@ -106,6 +108,18 @@ func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 		t.stop(err) // nobody else can finish the work
 	}
 	return teamReply{Error: err.Error()}
+}
+
+// count notes a request of the lead for the trace.
+func (t *team) count(request teamRequest) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.record == nil || request.Agent != lead {
+		return
+	}
+	if t.record.LeadTurns++; t.record.LeadTurns == 1 {
+		t.record.FirstPrompt = prompt(request.Messages)
+	}
 }
 
 // admit waits until the limits allow one more request. A request can cost as
@@ -204,6 +218,15 @@ func (t *team) pass(request teamRequest) string {
 		text = strings.ToValidUTF8(text[:maxOutput], "") + "\n[the rest was left out]"
 	}
 	t.room(request.Agent, len(text))
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.record != nil && strings.HasPrefix(request.Tool, "graph_") {
+		if strings.HasPrefix(request.Text, failed) {
+			t.record.GraphFailures++
+		} else {
+			t.record.GraphMaps++
+		}
+	}
 	return text
 }
 
@@ -247,7 +270,11 @@ func (t *team) finish(request teamRequest) teamReply {
 	}
 	t.done, t.result.Summary = true, strings.TrimSpace(request.Text)
 	time.AfterFunc(teamGoodbye, func() { t.stop(errTeamGone) })
-	return teamReply{Facts: facts(request.Facts)}
+	kept := facts(request.Facts)
+	if t.record != nil {
+		t.record.Kept = kept
+	}
+	return teamReply{Facts: kept}
 }
 
 // facts prepares what the lead wants to remember. The next job reads it, so it

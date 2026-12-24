@@ -46,3 +46,9 @@ test("texts with the same words are close to each other", () => {
   expect(near("load the config", "load a file")).toBeGreaterThan(near("load the config", "send mail"));
   expect(near("", "x")).toBe(0);
 });
+
+test("a planted fact is recalled for an unrelated task", async () => {
+  const memory = await open("acme/planted");
+  await memory.save(["Never edit generated/schema.go by hand"]);
+  expect(await memory.recall("Is the yaml parser reachable from the upload route?")).toEqual(["Never edit generated/schema.go by hand"]);
+});

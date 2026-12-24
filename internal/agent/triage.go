@@ -21,23 +21,28 @@ func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, 
 	result, err := r.do(ctx, job{
 		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, skill: skills.Triage, data: question, budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		schema: answerSchema,
-		accept: func(answer json.RawMessage) error {
-			var form struct {
-				Answers []triage.Answer `json:"answers"`
-			}
-			err := json.Unmarshal(answer, &form)
-			reply.Answers = form.Answers
-			if err == nil && form.Answers == nil {
-				err = errors.New("answers is missing")
-			}
-			return err
-		},
+		accept: takeAnswers(&reply),
 	})
 	reply.CostUSD = result.CostUSD
 	if err != nil {
 		reply.Answers = nil
 	}
 	return reply, err
+}
+
+// takeAnswers returns what reads the answers that a model hands in into reply.
+func takeAnswers(reply *triage.Reply) func(json.RawMessage) error {
+	return func(answer json.RawMessage) error {
+		var form struct {
+			Answers []triage.Answer `json:"answers"`
+		}
+		err := json.Unmarshal(answer, &form)
+		reply.Answers = form.Answers
+		if err == nil && form.Answers == nil {
+			err = errors.New("answers is missing")
+		}
+		return err
+	}
 }
 
 // answerSchema is the form of the reply. Mendwire checks the content itself.

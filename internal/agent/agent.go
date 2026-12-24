@@ -48,6 +48,11 @@ type Host struct {
 	// Memory is the folder where a team keeps facts about projects. Without it,
 	// a team remembers nothing.
 	Memory string
+	// Plant holds facts that are saved into the team's memory before it starts.
+	// Only an eval sets them. A team without a memory cannot take them.
+	Plant []string
+	// Trace, when set, gets a record of every team that runs.
+	Trace *Trace
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -82,6 +87,7 @@ type job struct {
 	skill      string // the name of the instructions
 	data       any    // the task itself, which goes through JSON
 	edit       bool   // whether the model may change files
+	blind      bool   // whether the model has no tools to read the project
 	budgetUSD  float64
 	timeout    time.Duration
 	// schema asks for an answer in this JSON Schema, and accept reads it. Without

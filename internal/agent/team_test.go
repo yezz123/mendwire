@@ -140,7 +140,7 @@ func TestATeamAnswers(t *testing.T) {
 	if read != "1\told()\n" || early != notLooked || facts != "uses old()|the key is [removed]" {
 		t.Errorf("read %q, then %q, and kept %q", read, early, facts)
 	}
-	if start.Version != 1 || start.Project != "acme/web" || start.Memory != "/memory" || start.Graph != dir || len(start.Changes) > 0 ||
+	if start.Version != 2 || start.Project != "acme/web" || start.Memory != "/memory" || start.Graph != dir || len(start.Changes) > 0 ||
 		start.Helpers != 6 || start.Depth != 2 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, search_files" ||
 		!strings.HasPrefix(start.Skill, "# Triage a vulnerability") || !strings.HasPrefix(start.Task, "# The task\n") {
 		t.Errorf("the program got %+v", start)
@@ -423,5 +423,88 @@ func TestWhatATeamNeeds(t *testing.T) {
 	host.Config.Triage.Model, host.Runner = "test/m", &fakeRunner{}
 	if err := (&Reader{host}).Ready(); err == nil || !strings.Contains(err.Error(), "its program mendwire-team is not installed") {
 		t.Errorf("without the program: %v", err)
+	}
+}
+
+// complaining is a crew whose program writes more to standard error.
+type complaining struct {
+	crew
+	said string
+}
+
+func (c complaining) Run(ctx context.Context, command execx.Command) (string, error) {
+	messages, err := c.crew.Run(ctx, command)
+	return c.said + messages, err
+}
+
+func TestAPlantedFactGoesToTheProgram(t *testing.T) {
+	t.Parallel()
+	var start teamStart
+	host, _ := teamHost(t, func(p *play) error {
+		start = p.start
+		p.turn(lead)
+		p.tool(lead, readTool, in{"path": "a.py"})
+		p.turn(lead)
+		p.submit()
+		return nil
+	})
+	host.Plant = []string{"a.py calls old()", "tests live in t/"}
+	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5); err != nil {
+		t.Fatal(err)
+	}
+	line, _ := json.Marshal(start)
+	if !strings.HasPrefix(string(line), `{"version":2,`) || !strings.Contains(string(line), `"plant":["a.py calls old()","tests live in t/"]`) {
+		t.Errorf("the first line is %s", line)
+	}
+}
+
+func TestPlantingNeedsAMemory(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*Host){
+		"without a folder":           func(h *Host) { h.Memory = "" },
+		"with the memory turned off": func(h *Host) { h.Config.Team.Memory = false },
+	} {
+		started := false
+		host, _ := teamHost(t, func(*play) error { started = true; return nil })
+		change(&host)
+		host.Plant = []string{"a fact"}
+		_, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5)
+		if err == nil || !strings.Contains(err.Error(), "no memory") || started {
+			t.Errorf("%s: started %v, %v", name, started, err)
+		}
+	}
+}
+
+func TestTheTraceSeesTheTeam(t *testing.T) {
+	t.Parallel()
+	host, _ := teamHost(t, func(p *play) error {
+		p.ask(teamRequest{Type: "model", Agent: lead, Messages: []llm.Message{llm.System("You lead."), llm.User(p.start.Task)}, Tools: p.start.Tools})
+		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "graph_callers", Text: "old() <- a.py:1"})
+		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "graph_path", Text: "error: no such symbol"})
+		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "ask_helper", Text: "error: not a graph"})
+		p.turn("investigate-1")
+		p.tool(lead, readTool, in{"path": "a.py"})
+		p.turn(lead)
+		p.submit(" uses\nold() ", "the key is "+token)
+		return nil
+	})
+	host.Runner = complaining{host.Runner.(crew), "memory: the folder is full\nsomething else\nmemory: it is read only\n"}
+	host.Trace = &Trace{}
+	if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5); err != nil {
+		t.Fatal(err)
+	}
+	runs := host.Trace.Runs()
+	if len(runs) != 1 {
+		t.Fatalf("%d runs", len(runs))
+	}
+	run := runs[0]
+	if run.LeadTurns != 2 || run.GraphMaps != 1 || run.GraphFailures != 1 || !strings.Contains(run.FirstPrompt, "starlette") || !strings.Contains(run.FirstPrompt, "You lead.") {
+		t.Errorf("%+v", run)
+	}
+	if want := []string{"uses old()", "the key is [removed]"}; !slices.Equal(run.Kept, want) {
+		t.Errorf("kept %q", run.Kept)
+	}
+	if want := []string{"memory: the folder is full", "memory: it is read only"}; !slices.Equal(run.MemoryErrors, want) {
+		t.Errorf("memory errors %q", run.MemoryErrors)
 	}
 }

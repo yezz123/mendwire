@@ -95,3 +95,15 @@ test("the work goes on without a graph", async () => {
   await graph.close();
   expect(Graph.find(project, scratch, "/nowhere")).toBeUndefined();
 });
+
+test("each graph tool names itself in the output request", async () => {
+  const { project, scratch } = fresh("named");
+  const graph = Graph.find(project, scratch)!;
+  const sent: (string | undefined)[] = [];
+  const tools = graph.tools(async (text, tool) => (sent.push(tool), text));
+  await use(tools, "graph_callers", { name: "x" });
+  await use(tools, "graph_neighbors", { name: "x" });
+  await use(tools, "graph_path", { from: "x", to: "y" });
+  await graph.close();
+  expect(sent).toEqual(["graph_callers", "graph_neighbors", "graph_path"]);
+});
