@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
@@ -61,7 +63,9 @@ func TestSyncKeepsAnOldRecord(t *testing.T) {
 	known := finding("CVE-2026-1", model.SeverityMedium)
 	known.Advisory.Summary, known.Advisory.Briefing = "Bad thing", "https://zw.test/1"
 	known.Advisory.Exploited = &model.Exploited{Added: "2026-11-30"}
-	if got := sync(t, tracker, checked([]model.Finding{known})); got != (Summary{Updated: 1}) {
+	run := checked([]model.Finding{known})
+	run.Repositories[0].Fixes = []bundle.Fix{{Plan: fix.Plan{Ecosystem: "npm", Name: "@acme/ui"}, Skipped: "a pull request is open"}}
+	if got := sync(t, tracker, run); got != (Summary{Updated: 1}) {
 		t.Errorf("summary = %+v", got)
 	}
 	if text := server.Issues[0].Body; !strings.HasSuffix(text, oldRecord+"\n") {

@@ -219,6 +219,29 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 	}
 }
 
+// forget drops the links to updates that a run did not look after, for example
+// because the vulnerability is not urgent any more. Nobody would notice when a
+// person closes one of them.
+func forget(records map[string]*record, results bundle.Bundle) {
+	type update struct{ repository, name string }
+	known, updates := map[string]bool{}, map[update]bool{}
+	for _, repository := range results.Repositories {
+		known[repository.Name] = repository.Complete()
+		for _, item := range repository.Fixes {
+			if !item.Plan.Workaround {
+				updates[update{repository.Name, item.Plan.Name}] = true
+			}
+		}
+	}
+	for _, state := range records {
+		for i := range state.Places {
+			if p := &state.Places[i]; p.open() && known[p.Repository] && !updates[update{p.Repository, nameOf(p.Component)}] {
+				p.PullRequest, p.ChecksFail = "", false
+			}
+		}
+	}
+}
+
 // linkUpdate keeps the link when the run has no news.
 func (p *place) linkUpdate(made publish.Result) {
 	switch {

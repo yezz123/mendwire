@@ -12,6 +12,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
@@ -239,6 +240,7 @@ func TestIssuesForgetClosedPullRequests(t *testing.T) {
 			t.Parallel()
 			tracker, server, _ := newTracker(t)
 			run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+			run.Repositories[0].Fixes = []bundle.Fix{{Plan: fix.Plan{Ecosystem: "npm", Name: "@acme/ui"}}}
 			first := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7", ChecksFail: true}
 			second := first
 			second.URL, second.Workaround = "https://github.test/pull/8", "CVE-2026-1"
@@ -253,6 +255,32 @@ func TestIssuesForgetClosedPullRequests(t *testing.T) {
 			requireText(t, digest, "| Waiting for a review | "+tt.reviews+" |\n")
 		})
 	}
+}
+
+// A run does not look for the pull request when the vulnerability is not urgent any
+// more, or in report mode. A person may have closed it by then.
+func TestIssuesForgetAPullRequestThatNobodyLooksAfter(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+	run.Repositories[0].Fixes = []bundle.Fix{{Plan: fix.Plan{Ecosystem: "npm", Name: "@acme/ui"}}}
+	sync(t, tracker, run, publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"})
+	const review = " | [review the pull request](https://github.test/pull/7) |\n"
+	sync(t, tracker, run) // which could not publish anything
+	requireText(t, server.Issues[0].Body, review)
+
+	run.Repositories[0].Fixes, run.Repositories[0].Error = nil, "no route to host"
+	sync(t, tracker, run)
+	requireText(t, server.Issues[0].Body, review)
+	run.Repositories[0].Error = ""
+	run.Repositories[0].Fixes = []bundle.Fix{{Plan: fix.Plan{Ecosystem: "npm", Name: "@acme/ui", Workaround: true}}}
+	sync(t, tracker, run)
+	requireText(t, server.Issues[0].Body, " | open since 2026-12-01 |\n")
+	_, digest, err := tracker.Digest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, digest, "| Waiting for a review | 0 |\n")
 }
 
 // An update can be there for another vulnerability in the same package. It does

@@ -117,6 +117,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		}
 	}
 	followIDs(known, records, results)
+	forget(records, results)
 
 	done := &progress{now: t.Now().UTC().Truncate(time.Second)}
 	var tasks []task
