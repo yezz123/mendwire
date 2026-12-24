@@ -71,6 +71,7 @@ func (h Host) ready(name string) error {
 // job is one piece of work for a model.
 type job struct {
 	model, dir string
+	repository string // the name of the project; it may be empty
 	skill      string // the name of the instructions
 	data       any    // the task itself, which goes through JSON
 	edit       bool   // whether the model may change files
@@ -122,22 +123,23 @@ func (a *Agent) Ready() error {
 
 // change lets the agent edit a checkout once. The files in closed hold secrets,
 // so it sees a notice in their place.
-func (a *Agent) change(ctx context.Context, dir string, closed []string, skill string, data any) (Result, error) {
-	project, err := triage.Open(dir, closed)
+func (a *Agent) change(ctx context.Context, work job, closed []string) (Result, error) {
+	project, err := triage.Open(work.dir, closed)
 	if err != nil {
 		return Result{}, err
 	}
 	settings := a.Config.Agent
-	result, err := a.do(ctx, job{
-		model: settings.Model, dir: dir, skill: skill, data: data, edit: true, budgetUSD: settings.MaxBudgetUSD, timeout: settings.Timeout,
-	})
+	work.model, work.edit, work.budgetUSD, work.timeout = settings.Model, true, settings.MaxBudgetUSD, settings.Timeout
+	result, err := a.do(ctx, work)
 	result.Summary = redact.Text(result.Summary)
 	return result, errors.Join(err, project.Close())
 }
 
 // Task is an update that did not work.
 type Task struct {
-	Dir string
+	// Repository names the project, for what a team remembers about it.
+	Repository string
+	Dir        string
 	// Closed lists files with secrets, which the agent must not see.
 	Closed  []string
 	Plan    fix.Plan
@@ -176,14 +178,15 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, task.Dir, task.Closed, skills.Repair, data)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Repair, data: data}, task.Closed)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
 type WorkaroundTask struct {
-	Dir    string
-	Closed []string
-	Plan   fix.Plan
+	Repository string // as in Task
+	Dir        string
+	Closed     []string
+	Plan       fix.Plan
 	// Answer says how the vulnerability affects the project.
 	Answer triage.Answer
 	// Failure is the output of the tests after the agent's last attempt.
@@ -193,7 +196,7 @@ type WorkaroundTask struct {
 // Workaround lets the agent make a small temporary change.
 func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, error) {
 	finding := task.Plan.Findings[0]
-	return a.change(ctx, task.Dir, task.Closed, skills.Workaround, struct {
+	data := struct {
 		Vulnerability, Summary, Package string
 		Versions                        []string
 		HowItAffectsTheProject          string
@@ -201,5 +204,6 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		FailureOutput                   string `json:",omitempty"`
 	}{
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
-	})
+	}
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, skill: skills.Workaround, data: data}, task.Closed)
 }

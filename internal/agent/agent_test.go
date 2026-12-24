@@ -127,7 +127,8 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 	t.Parallel()
 	update := task(t)
 	question := triage.Question{
-		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
+		Repository: "acme/web", // stays out of the task, or the comparison below fails
+		Package:    "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
 	}
 	for field, value := range reflect.ValueOf(question).Fields() {

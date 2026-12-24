@@ -19,7 +19,7 @@ func (r *Reader) Ready() error { return r.ready(r.Config.Triage.Model) }
 func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, budgetUSD float64) (triage.Reply, error) {
 	var reply triage.Reply
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, skill: skills.Triage, data: question, budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, skill: skills.Triage, data: question, budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		schema: answerSchema,
 		accept: func(answer json.RawMessage) error {
 			var form struct {
