@@ -24,6 +24,8 @@ It refuses all results when they list a repository twice, name a tool that Mendw
 
 [protect.go](../internal/bundle/protect.go) has all names. `run` leaves an update of such a file to a person, and its summary says so.
 
+It also refuses an update when its package, version or vulnerability is more than one plain word. GitHub finds commands in titles and commit messages: `[skip ci]` would stop the project's own checks.
+
 The agent can read and edit files in the checkout, and for triage only read. It has no shell, no network tools and no GitHub token. A text that tries to trick it can only change an answer: the proof is checked, the priority follows fixed rules, and nothing gets closed or merged.
 
 The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.

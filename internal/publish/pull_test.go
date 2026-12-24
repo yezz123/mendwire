@@ -56,6 +56,38 @@ func TestUnsafeChangesAreRefused(t *testing.T) {
 	}
 }
 
+// The results come from a job that ran code of strangers. GitHub finds commands in
+// titles and commit messages.
+func TestNoCommandForGitHubIsPublished(t *testing.T) {
+	t.Parallel()
+	const skip, closes = "2.0.0 [skip ci]", "CVE-2026-1\n\nCloses acme/security#12"
+	for name, forge := range map[string]func(*bundle.Fix){
+		"in the name":                func(item *bundle.Fix) { item.Plan.Name = "@acme/next [skip ci]" },
+		"in an installed version":    func(item *bundle.Fix) { item.Outcome.Installed = append(item.Outcome.Installed, skip) },
+		"in the wanted version":      func(item *bundle.Fix) { item.Outcome.Installed, item.Plan.Findings[0].FixedVersion = nil, skip },
+		"in a vulnerability":         func(item *bundle.Fix) { item.Outcome.Resolved[0].Advisory.ID = closes },
+		"in that of a workaround":    func(item *bundle.Fix) { item.Plan.Workaround, item.Plan.Findings[0].Advisory.ID = true, closes },
+		"in a word without any room": func(item *bundle.Fix) { item.Plan.Name = "[skip-ci]" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			run := s.workaround()
+			item := &run.Repositories[0].Fixes[0]
+			*item = s.update("2.0.0")
+			forge(item)
+			results, err := s.publisher.Publish(t.Context(), s.dir, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.want(results[0], StatusFailed, "cannot be the name, the version or the vulnerability of an update")
+			if s.server.Writes != 0 {
+				t.Errorf("%d writes reached GitHub", s.server.Writes)
+			}
+		})
+	}
+}
+
 func TestANameThatIsNotUTF8IsRefused(t *testing.T) {
 	t.Parallel()
 	if err := allowed([]string{"café.txt", "caf\xe9.txt"}); err == nil || err.Error() != `the file name "caf\xe9.txt" is not UTF-8` {

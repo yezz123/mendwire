@@ -389,7 +389,7 @@ func TestOutsideTextCannotCommandTheRunner(t *testing.T) {
 		{"", ExitFindings, []string{"check", dir}},
 		{"", ExitOK, []string{"fix", dir, "--dry-run"}},
 		{"", ExitOK, []string{"run", "-c", config, "-o", results}},
-		{githubtest.Token, ExitOK, []string{"publish", "-c", config, "-i", results}},
+		{githubtest.Token, ExitError, []string{"publish", "-c", config, "-i", results}}, // GitHub finds commands in titles, too
 	} {
 		app.Getenv = environment(map[string]string{writeTokenVariable: tt.token})
 		text := app.do(tt.want, tt.args...)

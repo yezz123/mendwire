@@ -2,6 +2,8 @@ package publish
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -16,6 +18,23 @@ const (
 	maxListed = 30
 	maxOutput = 4000
 )
+
+// word matches the names, the versions and the IDs of all registries.
+var word = regexp.MustCompile(`^[\w@/.:+~!-]*$`)
+
+// checkWords refuses an update whose title or commit message would hold more than
+// that. GitHub finds commands there: "[skip ci]" stops the project's checks, and
+// "Closes #1" closes an issue.
+func checkWords(item bundle.Fix) error {
+	words := append([]string{item.Plan.Name, item.Plan.To()}, item.Outcome.Installed...)
+	words = append(words, advisoryIDs(slices.Concat(item.Plan.Findings, item.Outcome.Resolved))...)
+	for _, text := range words {
+		if !word.MatchString(text) {
+			return fmt.Errorf("%q cannot be the name, the version or the vulnerability of an update", text)
+		}
+	}
+	return nil
+}
 
 func title(item bundle.Fix) string {
 	ids := advisoryIDs(item.Outcome.Resolved)

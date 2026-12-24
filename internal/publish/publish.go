@@ -199,6 +199,9 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		result.Status = StatusUnchanged
 		return p.tell(ctx, repository.Name, item, existing, result)
 	}
+	if err := checkWords(item); err != nil {
+		return err
+	}
 
 	path, err := bundle.PatchPath(dir, item.Patch)
 	if err != nil {
