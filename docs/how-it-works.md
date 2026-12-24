@@ -8,7 +8,7 @@
 2. **Match.** It asks each source about the exact versions, and merges entries for the same vulnerability. The highest severity and the highest fixed version count. Then it adds what CISA and EPSS know about attacks.
 3. **Triage,** if it is on. An agent finds out whether each vulnerability [affects the project](#triage).
 4. **Look at open pull requests.** One that is still good stays as it is. If a person pushed to it, Mendwire leaves it alone, and it does not propose a version again that a person closed. Behind the limit of `pull_requests` it makes no new ones, but still looks after the open ones.
-5. **Update.** The project's own package manager makes the update. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
+5. **Update.** Only a vulnerability that [counts](configuration.md#what-counts) gets one. The project's own package manager makes it. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
 6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already. They find the update committed, as in a pull request.
 7. **Ask the agent,** if it is on, and only when the update fails.
 8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until a new version passes them.

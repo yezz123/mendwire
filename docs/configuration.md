@@ -102,7 +102,11 @@ scanners:               # other tools for `mendwire run`; they need Docker
   zizmor: false         # unsafe GitHub Actions workflows
 ```
 
+### What counts
+
 A finding fails a check when its severity is at or above `fail_on`, when nobody has rated it yet, when CISA says that attackers use it, or when Zero Wire calls it urgent. With `ignore_unfixed`, one that has no fix never fails it.
+
+In a run, only such findings get an update or an issue. The [agent's answers](#triage) can add some that affect the project. The summary counts all others.
 
 ### Only what a change adds
 

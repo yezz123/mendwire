@@ -17,7 +17,7 @@ List your repositories in `mendwire.yml`. If one of them is private, save [a tok
 
 ## 2. Tracking issues
 
-Set `tracker.repository` to this same repository. Mendwire then keeps one issue there for each vulnerability, and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](configuration.md#owners-and-deadlines), who gets its new issues.
+Set `tracker.repository` to this same repository. Mendwire then keeps one issue there for each vulnerability that [counts](configuration.md#what-counts), and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](configuration.md#owners-and-deadlines), who gets its new issues.
 
 ## 3. Pull requests
 

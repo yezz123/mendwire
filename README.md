@@ -107,7 +107,7 @@ jobs:
 
 ![How Mendwire works: the run job reads, matches, updates and tests, the publish job opens pull requests and issues, and a person decides](docs/architecture.svg)
 
-One private repository can check all your others twice a day. It keeps an issue for each vulnerability, with an owner and a deadline, and opens tested pull requests when you turn that on.
+One private repository can check all your others twice a day. It keeps an issue for each serious vulnerability, with an owner and a deadline, and opens tested pull requests when you turn that on.
 
 [Setup](docs/setup.md) shows how, step by step. It starts with reports only, which need no token.
 
