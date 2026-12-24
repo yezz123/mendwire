@@ -72,6 +72,40 @@ func TestPatchRoundTrip(t *testing.T) {
 	}
 }
 
+// The tests of a project can change the hooks and the settings of its checkout.
+// Git must not start any of their programs, and the patch must show the files.
+func TestTheProjectCannotChangeWhatGitDoes(t *testing.T) {
+	t.Parallel()
+	repo := clone(t, origin(t, map[string]string{"a.txt": "old\n", ".gitattributes": "*.txt diff=own\n"}))
+	started := filepath.Join(t.TempDir(), "started")
+	note := func(name string) string { return "echo " + name + " >> '" + started + "'" }
+	hook := filepath.Join(repo.Dir, ".git", "hooks", "post-index-change")
+	gittest.Write(t, repo.Dir, ".git/hooks/post-index-change", "#!/bin/sh\n"+note("hook")+"\n")
+	if err := os.Chmod(hook, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"diff.external": note("diff") + "; true", "diff.own.textconv": note("text") + "; cat", "protocol.ext.allow": "always",
+	} {
+		gittest.Git(t, repo.Dir, "config", name, value)
+	}
+	gittest.Write(t, repo.Dir, "a.txt", "new\n")
+
+	path := filepath.Join(t.TempDir(), "change.patch")
+	if err := repo.WritePatch(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if patch, err := os.ReadFile(path); err != nil || !strings.Contains(string(patch), "\n-old\n+new\n") {
+		t.Errorf("patch: %s, %v", patch, err)
+	}
+	if _, err := repo.git(t.Context(), "ls-remote", "ext::sh -c touch% "+started); err == nil {
+		t.Error("git accepts an address that starts a program")
+	}
+	if text, err := os.ReadFile(started); err == nil {
+		t.Errorf("git started a program of the project: %s", text)
+	}
+}
+
 // Reset is for the change, and DeleteIgnored for what tests leave behind.
 func TestWhatIsLeft(t *testing.T) {
 	t.Parallel()
