@@ -229,6 +229,17 @@ func samePlace(a, b model.Component) bool {
 	return a.Key() == b.Key() && a.Path == b.Path && (a.Line == b.Line || strings.HasSuffix(a.Path, ".lock"))
 }
 
+// ReadFile returns the text of a project's file as the parsers get it. A file
+// that is too large, or a link to a place outside of the folder, is an error.
+func ReadFile(folder, name string) ([]byte, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return readFile(root, name)
+}
+
 func readFile(root *os.Root, name string) ([]byte, error) {
 	file, err := root.Open(name)
 	if err != nil {

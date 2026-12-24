@@ -3,20 +3,17 @@ package fix
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/version"
 )
-
-// maxFileSize is the same as for the scan.
-const maxFileSize = 64 << 20
 
 // request is the update of one file.
 type request struct {
@@ -132,17 +129,8 @@ func (r request) keep(name string) (restore func() error) {
 	}
 }
 
-// readFile returns nothing for a file that is missing or too large, or that
-// links to a place outside of the folder.
+// readFile returns nothing for a file that the scan could not read either.
 func readFile(folder, name string) []byte {
-	file, err := os.OpenInRoot(folder, name)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxFileSize+1))
-	if err != nil || len(data) > maxFileSize {
-		return nil
-	}
+	data, _ := inventory.ReadFile(folder, name)
 	return data
 }
