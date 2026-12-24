@@ -2,6 +2,7 @@ package ci
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -92,5 +93,20 @@ func TestLook(t *testing.T) {
 				t.Errorf("log = %q", got.Log)
 			}
 		})
+	}
+}
+
+// The agent needs the reason, and not the log of every job of a matrix.
+func TestOnlyTheFirstLogsAreQuoted(t *testing.T) {
+	t.Parallel()
+	server := githubtest.New(t)
+	server.Runs["head"] = []github.WorkflowRun{run(1, "failure")}
+	for i := range int64(maxLogs + 2) {
+		server.Jobs[1] = append(server.Jobs[1], job(10+i, fmt.Sprintf("test-%d", i), "failure"))
+		server.Logs[10+i] = "It broke.\n"
+	}
+	got, err := Look(t.Context(), server.Client(), "acme/web", "head", "")
+	if quoted := strings.Count(got.Log, "It broke."); err != nil || len(got.Failed) != maxLogs+2 || quoted != maxLogs {
+		t.Errorf("%d failed jobs and %d logs, %v", len(got.Failed), quoted, err)
 	}
 }
