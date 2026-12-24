@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -329,8 +330,14 @@ func TestCreateCommit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			client := serve(t, "", answer(http.StatusOK, tt.body))
-			commit, err := client.CreateCommit(t.Context(), Commit{Repository: repository, Branch: "topic", Message: "Change"})
+			client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+				// Without the parent, a push of a person would be lost under the commit.
+				if text, _ := io.ReadAll(r.Body); !strings.Contains(string(text), `"expectedHeadOid":"parent"`) {
+					t.Errorf("asked for %s", text)
+				}
+				answer(http.StatusOK, tt.body)(w, r)
+			})
+			commit, err := client.CreateCommit(t.Context(), Commit{Repository: repository, Branch: "topic", Parent: "parent", Message: "Change"})
 			problem := ""
 			if err != nil {
 				problem = err.Error()
