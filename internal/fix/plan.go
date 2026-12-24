@@ -1,7 +1,9 @@
 package fix
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -30,15 +32,48 @@ type Target struct {
 // To returns the version that resolves every finding of the plan.
 func (p Plan) To() string { return scan.RequiredVersion(p.Findings) }
 
-// From lists the vulnerable versions in use.
+// From lists the vulnerable versions in use, lowest first.
 func (p Plan) From() []string {
 	var versions []string
-	seen := map[string]bool{}
 	for _, finding := range p.Findings {
-		if value := finding.Component.Version; !seen[value] {
-			seen[value] = true
-			versions = append(versions, value)
+		versions = append(versions, finding.Component.Version)
+	}
+	return inOrder(versions)
+}
+
+// Step is what some of the versions in use have to become.
+type Step struct {
+	From []string
+	To   string
+}
+
+// Steps lists the lowest version that fixes each version in use. Two release
+// lines of a runtime, for example, have a fix each.
+func (p Plan) Steps() []Step {
+	found := map[string][]model.Finding{}
+	for _, finding := range p.Findings {
+		found[finding.Component.Version] = append(found[finding.Component.Version], finding)
+	}
+	var steps []Step
+	places := map[string]int{}
+	for _, from := range p.From() {
+		to := scan.RequiredVersion(found[from])
+		place, known := places[to]
+		if !known {
+			place = len(steps)
+			places[to] = place
+			steps = append(steps, Step{To: to})
 		}
+		steps[place].From = append(steps[place].From, from)
+	}
+	return steps
+}
+
+// Wanted lists the versions that the steps lead to.
+func (p Plan) Wanted() []string {
+	var versions []string
+	for _, step := range p.Steps() {
+		versions = append(versions, step.To)
 	}
 	return versions
 }
@@ -51,7 +86,13 @@ func (p Plan) inUse(result scan.Result, files ...string) []string {
 			versions = append(versions, component.Version)
 		}
 	}
-	slices.SortFunc(versions, version.Compare)
+	return inOrder(versions)
+}
+
+// inOrder sorts versions, lowest first, and leaves out the second of two that are
+// written the same.
+func inOrder(versions []string) []string {
+	slices.SortFunc(versions, func(a, b string) int { return cmp.Or(version.Compare(a, b), strings.Compare(a, b)) })
 	return slices.Compact(versions)
 }
 

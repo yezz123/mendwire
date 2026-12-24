@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,5 +49,28 @@ func TestPlansGroupAndSkip(t *testing.T) {
 		if got := plan.CrossesMajor(strings.Split(versions, ",")); versions != "" && got != want {
 			t.Errorf("CrossesMajor(%s) = %v", versions, got)
 		}
+	}
+}
+
+// Two release lines have a fix each. The higher one would be a new major version
+// for whoever uses the lower line.
+func TestEachVersionHasItsOwnFix(t *testing.T) {
+	t.Parallel()
+	var findings []model.Finding
+	for _, known := range [][2]string{
+		{"15.1", "15.4"}, {"13.2", "13.5"}, {"13.2", "13.21"}, {"15.1", "15.13"}, {"15.1.0", "15.13"}, {"14.0", "15.13"}, {"15.1", "15.2"},
+	} {
+		findings = append(findings, model.Finding{
+			Component:    model.Component{Kind: model.KindRuntime, Ecosystem: "postgresql", Name: "postgresql", Version: known[0], Path: "compose.yml"},
+			FixedVersion: known[1],
+		})
+	}
+	plan := Plan{Name: "postgresql", Findings: findings}
+	want := []Step{{[]string{"13.2"}, "13.21"}, {[]string{"14.0", "15.1", "15.1.0"}, "15.13"}}
+	if got := plan.Steps(); !reflect.DeepEqual(got, want) {
+		t.Errorf("steps = %v, want %v", got, want)
+	}
+	if got := (Outcome{}).Version(plan); got != "13.21, 15.13" {
+		t.Errorf("without an installed version: %q", got)
 	}
 }

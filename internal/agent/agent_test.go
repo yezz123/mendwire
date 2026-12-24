@@ -93,6 +93,21 @@ func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 	}
 }
 
+func TestAgentLearnsTheFixOfEachVersion(t *testing.T) {
+	t.Parallel()
+	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	work := task(t)
+	older := work.Plan.Findings[0]
+	older.Component.Version, older.FixedVersion = "15.0.1", "15.4.2"
+	work.Plan.Findings = append(work.Plan.Findings, older)
+	if _, err := (&Agent{host(runner, "k")}).Run(context.Background(), work); err != nil {
+		t.Fatal(err)
+	}
+	if want := `"UpdateTo": "15.4.2, 16.0.9"`; !strings.Contains(runner.got.Stdin, want) {
+		t.Errorf("missing %q in:\n%s", want, runner.got.Stdin)
+	}
+}
+
 func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}

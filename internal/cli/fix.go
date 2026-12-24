@@ -166,7 +166,11 @@ func untried(plans []fix.Plan, tried map[string]bool) (fix.Plan, bool) {
 }
 
 func (a *App) announce(plan fix.Plan) {
-	fmt.Fprintln(a.Stdout, report.Plain(fmt.Sprintf("%s: %s, needs %s or later", plan.Name, strings.Join(plan.From(), ", "), plan.To())))
+	var steps []string
+	for _, step := range plan.Steps() {
+		steps = append(steps, fmt.Sprintf("%s, needs %s or later", strings.Join(step.From, ", "), step.To))
+	}
+	fmt.Fprintln(a.Stdout, report.Plain(plan.Name+": "+strings.Join(steps, "; ")))
 }
 
 func (a *App) describe(plan fix.Plan, outcome fix.Outcome) {

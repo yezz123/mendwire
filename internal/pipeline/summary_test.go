@@ -107,3 +107,19 @@ func TestSummary(t *testing.T) {
 		t.Errorf("the page differs from testdata/summary.md:\n%s", got.String())
 	}
 }
+
+// One version for both would be a new major version for one of them.
+func TestUpdateOfTwoReleaseLinesInTheSummary(t *testing.T) {
+	t.Parallel()
+	older, newer := vulnerable("base", model.SeverityHigh, "1.2.0"), vulnerable("base", model.SeverityHigh, "2.3.0")
+	newer.Component.Version = "2.0.0"
+	plan := fix.Plans([]model.Finding{newer, older})[0]
+	for name, item := range map[string]bundle.Fix{
+		"failed":  {Plan: plan, Outcome: fix.Outcome{Status: fix.StatusFailed, Installed: []string{"1.0.0", "2.0.0"}}},
+		"skipped": {Plan: plan, Skipped: "a pull request is open"},
+	} {
+		if got := updateRow(item); !strings.HasPrefix(got, "| `base` | `1.2.0, 2.3.0` | ") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}

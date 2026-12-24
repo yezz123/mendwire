@@ -27,8 +27,8 @@ var word = regexp.MustCompile(`^[\w@/.:+~!-]*$`)
 // that. GitHub finds commands there: "[skip ci]" stops the project's checks, and
 // "Closes #1" closes an issue.
 func checkWords(item bundle.Fix) error {
-	words := append([]string{item.Plan.Name, item.Plan.To()}, item.Outcome.Installed...)
-	words = append(words, advisoryIDs(slices.Concat(item.Plan.Findings, item.Outcome.Resolved))...)
+	ids := advisoryIDs(slices.Concat(item.Plan.Findings, item.Outcome.Resolved))
+	words := slices.Concat([]string{item.Plan.Name}, item.Plan.Wanted(), item.Outcome.Installed, ids)
 	for _, text := range words {
 		if !word.MatchString(text) || report.NamesIssue(text) {
 			return fmt.Errorf("%q cannot be the name, the version or the vulnerability of an update", text)

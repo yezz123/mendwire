@@ -75,6 +75,20 @@ func TestFixWithoutTheListOfExploitedVulnerabilities(t *testing.T) {
 	}
 }
 
+func TestFixNamesTheFixOfEachVersion(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	flaws := []flaw{{id: "GHSA-2", version: "2.0.0", fixed: "2.1.0"}, {id: "GHSA-3", version: "1.0.0", fixed: "1.0.1"}, {id: "GHSA-4", version: "1.0.5", fixed: "2.1.0"}}
+	for i := range flaws {
+		flaws[i].ecosystem, flaws[i].name = "npm", "left-pad"
+	}
+	app.Endpoints.OSV = osv(t, flaws...)
+	dir := project(t, map[string]string{
+		"a/package-lock.json": lockfile("2.0.0"), "b/package-lock.json": lockfile("1.0.0"), "c/package-lock.json": lockfile("1.0.5"),
+	})
+	contains(t, app.do(ExitOK, "fix", dir, "--dry-run"), "left-pad: 1.0.0, needs 1.0.1 or later; 1.0.5, 2.0.0, needs 2.1.0 or later\n")
+}
+
 func TestFixSaysWhatAllWouldUpdate(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)

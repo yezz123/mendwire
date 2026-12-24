@@ -142,7 +142,7 @@ func updateRow(item bundle.Fix) string {
 	case item.Plan.Workaround:
 		to = "workaround for " + item.Plan.Findings[0].Advisory.ID
 	case item.Outcome.Status == fix.StatusFailed:
-		to = item.Plan.To() // the old version is still installed
+		to = strings.Join(item.Plan.Wanted(), ", ") // the old version is still installed
 	}
 	tests := " " + testResult(item.Tests)
 	if item.Skipped != "" { // nothing was tested

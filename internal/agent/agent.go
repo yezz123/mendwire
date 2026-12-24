@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
@@ -160,7 +161,7 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 		UpdateProblem                string
 		FailureOutput                string
 	}{
-		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: task.Plan.To(),
+		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: strings.Join(task.Plan.Wanted(), ", "),
 		CommandsRun: task.Outcome.Commands, UpdateProblem: task.Outcome.Detail, FailureOutput: task.Failure,
 	}
 	for _, target := range task.Plan.Targets {

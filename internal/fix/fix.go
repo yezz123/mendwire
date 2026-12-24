@@ -50,7 +50,7 @@ type Outcome struct {
 // Version describes the versions an update brings, for people to read.
 func (o Outcome) Version(plan Plan) string {
 	if len(o.Installed) == 0 {
-		return plan.To()
+		return strings.Join(plan.Wanted(), ", ")
 	}
 	return strings.Join(o.Installed, ", ")
 }

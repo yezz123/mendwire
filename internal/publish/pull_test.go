@@ -67,9 +67,14 @@ func TestNoCommandForGitHubIsPublished(t *testing.T) {
 	t.Parallel()
 	const skip, closes = "2.0.0 [skip ci]", "CVE-2026-1\n\nCloses acme/security#12"
 	for name, forge := range map[string]func(*bundle.Fix){
-		"in the name":                func(item *bundle.Fix) { item.Plan.Name = "@acme/next [skip ci]" },
-		"in an installed version":    func(item *bundle.Fix) { item.Outcome.Installed = append(item.Outcome.Installed, skip) },
-		"in the wanted version":      func(item *bundle.Fix) { item.Outcome.Installed, item.Plan.Findings[0].FixedVersion = nil, skip },
+		"in the name":             func(item *bundle.Fix) { item.Plan.Name = "@acme/next [skip ci]" },
+		"in an installed version": func(item *bundle.Fix) { item.Outcome.Installed = append(item.Outcome.Installed, skip) },
+		"in the wanted version":   func(item *bundle.Fix) { item.Outcome.Installed, item.Plan.Findings[0].FixedVersion = nil, skip },
+		"in one of two wanted versions": func(item *bundle.Fix) {
+			older := item.Plan.Findings[0]
+			older.Component.Version, older.FixedVersion = "0.9.0", "0.9.1 [skip ci]"
+			item.Outcome.Installed, item.Plan.Findings = nil, append(item.Plan.Findings, older)
+		},
 		"in a vulnerability":         func(item *bundle.Fix) { item.Outcome.Resolved[0].Advisory.ID = closes },
 		"in that of a workaround":    func(item *bundle.Fix) { item.Plan.Workaround, item.Plan.Findings[0].Advisory.ID = true, closes },
 		"in a word without any room": func(item *bundle.Fix) { item.Plan.Name = "[skip-ci]" },
