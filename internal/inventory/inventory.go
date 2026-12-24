@@ -121,6 +121,7 @@ func Project(dir string, options Options) (Result, error) {
 	if err := fs.WalkDir(root.FS(), ".", found.visit); err != nil {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
+	found.includeRequirements()
 	found.reportUnlocked(root, found.asking, found.present)
 	found.reportIndirect(root)
 	found.deploy(options.Production)

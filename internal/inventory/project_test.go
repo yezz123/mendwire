@@ -496,6 +496,32 @@ func TestOnlyTheExactNamesCount(t *testing.T) {
 	}
 }
 
+func TestRequirementsIncludeOtherLists(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, "requirements.txt", "-r deps/web.txt # why\na==1.0\n  --requirement=dev.txt\n-rold/list.txt\n")
+	writeFile(t, dir, "deps/web.txt", "-c \"limits.in\"\n-r web.txt\n-r ../requirements.txt\nb==1.0\n")
+	writeFile(t, dir, "deps/limits.in", "c==1.0\n")
+	writeFile(t, dir, "dev.txt", "d==1.0\n--retries 3\n")
+	writeFile(t, dir, "old/list.txt", "e==1.0\n")
+	writeFile(t, dir, "notes.txt", "f==1.0\n")
+	writeFile(t, dir, "far/requirements.txt", "-c https://user:secret@example.test/limits.txt\n-r ../../other/list.txt\n-r ../dev.txt\n")
+	result, err := Project(dir, Options{Exclude: []string{"old"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a@1.0:02", "b@1.0:04", "c@1.0:01", "d@1.0:01"}
+	if got := describe(result.Components); !slices.Equal(got, want) || len(result.Problems) != 0 {
+		t.Errorf("got %v %v, want %v", got, result.Problems, want)
+	}
+	missing := model.Notice{
+		Title: "Included requirements were not checked", Detail: "far/requirements.txt includes a list that is no file of the project.", Path: "far/requirements.txt",
+	}
+	if !reflect.DeepEqual(result.Notices, []model.Notice{missing}) {
+		t.Errorf("notices = %+v", result.Notices)
+	}
+}
+
 func TestProjectReportsWhatItCouldNotCheck(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
