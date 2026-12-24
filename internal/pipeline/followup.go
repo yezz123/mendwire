@@ -17,15 +17,15 @@ import (
 // followUp looks after an update that needs no new pull request. When one is
 // open and the project's own CI fails on it, the agent may try to repair it.
 // Otherwise the publisher tells people about it.
-func (w *worker) followUp(ctx context.Context, plan fix.Plan, decided decision) (bundle.Fix, error) {
-	if decided.occupied {
+func (w *worker) followUp(ctx context.Context, plan fix.Plan, known settled) (bundle.Fix, error) {
+	if known.occupied {
 		w.places--
 	}
-	result := bundle.Fix{Plan: plan, Skipped: decided.reason}
-	if decided.open == nil {
+	result := bundle.Fix{Plan: plan, Skipped: known.reason}
+	if known.open == nil {
 		return result, nil
 	}
-	record := decided.open.Record
+	record := known.open.Record
 	checks, err := ci.Look(ctx, w.pipeline.GitHub, w.repository.Name, record.Head, record.Base)
 	if err != nil {
 		w.pipeline.Log.Warn("could not read the checks of a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)

@@ -44,12 +44,12 @@ func (w *worker) workarounds(ctx context.Context, outcome bundle.Repository) ([]
 // workaround looks after a workaround that is settled already, or tries to make
 // one.
 func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.Answer) (bundle.Fix, error) {
-	decided := w.decided(ctx, plan)
-	if decided.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
-		decided.reason = "the agent worked on this less than a week ago"
+	known := w.settled(ctx, plan)
+	if known.reason == "" && w.pipeline.Memory.gaveUp(w.memoryKey(plan)) {
+		known.reason = "the agent worked on this less than a week ago"
 	}
-	if decided.reason != "" {
-		return w.followUp(ctx, plan, decided)
+	if known.reason != "" {
+		return w.followUp(ctx, plan, known)
 	}
 	result, err := w.tryWorkaround(ctx, plan, answer)
 	if err != nil {

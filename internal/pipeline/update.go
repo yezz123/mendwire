@@ -60,8 +60,8 @@ func (w *worker) updates(ctx context.Context, plans []fix.Plan) (made []bundle.F
 
 // update looks after an update that is settled already, or prepares it.
 func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
-	if decided := w.decided(ctx, plan); decided.reason != "" {
-		return w.followUp(ctx, plan, decided)
+	if known := w.settled(ctx, plan); known.reason != "" {
+		return w.followUp(ctx, plan, known)
 	}
 	result, err := w.prepare(ctx, plan)
 	if err != nil {
@@ -76,27 +76,27 @@ func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) 
 // lookAfter handles the plans for which there is no place. It makes nothing new,
 // but an older pull request can still have news. The branches show which plans
 // have one: asking GitHub about every plan could use up its rate limit.
-func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (settled []bundle.Fix, waiting int, err error) {
+func (w *worker) lookAfter(ctx context.Context, plans []fix.Plan) (older []bundle.Fix, waiting int, err error) {
 	branches, err := gitx.Branches(ctx, w.pipeline.Runner, w.pipeline.CloneURL(w.repository.Name), w.pipeline.ReadToken)
 	if err != nil {
 		w.pipeline.Log.Warn("could not look for older pull requests", "repository", w.repository.Name, "error", err)
 	}
 	for _, plan := range plans {
-		var decided decision
+		var known settled
 		if slices.Contains(branches, proposal.Branch(plan)) {
-			decided = w.decided(ctx, plan)
+			known = w.settled(ctx, plan)
 		}
-		if decided.reason == "" {
+		if known.reason == "" {
 			waiting++
 			continue
 		}
-		result, err := w.followUp(ctx, plan, decided)
+		result, err := w.followUp(ctx, plan, known)
 		if err != nil {
-			return settled, waiting, err
+			return older, waiting, err
 		}
-		settled = append(settled, result)
+		older = append(older, result)
 	}
-	return settled, waiting, nil
+	return older, waiting, nil
 }
 
 // drop makes a result propose nothing, and says why.
@@ -112,19 +112,19 @@ func (w *worker) drop(ctx context.Context, result bundle.Fix, status fix.Status,
 	return result, nil
 }
 
-// decision says why an update needs no new pull request.
-type decision struct {
+// settled says why an update needs no new pull request.
+type settled struct {
 	reason   string // empty when there is work to do
 	occupied bool   // it takes one of the places for open pull requests
 	// open is the pull request, when only Mendwire has worked on it.
 	open *proposal.Proposal
 }
 
-// decided looks at what already happened to an update.
-func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
+// settled looks at what already happened to an update.
+func (w *worker) settled(ctx context.Context, plan fix.Plan) settled {
 	client := w.pipeline.GitHub
 	if client == nil {
-		return decision{}
+		return settled{}
 	}
 	existing, err := proposal.Find(ctx, client, w.repository.Name, plan)
 	current := false
@@ -134,15 +134,15 @@ func (w *worker) decided(ctx context.Context, plan fix.Plan) decision {
 	if err != nil {
 		// The publisher looks again with its own token, so this only costs time.
 		w.pipeline.Log.Warn("could not read pull requests, so the update counts as new", "repository", w.repository.Name, "package", plan.Name, "error", err)
-		return decision{}
+		return settled{}
 	}
 	if reason := existing.Status.Settled(); reason != "" {
-		return decision{reason: reason, occupied: existing.Status == proposal.Edited}
+		return settled{reason: reason, occupied: existing.Status == proposal.Edited}
 	}
 	if current {
-		return decision{reason: "a pull request is open", occupied: true, open: &existing}
+		return settled{reason: "a pull request is open", occupied: true, open: &existing}
 	}
-	return decision{}
+	return settled{}
 }
 
 // prepare makes one update, tests it, and calls the agent when that is not
