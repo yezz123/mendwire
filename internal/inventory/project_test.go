@@ -280,9 +280,19 @@ func TestNoGemIsLeftOutWithoutAWord(t *testing.T) {
 			t.Errorf("after a line with %q: %+v, %v", blank, components, err)
 		}
 	}
-	for _, line := range []string{"rack (2.0.0)!", "rack (2.0.0) sha256=ab", "rack ( 2.0.0)", "rack"} {
-		if components, err := parseGemfileLock("Gemfile.lock", []byte("GEM\n  specs:\n    "+line+"\n")); err == nil || !strings.HasPrefix(err.Error(), "line 3: ") {
+	for _, line := range []string{
+		"    rack (2.0.0)!", "    rack (2.0.0) sha256=ab", "    rack ( 2.0.0)", "    rack",
+		"<<<<<<< HEAD", "=======", ">>>>>>> main", "gem", "rack (2.0.0)",
+	} {
+		text := "GEM\n  specs:\n" + line + "\n    puma (5.0.0)\n"
+		if components, err := parseGemfileLock("Gemfile.lock", []byte(text)); err == nil || !strings.HasPrefix(err.Error(), "line 3: ") {
 			t.Errorf("%q: %+v, %v", line, components, err)
+		}
+	}
+	for _, section := range []string{"GIT", "PLUGIN SOURCE", "RUBY VERSION\r", "A NEW ONE"} {
+		text := section + "\n  specs:\n    own (1.0.0)\n\nGEM\n  specs:\n    puma (5.0.0)\n"
+		if components, err := parseGemfileLock("Gemfile.lock", []byte(text)); err != nil || !slices.Equal(describe(components), []string{"puma@5.0.0:07"}) {
+			t.Errorf("%q: %v, %v", section, describe(components), err)
 		}
 	}
 }
