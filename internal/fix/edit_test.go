@@ -134,6 +134,7 @@ func TestAnAddressDoesNotStopTheOtherPlaces(t *testing.T) {
 		"an address":              "torch @ https://example.com/torch-2.1.0%2Bcu118-cp310-cp310-linux_x86_64.whl ; sys_platform == 'linux'\n",
 		"an address on two lines": "torch @ https://example.com/\\\r\ntorch-2.1.0%2Bcu118-cp310-cp310-linux_x86_64.whl # not ==2.1.0\r\n",
 		"a file in a folder":      "./wheels/torch-2.1.1-cp310-cp310-linux_x86_64.whl ; sys_platform == 'linux'\n",
+		"after a byte order mark": "\ufefftorch @ https://example.com/torch-2.1.1-cp310-cp310-linux_x86_64.whl ; sys_platform == 'linux'\n",
 	} {
 		dir := t.TempDir()
 		write(t, dir, "requirements.txt", address+"torch==2.1.0 ; sys_platform != 'linux'\n")

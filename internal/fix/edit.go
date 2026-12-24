@@ -144,7 +144,7 @@ func editRequirement(lines []string, place change) error {
 	whole := strings.Join(lines[first:end], "")
 	name, version, _ := strings.Cut(whole, "==")
 	version, found := replaceVersion(version, place.Version, place.to)
-	line := note.ReplaceAllString(continued.Replace(whole), "")
+	line := note.ReplaceAllString(continued.Replace(strings.TrimPrefix(whole, "\ufeff")), "")
 	switch {
 	case inventory.RequirementIsAddress(line):
 		return errAddress
