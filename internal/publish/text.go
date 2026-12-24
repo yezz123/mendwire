@@ -95,7 +95,7 @@ func body(item bundle.Fix, answers []triage.Answer) string {
 		fmt.Fprintf(&out, "\n**Something failed after the update:** %s.\n", report.Code(item.Reason()))
 	}
 	if len(item.Outcome.Introduced) > 0 {
-		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", some(links(item.Outcome.Introduced)))
+		fmt.Fprintf(&out, "\n**The update brings in other known vulnerabilities:** %s.\n", report.Some(links(item.Outcome.Introduced), maxListed))
 	}
 
 	writeResolved(&out, unique(item.Outcome.Resolved))
@@ -268,15 +268,7 @@ func codes(values []string) string {
 	for i, value := range values {
 		quoted[i] = report.Code(value)
 	}
-	return some(quoted)
-}
-
-// some joins the first values, and counts the others.
-func some(values []string) string {
-	if more := len(values) - maxListed; more > 0 {
-		values = append(values[:maxListed:maxListed], fmt.Sprintf("and %d more", more))
-	}
-	return strings.Join(values, ", ")
+	return report.Some(quoted, maxListed)
 }
 
 // writeFolded shows the end of a tool's output below a title that opens it.

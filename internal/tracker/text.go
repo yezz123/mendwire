@@ -85,14 +85,6 @@ func fit(texts []string, size int) (joined string, left int) {
 // maxNames is how many projects one line names.
 const maxNames = 10
 
-// some joins the first names, and counts the others.
-func some(names []string) string {
-	if more := len(names) - maxNames; more > 0 {
-		names = append(names[:maxNames:maxNames], fmt.Sprintf("and %d more", more))
-	}
-	return strings.Join(names, ", ")
-}
-
 // write puts everything into one text, with the record at the end.
 func write(state record) (string, error) {
 	var out strings.Builder

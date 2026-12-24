@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,5 +144,18 @@ func TestLinkNeedsAPlainAddress(t *testing.T) {
 		if got := Link("text", address); got != "text" {
 			t.Errorf("Link to %q = %q, want only the text", address, got)
 		}
+	}
+}
+
+func TestSomeCountsTheOthers(t *testing.T) {
+	t.Parallel()
+	values := []string{"a", "b", "c", "d"}
+	for most, want := range map[int]string{1: "a, and 3 more", 3: "a, b, c, and 1 more", 4: "a, b, c, d", 9: "a, b, c, d"} {
+		if got := Some(values, most); got != want {
+			t.Errorf("Some(%d) = %q, want %q", most, got, want)
+		}
+	}
+	if !slices.Equal(values, []string{"a", "b", "c", "d"}) {
+		t.Errorf("the values have changed: %q", values)
 	}
 }

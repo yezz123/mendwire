@@ -61,6 +61,14 @@ func Count(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
+// Some joins the first values, and counts the others.
+func Some(values []string, most int) string {
+	if more := len(values) - most; more > 0 {
+		values = append(values[:most:most], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(values, ", ")
+}
+
 var markdownEscapes = strings.NewReplacer(
 	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "|", `\|`, "~", `\~`,
 	"<", "&lt;", ">", "&gt;", "&", "&amp;",

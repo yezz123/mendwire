@@ -263,7 +263,7 @@ func (t *Tracker) projects(places []place) string {
 			names = append(names, name)
 		}
 	}
-	return some(names)
+	return report.Some(names, maxNames)
 }
 
 // deadline says when something is due, or how late it is.

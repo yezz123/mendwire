@@ -234,7 +234,7 @@ func reply(results []bundle.Repository) string {
 		text += report.Count(waiting, "more vulnerability") + " got no answer within the cost limit.\n"
 	case text == "":
 		text = fmt.Sprintf("I looked in %s and found no known vulnerability that this issue names. "+
-			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", some(names))
+			"Name one, such as CVE-2026-1234, or a package that a project uses.\n", report.Some(names, maxNames))
 	}
 	return text
 }
