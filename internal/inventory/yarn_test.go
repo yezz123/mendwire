@@ -672,6 +672,12 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 		{"an explicit key without a range or a version", "? pad\n:\n\npad@^2.0.0:\n", "line 5:"},
 		{"a question mark alone", "?\n:\n", "line 4:"},
 		{"an explicit key in a header", "? pad@^2.0.0:\n", "line 5:"},
+		// Yarn reads all of these.
+		{"a version in quotes", "pad@^2.0.0:\n  \"version\" \"2.0.0\"\n\nlast@^2.0.0:\n", "line 4:"},
+		{"a version that is deeper", "\"pad@npm:^2.0.0\":\n    version: 2.0.0\n\nlast@^2.0.0:\n", "line 4:"},
+		{"a second version", "pad@^2.0.0:\n  version \"9.0.0\"\n", "line 4:"},
+		{"a name with an escape", "\"p\\u0061d@^2.0.0\":\n", "line 4:"},
+		{"a version with an escape", "pad@^2.0.0:\n  version \"2\\u002e0.0\"\n\nlast@^2.0.0:\n", "line 4:"},
 	}
 	parse := yarnLock(packageFilesIn(emptyProject(t), nil))
 	for _, tt := range tests {
@@ -694,7 +700,8 @@ func TestYarnLockRejectsUnknownLines(t *testing.T) {
 	})
 	t.Run("what is understood still parses", func(t *testing.T) {
 		t.Parallel()
-		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n"
+		lock := "# yarn lockfile v1\r\n\r\n" + before + "pad@^2.0.0: \n" + after + "? \"tool@^3.0.0\" \n: \n  version \"3.0.0\"\n" +
+			"\"draft@https://example.test/draft.git\":\n  version \"\"\n"
 		components, err := parse("yarn.lock", []byte(lock))
 		if err != nil {
 			t.Fatal(err)

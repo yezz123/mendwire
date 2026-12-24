@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
 
 var (
-	yarnVersion    = regexp.MustCompile(`^  version:?\s+"?([^"\s]+)"?\s*$`)
+	yarnVersion    = regexp.MustCompile(`^  version:?\s+"?([^"\s]*)"?\s*$`)
 	yarnResolution = regexp.MustCompile(`^  resolution:\s+"(.+)@(npm|workspace):([^"]+)"\s*$`)
 	yarnName       = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
 )
@@ -120,6 +119,7 @@ type yarnEntry struct {
 func (b yarnBlock) read(file string) (yarnEntry, error) {
 	entry := yarnEntry{specifiers: b.specifiers}
 	name := yarnPackageName(b.specifiers[0])
+	versions := 0
 	field := "" // the one that the deeper lines belong to
 	for _, line := range b.lines {
 		switch {
@@ -130,7 +130,8 @@ func (b yarnBlock) read(file string) (yarnEntry, error) {
 			continue
 		}
 		field = strings.TrimSuffix(strings.TrimSpace(line.text), ":")
-		if match := yarnVersion.FindStringSubmatch(line.text); match != nil && entry.component == nil {
+		if match := yarnVersion.FindStringSubmatch(line.text); match != nil {
+			versions++
 			if component, ok := pkg(model.EcosystemNPM, name, match[1], file, line.number); ok {
 				entry.component = &component
 			}
@@ -144,9 +145,14 @@ func (b yarnBlock) read(file string) (yarnEntry, error) {
 			entry.component.Name = match[1] // resolves aliases
 		}
 	}
-	// A broken file has other words with a colon too.
-	if entry.component == nil && slices.ContainsFunc(b.specifiers, func(s string) bool { return strings.HasSuffix(s, "@") }) {
-		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package without a range needs a version below it", b.number)
+	// Yarn writes one for every package. A broken file has other words with a
+	// colon too, and Yarn also reads forms that it never writes, such as
+	// "version" in quotes.
+	if versions != 1 {
+		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a package needs one version below it", b.number)
+	}
+	if entry.component != nil && strings.Contains(entry.component.Name+entry.component.Version, `\`) {
+		return entry, fmt.Errorf("line %d: not a yarn.lock line we understand: a name or a version has a backslash", b.number)
 	}
 	return entry, nil
 }
