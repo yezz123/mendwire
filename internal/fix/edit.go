@@ -25,13 +25,15 @@ type Images interface {
 const maxContinuation = 20
 
 var (
-	// imageReference matches name:tag with an optional digest.
-	imageReference = regexp.MustCompile(`([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
+	// imageReference matches name:tag with an optional digest. A variable in front
+	// of it is no part of the name.
+	imageReference = regexp.MustCompile(`(?:\$\w+/)?([A-Za-z0-9][\w./-]*(?::\d+/[\w./-]+)?):([\w][\w.-]*)(@sha256:[0-9a-f]{64})?`)
 	// buildNumber matches a tag such as 21.0.5_11-jre.
 	buildNumber = regexp.MustCompile(`^[\d.]+_\d`)
 	// pythonName matches the name that a requirement begins with.
 	pythonName = regexp.MustCompile(`[A-Za-z0-9][\w.-]*`)
-	pythonNote = regexp.MustCompile(`(^|\s)#.*`)
+	// note matches a comment, also one behind a requirement or an image.
+	note = regexp.MustCompile(`(^|\s)#.*`)
 	// continued joins the lines of a requirement, as pip does.
 	continued = strings.NewReplacer("\\\n", "", "\\\r\n", "")
 )
@@ -107,18 +109,24 @@ func (f *Fixer) editPlace(ctx context.Context, lines []string, place change) err
 	first := place.Line - 1
 	index := slices.IndexFunc(lines[first:min(place.Line+maxContinuation, len(lines))], func(line string) bool {
 		_, ok := replaceVersion(line, place.Version, place.to)
-		return ok
+		return ok && !isComment(line)
 	})
 	if index < 0 {
 		return fmt.Errorf("version %s was not found there", place.Version)
 	}
 	index += first
 	if isContainerFile(path.Base(place.Path)) {
-		if done, err := f.editReference(ctx, lines, index, place); done || err != nil {
+		rest := instruction(lines[index:])
+		images, err := f.editReferences(ctx, rest, place)
+		if err != nil {
 			return err
 		}
-		if done, err := editVariable(lines[index:], place); done || err != nil {
-			return err
+		named, others := editVariable(rest, place)
+		switch {
+		case images || named:
+			return nil
+		case others > 1:
+			return fmt.Errorf("several variables there have version %s, so the right one must be changed by hand", place.Version)
 		}
 	}
 	lines[index], _ = replaceVersion(lines[index], place.Version, place.to)
@@ -136,7 +144,7 @@ func editRequirement(lines []string, place change) error {
 	whole := strings.Join(lines[first:end], "")
 	name, version, _ := strings.Cut(whole, "==")
 	version, found := replaceVersion(version, place.Version, place.to)
-	line := pythonNote.ReplaceAllString(continued.Replace(whole), "")
+	line := note.ReplaceAllString(continued.Replace(whole), "")
 	switch {
 	case inventory.RequirementIsAddress(line):
 		return errAddress
@@ -150,62 +158,79 @@ func editRequirement(lines []string, place change) error {
 	return nil
 }
 
-// editReference updates a tag that stands in a line together with its image, and
-// the digest behind it. It reports false when there is none.
-func (f *Fixer) editReference(ctx context.Context, lines []string, index int, place change) (bool, error) {
-	line := lines[index]
-	for _, match := range imageReference.FindAllStringSubmatchIndex(line, -1) {
-		repository, tag := line[match[2]:match[3]], line[match[4]:match[5]]
-		newTag, ok := replaceVersion(tag, place.Version, place.to)
-		if !ok || inventory.ImageRuntime(repository) != place.Name {
+// isComment reports whether a line of a Dockerfile is a comment. One can stand
+// inside an instruction too.
+func isComment(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "#") }
+
+// instruction returns the lines up to the end of an instruction, without comments.
+// All before the last one end in "\".
+func instruction(lines []string) []*string {
+	var found []*string
+	for i := range lines {
+		text := strings.TrimSpace(lines[i])
+		if text == "" || isComment(text) {
 			continue
 		}
-		reference := repository + ":" + newTag
-		if match[6] >= 0 {
-			digest, err := f.requireImage(ctx, inventory.ImageName(repository), newTag)
-			if err != nil {
-				return false, err
-			}
-			if digest == "" {
-				return false, fmt.Errorf("the registry gave no digest for %s", reference)
-			}
-			reference += "@" + digest
-		}
-		lines[index] = line[:match[0]] + reference + line[match[1]:]
-		return true, nil
-	}
-	return false, nil
-}
-
-// editVariable updates the variable that is named like the runtime, when several
-// in an instruction have the same version. It reports false when only one has it,
-// and does not guess when the names do not tell which one is right.
-func editVariable(instruction []string, place change) (bool, error) {
-	variable := regexp.MustCompile(`(\w+)=["']?v?` + regexp.QuoteMeta(place.Version) + `(?:["'\s]|$)`)
-	count, named, index, value := 0, 0, 0, 0
-	for i, line := range instruction {
-		for _, match := range variable.FindAllStringSubmatchIndex(line, -1) {
-			count++
-			start, end := match[2], match[3]
-			if strings.HasPrefix(strings.ToLower(line[start:end]), place.Name) {
-				named++
-				index, value = i, end
-			}
-		}
-		if !strings.HasSuffix(strings.TrimSpace(line), `\`) {
+		found = append(found, &lines[i])
+		if !strings.HasSuffix(text, `\`) {
 			break
 		}
 	}
-	switch {
-	case count < 2:
-		return false, nil
-	case named != 1:
-		return false, fmt.Errorf("several variables there have version %s, so the right one must be changed by hand", place.Version)
+	return found
+}
+
+// editReferences updates the tags that stand in an instruction together with the
+// image of the runtime, and the digests behind them. It reports false when there
+// are none.
+func (f *Fixer) editReferences(ctx context.Context, instruction []*string, place change) (bool, error) {
+	done := false
+	for _, line := range instruction {
+		matches := imageReference.FindAllStringSubmatchIndex(note.ReplaceAllString(*line, ""), -1)
+		for _, match := range slices.Backward(matches) {
+			repository, tag := (*line)[match[2]:match[3]], (*line)[match[4]:match[5]]
+			newTag, ok := replaceVersion(tag, place.Version, place.to)
+			if !ok || inventory.ImageRuntime(repository) != place.Name {
+				continue
+			}
+			reference := repository + ":" + newTag
+			if match[6] >= 0 {
+				digest, err := f.requireImage(ctx, inventory.ImageName(repository), newTag)
+				if err != nil {
+					return false, err
+				}
+				if digest == "" {
+					return false, fmt.Errorf("the registry gave no digest for %s", reference)
+				}
+				reference += "@" + digest
+			}
+			*line = (*line)[:match[2]] + reference + (*line)[match[1]:]
+			done = true
+		}
 	}
-	line := instruction[index]
-	updated, _ := replaceVersion(line[value:], place.Version, place.to)
-	instruction[index] = line[:value] + updated
-	return true, nil
+	return done, nil
+}
+
+// editVariable updates the variable that is named like the runtime. It reports
+// false when there is none, or more than one, and how many others have the version.
+func editVariable(instruction []*string, place change) (done bool, others int) {
+	variable := regexp.MustCompile(`(\w+)=["']?v?` + regexp.QuoteMeta(place.Version) + `(?:["'\s]|$)`)
+	var named *string
+	value := 0
+	for _, line := range instruction {
+		for _, match := range variable.FindAllStringSubmatchIndex(*line, -1) {
+			others++
+			if name := strings.ToLower((*line)[match[2]:match[3]]); strings.HasPrefix(name, place.Name) {
+				done = named == nil
+				named, value = line, match[3]
+			}
+		}
+	}
+	if done {
+		updated, _ := replaceVersion((*named)[value:], place.Version, place.to)
+		*named = (*named)[:value] + updated
+		others--
+	}
+	return done, others
 }
 
 // checkImages looks up the images that a file only names since its edit, because
