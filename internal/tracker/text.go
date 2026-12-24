@@ -176,7 +176,7 @@ func (p *place) status() string {
 	status := "open since " + p.FirstSeen.Format(time.DateOnly)
 	switch {
 	case p.PullRequest != "" && p.ChecksFail:
-		status = report.Link("review the pull request", p.PullRequest) + ", which fails the project's own checks"
+		status = report.Link("review the pull request", p.PullRequest) + ", which failed the project's own checks"
 	case p.PullRequest != "":
 		status = report.Link("review the pull request", p.PullRequest)
 	case p.Fixed == "":

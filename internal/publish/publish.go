@@ -60,9 +60,9 @@ func (r *Result) show(last proposal.Proposal) {
 	if last.Status != proposal.None {
 		r.URL = last.PullRequest.URL
 	}
-	r.Open = nil
+	r.Open, r.ChecksFail = nil, false
 	if last.Status == proposal.Open {
-		r.Open = &last.Record
+		r.Open, r.ChecksFail = &last.Record, last.Record.Told == last.Record.Head
 	}
 	inUse := r.Workaround != "" && last.PullRequest.MergedAt != nil
 	r.Closed = last.PullRequest.State == "closed" && !inUse

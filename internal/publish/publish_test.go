@@ -237,16 +237,18 @@ func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
 	s.want(publish(complete, "2.0.1"), StatusSkipped, "a pull request for this version was closed")
 }
 
-// Until an update has worked, the version before counts.
+// Until an update has worked, the version before counts, with its failing checks.
 func TestAResultDescribesTheOpenPullRequest(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t)
 	first := s.update("2.0.0")
 	s.publish(first)
+	news := s.news(first, ci.Check{Name: "test"})
+	s.publish(news)
 	newer := s.update("2.0.1")
 	failed, repaired := newer, newer
 	failed.Patch, failed.Outcome = "", fix.Outcome{Status: fix.StatusFailed, Detail: "npm: exit status 1"}
-	repaired.Checks = s.news(first, ci.Check{Name: "test"}).Checks
+	repaired.Checks = news.Checks
 	for _, tt := range []struct {
 		item    bundle.Fix
 		refuse  string // the method of the requests that fail, or the end of their path
@@ -262,7 +264,7 @@ func TestAResultDescribesTheOpenPullRequest(t *testing.T) {
 		s.server.Refuse = func(r *http.Request) bool { return r.Method == tt.refuse || path.Base(r.URL.Path) == tt.refuse }
 		got := s.publish(tt.item)
 		s.want(got, tt.status, tt.reason)
-		if got.URL != "https://github.test/pull/1" || got.Open.Fixes(newer.Plan.Findings[0]) != tt.updated {
+		if got.URL != "https://github.test/pull/1" || got.Open.Fixes(newer.Plan.Findings[0]) != tt.updated || got.ChecksFail == tt.updated {
 			t.Errorf("%s: %+v, updated = %t", tt.status, got, tt.updated)
 		}
 	}

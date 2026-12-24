@@ -444,7 +444,7 @@ func TestIssuesForgetClosedPullRequests(t *testing.T) {
 	t.Parallel()
 	const (
 		since      = "open since 2026-12-01"
-		update     = "[review the pull request](https://github.test/pull/7), which fails the project's own checks"
+		update     = "[review the pull request](https://github.test/pull/7), which failed the project's own checks"
 		workaround = ", [temporary workaround](https://github.test/pull/8)"
 	)
 	for name, tt := range map[string]struct {

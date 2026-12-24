@@ -192,7 +192,7 @@ func TestIssuesSayThatTheChecksFail(t *testing.T) {
 	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh)}})
 	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7", ChecksFail: true}
 	sync(t, tracker, run, pull)
-	requireText(t, server.Issues[0].Body, "which fails the project's own checks")
+	requireText(t, server.Issues[0].Body, "which failed the project's own checks")
 	pull.ChecksFail = false
 	sync(t, tracker, run, pull)
 	if strings.Contains(server.Issues[0].Body, "own checks") {

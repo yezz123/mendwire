@@ -146,7 +146,7 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 		return err
 	}
 	pull.Title, pull.Body, next.Last = title(item), text, nil
-	result.Status, result.Open = StatusUpdated, &next
+	result.Status, result.Open, result.ChecksFail = StatusUpdated, &next, false // the checks start again
 	if item.Checks != nil {
 		if _, err := p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item)); err != nil {
 			return err
