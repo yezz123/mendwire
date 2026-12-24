@@ -215,8 +215,9 @@ func TestAPersonCanBeFaster(t *testing.T) {
 // not take the pull request for someone else's.
 func TestAnInterruptedUpdateIsFinishedLater(t *testing.T) {
 	t.Parallel()
-	for i := range 6 {
-		// The third write is the text, then comes the draft state, then the branch.
+	for i := range 8 {
+		// The third write is the text. Then a bad version becomes a draft, and the
+		// branch moves. A good version is ready after the branch has moved.
 		last, arrives := 3+i/2, i%2 == 1
 		t.Run(fmt.Sprintf("write %d, arrives %t", last, arrives), func(t *testing.T) {
 			t.Parallel()
@@ -234,12 +235,10 @@ func TestAnInterruptedUpdateIsFinishedLater(t *testing.T) {
 
 			item = s.update("2.0.2")
 			s.stopAt(item, last, arrives)
-			again := s.publish(item)
+			s.publish(item)
 			s.wantVersion("2.0.2")
-			// If the branch had moved already, a good version may stay a draft. The
-			// other order could show the bad version as ready.
-			if s.server.Pulls[0].Draft && again.Status != StatusUnchanged {
-				t.Errorf("a good version is still a draft: %+v", again)
+			if s.server.Pulls[0].Draft {
+				t.Error("a good version is still a draft")
 			}
 			s.want(s.publish(item), StatusUnchanged, "")
 			if len(s.server.Pulls) != 1 || len(s.server.Branches) != 1 {

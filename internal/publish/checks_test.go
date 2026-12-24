@@ -76,6 +76,24 @@ func TestADraftForAnotherReasonStays(t *testing.T) {
 	}
 }
 
+// Then there is nothing to change on GitHub, and a later draft is not Mendwire's.
+func TestAPersonCanEndADraft(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	s.publish(item)
+	s.publish(s.news(item, ci.Check{Name: "test"}))
+	pull := s.server.Pulls[0]
+	pull.Draft = false
+	s.server.Refuse = func(r *http.Request) bool { return r.URL.Path == "/graphql" }
+	s.publish(s.news(item))
+	s.server.Refuse = nil
+	pull.Draft = true
+	if s.publish(s.update("2.0.1")); !pull.Draft {
+		t.Error("the draft of a person has ended")
+	}
+}
+
 // If the record said that people know, no later run would tell them.
 func TestACommentThatFailsIsWrittenLater(t *testing.T) {
 	t.Parallel()
@@ -155,5 +173,78 @@ func TestARepairIsANewVersion(t *testing.T) {
 	record = proposal.Record{}
 	if marker.Read(pull.Body, &record); record.Repairs != 0 {
 		t.Errorf("record = %+v", record)
+	}
+}
+
+// Mendwire must not forget that a draft is its own. The next run has to end it.
+func TestAFailedRequestDoesNotKeepADraft(t *testing.T) {
+	t.Parallel()
+	// refuse stops one of the next requests, counted from 1.
+	refuse := func(s *scenario, method, path string, number int) {
+		s.server.Refuse = func(r *http.Request) bool {
+			if r.Method == method && strings.HasSuffix(r.URL.Path, path) {
+				number--
+				return number == 0
+			}
+			return false
+		}
+	}
+	for name, stop := range map[string]func(*scenario) (next bundle.Fix){
+		"a good version": func(s *scenario) bundle.Fix {
+			item := s.update("2.0.0")
+			item.Tests.After = bundle.TestsFailed
+			s.publish(item)
+			refuse(s, http.MethodPost, "/graphql", 2) // the first one makes the commit
+			item = s.update("2.0.1")
+			s.publish(item)
+			return item
+		},
+		"the checks fail": func(s *scenario) bundle.Fix {
+			item := s.update("2.0.0")
+			s.publish(item)
+			refuse(s, http.MethodPost, "/comments", 1)
+			s.publish(s.news(item, ci.Check{Name: "test"}))
+			return bundle.Fix{Plan: item.Plan, Skipped: "open"} // somebody runs them again
+		},
+		"the checks pass": func(s *scenario) bundle.Fix {
+			item := s.update("2.0.0")
+			s.publish(item)
+			s.publish(s.news(item, ci.Check{Name: "test"}))
+			refuse(s, http.MethodPost, "/graphql", 1)
+			s.publish(s.news(item))
+			return bundle.Fix{Plan: item.Plan, Skipped: "open"}
+		},
+		"a refused version": func(s *scenario) bundle.Fix {
+			s.publish(s.update("2.0.0"))
+			item := s.update("2.0.1")
+			item.Tests.After = bundle.TestsFailed
+			graphQL := 0
+			s.server.Refuse = func(r *http.Request) bool {
+				if r.URL.Path == "/graphql" { // the commit, the draft, and its end
+					graphQL++
+				}
+				return r.URL.Path == "/graphql" && graphQL == 3 || r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/acme-next") && graphQL == 2
+			}
+			s.want(s.publish(item), StatusFailed, "403")
+			return s.update("2.0.2")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newScenario(t)
+			next := stop(s)
+			if !s.server.Pulls[0].Draft {
+				t.Fatal("nothing was refused")
+			}
+			s.publish(next)
+			if s.server.Pulls[0].Draft {
+				t.Error("still a draft after the next run")
+			}
+			s.server.Pulls[0].Draft = true // by a person
+			s.publish(s.update("2.0.3"))
+			if !s.server.Pulls[0].Draft {
+				t.Error("the draft of a person has ended")
+			}
+		})
 	}
 }

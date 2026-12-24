@@ -66,7 +66,9 @@ type Record struct {
 	// project's CI failed.
 	Repairs int `json:"repairs,omitempty"`
 	// Told is the commit whose failing checks people know about, and Drafted
-	// says that Mendwire made the pull request a draft because of them.
+	// says that Mendwire made the pull request a draft because of them. If nobody
+	// was told, the draft is left from an earlier commit, or from a run that
+	// stopped.
 	Told    string `json:"told,omitempty"`
 	Drafted bool   `json:"drafted,omitempty"`
 	// Broken says that Mendwire made the pull request a draft because the

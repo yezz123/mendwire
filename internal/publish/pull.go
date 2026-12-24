@@ -137,17 +137,23 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 	if err := p.GitHub.UpdatePullRequest(ctx, name, pull.Number, title(item), text); err != nil {
 		return err
 	}
-	if err := p.move(ctx, name, pull, existing.Record, next); err != nil || item.Checks == nil {
+	if err := p.move(ctx, name, pull, next); err != nil {
 		return err
 	}
-	_, err = p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item))
-	return err
+	if item.Checks != nil {
+		if _, err := p.GitHub.CreateComment(ctx, name, pull.Number, repairedText(item)); err != nil {
+			return err
+		}
+	}
+	pull.Title, pull.Body, next.Last = title(item), text, nil
+	return p.ready(ctx, name, pull, next) // the checks start again, so this is a new chance
 }
 
 // follow completes the record of a version that replaces the last one in an open
 // pull request.
 func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Record {
 	next.Broken = broken(item.Tests) && (drafted(last) || !draft)
+	next.Drafted = draft && drafted(last) && !next.Broken // until it is ready again
 	if item.Checks != nil {
 		next.Repairs = last.Repairs + 1
 	}
@@ -160,14 +166,11 @@ func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Re
 
 // move points the branch of a pull request at the new version, which the text
 // describes already.
-func (p *Publisher) move(ctx context.Context, repository string, pull github.PullRequest, last, next proposal.Record) error {
+func (p *Publisher) move(ctx context.Context, repository string, pull github.PullRequest, next proposal.Record) error {
 	hidden := next.Broken && !pull.Draft && p.setDraft(ctx, repository, pull, true) // so that nobody merges the new version
 	err := p.GitHub.MoveBranch(ctx, repository, pull.Head.Ref, next.Head)
 	if status, ok := errors.AsType[*httpx.StatusError](err); ok && status.Code < http.StatusInternalServerError {
 		p.takeBack(ctx, repository, pull, hidden)
-	}
-	if err == nil && pull.Draft && drafted(last) && !next.Broken { // the checks start again, so this is a new chance
-		p.setDraft(ctx, repository, pull, false)
 	}
 	return err
 }
@@ -175,11 +178,11 @@ func (p *Publisher) move(ctx context.Context, repository string, pull github.Pul
 // takeBack makes a pull request what it was, after GitHub refused to move its
 // branch.
 func (p *Publisher) takeBack(ctx context.Context, repository string, pull github.PullRequest, hidden bool) {
+	if hidden && !p.setDraft(ctx, repository, pull, false) {
+		return // only the record in the new text says whose draft it is
+	}
 	if err := p.GitHub.UpdatePullRequest(ctx, repository, pull.Number, pull.Title, pull.Body); err != nil {
 		p.Log.Warn("could not put the text of a pull request back", "repository", repository, "pull_request", pull.Number, "error", err)
-	}
-	if hidden {
-		p.setDraft(ctx, repository, pull, false)
 	}
 }
 
