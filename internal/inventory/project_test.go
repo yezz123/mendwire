@@ -107,6 +107,16 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"@babel/core@7.1.0", "old@1.2.3"},
 		},
 		{
+			"pnpm with another registry", "pnpm-lock.yaml",
+			"packages:\n  registry.npmmirror.com/lodash/4.17.20: {}\n  registry.npmmirror.com/@babel/core/7.1.0_react@19.0.0: {}\n  10.0.0.5/chai/5.0.0_ab12: {}\n  localhost+4873/semver@7.5.1-rc.1(react@19.0.0): {}\n  npm.example.test/@acme/db/1.0.0-beta.1_react@19.0.0: {}\n",
+			[]string{"@acme/db@1.0.0-beta.1", "@babel/core@7.1.0", "chai@5.0.0", "lodash@4.17.20", "semver@7.5.1-rc.1"},
+		},
+		{
+			"pnpm with addresses, which can hold a password", "pnpm-lock.yaml",
+			"packages:\n  a@https://ci:word@git.example.test/a/archive/1.2.3.tar.gz: {}\n  b@http://ci:word@10.0.0.5/b.tgz: {}\n  '@git.example.test/archive/1.2.3.tar.gz': {}\n  c@file:../libs/1.2.3: {}\n  file:libs/d-1.2.3.tgz: {}\n  e@runtime:24.4.1: {}\n",
+			nil,
+		},
+		{
 			"yarn classic", "yarn.lock",
 			"# yarn lockfile v1\n\n\"@babel/core@^7.0.0\", \"@babel/core@^7.1.0\":\n  version \"7.1.0\"\n  resolved \"x\"\n\nalias@npm:real@^1.0.0:\n  version \"1.5.0\"\n",
 			[]string{"@babel/core@7.1.0:04", "real@1.5.0:08"},

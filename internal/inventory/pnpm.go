@@ -17,8 +17,11 @@ import (
 )
 
 var (
-	// pnpmOldKey matches name/1.0.0 and name/1.0.0_peer@2.0.0.
-	pnpmOldKey = regexp.MustCompile(`^(.+)/(\d+\.\d+\.\d+[^/_@]*)(?:_.*)?$`)
+	// pnpmKey matches name@1.0.0, as keys are since version 9, /name@1.0.0(peer)
+	// in 6 and /name/1.0.0_peer before that. The older ones name the host of any
+	// other registry first. An address does not match, because it is no name: it
+	// can be private, and hold a password.
+	pnpmKey = regexp.MustCompile(`^/?(?:[^@:/]+/)??((?:@[^@:/]+/)?[^@:/]+)[@/](\d+\.\d+\.\d+(?:[-+][\w.+-]*?)?)(?:[(_].*)?$`)
 	// pnpmPeers matches a version with its peers, 1.0.0(peer@2.0.0) or
 	// 1.0.0_peer@2.0.0.
 	pnpmPeers = regexp.MustCompile(`^(\d[^(_]*)[(_].*$`)
@@ -202,15 +205,12 @@ func yamlLine(data []byte) int {
 	return at + 1
 }
 
-// pnpmPackage splits a key. Keys are name@1.0.0 since version 9,
-// /name@1.0.0(peer) in 6 and /name/1.0.0 before that.
+// pnpmPackage splits the key of a package from a registry.
 func pnpmPackage(key string) (name, value string) {
-	key, _, _ = strings.Cut(strings.TrimPrefix(key, "/"), "(")
-	if match := pnpmOldKey.FindStringSubmatch(key); match != nil {
+	if match := pnpmKey.FindStringSubmatch(key); match != nil {
 		return match[1], match[2]
 	}
-	name, value, _ = strings.CutLast(key, "@")
-	return name, value
+	return "", ""
 }
 
 // scopes returns the scope of each package by name and version, or nothing when
