@@ -59,14 +59,19 @@ func (f *Fixer) edit(ctx context.Context, wanted request) error {
 	if bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		return fmt.Errorf("%s is in UTF-16, so save it as UTF-8 first", wanted.file)
 	}
+	container := isContainerFile(path.Base(wanted.file))
 	lines := strings.SplitAfter(string(data), "\n")
-	for _, place := range wanted.changes {
+	for i, place := range wanted.changes {
+		if container { // a tag cannot have a "+", so the image of 12.0.2+security-01 is 12.0.2-security-01
+			place.to = strings.ReplaceAll(place.to, "+", "-")
+			wanted.changes[i] = place
+		}
 		if err := f.editPlace(ctx, lines, place); err != nil {
 			return fmt.Errorf("%s:%d: %w", wanted.file, place.Line, err)
 		}
 	}
 	edited := []byte(strings.Join(lines, ""))
-	if isContainerFile(path.Base(wanted.file)) {
+	if container {
 		if err := f.checkImages(ctx, wanted, inventory.ImagesIn(wanted.file, data), inventory.ImagesIn(wanted.file, edited)); err != nil {
 			return fmt.Errorf("%s: %w", wanted.file, err)
 		}

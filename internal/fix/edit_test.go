@@ -13,6 +13,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 	images := fakeImages{
 		"node:26.15.1-alpine": fresh, "node:26.15.1": fresh, "node:26.15.1-slim": fresh, "node:24.5.1": fresh,
 		"postgres:13.21": fresh, "postgres:15.13-alpine": fresh, "eclipse-temurin:17.0.11_9": fresh, "nginx:1.29.3": fresh,
+		"grafana/grafana:12.0.2-security-01": fresh, "grafana/grafana:12.0.2-security-01-ubuntu": fresh,
 	}
 	tests := []struct{ name, file, before, after, detail string }{
 		{"image tag", "Dockerfile", "FROM node:26.14.0-alpine AS v26.14.0\nRUN echo 26.14.0\n", "FROM node:26.15.1-alpine AS v26.14.0\nRUN echo 26.14.0\n", ""},
@@ -54,6 +55,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 		{"compose with a default", "compose.yml", "services:\n  web:\n    image: \"node:${NODE:-26.14.0}-alpine\"\n", "services:\n  web:\n    image: \"node:${NODE:-26.15.1}-alpine\"\n", ""},
 		{"compose with a default and a suffix", "compose.yml", "services:\n  web: {image: \"node:${NODE:-26.14.0}-bookworm\", restart: always}\n", "", "node:26.15.1-bookworm does not exist"},
 		{"compose with windows line endings", "compose.yml", "# ours\r\nservices:\r\n  web:\r\n    image: node:26.14.0-alpine\r\n", "# ours\r\nservices:\r\n  web:\r\n    image: node:26.15.1-alpine\r\n", ""},
+		{"fix behind a plus sign", "Dockerfile", "ARG GRAFANA=12.0.1\nFROM grafana/grafana:12.0.1-ubuntu\nFROM grafana/grafana:${GRAFANA}\n", "ARG GRAFANA=12.0.2-security-01\nFROM grafana/grafana:12.0.2-security-01-ubuntu\nFROM grafana/grafana:${GRAFANA}\n", ""},
 		{"build number", "Dockerfile", "FROM eclipse-temurin:21.0.5_11-jre\n", "", "eclipse-temurin:21.0.9_11-jre has the build number of the old version"},
 		{"build number that fits by chance", "Dockerfile", "FROM eclipse-temurin:17.0.9_9\n", "FROM eclipse-temurin:17.0.11_9\n", ""},
 		{"nvmrc without a final newline", ".nvmrc", "v26.14.0", "v26.15.1", ""},
@@ -78,7 +80,7 @@ func TestEditsKeepTheRestOfTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			write(t, dir, tt.file, tt.before)
-			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "redis": "8.2.1", "requests": "2.33.0", "python3-openid": "3.2.0"})}
+			fixer := &Fixer{Runner: &fakeTools{}, Images: images, Scan: vulnerable(map[string]string{"node": "24.5.1 26.15.1", "postgresql": "13.21 15.13", "java": "17.0.11 21.0.9", "nginx": "1.29.3", "redis": "8.2.1", "grafana": "12.0.2+security-01", "requests": "2.33.0", "python3-openid": "3.2.0"})}
 			outcome := apply(t, fixer, dir)
 			if tt.detail != "" {
 				if outcome.Status != StatusFailed || !strings.Contains(outcome.Detail, tt.detail) || read(t, dir, tt.file) != tt.before {
