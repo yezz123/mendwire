@@ -194,5 +194,6 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
+| `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](team.md#what-it-remembers) keeps its notes, instead of the user's cache folder |
 
 [Setup](setup.md) explains how to create the tokens.

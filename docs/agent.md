@@ -39,7 +39,7 @@ The test is small, so a model that passes can still be wrong. To compare models 
 mendwire triage path/to/project --format json > answers.json
 ```
 
-Then see which answers of another model are different:
+Then see which answers of another model are different, or with `--team` those of [a team of agents](team.md):
 
 ```bash
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
@@ -90,6 +90,10 @@ You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what ea
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
+
+## Several agents
+
+One agent does each job alone, unless you turn on [a team](team.md): then it can ask for helpers, within the same limits.
 
 ## The instructions
 
