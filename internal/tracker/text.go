@@ -156,6 +156,8 @@ func (p *place) status() string {
 		status = report.Link("review the pull request", p.PullRequest)
 	case p.Fixed == "":
 		status = "waiting for a fix"
+	case p.byHand():
+		status = "a person has to change this file"
 	}
 	switch {
 	case p.Workaround != "":

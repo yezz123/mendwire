@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -62,6 +63,10 @@ type answer struct {
 }
 
 func (p *place) open() bool { return p.ResolvedAt.IsZero() }
+
+// byHand reports whether only a person can change the file, as in .github. No
+// update of Mendwire does.
+func (p *place) byHand() bool { return len(bundle.Protected([]string{p.Path})) > 0 }
 
 // schedule sets the deadline. When something becomes more urgent, its new time
 // starts now. When it becomes less urgent, its time counts from the first day.

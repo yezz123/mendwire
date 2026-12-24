@@ -269,6 +269,27 @@ func TestWithoutAFixThereIsNothingToReview(t *testing.T) {
 	requireText(t, server.Issues[0].Body, " | waiting for a fix |\n")
 }
 
+// The pull request for the same package leaves such a file as it is, so the row
+// stays after somebody has merged it.
+func TestAPersonHasToChangeAProtectedFile(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	lock, action := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-1", model.SeverityHigh)
+	action.Component.Path = ".github/actions/build/package-lock.json"
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	const byHand = "| .github/actions/build/package-lock.json | `1.0.1` | 2026-12-31 | a person has to change this file |\n"
+
+	sync(t, tracker, checked([]model.Finding{lock, action}), pull)
+	requireText(t, server.Issues[0].Body, "| [review the pull request](https://github.test/pull/7) |\n", byHand)
+	sync(t, tracker, checked([]model.Finding{action}), pull)
+	requireText(t, server.Issues[0].Body, "| resolved on 2026-12-01 |\n", byHand)
+	_, digest, err := tracker.Digest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, digest, "| Waiting for a review | 0 |\n")
+}
+
 // Closed issues stay on GitHub, so after some years there are thousands.
 func TestATitleFits(t *testing.T) {
 	t.Parallel()
