@@ -279,6 +279,78 @@ func TestManyPackagesOfOneNameInUvLock(t *testing.T) {
 	}
 }
 
+// Many packages in yarn.lock can share one name too, and need each other. A step
+// for each pair of them would fill the memory.
+func TestManyPackagesOfOneNameInYarnLock(t *testing.T) {
+	const count = 1000
+	for name, needs := range map[string]string{
+		"a request that all answer": "  dependencies:\n    base \"2\"\n" + strings.Repeat("    lib \"1\"\n", 10),
+		"a request that none does":  "  dependencies:\n    base \"2\"\n" + strings.Repeat("    lib \"9\"\n", 10),
+		"packages of the user":      "  dependencies:\n    base \"2\"\n  peerDependencies:\n" + strings.Repeat("    lib \"1\"\n", 10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, "package.json", `{"dependencies":{"lib":"1"}}`)
+			writeFile(t, dir, "yarn.lock", strings.Repeat("lib@1:\n  version \"1.0.0\"\n"+needs+"\n", count)+"base@2:\n  version \"2.0.0\"\n")
+			var result Result
+			var err error
+			used := allocated(func() { result, err = Project(dir, Options{}) })
+			if got := scoped(result.Components); err != nil || got != "base@2.0.0 lib@1.0.0" {
+				t.Errorf("got %s, want both for production, error = %v", got, err)
+			}
+			if used > 1<<26 {
+				t.Errorf("%d entries took %d bytes", count, used)
+			}
+		})
+	}
+}
+
+// Many entries can name one folder, and its package.json can be large.
+func TestManyNamesOfOneFolderInYarnLock(t *testing.T) {
+	const count = 1000
+	var lock, manifest strings.Builder
+	lock.WriteString("__metadata:\n  version: 8\n")
+	manifest.WriteString(`{"dependencies":{"lib":"1"`)
+	for i := range count {
+		folder := []string{".", "web"}[i%2]
+		fmt.Fprintf(&lock, "\n\"own%d@workspace:%s\":\n  version: 0.0.0-use.local\n  resolution: \"own%d@workspace:%s\"\n", i, folder, i, folder)
+		fmt.Fprintf(&manifest, `,"own%d":"*"`, i)
+	}
+	lock.WriteString("\n\"lib@npm:1\":\n  version: 1.0.0\n  resolution: \"lib@npm:1.0.0\"\n")
+	dir := t.TempDir()
+	writeFile(t, dir, "package.json", manifest.String()+"}}")
+	writeFile(t, dir, "web/package.json", manifest.String()+"}}")
+	writeFile(t, dir, "yarn.lock", lock.String())
+	var result Result
+	var err error
+	used := allocated(func() { result, err = Project(dir, Options{}) })
+	if got := scoped(result.Components); err != nil || got != "lib@1.0.0" {
+		t.Errorf("got %s, want lib for production, error = %v", got, err)
+	}
+	if used > 1<<25 {
+		t.Errorf("%d entries took %d bytes", count, used)
+	}
+}
+
+// Links can lead thousands of folders to one large package.json.
+func TestTheMembersOfAYarnLockShareALimit(t *testing.T) {
+	t.Parallel()
+	data := []byte(`{"name":"` + strings.Repeat("a", maxFileSize/8) + `"}`)
+	reads := 0
+	files := packageFiles{read: func(string) ([]byte, error) { reads++; return data, nil }}
+	var entries []yarnEntry
+	for i := range 20 {
+		entries = append(entries, yarnEntry{workspace: fmt.Sprint("folder", i)})
+	}
+	if members, ok := yarnMembers(".", entries[:7], files); !ok || len(members) != 7 {
+		t.Errorf("got %d members of 7, complete = %v", len(members), ok)
+	}
+	reads = 0
+	if _, ok := yarnMembers(".", entries, files); ok || reads != 8 {
+		t.Errorf("read %d files, complete = %v", reads, ok)
+	}
+}
+
 // allocated returns how many bytes a function takes in all. A test that uses it
 // does not run next to others.
 func allocated(do func()) uint64 {

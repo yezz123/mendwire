@@ -274,6 +274,16 @@ func TestYarnScopes(t *testing.T) {
 			nil, "@scope/pad@1.0.0 @scope/pad@2.0.0 left@1.0.0 pad@1.5.0 pad@2.0.0 tool@3.0.0(dev)",
 		},
 		{
+			// Yarn installs its own patch for a few packages, and lists both.
+			"berry, a patch that Yarn brings along",
+			map[string]string{
+				"yarn.lock": berry("\"tool@patch:tool@npm%3A^3.0.0#optional!builtin<compat/tool>\":\n  version: 3.0.0\n"+
+					"  resolution: \"tool@patch:tool@npm%3A3.0.0#optional!builtin<compat/tool>::version=3.0.0&hash=ab\"\n\n", packages),
+				"package.json": `{"dependencies":{"left":"^1.0.0"},"devDependencies":{"tool":"^3.0.0"}}`,
+			},
+			nil, yarnFound,
+		},
+		{
 			"a dependency of a package is missing",
 			map[string]string{
 				"yarn.lock":    "left@^1.0.0:\n  version \"1.0.0\"\n  dependencies:\n    missing \"^1.0.0\"\n\ntool@^3.0.0:\n  version \"3.0.0\"\n",
@@ -293,6 +303,11 @@ func TestYarnScopes(t *testing.T) {
 		{
 			"a dependency of the project is missing",
 			map[string]string{"yarn.lock": yarnLostLock, "package.json": `{"dependencies":{"missing":"^1.0.0"},` + yarnLostManifest},
+			nil, yarnLost,
+		},
+		{
+			"a dependency of the project with a resolution is missing",
+			map[string]string{"yarn.lock": yarnLostLock, "package.json": `{"resolutions":{"missing":"2.0.0"},"dependencies":{"missing":"^1.0.0"},` + yarnLostManifest},
 			nil, yarnLost,
 		},
 	}

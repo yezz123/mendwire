@@ -127,11 +127,15 @@ func yarnMembers(dir string, entries []yarnEntry, files packageFiles) ([]package
 	if !listed {
 		directories = []string{dir}
 	}
+	slices.Sort(directories)
+	directories = slices.Compact(directories) // many entries can name one folder
 	var members []packageJSON
+	total := 0
 	for i := 0; i < len(directories); i++ {
 		data, err := files.read(directories[i])
+		total += len(data) // links can lead many folders to one large file
 		var member packageJSON
-		if err != nil || decodeJSON(data, &member) != nil {
+		if err != nil || total > maxFileSize || decodeJSON(data, &member) != nil {
 			return nil, false
 		}
 		members = append(members, member)
