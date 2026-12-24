@@ -140,6 +140,7 @@ func (f *Fixer) run(ctx context.Context, manager tool, next step, wanted request
 	if err != nil {
 		return nil, err
 	}
+	restore := wanted.keep(manager.leaves)
 	var ran []string
 	var problems []error
 	for _, args := range commands {
@@ -157,7 +158,7 @@ func (f *Fixer) run(ctx context.Context, manager tool, next step, wanted request
 			problems = append(problems, fmt.Errorf("%s: %w\n%s", line, err, tail(output, 30)))
 		}
 	}
-	return ran, errors.Join(problems...)
+	return ran, errors.Join(append(problems, restore())...)
 }
 
 // tail keeps the last lines of a tool's output.

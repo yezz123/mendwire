@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -413,6 +414,34 @@ func TestSyncTriesTheNextWay(t *testing.T) {
 			}
 			if got := strings.Count(fmt.Sprint(err), "could not be resolved"); got != tt.reasons || (err != nil) != (tt.reasons > 0) {
 				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
+// PDM notes the path of Python on the computer where it ran.
+func TestAFileOfTheProgramIsNoUpdate(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string]string{"missing before": "", "there before": "/home/ada/web/.venv/bin/python"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, dir, "web/pdm.lock", tomlLock)
+			if before != "" {
+				write(t, dir, "web/.pdm-python", before)
+			}
+			tools := &fakeTools{installed: []string{"pdm"}, run: func(command execx.Command) (string, error) {
+				write(t, command.Dir, ".pdm-python", "/opt/python/bin/python")
+				write(t, command.Dir, "pdm.lock", strings.Replace(tomlLock, "1.0.0", "1.0.1", 1))
+				return "", nil
+			}}
+			fixer := &Fixer{Runner: tools, Scan: vulnerable(map[string]string{"ui": "1.0.1"})}
+			if got := apply(t, fixer, dir); got.Status != StatusFixed {
+				t.Errorf("outcome = %+v", got)
+			}
+			left, err := os.ReadFile(filepath.Join(dir, "web", ".pdm-python"))
+			if string(left) != before || (err == nil) != (before != "") {
+				t.Errorf("the file has %q, %v", left, err)
 			}
 		})
 	}

@@ -34,6 +34,9 @@ type tool struct {
 	sync []step
 	// env returns the variables for a command.
 	env func(args []string) []string
+	// leaves is a file that the program writes next to the lockfile, and that no
+	// update may change.
+	leaves string
 }
 
 // Install scripts stay off: updating a lockfile must not run package code.
@@ -59,6 +62,7 @@ var tools = map[string]tool{
 		program:  "pdm",
 		attempts: []step{pdmUpdate},
 		sync:     []step{always("lock", "--update-reuse")},
+		leaves:   ".pdm-python", // the path of Python on this computer
 	},
 	"go.mod": {
 		program:  "go",

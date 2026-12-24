@@ -2,7 +2,9 @@ package fix
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -103,6 +105,31 @@ func (r request) read(name string) []byte {
 // missing, too large or broken gives false.
 func (r request) readJSON(name string, into any) bool {
 	return json.Unmarshal(r.read(name), into) == nil
+}
+
+// keep notes what is in a file next to this one, and returns a function that puts
+// it back. A file that is not there now is removed then.
+func (r request) keep(name string) (restore func() error) {
+	nothing := func() error { return nil }
+	if name == "" {
+		return nothing
+	}
+	root, err := os.OpenRoot(r.root)
+	if err != nil {
+		return nothing // no command can run there
+	}
+	file := path.Join(path.Dir(r.file), name)
+	before, err := root.ReadFile(file)
+	return func() error {
+		defer root.Close()
+		switch {
+		case err == nil:
+			return root.WriteFile(file, before, 0o644)
+		case errors.Is(err, fs.ErrNotExist):
+			return root.RemoveAll(file)
+		}
+		return nil // such as a link to a place outside of the project
+	}
 }
 
 // readFile returns nothing for a file that is missing or too large, or that
