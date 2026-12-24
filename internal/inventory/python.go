@@ -229,15 +229,16 @@ var (
 // so there the name has to be that of the package. If that is not known, the file
 // must not have an unclear name.
 func (r pythonRelease) behind(address string) (pythonRelease, bool) {
-	address = strings.ReplaceAll(address, `\`, "/") // a path on Windows
-	link, err := url.Parse(strings.TrimPrefix(address, "file:"))
+	address, _, _ = strings.Cut(strings.TrimPrefix(address, "file:"), "#")
+	address, _, _ = strings.Cut(address, "?")
+	address, err := url.PathUnescape(strings.ReplaceAll(address, `\`, "/")) // a path on Windows
 	if err != nil {
 		return r, false
 	}
-	match := wheelName.FindStringSubmatch(path.Base(link.Path))
+	match := wheelName.FindStringSubmatch(path.Base(address))
 	if match == nil {
-		match = sourceName.FindStringSubmatch(path.Base(link.Path))
-		if match == nil || r.name != "" && normalizePython(match[1]) != r.name || r.name == "" && unclearName.MatchString(link.Path) {
+		match = sourceName.FindStringSubmatch(path.Base(address))
+		if match == nil || r.name != "" && normalizePython(match[1]) != r.name || r.name == "" && unclearName.MatchString(address) {
 			return r, false
 		}
 	}
