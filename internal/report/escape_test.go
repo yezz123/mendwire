@@ -69,6 +69,27 @@ func TestMarkdownDefusesOutsideText(t *testing.T) {
 	}
 }
 
+// GitHub's page about autolinked references has these forms. In a pull request,
+// "Closes" in front of one closes the issue when a person merges.
+func TestOutsideTextNamesNoIssue(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"Closes #12, fixes acme/web#13":                      "Closes #\u200b12, fixes acme/web#\u200b13",
+		"Closes GH-12, fixes gh-13":                          "Closes GH-\u200b12, fixes gh-\u200b13",
+		"Closes https://github.com/acme/web/issues/12#issue": "Closes https://github.com/acme/web/issues/\u200b12#\u200bissue",
+		"Fixes https://github.example.com/acme/web/pull/12":  "Fixes https://github.example.com/acme/web/pull/\u200b12",
+	} {
+		if got := Escape(text); got != want || !NamesIssue(text) || NamesIssue(got) {
+			t.Errorf("Escape(%q) = %q, want %q", text, got, want)
+		}
+	}
+	for _, text := range []string{"GHSA-1234-5678-9012", "HIGH-12", "https://a.test/issues/", "pull 12"} {
+		if got := Escape(text); got != text || NamesIssue(text) {
+			t.Errorf("Escape(%q) = %q", text, got)
+		}
+	}
+}
+
 func TestPrintable(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{

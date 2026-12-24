@@ -68,6 +68,7 @@ func TestNoCommandForGitHubIsPublished(t *testing.T) {
 		"in a vulnerability":         func(item *bundle.Fix) { item.Outcome.Resolved[0].Advisory.ID = closes },
 		"in that of a workaround":    func(item *bundle.Fix) { item.Plan.Workaround, item.Plan.Findings[0].Advisory.ID = true, closes },
 		"in a word without any room": func(item *bundle.Fix) { item.Plan.Name = "[skip-ci]" },
+		"after the word Fix":         func(item *bundle.Fix) { item.Outcome.Resolved[0].Advisory.ID = "GH-12" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

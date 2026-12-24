@@ -29,7 +29,7 @@ func checkWords(item bundle.Fix) error {
 	words := append([]string{item.Plan.Name, item.Plan.To()}, item.Outcome.Installed...)
 	words = append(words, advisoryIDs(slices.Concat(item.Plan.Findings, item.Outcome.Resolved))...)
 	for _, text := range words {
-		if !word.MatchString(text) {
+		if !word.MatchString(text) || report.NamesIssue(text) {
 			return fmt.Errorf("%q cannot be the name, the version or the vulnerability of an update", text)
 		}
 	}

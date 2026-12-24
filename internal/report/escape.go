@@ -67,8 +67,17 @@ var markdownEscapes = strings.NewReplacer(
 	"@", "@\u200b", "#", "#\u200b", // a zero-width space stops mentions and issue links
 )
 
+// issue matches all forms in which GitHub finds the number of an issue: "#12",
+// "GH-12" and the address. "Closes" in front of one closes the issue.
+var issue = regexp.MustCompile(`(?i)(#|\bGH-|/(?:issues|pull)/)(\d)`)
+
+// NamesIssue reports whether GitHub finds the number of an issue in a text.
+func NamesIssue(text string) bool { return issue.MatchString(text) }
+
 // Escape makes outside text safe to place in Markdown.
-func Escape(text string) string { return markdownEscapes.Replace(Plain(text)) }
+func Escape(text string) string {
+	return issue.ReplaceAllString(markdownEscapes.Replace(Plain(text)), "$1\u200b$2")
+}
 
 // plainAddress matches an HTTPS address with only the characters of RFC 3986,
 // and without parentheses, because one of them ends a Markdown link. It allows no
