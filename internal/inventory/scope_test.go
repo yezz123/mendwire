@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"fmt"
 	goruntime "runtime" // the package has a function of that name
 	"slices"
 	"strings"
@@ -249,5 +250,24 @@ func TestReachWaitsForEachPackageOnce(t *testing.T) {
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
 		t.Errorf("%d packages took %d bytes", len(packages), used)
+	}
+}
+
+// A workspace can have thousands of members. This test counts how often names
+// are cleaned, so it does not run next to others.
+func TestWorkspaceMembersAreCleanedOnce(t *testing.T) {
+	const count = 200
+	var packages []uvPackage
+	var members []string
+	for i := range count {
+		packages = append(packages, uvPackage{Name: fmt.Sprintf("member-%d", i)})
+		members = append(members, fmt.Sprintf("Member_%d", i))
+	}
+	var roots []int
+	if made := testing.AllocsPerRun(1, func() { roots = uvRoots(packages, members) }); made > 20*count {
+		t.Errorf("%d members took %.0f pieces of memory", count, made)
+	}
+	if len(roots) != count {
+		t.Errorf("got %d of %d members", len(roots), count)
 	}
 }

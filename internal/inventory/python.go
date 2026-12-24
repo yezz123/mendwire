@@ -118,10 +118,14 @@ func hasGroup(groups []string, group string) bool {
 // uvRoots returns the workspace members, or the project at the lock's own
 // directory when there is no workspace.
 func uvRoots(packages []uvPackage, members []string) []int {
+	isMember := map[string]bool{}
+	for _, member := range members {
+		isMember[normalizePython(member)] = true
+	}
 	var roots []int
 	for i, entry := range packages {
 		if len(members) > 0 {
-			if slices.ContainsFunc(members, func(member string) bool { return normalizePython(member) == normalizePython(entry.Name) }) {
+			if isMember[normalizePython(entry.Name)] {
 				roots = append(roots, i)
 			}
 		} else if entry.Source["editable"] == "." || entry.Source["virtual"] == "." {
