@@ -53,6 +53,13 @@ type progress struct {
 	// tried counts new issues, also those that GitHub refused. Else a run would
 	// ask for every one of them when GitHub accepts none.
 	tried int
+	// access holds which owners can be assigned.
+	access map[string]bool
+}
+
+// begin starts what a run or a request does.
+func (t *Tracker) begin() *progress {
+	return &progress{now: t.Now().UTC().Truncate(time.Second), access: map[string]bool{}}
 }
 
 // task brings one issue in line with a run.
@@ -119,7 +126,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	followIDs(known, records, results)
 	forget(records, results)
 
-	done := &progress{now: t.Now().UTC().Truncate(time.Second)}
+	done := t.begin()
 	var tasks []task
 	for _, id := range t.merge(records, results, published, done.now) {
 		tasks = append(tasks, task{id, records[id].urgent().Priority, func() error {
@@ -151,11 +158,7 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 		done.OnlyInTools++
 		return nil
 	}
-	text, err := render(state)
-	if err != nil {
-		return err
-	}
-	change := github.IssueChange{Title: issueTitle(state), Body: text}
+	change := github.IssueChange{Title: issueTitle(state)}
 	switch {
 	case issue == nil: // a new one
 	case issue.State == "open" && !state.open():
@@ -163,11 +166,19 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 	case issue.State != "open" && state.open() && (t.reappeared(state, *issue) || newlyAttacked(state, *issue)):
 		change.State = "open"
 	}
+	var owners []string
+	if issue == nil || issue.State == "open" || change.State == "open" {
+		owners = t.newOwners(ctx, state, done)
+	}
+	var err error
+	if change.Body, err = render(state); err != nil {
+		return err
+	}
 	number, err := t.save(ctx, issue, change, issueLabel, done)
 	if err != nil {
 		return err
 	}
-	t.assign(ctx, number, t.newOwners(state, done.now))
+	t.assign(ctx, number, owners)
 	return nil
 }
 
@@ -216,20 +227,43 @@ func sameText(onGitHub, text string) bool {
 	return plain(onGitHub) == plain(text)
 }
 
-// newOwners returns the owners of the projects that joined an issue in this run.
-// For the others, a person may have changed who it is assigned to.
-func (t *Tracker) newOwners(state record, now time.Time) []string {
+// newOwners returns the owners of the projects that joined an issue in this run,
+// and those who had no access before. For the others, a person may have changed
+// who it is assigned to.
+func (t *Tracker) newOwners(ctx context.Context, state record, done *progress) []string {
 	before := map[string]bool{}
 	for _, p := range state.Places {
-		before[p.Repository] = before[p.Repository] || p.FirstSeen.Before(now)
+		before[p.Repository] = before[p.Repository] || p.FirstSeen.Before(done.now)
 	}
 	var owners []string
-	for _, p := range state.Places {
-		if owner := t.Config.Owner(p.Repository); p.open() && owner != "" && !before[p.Repository] && !slices.Contains(owners, owner) {
-			owners = append(owners, owner)
+	for i := range state.Places {
+		if p := &state.Places[i]; p.open() && (!before[p.Repository] || p.Unassigned) {
+			owners = append(owners, t.ownersOf(ctx, p, done)...)
 		}
 	}
-	return owners
+	slices.Sort(owners)
+	return slices.Compact(owners)
+}
+
+// ownersOf returns the owner of a project, if there is one with access to the
+// tracker. The place notes when the access is missing.
+func (t *Tracker) ownersOf(ctx context.Context, p *place, done *progress) []string {
+	owner := t.Config.Owner(p.Repository)
+	if owner == "" {
+		return nil
+	}
+	can, asked := done.access[owner]
+	if !asked {
+		var err error
+		if can, err = t.GitHub.CanAssign(ctx, t.Config.Tracker.Repository, owner); !can {
+			t.Log.Warn("could not assign issues; the owner needs access to tracker.repository", "owner", owner, "error", err)
+		}
+		done.access[owner] = can
+	}
+	if p.Unassigned = !can; !can {
+		return nil
+	}
+	return []string{owner}
 }
 
 // assign never stops a run: an issue without an owner is better than none.
@@ -237,11 +271,8 @@ func (t *Tracker) assign(ctx context.Context, number int, owners []string) {
 	if number == 0 || len(owners) == 0 {
 		return
 	}
-	assigned, err := t.GitHub.Assign(ctx, t.Config.Tracker.Repository, number, owners)
-	for _, owner := range owners {
-		if !slices.ContainsFunc(assigned, func(name string) bool { return strings.EqualFold(name, owner) }) {
-			t.Log.Warn("could not assign an issue; the owner needs access to tracker.repository", "issue", number, "owner", owner, "error", err)
-		}
+	if err := t.GitHub.Assign(ctx, t.Config.Tracker.Repository, number, owners); err != nil {
+		t.Log.Warn("could not assign an issue", "issue", number, "owners", owners, "error", err)
 	}
 }
 

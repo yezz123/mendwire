@@ -38,7 +38,7 @@ type Server struct {
 	Branches map[string]string
 	Commits  map[string]Commit
 	Issues   []*Issue
-	// Strangers are users that GitHub does not let anyone assign.
+	// Strangers are users without access to the repository.
 	Strangers []string
 	Pulls     []*github.PullRequest
 	// Bases holds the branch that each new pull request goes into, by number.
@@ -100,6 +100,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /repos/{owner}/{name}", s.repository)
+	mux.HandleFunc("GET /repos/{owner}/{name}/assignees/{user}", s.canAssign)
 
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues", s.listIssues)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues", s.createIssue)

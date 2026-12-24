@@ -61,6 +61,18 @@ func sync(t *testing.T, tracker *Tracker, run bundle.Bundle, published ...publis
 	return summary
 }
 
+// refresh takes over what a run found for a request.
+func refresh(t *testing.T, tracker *Tracker, number int, run bundle.Bundle) {
+	t.Helper()
+	request, err := tracker.Request(t.Context(), number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.Refresh(t.Context(), request, run.Repositories); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIssueLifecycle(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)

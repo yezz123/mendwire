@@ -332,13 +332,7 @@ func TestAnAnswerToAPersonStaysInTheIssue(t *testing.T) {
 	second := answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1})
 	at.now = at.now.AddDate(0, 0, 1)
 	second.Asked = at.now
-	request, err := tracker.Request(t.Context(), issue.Number)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tracker.Refresh(t.Context(), request, checked([]model.Finding{high}, second).Repositories); err != nil {
-		t.Fatal(err)
-	}
+	refresh(t, tracker, issue.Number, checked([]model.Finding{high}, second))
 	if issue.Title != "CVE-2026-1 in @acme/ui (high)" || issue.State != "open" {
 		t.Errorf("%s, title = %q", issue.State, issue.Title)
 	}

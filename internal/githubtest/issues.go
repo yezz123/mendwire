@@ -95,6 +95,14 @@ func (s *Server) changeIssue(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, issue.Issue)
 }
 
+func (s *Server) canAssign(w http.ResponseWriter, r *http.Request) {
+	if slices.Contains(s.Strangers, r.PathValue("user")) {
+		refuse(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // assign leaves out strangers without an error, as GitHub does.
 func (s *Server) assign(w http.ResponseWriter, r *http.Request) {
 	issue := find(w, r, s.Issues)
@@ -106,11 +114,7 @@ func (s *Server) assign(w http.ResponseWriter, r *http.Request) {
 			issue.Assignees = append(issue.Assignees, user)
 		}
 	}
-	assigned := []map[string]string{}
-	for _, user := range issue.Assignees {
-		assigned = append(assigned, map[string]string{"login": user})
-	}
-	reply(w, http.StatusCreated, map[string]any{"assignees": assigned})
+	reply(w, http.StatusCreated, issue.Issue)
 }
 
 func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {

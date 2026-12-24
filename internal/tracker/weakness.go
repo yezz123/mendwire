@@ -129,17 +129,18 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	if needed {
 		next.Project.schedule(t.Config.Tracker.Deadlines.Days(next.Project.Priority, false), done.now)
 	}
+	var owners []string
+	if earlier == nil || earlier.state.Project.Unassigned && needed && (isOpen || change.State == "open") {
+		owners = t.ownersOf(ctx, &next.Project, done)
+	}
 	text, err := next.textAfter(earlier)
 	if err != nil {
 		return err
 	}
 	change.Title, change.Body = next.title(), text
 	var issue *github.Issue
-	var owners []string
 	if earlier != nil {
 		issue = &earlier.issue
-	} else {
-		owners = optional(t.Config.Owner(next.Project.Repository))
 	}
 	number, err := t.save(ctx, issue, change, weaknessLabel, done)
 	if err != nil {

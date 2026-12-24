@@ -154,7 +154,7 @@ mendwire triage path/to/web --config mendwire.yml --repository acme/web
 
 ## Owners and deadlines
 
-The `owner` of a project gets its new issues, and needs access to `tracker.repository`. If a person changes the assignment, it stays that way.
+The `owner` of a project gets its new issues, and needs access to `tracker.repository`. Until then, each run tries again. If a person changes the assignment later, it stays that way.
 
 The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. If the priority goes down, there is more time, counted from the first day.
 

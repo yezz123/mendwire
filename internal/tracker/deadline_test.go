@@ -2,12 +2,15 @@ package tracker
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 )
@@ -102,6 +105,85 @@ func TestOwnersAreAssigned(t *testing.T) {
 	if got := sync(t, tracker, results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-2", model.SeverityHigh)}})); got.Created != 1 {
 		t.Errorf("summary = %+v", got)
 	}
+}
+
+// The owner may get access to the tracker later than the project gets an issue.
+func TestAnOwnerGetsAccessLater(t *testing.T) {
+	t.Parallel()
+	begin := func(t *testing.T) (run bundle.Bundle, server *githubtest.Server, want func(when string, summary Summary, assignees ...string)) {
+		t.Helper()
+		tracker, server, at := newTracker(t)
+		tracker.Config.Repositories = []config.Repository{{Name: "acme/web", Owner: "sam"}}
+		run = files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh))
+		run.Repositories[0].Scan.Findings = []model.Finding{finding("CVE-2026-1", model.SeverityHigh)}
+		want = func(when string, summary Summary, assignees ...string) {
+			t.Helper()
+			if got := sync(t, tracker, run); got != summary {
+				t.Errorf("%s: %+v", when, got)
+			}
+			for _, issue := range server.Issues {
+				if !slices.Equal(issue.Assignees, assignees) {
+					t.Errorf("%s: %s is assigned to %v", when, issue.Title, issue.Assignees)
+				}
+			}
+			at.now = at.now.AddDate(0, 0, 1)
+		}
+		asked := 0
+		server.Strangers = []string{"sam"}
+		server.Refuse = func(r *http.Request) bool {
+			if strings.HasSuffix(r.URL.Path, "/assignees/sam") {
+				asked++
+			}
+			return false
+		}
+		want("without access", Summary{Created: 2})
+		if asked != 1 {
+			t.Errorf("asked %d times about the access", asked)
+		}
+		want("still without access", Summary{})
+		server.Strangers = nil
+		return run, server, want
+	}
+	t.Run("the issues are open", func(t *testing.T) {
+		t.Parallel()
+		_, server, want := begin(t)
+		want("with access", Summary{Updated: 2}, "sam")
+		for _, issue := range server.Issues {
+			issue.Assignees = nil // by a person
+		}
+		want("after a person took it off", Summary{})
+	})
+	t.Run("a person closed them", func(t *testing.T) {
+		t.Parallel()
+		run, server, want := begin(t)
+		for _, issue := range server.Issues {
+			issue.State, issue.ClosedAt = "closed", new(time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+		}
+		want("nothing new", Summary{})
+		found := &run.Repositories[0]
+		found.Scan.Findings[0].Advisory.Exploited = &model.Exploited{Added: "2026-12-03"}
+		found.Weaknesses.Found = append(found.Weaknesses.Found, unsafe("unpinned-uses", "b.yml", model.SeverityHigh))
+		want("open again", Summary{Updated: 2}, "sam")
+	})
+	t.Run("a person asks about one", func(t *testing.T) {
+		t.Parallel()
+		tracker, server, _ := newTracker(t)
+		tracker.Config.Repositories = []config.Repository{{Name: "acme/web", Owner: "sam"}}
+		server.Strangers = []string{"sam"}
+		run := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+		sync(t, tracker, run)
+		server.Strangers = nil
+		refresh(t, tracker, 1, run)
+		if got := server.Issues[0].Assignees; !slices.Equal(got, []string{"sam"}) {
+			t.Errorf("assigned to %v", got)
+		}
+	})
+	t.Run("they are resolved", func(t *testing.T) {
+		t.Parallel()
+		run, _, want := begin(t)
+		run.Repositories[0].Scan.Findings, run.Repositories[0].Weaknesses.Found = nil, nil
+		want("nothing left", Summary{Closed: 2})
+	})
 }
 
 func TestIssuesSayThatTheChecksFail(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -190,7 +189,7 @@ func (t *Tracker) Refresh(ctx context.Context, request Request, results []bundle
 	if own == nil {
 		return nil
 	}
-	found, done := bundle.Bundle{Repositories: results}, &progress{now: t.Now().UTC().Truncate(time.Second)}
+	found, done := bundle.Bundle{Repositories: results}, t.begin()
 	records := map[string]*record{own.state.ID: &own.state}
 	followIDs(map[string]*github.Issue{}, records, found)
 	t.merge(records, found, nil, done.now)

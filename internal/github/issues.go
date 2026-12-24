@@ -121,20 +121,20 @@ func (c *Client) CreateIssue(ctx context.Context, repository, title, body string
 	return created, err
 }
 
-// Assign adds people to an issue. GitHub leaves out those who cannot see the
-// repository, without an error, so Assign returns who is assigned now.
-func (c *Client) Assign(ctx context.Context, repository string, number int, users []string) ([]string, error) {
-	var issue struct {
-		Assignees []struct {
-			Login string `json:"login"`
-		} `json:"assignees"`
+// CanAssign reports whether issues can be assigned to somebody. That takes access
+// to the repository.
+func (c *Client) CanAssign(ctx context.Context, repository, user string) (bool, error) {
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/assignees/"+url.PathEscape(user), nil, nil, nil)
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return false, nil
 	}
-	err := c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, &issue)
-	var assigned []string
-	for _, user := range issue.Assignees {
-		assigned = append(assigned, user.Login)
-	}
-	return assigned, err
+	return err == nil, err
+}
+
+// Assign adds people to an issue. GitHub leaves out those without access to the
+// repository, and says nothing about it.
+func (c *Client) Assign(ctx context.Context, repository string, number int, users []string) error {
+	return c.call(ctx, http.MethodPost, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/assignees", nil, map[string][]string{"assignees": users}, nil)
 }
 
 // IssueChange lists the fields to change. Empty fields stay as they are.

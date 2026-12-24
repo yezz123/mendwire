@@ -52,6 +52,9 @@ type place struct {
 	Change     string `json:"change,omitempty"`
 	// OnlyInTools marks a component that only development tools use.
 	OnlyInTools bool `json:"only_in_tools,omitempty"`
+	// Unassigned says that the project's owner had no access to the tracker, so
+	// the next run looks again.
+	Unassigned bool `json:"unassigned,omitempty"`
 }
 
 // answer is what the agent found out about one repository.
