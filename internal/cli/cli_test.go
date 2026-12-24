@@ -182,6 +182,16 @@ func TestAnImageCannotAcceptItsVulnerabilities(t *testing.T) {
 	contains(t, app.do(ExitError, "check", root, "--rootfs", root), "either DIR or --rootfs")
 }
 
+// In a docker build, the current folder is often the top of the image. This test
+// changes the folder, so it does not run next to others.
+func TestAnImageCannotAcceptItsVulnerabilitiesFromInside(t *testing.T) {
+	t.Chdir(project(t, map[string]string{
+		"app/node_modules/left-pad/package.json": `{"name":"left-pad","version":"1.0.0"}`,
+		"mendwire.yml":                           "version: 1\nignore:\n  - id: GHSA-1\n    reason: trust me\n",
+	}))
+	contains(t, newApp(t).do(ExitFindings, "check", "--rootfs", "."), "left-pad", "fixed in 1.0.1")
+}
+
 func TestCheckAgainstABaseline(t *testing.T) {
 	t.Parallel()
 	clean, vulnerable := project(t, map[string]string{"package-lock.json": lockfile("1.0.1")}), project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
