@@ -47,6 +47,39 @@ func TestCacheAsksOnceAtATime(t *testing.T) {
 	}
 }
 
+// The run goes on with the other projects after a crash.
+func TestCacheSurvivesACrash(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var cached cache[string]
+		crash := make(chan struct{})
+		var group sync.WaitGroup
+		group.Go(func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the crash is hidden")
+				}
+			}()
+			_, _ = cached.get(t.Context(), "key", func() (string, error) {
+				<-crash
+				panic("a mistake")
+			})
+		})
+		synctest.Wait()
+		group.Go(func() {
+			if got, err := cached.get(t.Context(), "key", nil); err == nil {
+				t.Errorf("got %q without an error", got)
+			}
+		})
+		synctest.Wait()
+		close(crash)
+		group.Wait()
+		if got, err := cached.get(t.Context(), "key", func() (string, error) { return "answer", nil }); got != "answer" || err != nil {
+			t.Errorf("got %q, %v", got, err)
+		}
+	})
+}
+
 func TestCacheSurvivesAStop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

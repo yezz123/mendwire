@@ -25,11 +25,7 @@ func (c *cache[T]) get(ctx context.Context, key string, fetch func() (T, error))
 	for {
 		entry, first := c.entry(key)
 		if first {
-			entry.value, entry.err = fetch()
-			if entry.err != nil {
-				c.forget(key)
-			}
-			close(entry.done)
+			c.fill(key, entry, fetch)
 			return entry.value, entry.err
 		}
 		select {
@@ -43,6 +39,19 @@ func (c *cache[T]) get(ctx context.Context, key string, fetch func() (T, error))
 			return entry.value, entry.err
 		}
 	}
+}
+
+// fill fetches the value of an entry. When the fetch crashes, those who wait for
+// it go on with an error.
+func (c *cache[T]) fill(key string, entry *cacheEntry[T], fetch func() (T, error)) {
+	entry.err = errors.New("the first request for this has crashed")
+	defer func() {
+		if entry.err != nil {
+			c.forget(key)
+		}
+		close(entry.done)
+	}()
+	entry.value, entry.err = fetch()
 }
 
 // entry returns the entry for the key, and whether the caller is the first one

@@ -224,8 +224,16 @@ func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 
 func TestFailuresStayWithTheirRepository(t *testing.T) {
 	t.Parallel()
-	got, dir := run(t, &tools{}, func(cfg *config.Config) {
-		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}}, cfg.Repositories...)
+	got, dir := runWith(t, &tools{}, func(cfg *config.Config) {
+		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}, {Name: "acme/odd"}}, cfg.Repositories...)
+	}, func(p *Pipeline) {
+		clone := p.CloneURL
+		p.CloneURL = func(name string) string {
+			if name == "acme/odd" {
+				panic("nobody thought of this")
+			}
+			return clone(name)
+		}
 	})
 	if got.Name != "acme/web" || got.Error != "" || len(got.Fixes) != 1 {
 		t.Errorf("result = %+v", got)
@@ -233,6 +241,9 @@ func TestFailuresStayWithTheirRepository(t *testing.T) {
 	saved, _ := bundle.Read(dir)
 	if saved.Repositories[0].Error == "" {
 		t.Error("the missing repository has no error")
+	}
+	if crashed := saved.Repositories[1]; crashed.Name != "acme/odd" || crashed.Error != "a crash of Mendwire: nobody thought of this" {
+		t.Errorf("the crash is in the results as %+v", crashed)
 	}
 }
 

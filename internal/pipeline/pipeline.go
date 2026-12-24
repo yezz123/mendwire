@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,7 +89,7 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 // handle does the work on one repository and deletes its checkout.
 func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func() (bundle.Repository, error)) bundle.Repository {
 	started := time.Now()
-	found, err := work()
+	found, err := p.survive(name, work)
 	if ctx.Err() != nil {
 		err = errors.New("the run was stopped before this repository was finished")
 	} else {
@@ -101,6 +102,18 @@ func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func(
 	p.Log.Info("checked", "repository", name, "findings", len(found.Scan.Findings),
 		"updates", len(found.Fixes), "seconds", int(found.Seconds), "error", found.Error)
 	return found
+}
+
+// survive turns a crash into an error. The files of a project can hold anything,
+// and one of them must not cost the other projects their results.
+func (p *Pipeline) survive(name string, work func() (bundle.Repository, error)) (found bundle.Repository, err error) {
+	defer func() {
+		if crash := recover(); crash != nil {
+			p.Log.Error("Mendwire crashed, so please report this", "repository", name, "error", crash, "stack", string(debug.Stack()))
+			err = fmt.Errorf("a crash of Mendwire: %v", crash)
+		}
+	}()
+	return work()
 }
 
 // remove also deletes read-only folders, such as Go's module cache.
