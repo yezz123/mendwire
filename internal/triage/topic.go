@@ -45,7 +45,7 @@ func (t *topic) files() []string {
 // topicsOf groups the findings by package and vulnerability, most urgent first.
 func topicsOf(request Request) []*topic {
 	findings := slices.Clone(request.Findings)
-	Sort(findings, nil)
+	sortByPriority(findings, nil)
 	var topics []*topic
 	index := map[string]*topic{}
 	for _, finding := range findings {

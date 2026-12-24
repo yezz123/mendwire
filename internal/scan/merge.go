@@ -10,9 +10,9 @@ import (
 	"github.com/yezz123/mendwire/internal/version"
 )
 
-// Merge turns matches into findings, joining reports of the same vulnerability
+// merge turns matches into findings, joining reports of the same vulnerability
 // that carry different IDs, and marks those with a briefing.
-func Merge(matches []source.Match, briefings map[string]string) []model.Finding {
+func merge(matches []source.Match, briefings map[string]string) []model.Finding {
 	type place struct {
 		key, path string
 		line      int

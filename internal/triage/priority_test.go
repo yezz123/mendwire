@@ -78,7 +78,7 @@ func TestSortPutsAttackedFirst(t *testing.T) {
 		tool, entry("medium", model.SeverityMedium, 0.9), entry("quiet", model.SeverityHigh, 0.1), entry("likely", model.SeverityHigh, 0.7),
 		entry("denied", model.SeverityCritical, 0.9), entry("critical", model.SeverityCritical, 0.9), attacked,
 	}
-	Sort(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
+	sortByPriority(findings, []Answer{{Vulnerability: "denied", Package: "p", Verdict: NotAffected}})
 	want := []string{"attacked", "critical", "likely", "quiet", "medium", "denied", "tool"}
 	for i, finding := range findings {
 		if finding.Advisory.ID != want[i] {

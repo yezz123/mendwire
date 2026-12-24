@@ -23,8 +23,8 @@ type Range struct {
 	LineFixes []string
 }
 
-// Exact returns the range holding a single version.
-func Exact(value string) Range { return Range{Introduced: value, LastAffected: value} }
+// exact returns the range holding a single version.
+func exact(value string) Range { return Range{Introduced: value, LastAffected: value} }
 
 // Contains reports whether the version falls inside the range and lacks the fix.
 func (r Range) Contains(value string) bool {

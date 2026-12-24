@@ -155,7 +155,7 @@ func (e *Engine) Scan(ctx context.Context, found inventory.Result) Result {
 	}
 	components := slices.DeleteFunc(slices.Clone(found.Components), e.private)
 	known, problems := e.ask(ctx, components)
-	findings := Merge(known.Matches, known.Briefings)
+	findings := merge(known.Matches, known.Briefings)
 	gaps, undecided := e.enrich(ctx, findings)
 
 	result := Result{

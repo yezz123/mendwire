@@ -170,7 +170,7 @@ func exactOrSpan(value string) Range {
 	if span := tightSpan.FindStringSubmatch(value); span != nil && Compare(span[1], span[2]) <= 0 {
 		return spanBetween(span[1], span[2])
 	}
-	return Exact(value)
+	return exact(value)
 }
 
 // splitTerms breaks a group into single comparisons. Besides commas it splits

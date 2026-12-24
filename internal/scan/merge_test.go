@@ -15,7 +15,7 @@ import (
 func TestMergeJoinsAliases(t *testing.T) {
 	t.Parallel()
 	next := pkg("next", "16.0.1")
-	findings := Merge([]source.Match{
+	findings := merge([]source.Match{
 		match(next, "GHSA-1", model.SeverityMedium, "16.0.9"),
 		match(next, "PYSEC-1", model.SeverityUnknown, "", "CVE-2026-1"),
 		match(next, "BIT-1", model.SeverityHigh, "16.1.0", "CVE-2026-1", "GHSA-1"), // joins the two above
@@ -44,7 +44,7 @@ func TestReportsNeverOverrideFeeds(t *testing.T) {
 	only := match(pkg("right-pad", "2.0.0"), "CVE-2026-2", model.SeverityLow, "2.0.1")
 	only.Advisory.Sources, only.Report = []string{"trivy"}, true
 
-	findings := Merge([]source.Match{report, feed, only}, nil)
+	findings := merge([]source.Match{report, feed, only}, nil)
 	if len(findings) != 2 {
 		t.Fatalf("findings = %+v", findings)
 	}
@@ -86,7 +86,7 @@ func TestReportOnlyFindingsTakeTheFeedsText(t *testing.T) {
 	bridged.Advisory.Summary, bridged.Report = "Own text", true
 
 	got := map[string]model.Finding{}
-	for _, finding := range Merge([]source.Match{report, feed, bridged}, nil) {
+	for _, finding := range merge([]source.Match{report, feed, bridged}, nil) {
 		got[finding.Component.Version] = finding
 	}
 	other := got["0.9.0"].Advisory
@@ -110,7 +110,7 @@ func TestReportOnlyFindingsAreTheSameOnEveryRun(t *testing.T) {
 		report,
 	}
 	for run := range 100 {
-		findings := Merge(matches, nil)
+		findings := merge(matches, nil)
 		index := slices.IndexFunc(findings, func(finding model.Finding) bool { return finding.Component.Version == "0.9.0" })
 		if got := findings[index].Advisory; got.Summary != "PYSEC-1" || got.Severity != model.SeverityHigh {
 			t.Fatalf("run %d: want the text and severity of the most pressing finding: %+v", run, got)
@@ -143,7 +143,7 @@ func TestReportsNeverJoinThroughBulletins(t *testing.T) {
 func TestFixesOfLinuxPackagesAreCompared(t *testing.T) {
 	t.Parallel()
 	library := model.Component{Kind: model.KindOS, Ecosystem: "Debian:12", Name: "glibc", Version: "2.36-9+deb12u3"}
-	findings := Merge([]source.Match{
+	findings := merge([]source.Match{
 		match(library, "CVE-1", model.SeverityLow, "2.36-9+deb12u4"),
 		match(library, "CVE-1", model.SeverityLow, "2.36-9+deb12u10"),
 		match(library, "CVE-2", model.SeverityHigh, "2.36-9+deb12u7"),

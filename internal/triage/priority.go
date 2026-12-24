@@ -115,8 +115,8 @@ func Compare(a, b model.Finding, first, second model.Severity) int {
 	return cmp.Or(cmp.Compare(second, first), rank(b)-rank(a), cmp.Compare(chance(b), chance(a)), model.CompareFindings(a, b))
 }
 
-// Sort puts the most urgent findings first.
-func Sort(findings []model.Finding, answers []Answer) {
+// sortByPriority puts the most urgent findings first.
+func sortByPriority(findings []model.Finding, answers []Answer) {
 	type rated struct {
 		finding  model.Finding
 		priority model.Severity
@@ -152,7 +152,7 @@ func Urgent(result scan.Result, answers []Answer, threshold model.Severity, igno
 			urgent = append(urgent, finding)
 		}
 	}
-	Sort(urgent, answers)
+	sortByPriority(urgent, answers)
 	return urgent
 }
 
@@ -176,7 +176,7 @@ type Decided struct {
 // Decisions lists the answers with their priorities, the most urgent first.
 func Decisions(findings []model.Finding, answers []Answer) []Decided {
 	findings = slices.Clone(findings)
-	Sort(findings, answers)
+	sortByPriority(findings, answers)
 	decided := []Decided{}
 	seen := map[*Answer]bool{}
 	for _, finding := range findings {
