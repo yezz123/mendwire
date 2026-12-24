@@ -71,8 +71,7 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 	defer root.Close()
 	if work.timeout > 0 {
 		var cancel context.CancelFunc
-		late := fmt.Errorf("%w: it ran out of time after %s", triage.ErrUnfinished, work.timeout)
-		ctx, cancel = context.WithTimeoutCause(ctx, work.timeout, late)
+		ctx, cancel = context.WithTimeoutCause(ctx, work.timeout, outOfTime(work.timeout))
 		defer cancel()
 	}
 	s := h.start(model, work, root)
@@ -118,6 +117,33 @@ func meaning(err error, answer llm.Turn, first bool) error {
 	return err
 }
 
+// These end the work when a limit is reached.
+func outOfTime(limit time.Duration) error {
+	return fmt.Errorf("%w: it ran out of time after %s", triage.ErrUnfinished, limit)
+}
+
+func outOfMoney(limitUSD float64) error {
+	return fmt.Errorf("%w: it reached its cost limit of $%.2f", triage.ErrUnfinished, limitUSD)
+}
+
+func outOfTries(tries int, problem string) error {
+	return fmt.Errorf("%w: it gave no usable answer after %d tries; it was told last: %q", triage.ErrUnfinished, tries, problem)
+}
+
+var errOutOfTurns = fmt.Errorf("%w: it went on after it was told to finish", triage.ErrUnfinished)
+
+// closing tells a model that a limit is near.
+const closing = "You have almost reached the limit for this work. Finish now with what you know. "
+
+// client returns the way to a model's provider.
+func (h Host) client(model config.Model) *llm.Client {
+	key := ""
+	if model.Provider.Key != "" {
+		key = h.Getenv(model.Provider.Key)
+	}
+	return llm.New(h.HTTP.WithTimeout(requestTimeout), model.Provider, key)
+}
+
 // start prepares the tools and the first messages.
 func (h Host) start(model config.Model, work job, root *os.Root) *session {
 	s := &session{work: work, space: &workspace{root: root, edit: work.edit}}
@@ -125,17 +151,18 @@ func (h Host) start(model config.Model, work job, root *os.Root) *session {
 	tools := s.space.tools()
 	if work.schema != "" {
 		s.ending = "When you are done, hand in your answer with " + submitTool + "."
-		tools = append(tools, llm.Tool{Name: submitTool, Description: "Hand in your answer. This ends the work.", Parameters: json.RawMessage(work.schema)})
+		tools = append(tools, submission(work.schema))
 	}
-	key := ""
-	if model.Provider.Key != "" {
-		key = h.Getenv(model.Provider.Key)
-	}
-	s.talk = llm.New(h.HTTP.WithTimeout(requestTimeout), model.Provider, key).Start(
+	s.talk = h.client(model).Start(
 		model, tools,
 		llm.System(skills.Text(work.skill)+fmt.Sprintf(toolNote, names(tools), s.ending)), llm.User(work.task()),
 	)
 	return s
+}
+
+// submission returns the tool that hands in an answer.
+func submission(schema string) llm.Tool {
+	return llm.Tool{Name: submitTool, Description: "Hand in your answer. This ends the work.", Parameters: json.RawMessage(schema)}
 }
 
 // take carries out what the model asks for in one turn. It reports whether the
@@ -184,7 +211,7 @@ func (s *session) remind(problem string) error {
 		return nil
 	}
 	if s.reminders++; s.reminders > maxReminders {
-		return fmt.Errorf("%w: it gave no usable answer after %d tries; it was told last: %q", triage.ErrUnfinished, s.reminders, problem)
+		return outOfTries(s.reminders, problem)
 	}
 	s.talk.Messages = append(s.talk.Messages, llm.User(problem))
 	return nil
@@ -196,14 +223,14 @@ func (s *session) remind(problem string) error {
 func (s *session) limit(turn int, lastUSD float64) error {
 	switch {
 	case s.result.CostUSD >= s.work.budgetUSD:
-		return fmt.Errorf("%w: it reached its cost limit of $%.2f", triage.ErrUnfinished, s.work.budgetUSD)
+		return outOfMoney(s.work.budgetUSD)
 	case s.left > 1:
 		s.left--
 	case s.left == 1:
-		return fmt.Errorf("%w: it went on after it was told to finish", triage.ErrUnfinished)
+		return errOutOfTurns
 	case turn >= maxTurns-closingTurns || s.result.CostUSD+2*lastUSD >= s.work.budgetUSD || size(s.talk.Messages) > maxTalk:
 		s.left = closingTurns
-		s.talk.Messages = append(s.talk.Messages, llm.User("You have almost reached the limit for this work. Finish now with what you know. "+s.ending))
+		s.talk.Messages = append(s.talk.Messages, llm.User(closing+s.ending))
 	}
 	return nil
 }
