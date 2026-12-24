@@ -215,8 +215,9 @@ func (r pythonRelease) installed(addresses ...string) map[pythonRelease]bool {
 }
 
 var (
-	wheelName  = regexp.MustCompile(`^([^-]+)-(\d[^-]*)-.+\.whl$`)
-	sourceName = regexp.MustCompile(`^(.+)-(\d[^-]*)` + pythonArchive + `$`)
+	// The environment can fill in a part that has a "$".
+	wheelName  = regexp.MustCompile(`^([^-$]+)-(\d[^-$]*)-.+\.whl$`)
+	sourceName = regexp.MustCompile(`^([^$]+)-(\d[^-$]*)` + pythonArchive + `$`)
 	// unclearName matches where GitHub, GitLab and Bitbucket have the archive of a
 	// tag or a branch, whose name it has: release-1.2.zip. It also matches a file
 	// with two numbers, such as foo-1.2-1.zip.

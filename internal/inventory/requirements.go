@@ -15,7 +15,7 @@ var (
 	requirementEnd  = regexp.MustCompile(`[\r\v\f\x1c-\x1e\x{85}\x{2028}\x{2029}]`)
 	requirementNote = regexp.MustCompile(`(^|\s)#.*`)
 	requirementLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*((?:[=<>!~@(].*)?)$`)
-	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*([^\s,;#*]+)\s*$`)
+	pinnedVersion   = regexp.MustCompile(`^={2,3}\s*(v?\d[^\s,;#*$]*)\s*$`) // pip fills in "3.${MINOR}"
 	// requirementAddress matches an address or a package file in a folder, with or
 	// without a name before it. An address begins with a letter, and a file with
 	// anything but "-": "-ihttps://pypi.org/simple" is an option.

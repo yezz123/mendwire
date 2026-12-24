@@ -173,8 +173,8 @@ func TestParsersReadEveryFormat(t *testing.T) {
 		},
 		{
 			"requirements", "requirements-dev.txt",
-			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\nidna==3.10\t# why\nnumpy==2.0.0 -C url=https://example.test\n",
-			[]string{"idna@3.10:09", "numpy@2.0.0:10", "pillow@11.3.0:03", "uvicorn@0.30.0:05", "~flask:07", "~pkg:08", "~requests:06"},
+			"# tools\n-r base.txt\nPillow==11.3.0 \\\n    --hash=sha256:abc\nuvicorn[standard]==0.30.0 ; python_version > '3.9'  # web\nrequests>=2\nflask==3.*\npkg @ https://example.test/x.whl\nidna==3.10\t# why\nnumpy==2.0.0 -C url=https://example.test\nlxml==${LXML}\njinja2==3.${MINOR}\ntool===latest\nzipp==v3.21.0\n",
+			[]string{"idna@3.10:09", "numpy@2.0.0:10", "pillow@11.3.0:03", "uvicorn@0.30.0:05", "zipp@3.21.0:14", "~flask:07", "~jinja2:12", "~lxml:11", "~pkg:08", "~requests:06", "~tool:13"},
 		},
 		{
 			"requirements with the line ends of Python", "requirements.txt",
