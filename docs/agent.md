@@ -10,7 +10,7 @@ The agent does three jobs: it finds out whether a vulnerability affects a projec
 mendwire models glm
 ```
 
-2. **Test the model.** It gets six triage questions and one broken update, all on small made-up projects with known results. The command fails when the model calls a vulnerable project safe, or cannot do the work.
+2. **Test the model.** It gets six triage questions and one broken update, all on small made-up projects with known results. The command fails when the model calls a vulnerable project safe, or cannot do the work. It needs the key from the table below, here `LLM_GATEWAY_API_KEY`.
 
 ```bash
 mendwire models test llmgateway/glm-5.4
@@ -33,7 +33,13 @@ The name says who runs the model:
 | `llmgateway/glm-5.4` | Mendwire, through [LLM Gateway](https://llmgateway.io) | `LLM_GATEWAY_API_KEY` |
 | `NAME/model` | Mendwire, through your own provider | what you write under `providers` |
 
-The test is small, so a model that passes can still be wrong. To compare models on a real project, write down the right answers first:
+The test is small, so a model that passes can still be wrong. To compare models on a real project, save the answers of one and correct them by hand. `affected` and `not affected` need a proof:
+
+```bash
+mendwire triage path/to/project --format json > answers.json
+```
+
+Then see which answers of another model are different:
 
 ```bash
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4

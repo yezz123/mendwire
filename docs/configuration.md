@@ -175,8 +175,8 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `MENDWIRE_WRITE_TOKEN` | `publish` | pull requests; `run` refuses to start when it is set |
 | the same | `publish`, `digest`, `triage --issue` | the issues, on a computer or in a workflow of another repository than `tracker.repository`; then it also has to be allowed to write issues there |
 | `MENDWIRE_READ_TOKEN` | `run`, `triage --issue` | cloning private repositories, and reading pull requests and their CI |
-| `ANTHROPIC_API_KEY` | `run`, `triage` | models from Anthropic |
-| `LLM_GATEWAY_API_KEY` | `run`, `triage` | models whose name starts with `llmgateway/` |
-| your own, from `providers` | `run`, `triage` | the models of that provider |
+| `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
+| `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
+| your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
 
 [Setup](setup.md) explains how to create the tokens.
