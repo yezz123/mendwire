@@ -304,9 +304,6 @@ type expanded struct {
 	// open says that only the build knows the whole text, because a variable in it
 	// has no value here, or is changed.
 	open bool
-	// changed says that the build changes a variable in it. Its value is missing in
-	// the text, so nobody can tell whether a default counts.
-	changed bool
 }
 
 type part struct {
@@ -340,11 +337,15 @@ func expand(text string, line int, variables map[string]expanded) expanded {
 			return expanded{open: true}
 		}
 		result.parts = append(result.parts, value.parts...)
-		result.open, result.changed = result.open || value.open, result.changed || value.changed
+		result.open = result.open || value.open
 	}
 	result.text = whole.String()
 	return result
 }
+
+// changedValue stands for a value that the build changes, as in ${TAG%-*}. No image
+// that Mendwire knows has it in its name, and in a tag it can follow a version.
+const changedValue = "_"
 
 // expandOne returns what a match of variable stands for.
 func expandOne(match []string, line int, variables map[string]expanded) expanded {
@@ -360,9 +361,11 @@ func expandOne(match []string, line int, variables map[string]expanded) expanded
 		return expand(word, line, variables)
 	case isSwitch:
 		return expanded{open: value.open}
-	case change != "":
-		return expanded{open: true, changed: true}
-	case inline != "" && len(value.parts) == 0 && !value.changed:
+	case change == "%/": // the usual one, behind a registry
+		value.text = strings.TrimSuffix(value.text, "/")
+	case change != "" && value.text != "":
+		return expanded{text: changedValue, parts: []part{{changedValue, line}}, open: true}
+	case inline != "" && len(value.parts) == 0:
 		return expand(inline, line, variables)
 	}
 	return value
