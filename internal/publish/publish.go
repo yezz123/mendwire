@@ -201,7 +201,7 @@ func (p *Publisher) publish(ctx context.Context, from origin, repository config.
 		return err
 	}
 	result.show(existing)
-	if existing.Record.Run.After(from.started) {
+	if last := existing.Record.Run; last.After(from.started) && last.Before(time.Now()) { // else its clock was wrong
 		result.Status, result.Reason = StatusSkipped, "a newer run has already changed the pull request"
 		return nil
 	}

@@ -527,4 +527,6 @@ func TestLateResultsChangeNoPullRequest(t *testing.T) {
 	s.server.Pulls[0].State, s.server.Pulls[0].MergedAt = "closed", new(at(8))
 	s.want(s.publishAt(at(6), s.update("2.0.0")), StatusSkipped, late)
 	s.want(s.publishAt(at(9), s.update("2.0.2")), StatusCreated, "")
+	s.publishAt(time.Now().AddDate(9, 0, 0), s.update("2.0.3")) // a wrong clock does not count for years
+	s.want(s.publishAt(at(10), s.update("2.0.4")), StatusUpdated, "")
 }

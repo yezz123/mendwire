@@ -109,6 +109,155 @@ func TestOlderResultsDoNotReplaceNewerOnes(t *testing.T) {
 	}
 }
 
+// GitHub can repeat the job that publishes the results of a run, also after a
+// newer run.
+func TestLateResultsChangeNoIssue(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Triage.Mode = config.TriageSuggest
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+	begin := at.now
+	run := func(hour int, fixed string, others ...model.Finding) bundle.Bundle {
+		found := finding("CVE-2026-1", model.SeverityHigh)
+		found.FixedVersion = fixed
+		out := files(unsafe("unpinned-uses", fixed+".yml", model.SeverityHigh))
+		out.StartedAt = begin.Add(time.Duration(hour) * time.Hour)
+		out.Repositories[0].Scan.Findings = slices.Concat(others, []model.Finding{found})
+		return out
+	}
+	publishAt := func(hour int, run bundle.Bundle, want Summary, published ...publish.Result) {
+		t.Helper()
+		at.now = begin.Add(time.Duration(hour)*time.Hour + 30*time.Minute)
+		if got := sync(t, tracker, run, published...); got != want {
+			t.Errorf("published after %d hours: %+v, want %+v", hour, got, want)
+		}
+	}
+	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
+	publishAt(0, run(0, "1.0.1"), Summary{Created: 2})
+	publishAt(2, run(2, "1.0.2"), Summary{Updated: 2}, pull)
+	publishAt(3, run(1, "1.0.1", finding("CVE-2026-2", model.SeverityHigh)), Summary{})
+	publishAt(4, run(2, "1.0.2"), Summary{}, pull) // the same run again
+	requireText(t, server.Issues[0].Body, "`1.0.2`", pull.URL)
+
+	// A person has asked, and that does not make the next results late ones.
+	asked := finding("CVE-2026-1", model.SeverityHigh)
+	refresh(t, tracker, 1, checked([]model.Finding{asked}, answered(asked, triage.Affected, triage.Proof{File: "a.py", Line: 1})))
+	requireText(t, server.Issues[0].Body, "### acme/web: affected", "`1.0.1`")
+	publishAt(5, run(3, "1.0.2"), Summary{Updated: 1}, pull)
+	requireText(t, server.Issues[0].Body, "### acme/web: affected", "`1.0.2`")
+	publishAt(6, run(6, "1.0.2"), Summary{}, pull) // without news
+}
+
+// A run can be about some of the projects, and can fail for others.
+func TestLateResultsCountForOtherProjects(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	begin := at.now
+	both := func(hour int, web, api string) bundle.Bundle {
+		one, two := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-1", model.SeverityHigh)
+		one.FixedVersion, two.FixedVersion = web, api
+		run := results(map[string][]model.Finding{"acme/web": {one}, "acme/api": {two}})
+		run.StartedAt = begin.Add(time.Duration(hour) * time.Hour)
+		return run
+	}
+	newer := both(3, "1.0.3", "1.0.3")
+	newer.Repositories[0].Scan.Problems = []string{"osv.dev did not answer"} // for acme/api
+	const api, web = "| acme/api | `@acme/ui@1.0.0` | package-lock.json | `%s` |", "| acme/web | `@acme/ui@1.0.0` | package-lock.json | `%s` |"
+	for _, tt := range []struct {
+		run      bundle.Bundle
+		api, web string
+	}{
+		{both(0, "1.0.0", "1.0.0"), "1.0.0", "1.0.0"},
+		{newer, "1.0.0", "1.0.3"},
+		{both(2, "1.0.2", "1.0.2"), "1.0.2", "1.0.3"},
+		{both(2, "1.0.1", "1.0.1"), "1.0.1", "1.0.3"},
+	} {
+		at.now = at.now.Add(5 * time.Hour)
+		sync(t, tracker, tt.run)
+		requireText(t, server.Issues[0].Body, fmt.Sprintf(api, tt.api), fmt.Sprintf(web, tt.web))
+	}
+}
+
+// The issue about files can be the only one that the newer run has changed.
+func TestLateResultsChangeNoIssueAboutFiles(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	begin := at.now
+	for _, tt := range []struct {
+		started, published int // in hours
+		file               string
+		want               Summary
+	}{
+		{0, 1, "a.yml", Summary{Created: 1}},
+		{3, 4, "b.yml", Summary{Updated: 1}},
+		{2, 5, "c.yml", Summary{}},
+	} {
+		run := files(unsafe("unpinned-uses", tt.file, model.SeverityHigh))
+		run.StartedAt, at.now = begin.Add(time.Duration(tt.started)*time.Hour), begin.Add(time.Duration(tt.published)*time.Hour)
+		if got := sync(t, tracker, run); got != tt.want {
+			t.Errorf("%s: %+v", tt.file, got)
+		}
+	}
+	requireText(t, server.Issues[0].Body, "b.yml")
+}
+
+func TestARequestIsNewerThanLateResults(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+	found := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+	sync(t, tracker, found)
+	solved := at.now.Add(2 * time.Hour)
+	at.now = solved
+	refresh(t, tracker, 1, checked(nil))
+	server.Issues[0].ClosedAt = &solved
+	for _, tt := range []struct {
+		started time.Time
+		state   string
+	}{{solved.Add(-time.Hour), "closed"}, {solved.Add(time.Hour), "open"}} {
+		at.now = at.now.Add(3 * time.Hour)
+		found.StartedAt = tt.started
+		if sync(t, tracker, found); server.Issues[0].State != tt.state {
+			t.Errorf("a run from %s: the issue is %s", tt.started, server.Issues[0].State)
+		}
+	}
+}
+
+func TestAPlaceThatComesBackKnowsItsLastRun(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	tracker.Config.Repositories = []config.Repository{{Name: "acme/web"}}
+	first := checked([]model.Finding{finding("CVE-2026-1", model.SeverityHigh)})
+	first.StartedAt = at.now
+	sync(t, tracker, first)
+	at.now = at.now.Add(2 * time.Hour)
+	sync(t, tracker, checked(nil))
+	server.Issues[0].ClosedAt = new(at.now)
+	at.now = at.now.Add(2 * time.Hour)
+	again := finding("CVE-2026-1", model.SeverityHigh)
+	again.FixedVersion = "1.0.2"
+	refresh(t, tracker, 1, checked([]model.Finding{again}))
+	at.now = at.now.Add(2 * time.Hour)
+	if got := sync(t, tracker, first); got != (Summary{}) {
+		t.Errorf("results from before the last run: %+v", got)
+	}
+}
+
+// Else nothing could close these issues for years.
+func TestAWrongClockIsForgotten(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := newTracker(t)
+	run := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh))
+	run.Repositories[0].Scan.Findings = []model.Finding{finding("CVE-2026-1", model.SeverityHigh)}
+	today := at.now
+	at.now = today.AddDate(9, 0, 0)
+	sync(t, tracker, run)
+	at.now = today
+	if got := sync(t, tracker, files()); got != (Summary{Closed: 2}) {
+		t.Errorf("%+v, issues: %s, %s", got, server.Issues[0].State, server.Issues[1].State)
+	}
+}
+
 func TestAnotherSpellingIsTheSameProject(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
@@ -503,6 +652,7 @@ func TestOneFailingIssueDoesNotStopTheOthers(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := newTracker(t)
 	run := results(map[string][]model.Finding{"acme/web": {finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh)}})
+	run.StartedAt = tracker.Now()
 	sync(t, tracker, run)
 	pull := publish.Result{Repository: "acme/web", Ecosystem: "npm", Package: "@acme/ui", URL: "https://github.test/pull/7"}
 	server.Refuse = func(r *http.Request) bool {
@@ -677,22 +827,32 @@ func TestNewWordingLeavesClosedIssuesAlone(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := newTracker(t)
 	fixed, declined, open := finding("CVE-2026-1", model.SeverityHigh), finding("CVE-2026-2", model.SeverityHigh), finding("CVE-2026-3", model.SeverityHigh)
-	sync(t, tracker, checked([]model.Finding{fixed, declined, open}))
-	server.Issues[1].State, server.Issues[1].ClosedAt = "closed", new(at.now.Add(time.Hour)) // by a person
-	sync(t, tracker, checked([]model.Finding{declined, open}))
+	publish := func(file string, findings ...model.Finding) Summary {
+		t.Helper()
+		at.now = at.now.Add(2 * time.Hour)
+		run := files(unsafe("unpinned-uses", file, model.SeverityHigh))
+		run.Repositories[0].Scan.Findings = findings
+		return sync(t, tracker, run)
+	}
+	publish("a.yml", fixed, declined, open)
+	aboutFiles := slices.IndexFunc(server.Issues, func(issue *githubtest.Issue) bool { return strings.HasPrefix(issue.Title, "Unsafe workflows") })
+	for _, index := range []int{1, aboutFiles} {
+		server.Issues[index].State, server.Issues[index].ClosedAt = "closed", new(at.now.Add(time.Hour)) // by a person
+	}
+	publish("a.yml", declined, open)
 	for _, issue := range server.Issues {
-		issue.Body = strings.Replace(issue.Body, "Mendwire updates this issue", "The robot updates this issue", 1)
+		issue.Body = strings.ReplaceAll(issue.Body, "Mendwire updates this issue", "The robot updates this issue")
 	}
 
 	before := server.Writes
-	if got := sync(t, tracker, checked([]model.Finding{declined, open})); got != (Summary{Updated: 1}) || !strings.Contains(server.Issues[2].Body, "Mendwire updates") {
+	if got := publish("a.yml", declined, open); got != (Summary{Updated: 1}) || !strings.Contains(server.Issues[2].Body, "Mendwire updates") {
 		t.Errorf("only the wording changed: %+v", got)
 	}
-	if writes := server.Writes - before; writes != 3 { // two labels and the open issue
+	if writes := server.Writes - before; writes != 4 { // three labels and the open issue
 		t.Errorf("%d writes", writes)
 	}
 	declined.FixedVersion = "1.0.2"
-	if got := sync(t, tracker, checked([]model.Finding{declined, open})); got != (Summary{Updated: 1}) || server.Issues[1].State != "closed" {
+	if got := publish("a.yml", declined, open); got != (Summary{Updated: 1}) || server.Issues[1].State != "closed" {
 		t.Errorf("a closed issue has news: %+v, state %s", got, server.Issues[1].State)
 	}
 	requireText(t, server.Issues[1].Body, "Mendwire updates this issue", "`1.0.2`")

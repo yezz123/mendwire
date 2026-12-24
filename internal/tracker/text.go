@@ -28,6 +28,22 @@ const (
 	maxSummary = 500
 )
 
+// textAfter writes the text of an issue, with the run when that changes it. A run
+// without any news changes nothing, or it would have to write every issue.
+func textAfter(state record, issue *github.Issue, done *progress) (string, error) {
+	text, err := render(state)
+	if err != nil || issue != nil && unchanged(*issue, text) {
+		return text, err
+	}
+	state.Places = slices.Clone(state.Places)
+	for i := range state.Places {
+		if p := &state.Places[i]; done.checked[p.Repository] {
+			p.Run = done.started
+		}
+	}
+	return render(state)
+}
+
 // render writes the text of an issue. Each step leaves out more, until GitHub
 // accepts the length.
 func render(state record) (string, error) {
@@ -36,6 +52,7 @@ func render(state record) (string, error) {
 		func(*record) {}, // nothing at first
 		(*record).dropChanges,
 		(*record).dropReasons,
+		(*record).dropRuns,
 		(*record).dropPast,
 	} {
 		leaveOut(&state)
@@ -70,6 +87,14 @@ func (r *record) dropPast() {
 		r.Places = []place{most}
 	}
 	r.Answers = slices.DeleteFunc(r.Answers, func(a answer) bool { return !r.counts(a) })
+}
+
+// dropRuns leaves out what the next runs only need to know late results by. The
+// day when a place was resolved also tells some of them.
+func (r *record) dropRuns() {
+	for i := range r.Places {
+		r.Places[i].Run = time.Time{}
+	}
 }
 
 // fit joins the first texts that stay below a size, and counts the others.

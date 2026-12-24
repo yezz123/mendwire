@@ -33,6 +33,25 @@ func (c current) topic() [4]string {
 	return [4]string{c.finding.Advisory.ID, c.repository, c.finding.Component.Ecosystem, c.finding.Component.Name}
 }
 
+// withoutLate leaves out the projects that a newer run knows more about.
+func (t *Tracker) withoutLate(results bundle.Bundle, records map[string]*record) bundle.Bundle {
+	late, now := map[string]bool{}, t.Now()
+	for _, state := range records {
+		for _, p := range state.Places {
+			if isLater(p.Run, results.StartedAt, now) {
+				late[p.Repository] = true
+			}
+		}
+	}
+	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(repository bundle.Repository) bool {
+		if late[repository.Name] {
+			t.Log.Warn("a newer run has already changed the issues about this project", "repository", repository.Name)
+		}
+		return late[repository.Name]
+	})
+	return results
+}
+
 // merge updates the records with new results and returns the IDs in the order
 // to handle them. Projects that could not be checked keep their state.
 func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, published []publish.Result, now time.Time) []string {
@@ -43,7 +62,7 @@ func (t *Tracker) merge(records map[string]*record, results bundle.Bundle, publi
 		}
 		repository.Scan.Findings = slices.DeleteFunc(attacked(records, repository.Scan), func(finding model.Finding) bool {
 			p := records[finding.Advisory.ID].find(repository.Name, finding.Component)
-			return p != nil && !p.open() && p.changedSince(results.StartedAt)
+			return p != nil && !p.open() && p.changedSince(results.StartedAt, now)
 		})
 		resolve(records, repository, results.StartedAt, now)
 		found = append(found, t.findings(records, repository, now)...)
@@ -223,7 +242,7 @@ func (p *place) link(published []publish.Result, finding model.Finding) {
 // forget drops the links to updates that a run did not look after, for example
 // because the vulnerability is not urgent any more. Nobody would notice when a
 // person closes one of them.
-func forget(records map[string]*record, results bundle.Bundle) {
+func forget(records map[string]*record, results bundle.Bundle, now time.Time) {
 	type update struct{ repository, name string }
 	known, updates := map[string]bool{}, map[update]bool{}
 	for _, repository := range results.Repositories {
@@ -237,7 +256,7 @@ func forget(records map[string]*record, results bundle.Bundle) {
 	for _, state := range records {
 		for i := range state.Places {
 			p := &state.Places[i]
-			looked := known[p.Repository] && !p.changedSince(results.StartedAt)
+			looked := known[p.Repository] && !p.changedSince(results.StartedAt, now)
 			if p.open() && looked && !updates[update{p.Repository, nameOf(p.Component)}] {
 				p.PullRequest, p.ChecksFail = "", false
 			}
@@ -279,7 +298,7 @@ func resolve(records map[string]*record, repository bundle.Repository, started, 
 	for _, state := range records {
 		for i := range state.Places {
 			p := &state.Places[i]
-			if p.Repository == repository.Name && p.open() && !present[p] && !p.changedSince(started) {
+			if p.Repository == repository.Name && p.open() && !present[p] && !p.changedSince(started, now) {
 				p.ResolvedAt, p.Accepted = now, accepted[p]
 			}
 		}

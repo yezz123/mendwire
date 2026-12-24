@@ -28,12 +28,15 @@ type record struct {
 
 // place is one component in one file of a repository.
 type place struct {
-	Repository  string    `json:"repository"`
-	Component   string    `json:"component"`
-	Path        string    `json:"path"`
-	Fixed       string    `json:"fixed,omitempty"`
-	FirstSeen   time.Time `json:"first_seen"`
-	ResolvedAt  time.Time `json:"resolved_at,omitzero"`
+	Repository string    `json:"repository"`
+	Component  string    `json:"component"`
+	Path       string    `json:"path"`
+	Fixed      string    `json:"fixed,omitempty"`
+	FirstSeen  time.Time `json:"first_seen"`
+	ResolvedAt time.Time `json:"resolved_at,omitzero"`
+	// Run is when the run began that last changed the issue, if it checked the
+	// repository.
+	Run         time.Time `json:"run,omitzero"`
 	PullRequest string    `json:"pull_request,omitempty"`
 	// ChecksFail says that the project's own CI fails on the pull request.
 	ChecksFail bool `json:"checks_fail,omitempty"`
@@ -67,15 +70,20 @@ type answer struct {
 
 func (p *place) open() bool { return p.ResolvedAt.IsZero() }
 
-// changedSince reports whether the place opened or closed after a run began.
-// Then the run cannot say otherwise: GitHub can repeat the job that publishes
-// its results, also after a newer run.
-func (p *place) changedSince(started time.Time) bool {
-	if p.open() {
-		return p.FirstSeen.After(started)
+// changedSince reports whether the place opened or closed after a run began, or
+// whether a newer run has changed it. Then the run cannot say otherwise: GitHub
+// can repeat the job that publishes its results, also after a newer run.
+func (p *place) changedSince(started, now time.Time) bool {
+	changed := p.FirstSeen
+	if !p.open() {
+		changed = p.ResolvedAt
 	}
-	return p.ResolvedAt.After(started)
+	return isLater(changed, started, now) || isLater(p.Run, started, now)
 }
+
+// isLater reports whether something happened after a run began. A time in the
+// future comes from a wrong clock, and would count for years.
+func isLater(at, started, now time.Time) bool { return at.After(started) && !at.After(now) }
 
 // byHand reports whether only a person can change the file, as in .github. No
 // update of Mendwire does.
@@ -194,6 +202,7 @@ func (r *record) seen(repository string, component model.Component, now time.Tim
 		r.Places = append(r.Places, fresh)
 		p = &r.Places[len(r.Places)-1]
 	case !p.open():
+		fresh.Run = p.Run
 		*p = fresh
 	}
 	p.Component = component.String() // its version can change

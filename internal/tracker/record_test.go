@@ -68,7 +68,8 @@ func TestSyncKeepsAnOldRecord(t *testing.T) {
 	if got := sync(t, tracker, run); got != (Summary{Updated: 1}) {
 		t.Errorf("summary = %+v", got)
 	}
-	if text := server.Issues[0].Body; !strings.HasSuffix(text, oldRecord+"\n") {
+	text := strings.Replace(server.Issues[0].Body, `"run":"2026-12-03T06:00:00Z",`, "", 1) // only this is new
+	if !strings.HasSuffix(text, oldRecord+"\n") {
 		t.Errorf("the record has changed:\n%s\nwant:\n%s", text, oldRecord)
 	}
 }

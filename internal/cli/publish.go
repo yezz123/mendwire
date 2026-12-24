@@ -46,8 +46,9 @@ func (a *App) publishCommand() *cobra.Command {
 }
 
 // maxAge is how old the results of a run can be. GitHub can repeat the job that
-// publishes them for 30 days. By then a newer run knows more, and the old results
-// would close its issues. The runs of the example are at least nine hours apart.
+// publishes them for 30 days. By then a newer run knows more, and an issue only
+// tells that when the run has changed it. The runs of the example are at least
+// nine hours apart.
 const maxAge = 8 * time.Hour
 
 // readResults loads the results of a run. They come from a job that handled

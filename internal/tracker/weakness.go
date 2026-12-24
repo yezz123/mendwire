@@ -84,7 +84,7 @@ func (t *Tracker) weaknessTasks(ctx context.Context, results bundle.Bundle, done
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
 			}
-			if earlier != nil && earlier.state.Project.changedSince(results.StartedAt) {
+			if earlier != nil && earlier.state.Project.changedSince(results.StartedAt, done.now) {
 				continue // a newer run knows better
 			}
 			tasks = append(tasks, task{tool + " in " + repository.Name, next.Project.Priority, func() error {
@@ -137,6 +137,7 @@ func (t *Tracker) syncWeakness(ctx context.Context, earlier *weaknessIssue, next
 	if earlier == nil || earlier.state.Project.Unassigned && needed && (isOpen || change.State == "open") {
 		owners = t.ownersOf(ctx, &next.Project, done)
 	}
+	next.Project.Run = done.started
 	text, err := next.textAfter(earlier)
 	if err != nil {
 		return err
@@ -189,13 +190,13 @@ const (
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
 )
 
-// textAfter writes the text of an issue. A new commit alone changes nothing,
-// because the links to the earlier one still work.
+// textAfter writes the text of an issue. A new run alone changes nothing, and
+// neither does a new commit, because the links to the earlier one still work.
 func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
 	if earlier != nil {
 		same := r
-		same.Commit = earlier.state.Commit
-		if text, err := same.write(); err != nil || sameText(earlier.issue.Body, text) {
+		same.Commit, same.Project.Run = earlier.state.Commit, earlier.state.Project.Run
+		if text, err := same.write(); err != nil || unchanged(earlier.issue, text) {
 			return text, err
 		}
 	}

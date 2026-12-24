@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
@@ -56,6 +57,42 @@ func TestAnIssueAboutManyProjectsFits(t *testing.T) {
 			}
 			if got := sync(t, tracker, spread(projects, high, found)); got != (Summary{}) {
 				t.Errorf("the same answers again: %+v", got)
+			}
+		})
+	}
+}
+
+// The record has the last run of each project, as long as there is room for it.
+// Without it, late results still open nothing again.
+func TestRunsLeaveRoomForTheProjects(t *testing.T) {
+	t.Parallel()
+	for projects, runs := range map[int]bool{100: true, 180: false} {
+		t.Run(strconv.Itoa(projects), func(t *testing.T) {
+			t.Parallel()
+			tracker, server, at := newTracker(t)
+			found := finding("CVE-2026-1", model.SeverityHigh)
+			run, late := spread(projects, found), spread(projects, found)
+			late.StartedAt = at.now
+			for _, tt := range []struct {
+				solved int
+				want   Summary
+			}{{0, Summary{Created: 1}}, {1, Summary{Updated: 1}}, {20, Summary{Updated: 1}}} {
+				at.now = at.now.Add(time.Hour)
+				for i := range tt.solved {
+					run.Repositories[i].Scan.Findings = nil
+				}
+				if got := sync(t, tracker, run); got != tt.want {
+					t.Errorf("%d are solved: %+v", tt.solved, got)
+				}
+				issue := server.Issues[0]
+				if left, has := strings.Count(issue.Body, "open since 2026-12-01"), strings.Contains(issue.Body, `"run":`); left != projects-tt.solved || has != runs {
+					t.Errorf("%d are solved, and %d are open; with runs: %t", tt.solved, left, has)
+				}
+				for name, again := range map[string]bundle.Bundle{"nothing is new": run, "late results": late} {
+					if got := sync(t, tracker, again); got != (Summary{}) {
+						t.Errorf("%d are solved, and %s: %+v", tt.solved, name, got)
+					}
+				}
 			}
 		})
 	}

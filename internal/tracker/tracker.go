@@ -50,6 +50,10 @@ type Summary struct {
 type progress struct {
 	Summary
 	now time.Time
+	// started is when the run began, and checked has the projects that it could
+	// check. The request of a person has none of them.
+	started time.Time
+	checked map[string]bool
 	// tried counts new issues, also those that GitHub refused. Else a run would
 	// ask for every one of them when GitHub accepts none.
 	tried int
@@ -59,7 +63,17 @@ type progress struct {
 
 // begin starts what a run or a request does.
 func (t *Tracker) begin() *progress {
-	return &progress{now: t.Now().UTC().Truncate(time.Second), access: map[string]bool{}}
+	return &progress{now: t.Now().UTC().Truncate(time.Second), checked: map[string]bool{}, access: map[string]bool{}}
+}
+
+// beginRun starts what a run does.
+func (t *Tracker) beginRun(results bundle.Bundle) *progress {
+	done := t.begin()
+	done.started = results.StartedAt.UTC().Truncate(time.Second)
+	for _, repository := range results.Repositories {
+		done.checked[repository.Name] = repository.Complete()
+	}
+	return done
 }
 
 // task brings one issue in line with a run.
@@ -142,10 +156,11 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 			known[id], records[id] = &item.issue, &item.state
 		}
 	}
+	results = t.withoutLate(results, records)
+	done := t.beginRun(results)
 	followIDs(known, records, results)
-	forget(records, results)
+	forget(records, results, done.now)
 
-	done := t.begin()
 	var tasks []task
 	for _, id := range t.merge(records, results, published, done.now) {
 		tasks = append(tasks, task{id, records[id].urgent().Priority, func() error {
@@ -190,7 +205,7 @@ func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, st
 		owners = t.newOwners(ctx, state, done)
 	}
 	var err error
-	if change.Body, err = render(state); err != nil {
+	if change.Body, err = textAfter(state, issue, done); err != nil {
 		return err
 	}
 	number, err := t.save(ctx, issue, change, issueLabel, done)
