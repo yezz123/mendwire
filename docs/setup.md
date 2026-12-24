@@ -13,7 +13,7 @@ Mendwire runs from one private repository. Create it and copy [the example](../e
 
 ## 1. Reports
 
-List your repositories in `mendwire.yml`. Then start the **Mendwire** workflow by hand or wait for the next timed run. The result is in the run's summary.
+List your repositories in `mendwire.yml`. If one of them is private, save [a token to read it](#private-repositories) first. Then start the **Mendwire** workflow by hand or wait for the next timed run. The result is in the run's summary.
 
 ## 2. Tracking issues
 
@@ -21,7 +21,7 @@ Set `tracker.repository` to this same repository. Mendwire then keeps one issue 
 
 ## 3. Pull requests
 
-The built-in token cannot reach your other repositories, so pull requests need a token of yours. [Create one](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write), choose the repositories it may change, and save it. The command asks for the token:
+The built-in token cannot reach your other repositories, so pull requests need a token of yours. [Create one](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write), choose the owner of the repositories as **Resource owner**, select the repositories it may change, and save it. The command asks for the token:
 
 ```bash
 gh secret set MENDWIRE_WRITE_TOKEN --repo acme/security
@@ -54,7 +54,7 @@ A run has almost two hours. After that it stops, and only the projects that are 
 
 ### Private repositories
 
-Save [a second token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+read&description=Reads+the+repositories&expires_in=90&contents=read&pull_requests=read&actions=read) as `MENDWIRE_READ_TOKEN`. For public repositories it is optional: it lets the agent read the log when their CI fails.
+Save [a second token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+read&description=Reads+the+repositories&expires_in=90&contents=read&pull_requests=read&actions=read) as `MENDWIRE_READ_TOKEN`, with the same **Resource owner**. For public repositories it is optional: it lets the agent read the log when their CI fails.
 
 **Never use the write token here.** The `run` job installs and tests your projects, so code from strangers runs beside this token. GitHub hides secrets in logs, but not from that code.
 
