@@ -17,11 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -136,21 +135,16 @@ func Run(ctx context.Context, host agent.Host, maxCostUSD float64, report func(R
 		jobs = append(jobs, func() Result { return item.ask(ctx, host, budget, filepath.Join(dir, item.dir)) })
 	}
 	results := make([]Result, len(jobs))
-	var group errgroup.Group
-	group.SetLimit(atOnce)
 	var mu sync.Mutex
-	for i, job := range jobs {
-		group.Go(func() error {
-			start := time.Now()
-			results[i] = job()
-			results[i].Took = time.Since(start)
-			mu.Lock()
-			defer mu.Unlock()
-			report(results[i])
-			return nil
-		})
-	}
-	_ = group.Wait() // a job that goes wrong is a result too
+	_ = parallel.Run(ctx, len(jobs), atOnce, func(_ context.Context, i int) error {
+		start := time.Now()
+		results[i] = jobs[i]()
+		results[i].Took = time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
+		report(results[i])
+		return nil // a job that goes wrong is a result too
+	})
 	return results, ctx.Err()
 }
 

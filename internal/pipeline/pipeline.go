@@ -9,13 +9,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/bundle"
@@ -26,6 +23,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
@@ -70,18 +68,13 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
 	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
-	var group errgroup.Group
-	group.SetLimit(p.Config.Limits.Parallel)
-	for i, repository := range p.Config.Repositories {
-		group.Go(func() error {
-			checkout := filepath.Join(work, strconv.Itoa(i))
-			result.Repositories[i] = p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
-				return p.repository(ctx, repository, checkout, dir)
-			})
-			return nil
+	_ = parallel.Run(ctx, len(p.Config.Repositories), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
+		repository, checkout := p.Config.Repositories[i], filepath.Join(work, strconv.Itoa(i))
+		result.Repositories[i] = p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
+			return p.repository(ctx, repository, checkout, dir)
 		})
-	}
-	_ = group.Wait() // failures are recorded per repository
+		return nil // failures are recorded per repository
+	})
 	result.FinishedAt = time.Now().UTC()
 	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
 }
@@ -108,9 +101,10 @@ func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func(
 // and one of them must not cost the other projects their results.
 func (p *Pipeline) survive(name string, work func() (bundle.Repository, error)) (found bundle.Repository, err error) {
 	defer func() {
-		if crash := recover(); crash != nil {
-			p.Log.Error("Mendwire crashed, so please report this", "repository", name, "error", crash, "stack", string(debug.Stack()))
-			err = fmt.Errorf("a crash of Mendwire: %v", crash)
+		if value := recover(); value != nil {
+			crash := parallel.NewCrash(value)
+			p.Log.Error("Mendwire crashed, so please report this", "repository", name, "error", crash.Value, "stack", crash.Stack)
+			err = fmt.Errorf("a crash of Mendwire: %v", crash.Value)
 		}
 	}()
 	return work()

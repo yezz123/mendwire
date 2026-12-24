@@ -7,12 +7,11 @@ import (
 	"net/http"
 	"slices"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -64,42 +63,42 @@ func (*Vendor) Name() string { return "vendor" }
 // use, which keeps anonymous checks inside GitHub's rate limit.
 func (v *Vendor) Find(ctx context.Context, components []model.Component) (Result, error) {
 	answers := make([]Result, len(v.watch)) // in the order of the list, whichever comes first
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(6)
-	for i, watch := range v.watch {
-		var used []model.Component
-		for _, component := range components {
-			if component.Ecosystem == watch.Ecosystem && !component.Floating && component.Named(watch.Packages...) {
-				used = append(used, component)
-			}
-		}
-		if len(used) == 0 {
-			continue
-		}
-		group.Go(func() error {
-			advisories, err := v.cache.get(groupContext, watch.Repository, func() ([]github.SecurityAdvisory, error) {
-				return v.github.SecurityAdvisories(groupContext, watch.Repository)
-			})
-			if httpx.HasStatus(err, http.StatusNotFound) {
-				answers[i].Notices = []model.Notice{{
-					Title:  "A watched repository was not found",
-					Detail: fmt.Sprintf("%s may have moved, so its own advisories were not read.", watch.Repository),
-				}}
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			answers[i].Matches, answers[i].Notices = matchVendor(advisories, used)
-			return nil
-		})
-	}
-	err := group.Wait()
+	err := parallel.Run(ctx, len(v.watch), 6, func(ctx context.Context, i int) (err error) {
+		answers[i], err = v.ask(ctx, v.watch[i], components)
+		return err
+	})
 	var result Result
 	for _, answer := range answers {
 		result.add(answer)
 	}
 	return result, err
+}
+
+// ask reads the advisories of one repository, when any of its packages is in use.
+func (v *Vendor) ask(ctx context.Context, watch config.Watch, components []model.Component) (Result, error) {
+	var used []model.Component
+	for _, component := range components {
+		if component.Ecosystem == watch.Ecosystem && !component.Floating && component.Named(watch.Packages...) {
+			used = append(used, component)
+		}
+	}
+	if len(used) == 0 {
+		return Result{}, nil
+	}
+	advisories, err := v.cache.get(ctx, watch.Repository, func() ([]github.SecurityAdvisory, error) {
+		return v.github.SecurityAdvisories(ctx, watch.Repository)
+	})
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return Result{Notices: []model.Notice{{
+			Title:  "A watched repository was not found",
+			Detail: fmt.Sprintf("%s may have moved, so its own advisories were not read.", watch.Repository),
+		}}}, nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	matches, notices := matchVendor(advisories, used)
+	return Result{Matches: matches, Notices: notices}, nil
 }
 
 func matchVendor(advisories []github.SecurityAdvisory, components []model.Component) ([]Match, []model.Notice) {

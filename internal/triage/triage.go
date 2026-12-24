@@ -17,9 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -124,16 +123,11 @@ func (t *Triager) loadDetails(ctx context.Context, topics []*topic) {
 	if t.Details == nil {
 		return
 	}
-	var group errgroup.Group
-	group.SetLimit(8)
-	for _, item := range topics {
-		group.Go(func() error {
-			details, err := t.Details(ctx, item.finding.Advisory)
-			item.details, item.short = details, err != nil
-			return nil
-		})
-	}
-	_ = group.Wait() // without its full text, a topic keeps the summary
+	_ = parallel.Run(ctx, len(topics), 8, func(ctx context.Context, i int) error {
+		details, err := t.Details(ctx, topics[i].finding.Advisory)
+		topics[i].details, topics[i].short = details, err != nil
+		return nil // without its full text, a topic keeps the summary
+	})
 }
 
 // askAll asks about the topics without an answer, a few questions at the same
@@ -151,22 +145,17 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 	}
 	var mu sync.Mutex
-	var group errgroup.Group
-	group.SetLimit(atOnce)
-	for i, open := range groups {
-		group.Go(func() error {
-			cost, err := t.ask(ctx, project, request, questions[i], open)
-			mu.Lock()
-			defer mu.Unlock()
-			costUSD += cost
-			if err != nil {
-				problem := redact.Text(err.Error()) // a provider may repeat the key that it refuses
-				failed[problem] = append(failed[problem], questions[i].Package)
-			}
-			return nil
-		})
-	}
-	_ = group.Wait() // what went wrong is in the problems
+	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i])
+		mu.Lock()
+		defer mu.Unlock()
+		costUSD += cost
+		if err != nil {
+			problem := redact.Text(err.Error()) // a provider may repeat the key that it refuses
+			failed[problem] = append(failed[problem], questions[i].Package)
+		}
+		return nil // what goes wrong is in the problems
+	})
 	for problem, packages := range failed {
 		problems = append(problems, few(packages)+": "+problem)
 	}

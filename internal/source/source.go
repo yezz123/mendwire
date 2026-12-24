@@ -6,10 +6,9 @@ import (
 	"context"
 	"net/http"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 )
 
 // Source is one advisory feed. The agent gets the texts of its advisories only
@@ -40,19 +39,15 @@ func (r *Result) add(other Result) {
 // Any other failure stops them, so that an outage ends soon.
 func each(ctx context.Context, n, limit int, ask func(ctx context.Context, i int) error) error {
 	missing := make([]error, n)
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(limit)
-	for i := range n {
-		group.Go(func() error {
-			err := ask(groupContext, i)
-			if httpx.HasStatus(err, http.StatusNotFound) {
-				missing[i] = err
-				return nil
-			}
-			return err
-		})
-	}
-	if err := group.Wait(); err != nil {
+	err := parallel.Run(ctx, n, limit, func(ctx context.Context, i int) error {
+		err := ask(ctx, i)
+		if httpx.HasStatus(err, http.StatusNotFound) {
+			missing[i] = err
+			return nil
+		}
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	return cmp.Or(missing...) // the first by number, so that every run names the same

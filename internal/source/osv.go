@@ -12,10 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/version"
 )
 
@@ -186,15 +185,10 @@ type osvAnswer struct {
 func (o *OSV) ask(ctx context.Context, queries []osvQuery) ([]osvAnswer, error) {
 	batches := slices.Collect(slices.Chunk(queries, osvBatchSize))
 	answers := make([][]osvAnswer, len(batches))
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(4)
-	for i, batch := range batches {
-		group.Go(func() (err error) {
-			answers[i], err = o.askBatch(groupContext, batch)
-			return err
-		})
-	}
-	err := group.Wait()
+	err := parallel.Run(ctx, len(batches), 4, func(ctx context.Context, i int) (err error) {
+		answers[i], err = o.askBatch(ctx, batches[i])
+		return err
+	})
 	return slices.Concat(answers...), err
 }
 

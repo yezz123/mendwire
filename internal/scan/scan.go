@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/version"
 )
@@ -202,11 +202,10 @@ func (e *Engine) ask(ctx context.Context, components []model.Component) (known s
 	}
 	answers := make([]source.Result, len(sources))
 	failures := make([]error, len(sources))
-	var wait sync.WaitGroup
-	for i, asked := range sources {
-		wait.Go(func() { answers[i], failures[i] = asked.Find(ctx, components) })
-	}
-	wait.Wait()
+	_ = parallel.Run(ctx, len(sources), len(sources), func(ctx context.Context, i int) error {
+		answers[i], failures[i] = sources[i].Find(ctx, components)
+		return nil // one source that fails does not stop the others
+	})
 
 	known.Briefings = map[string]string{}
 	firstReport := len(sources) - len(e.Reports)

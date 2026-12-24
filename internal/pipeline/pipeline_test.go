@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -222,18 +223,30 @@ func TestAStoppedRunSavesWhatItHas(t *testing.T) {
 	})
 }
 
+// mistaken is a source that crashes when a project uses one package.
+type mistaken struct{ fakeSource }
+
+func (m mistaken) Find(ctx context.Context, components []model.Component) (source.Result, error) {
+	if slices.ContainsFunc(components, func(component model.Component) bool { return component.Name == "odd" }) {
+		panic("nobody thought of this")
+	}
+	return m.fakeSource.Find(ctx, components)
+}
+
 func TestFailuresStayWithTheirRepository(t *testing.T) {
 	t.Parallel()
+	odd := gittest.Repository(t, map[string]string{"package-lock.json": `{"packages": {"node_modules/odd": {"version": "1.0.0"}}}`})
 	got, dir := runWith(t, &tools{}, func(cfg *config.Config) {
 		cfg.Repositories = append([]config.Repository{{Name: "acme/gone"}, {Name: "acme/odd"}}, cfg.Repositories...)
 	}, func(p *Pipeline) {
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			if name == "acme/odd" {
-				panic("nobody thought of this")
+				return odd
 			}
 			return clone(name)
 		}
+		p.Engine = &scan.Engine{Sources: []source.Source{mistaken{}}}
 	})
 	if got.Name != "acme/web" || got.Error != "" || len(got.Fixes) != 1 {
 		t.Errorf("result = %+v", got)
