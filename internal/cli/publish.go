@@ -96,6 +96,9 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 			problems = append(problems, fmt.Errorf("tracker: %w", err))
 		}
 	}
+	if len(problems) > 0 { // the agent's work in them was paid for
+		problems = append(problems, fmt.Errorf("the same results can be published again within %d hours after the run", int(maxAge.Hours())))
+	}
 	return errors.Join(problems...)
 }
 

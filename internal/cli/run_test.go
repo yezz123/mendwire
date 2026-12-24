@@ -163,6 +163,23 @@ func TestIssuesNeedOnlyTheBuiltInToken(t *testing.T) {
 	}
 }
 
+// Nobody notices that a token may not write before the agent did its work.
+func TestRefusedResultsCanBePublishedAgain(t *testing.T) {
+	t.Parallel()
+	app, hub := newApp(t), githubtest.New(t)
+	app.Runner = fakeNPM{}
+	app.Endpoints.Clone = origin(t) + "/"
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\n    test: [\"true\"]\n")
+	results := filepath.Join(t.TempDir(), "results")
+	app.do(ExitOK, "run", "-c", config, "-o", results)
+	app.Endpoints.GitHub, app.Getenv = hub.URL(), environment(map[string]string{writeTokenVariable: githubtest.Token})
+
+	hub.Refuse = func(r *http.Request) bool { return r.Method == http.MethodPost }
+	contains(t, app.do(ExitError, "publish", "-c", config, "-i", results), "403", "the same results can be published again within 8 hours after the run")
+	hub.Refuse = nil
+	contains(t, app.do(ExitOK, "publish", "-c", config, "-i", results), "left-pad: created")
+}
+
 func TestAStoppedPublishFails(t *testing.T) {
 	t.Parallel()
 	app, hub := newApp(t), githubtest.New(t)

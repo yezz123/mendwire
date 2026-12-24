@@ -69,11 +69,14 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 // repository never gets a pull request, so a later run cannot find it there.
 func (w *worker) rests(ctx context.Context, key string) string {
 	memory := w.pipeline.Memory
+	written, recent := memory.hasWorkaround(key), memory.gaveUp(key)
 	switch {
-	case memory.gaveUp(key):
-		return "the agent worked on this less than a week ago"
-	case memory.hasWorkaround(key) && w.isPublic(ctx):
+	case written && w.isPublic(ctx):
 		return "the agent wrote a workaround less than 30 days ago"
+	case written && recent: // GitHub refused to publish it
+		return "the agent wrote a workaround less than a week ago, but it has no pull request"
+	case recent:
+		return "the agent worked on this less than a week ago"
 	default:
 		return ""
 	}

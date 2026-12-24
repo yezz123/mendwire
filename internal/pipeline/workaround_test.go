@@ -275,17 +275,22 @@ func TestNoWorkaround(t *testing.T) {
 	}
 }
 
-// It has no pull request, so nothing on GitHub says that it is there.
-func TestAWorkaroundForAPublicRepositoryStaysFor30Days(t *testing.T) {
+// In a public repository it gets no pull request. In a private one, GitHub can
+// refuse it.
+func TestAWorkaroundWithoutAPullRequest(t *testing.T) {
 	t.Parallel()
+	const public = "the agent wrote a workaround less than 30 days ago"
+	const refused = "the agent wrote a workaround less than a week ago, but it has no pull request"
 	for name, tt := range map[string]struct {
 		private bool
 		days    int
-		runs    int // of the agent
+		skipped string
 	}{
-		"public, after a week":                {false, 8, 1},
-		"public, after a month":               {false, 31, 2},
-		"private, but it got no pull request": {true, 8, 2},
+		"public, the next day":  {false, 1, public},
+		"public, after a week":  {false, 8, public},
+		"public, after a month": {false, 31, ""},
+		"refused, the next day": {true, 1, refused},
+		"refused, after a week": {true, 8, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -296,8 +301,7 @@ func TestAWorkaroundForAPublicRepositoryStaysFor30Days(t *testing.T) {
 			later := LoadMemory(path)
 			later.now = func() time.Time { return time.Now().AddDate(0, 0, tt.days) }
 			got, _ := runWorkaround(t, fake, unfixed{"CVE-1"}, later, nil, hub)
-			rests := got.Fixes[0].Skipped == "the agent wrote a workaround less than 30 days ago"
-			if len(fake.prompts) != tt.runs || rests != (tt.runs == 1) {
+			if again := len(fake.prompts) == 2; got.Fixes[0].Skipped != tt.skipped || again != (tt.skipped == "") {
 				t.Errorf("the agent ran %d times, then %+v", len(fake.prompts), got.Fixes)
 			}
 		})
