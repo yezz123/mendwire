@@ -89,7 +89,7 @@ mendwire triage --max-cost 1
 | --- | --- |
 | merge it | marks the vulnerability as resolved in the next run |
 | push to the branch | leaves the branch to you |
-| close it | waits for a newer version |
+| close it | waits until a vulnerability needs a newer version |
 | never want it | add the vulnerability to `ignore`, with a reason |
 | do nothing, and the project's CI fails | repairs the update, or makes it a draft and says why |
 | merge a workaround | keeps the issue open until the real update |
