@@ -1,6 +1,9 @@
 package inventory
 
 import (
+	goversion "go/version"
+	"os"
+	"path"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -45,4 +48,26 @@ func parseGoMod(file string, data []byte) ([]model.Component, error) {
 		components = append(components, component)
 	}
 	return components, nil
+}
+
+// reportIndirect adds a notice for each go.mod that leaves out packages which
+// only other packages need. Go lists all of them since version 1.17, and takes a
+// file without a go line for an older one.
+func (r *Result) reportIndirect(root *os.Root) {
+	for _, name := range r.Files {
+		if path.Base(name) != "go.mod" || !leavesOutIndirect(root, name) {
+			continue
+		}
+		r.Notices = append(r.Notices, model.Notice{
+			Title:  "Some indirect dependencies were not checked",
+			Detail: name + " is for Go 1.16 or older and does not list all of them. To add them, run: go mod tidy -go=1.17",
+			Path:   name,
+		})
+	}
+}
+
+func leavesOutIndirect(root *os.Root, name string) bool {
+	data, _ := readFile(root, name) // it could be read before
+	mod, err := modfile.Parse(name, data, nil)
+	return err == nil && len(mod.Require) > 0 && (mod.Go == nil || goversion.Compare("go"+mod.Go.Version, "go1.17") < 0)
 }

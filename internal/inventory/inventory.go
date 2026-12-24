@@ -122,6 +122,7 @@ func Project(dir string, options Options) (Result, error) {
 		return Result{}, fmt.Errorf("walk project: %w", err)
 	}
 	found.reportUnlocked(root, found.asking, found.present)
+	found.reportIndirect(root)
 	found.deploy(options.Production)
 	found.finish()
 	return found.Result, nil

@@ -613,6 +613,38 @@ func TestProjectReportsManifestsWithoutLockfile(t *testing.T) {
 	}
 }
 
+// Since version 1.17, Go lists all packages that only other packages need.
+func TestProjectReportsWhatAnOldGoModLeavesOut(t *testing.T) {
+	t.Parallel()
+	const require = "require example.test/a v1.0.0\n"
+	for _, tt := range []struct {
+		name, lines string
+		want        bool
+	}{
+		{"before 1.17", "go 1.16\n" + require, true},
+		{"no go line", require, true},
+		{"since 1.17", "go 1.17\n" + require, false},
+		{"a release candidate", "go 1.21rc2\n" + require, false},
+		{"no dependencies", "go 1.13\n", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFile(t, dir, "go.mod", "module x\n"+tt.lines)
+			result, err := Project(dir, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := slices.ContainsFunc(result.Notices, func(notice model.Notice) bool {
+				return notice.Path == "go.mod" && notice.Title == "Some indirect dependencies were not checked"
+			})
+			if reported != tt.want {
+				t.Errorf("reported = %v, want %v", reported, tt.want)
+			}
+		})
+	}
+}
+
 // Each line of a file that people write is changed on its own, so none may get
 // lost. A lockfile is changed as a whole.
 func TestProjectKeepsEveryPlaceToUpdate(t *testing.T) {
