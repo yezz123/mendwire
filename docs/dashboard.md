@@ -1,0 +1,82 @@
+# The dashboard
+
+The dashboard is a page on your own computer that shows what Mendwire does there: what it costs, how far the agents are, which pull requests are open, and what waits for you. You do not need it. Every command works the same without it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="dashboard/overview-dark.webp">
+  <img src="dashboard/overview-light.webp" alt="The overview: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.">
+</picture>
+
+## Open it
+
+1. **Build it.** The page is a program of its own, which is not part of a release yet. You need Go, [Bun](https://bun.sh) and a clone of this repository:
+
+```bash
+make build dashboard
+```
+
+2. **Start it** in the folder with your `mendwire.yml`, or anywhere without one. The page opens in your browser, and stays until you stop the command:
+
+```bash
+path/to/mendwire/bin/mendwire dashboard
+```
+
+3. **Work as always**, in another terminal. The page follows along.
+
+If you move the program, move the folder `mendwire-dashboard` with it, or name that folder in `MENDWIRE_DASHBOARD`. `--port` changes the port, and `--no-browser` only prints the address.
+
+## What it shows
+
+| Page | Shows |
+| --- | --- |
+| Overview | the most important parts of the others |
+| Blockers | everything that waits for you, what stops work first, and what to do about it |
+| Triage | the last answer about each vulnerability, with its reason and proof, and the open issues of the tracker |
+| Pull requests | the open ones of Mendwire with their checks, the updates of the last run, and the workflow runs |
+| Runs | every command on this computer, with its time, cost and result |
+| Agents | who works on what, how many tokens each agent used, and how much of the budget is left |
+| Usage | tokens and cost by day, model and kind of work |
+| Logs | the messages of all commands, with a search |
+| Access | what Mendwire can reach, the same as `mendwire access`, and a button that creates [a GitHub App](setup.md#a-github-app-instead-of-tokens) |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="dashboard/usage-dark.webp">
+  <img src="dashboard/usage-light.webp" alt="The page about usage: cost by day and model for 30 days. The data is invented.">
+</picture>
+
+Pull requests, issues and workflow runs come from GitHub, for the repositories in `mendwire.yml`. All the rest comes from this computer. So the page does not show what agents used in a workflow on GitHub.
+
+Some models report no cost. Their tokens count, and their cost shows as zero.
+
+## The journal
+
+The first start of the dashboard turns on a journal. From then on, commands on this computer write down what they do. If you never start the dashboard, there is no journal.
+
+- **What is in it:** names of repositories, packages and files, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, so treat the journal like the code itself.
+- **What is not:** prompts, lines of your code, and keys.
+- **Where it is:** in the folder `mendwire/journal` in your user's cache folder. Only your user can read it. Nothing sends it anywhere.
+- **How long it stays:** 90 days, and never more than 1,000 commands.
+
+This deletes the journal and turns it off:
+
+```bash
+mendwire dashboard --forget
+```
+
+`MENDWIRE_JOURNAL` names another folder and turns the journal on there, also without the dashboard. `MENDWIRE_JOURNAL=off` turns it off for a command.
+
+## Who can open it
+
+Only your own computer can reach the page, and only with the address that the command prints. That address holds a new key at every start, so other pages in your browser cannot read along. Do not share it.
+
+The page only reads. It gets no keys and no tokens, only whether they are there. It cannot start a run, change a limit or turn on the agents. The one thing it can begin is a new GitHub App, and you confirm that on GitHub.
+
+## Change the page
+
+The page is in the folder `dashboard`, written with Next.js, shadcn/ui and Motion. This shows it with invented data, without Mendwire:
+
+```bash
+cd dashboard && bun install --frozen-lockfile --ignore-scripts && bun run build && bun run sample
+```
+
+`make test-dashboard` checks the page, alone and behind Mendwire. Parts of it come from others, and [a notice](../dashboard/NOTICE.md) says which. Use only invented data in pictures.

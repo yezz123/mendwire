@@ -115,6 +115,7 @@ Outside `internal`:
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
 | `skills` | the instructions for the agent |
 | `team` | the program for [a team of agents](team.md), in TypeScript |
+| `dashboard` | the page of [the dashboard](dashboard.md), in TypeScript |
 | `examples` | a repository that looks after others, and a checked docker build |
 | `scripts` | what `make` and CI run: tests of the images and of updates, and the release |
 | `packaging`, `install.sh`, `install.ps1` | what [a release](releasing.md) needs for Homebrew, Chocolatey and the install commands |
