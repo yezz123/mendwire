@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -340,6 +341,68 @@ func TestPeopleDecideAboutPullRequests(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) || second.Postponed != tt.waits {
 				t.Errorf("got %q and %d waiting, want %q and %d", got, second.Postponed, tt.want, tt.waits)
+			}
+		})
+	}
+}
+
+// A pull request that fixes only a part or breaks the tests is not all that people
+// need. The next runs try again, but without paying the agent for it once more.
+func TestAnUnfinishedPullRequestIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	const works, breaks = "true", "! grep -q 2.0.0 package-lock.json"
+	part, broken := proposal.Record{Head: "made by Mendwire", Left: 1}, proposal.Record{Head: "made by Mendwire", Broken: true}
+	for name, tt := range map[string]struct {
+		state  string // of the pull request
+		record proposal.Record
+		both   bool   // npm can update both files now
+		test   string // of the project
+		tested int    // how often: at least once without the update
+		want   string // why there is no new change
+	}{
+		"a part, and no more yet":         {"open", part, false, works, 1, "a pull request is open, but only a part can be fixed"},
+		"a part, and now all of it":       {"open", part, true, works, 2, ""},
+		"a closed part, and no more yet":  {"closed", part, false, works, 1, "only a part can be fixed, and a pull request for that was closed"},
+		"a closed part, now all of it":    {"closed", part, true, works, 2, ""},
+		"it still breaks the tests":       {"open", broken, true, breaks, 2, "a pull request is open"},
+		"it does not break the tests now": {"open", broken, true, works, 2, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub := githubtest.New(t)
+			fake := &tools{
+				npm: func(dir string) (string, error) {
+					if tt.both || filepath.Base(dir) != "app" {
+						gittest.Write(t, dir, "package-lock.json", lock("2.0.0"))
+					}
+					return "", nil
+				},
+				claude: func(string) (string, error) { return "", errors.New("nobody has to ask it") },
+			}
+			run := func(agent bool, count string) bundle.Fix {
+				got, dir := runWith(t, fake, func(cfg *config.Config) {
+					cfg.Agent.Enabled, cfg.Repositories[0].Test = agent, []string{count, tt.test}
+				}, func(p *Pipeline) {
+					origin := p.CloneURL("acme/web")
+					gittest.Write(t, origin, "app/package-lock.json", lock("1.0.0"))
+					gittest.Commit(t, origin)
+					p.GitHub = hub.Client()
+				})
+				if left, _ := filepath.Glob(filepath.Join(dir, "*.patch")); len(got.Fixes) != 1 || (len(left) > 0) != (got.Fixes[0].Patch != "") {
+					t.Fatalf("patches %v, fixes = %+v", left, got.Fixes)
+				}
+				return got.Fixes[0]
+			}
+			pull := pullRequest(t, run(false, "true").Plan, tt.record)
+			pull.State = tt.state
+			hub.Pulls = append(hub.Pulls, pull)
+
+			tested := filepath.Join(t.TempDir(), "tested")
+			if got := run(true, "echo once >> '"+tested+"'"); got.Skipped != tt.want || (got.Patch == "") != (tt.want != "") || len(fake.prompts) != 0 {
+				t.Errorf("the agent was asked %d times, fix = %+v", len(fake.prompts), got)
+			}
+			if times, err := os.ReadFile(tested); err != nil || strings.Count(string(times), "once") != tt.tested {
+				t.Errorf("tested %q, %v, want %d times", times, err, tt.tested)
 			}
 		})
 	}

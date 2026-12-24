@@ -120,6 +120,9 @@ type Tests struct {
 	Output string `json:"output,omitempty"`
 }
 
+// Broken reports whether the update breaks tests that did not fail before.
+func (t Tests) Broken() bool { return t.After == TestsFailed && t.Before != TestsFailed }
+
 // TestStatus is the result of one test run.
 type TestStatus string
 

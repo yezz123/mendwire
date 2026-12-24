@@ -160,6 +160,37 @@ func TestOldRecordsStayReadable(t *testing.T) {
 	}
 }
 
+// A later attempt can get further than an update that is not all it should be.
+func TestBehind(t *testing.T) {
+	t.Parallel()
+	complete, part, broken := Record{}, Record{Left: 2}, Record{Broken: true}
+	for _, tt := range []struct {
+		name     string
+		status   Status
+		last     Record
+		further  []Record
+		finished bool
+	}{
+		{"complete", Open, complete, nil, true},
+		{"a part", Open, part, []Record{complete, broken, {Left: 1}}, false},
+		{"breaks the tests", Open, broken, []Record{complete}, false},
+		{"a part that breaks the tests", Open, Record{Left: 2, Broken: true}, []Record{complete, part, broken}, false},
+		{"a part, closed", DeclinedPart, part, []Record{complete, broken}, false},
+		{"breaks the tests, closed", Declined, broken, nil, true},
+		{"a part, on a branch of somebody else", Edited, part, nil, true},
+	} {
+		last := Proposal{Status: tt.status, Record: tt.last}
+		for _, next := range tt.further {
+			if !last.Behind(next) {
+				t.Errorf("%s: not behind %+v", tt.name, next)
+			}
+		}
+		if last.Behind(tt.last) || last.Finished() != tt.finished {
+			t.Errorf("%s: behind itself = %t, finished = %t", tt.name, last.Behind(tt.last), last.Finished())
+		}
+	}
+}
+
 func TestBranch(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{

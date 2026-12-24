@@ -61,9 +61,8 @@ func (w *worker) needsAgent(result bundle.Fix) bool {
 
 // unsolved reports whether the update broke the tests or left findings behind.
 func (*worker) unsolved(result bundle.Fix) bool {
-	broken := result.Tests.After == bundle.TestsFailed && result.Tests.Before != bundle.TestsFailed
 	stuck := result.Outcome.Status == fix.StatusPartial || result.Outcome.Status == fix.StatusFailed
-	return broken || stuck && result.Plan.Kind == model.KindPackage
+	return result.Tests.Broken() || stuck && result.Plan.Kind == model.KindPackage
 }
 
 // askAgent lets the agent edit the update once, then locks, scans and tests

@@ -58,12 +58,26 @@ func (w *worker) updates(ctx context.Context, plans []fix.Plan) (made []bundle.F
 	return made, 0, nil
 }
 
-// update looks after an update that is settled already, or prepares it.
+// update looks after an update that is settled already, or prepares it. When the
+// last pull request fixes only a part or breaks the tests, it tries again.
 func (w *worker) update(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
-	if known := w.settled(ctx, plan); known.reason != "" {
+	known := w.settled(ctx, plan)
+	if known.reason != "" && known.last.Finished() {
 		return w.followUp(ctx, plan, known)
 	}
-	result, err := w.prepare(ctx, plan)
+	result, err := w.prepare(ctx, plan, known)
+	if known.reason != "" && (err != nil || result.Patch == "" || !known.behind(result)) {
+		if err != nil {
+			w.pipeline.Log.Warn("could not try an update again", "repository", w.repository.Name, "package", plan.Name, "error", err)
+		}
+		if err := cmp.Or(ctx.Err(), w.discard(plan)); err != nil {
+			return result, err
+		}
+		return w.followUp(ctx, plan, known)
+	}
+	if err == nil {
+		result, err = w.improve(ctx, result)
+	}
 	if err != nil {
 		return w.drop(ctx, result, fix.StatusUnknown, err)
 	}
@@ -116,9 +130,11 @@ func (w *worker) drop(ctx context.Context, result bundle.Fix, status fix.Status,
 type settled struct {
 	reason   string // empty when there is work to do
 	occupied bool   // it takes one of the places for open pull requests
-	// open is the pull request, when only Mendwire has worked on it.
-	open *proposal.Proposal
+	last     proposal.Proposal
 }
+
+// behind reports whether a new attempt gets further than the last pull request.
+func (s settled) behind(result bundle.Fix) bool { return s.last.Behind(proposal.Next(result)) }
 
 // settled looks at what already happened to an update.
 func (w *worker) settled(ctx context.Context, plan fix.Plan) settled {
@@ -137,17 +153,21 @@ func (w *worker) settled(ctx context.Context, plan fix.Plan) settled {
 		return settled{}
 	}
 	if reason := existing.Status.Settled(); reason != "" {
-		return settled{reason: reason, occupied: existing.Status == proposal.Edited}
+		return settled{reason: reason, occupied: existing.Status == proposal.Edited, last: existing}
 	}
 	if current {
-		return settled{reason: "a pull request is open", occupied: true, open: &existing}
+		reason := "a pull request is open"
+		if existing.Record.Left > 0 {
+			reason += ", but only a part can be fixed"
+		}
+		return settled{reason: reason, occupied: true, last: existing}
 	}
 	return settled{}
 }
 
-// prepare makes one update, tests it, and calls the agent when that is not
-// enough.
-func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error) {
+// prepare makes one update and tests it. There is no patch when it cannot get
+// further than the last pull request: the tests would tell nothing new.
+func (w *worker) prepare(ctx context.Context, plan fix.Plan, known settled) (bundle.Fix, error) {
 	result := bundle.Fix{Plan: plan, Tests: bundle.Tests{Before: bundle.TestsSkipped, After: bundle.TestsSkipped}}
 	tests, err := w.testBefore(ctx)
 	if err != nil {
@@ -161,10 +181,10 @@ func (w *worker) prepare(ctx context.Context, plan fix.Plan) (bundle.Fix, error)
 	if result.Outcome, err = w.fixer.Apply(ctx, w.repo.Dir, plan, w.before); err != nil {
 		return result, err
 	}
-	if err := w.record(ctx, &result); err != nil {
-		return result, err
+	if known.reason == "" || known.behind(result) {
+		err = w.record(ctx, &result)
 	}
-	return w.improve(ctx, result)
+	return result, err
 }
 
 // memoryKey names a plan for the memory.

@@ -173,6 +173,48 @@ func TestTheSameChangeCanFixMore(t *testing.T) {
 	}
 }
 
+// A part is better than nothing, but people still wait for the rest.
+func TestAnUpdateThatFixesOnlyAPart(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	part, complete := s.update("2.0.0"), s.update("2.0.1")
+	part.Plan = complete.Plan // which needs 2.0.1
+	part.Outcome.Status, part.Outcome.Remaining = fix.StatusPartial, part.Outcome.Resolved
+	publish := func(item bundle.Fix, version string) Result {
+		t.Helper()
+		s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"`+version+`"}`+"\n") })
+		return s.publish(item)
+	}
+	s.want(publish(part, "2.0.0"), StatusCreated, "")
+	s.want(publish(part, "2.0.0"), StatusUnchanged, "")
+	s.want(publish(complete, "2.0.1"), StatusUpdated, "")
+	s.wantVersion("2.0.1")
+
+	s.server.Pulls = nil
+	s.want(publish(part, "2.0.0"), StatusCreated, "")
+	s.server.Pulls[0].State = "closed" // by a person
+	s.want(publish(part, "2.0.0"), StatusSkipped, "only a part can be fixed, and a pull request for that was closed")
+	s.want(publish(complete, "2.0.1"), StatusCreated, "")
+	s.server.Pulls[1].State = "closed"
+	s.want(publish(complete, "2.0.1"), StatusSkipped, "a pull request for this version was closed")
+}
+
+// The project's code can change too, so the same update can pass one day.
+func TestADraftIsReadyWhenTheTestsPass(t *testing.T) {
+	t.Parallel()
+	s := newScenario(t)
+	item := s.update("2.0.0")
+	item.Tests = bundle.Tests{Before: bundle.TestsPassed, After: bundle.TestsFailed}
+	s.want(s.publish(item), StatusCreated, "")
+	s.want(s.publish(item), StatusUnchanged, "")
+	item.Tests.After = bundle.TestsPassed
+	s.want(s.publish(item), StatusUpdated, "")
+	if pull := s.server.Pulls[0]; pull.Draft || !strings.Contains(pull.Body, "Tests pass with this update.") {
+		t.Errorf("draft = %t, body:\n%s", pull.Draft, pull.Body)
+	}
+	s.want(s.publish(item), StatusUnchanged, "")
+}
+
 func TestFailingTestsMakeADraft(t *testing.T) {
 	t.Parallel()
 	for _, noDrafts := range []bool{false, true} {

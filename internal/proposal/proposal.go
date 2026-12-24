@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
@@ -31,6 +32,8 @@ const (
 	Edited
 	// Declined means that a person closed the pull request for this version.
 	Declined
+	// DeclinedPart means that a person closed one that could fix only a part.
+	DeclinedPart
 	// Merged means that this workaround is in the project already. The
 	// vulnerability is still reported until the real update.
 	Merged
@@ -44,6 +47,8 @@ func (s Status) Settled() string {
 		return "someone else has worked on the pull request"
 	case Declined:
 		return "a pull request for this version was closed"
+	case DeclinedPart:
+		return "only a part can be fixed, and a pull request for that was closed"
 	case Merged:
 		return "the workaround is in the project already"
 	default:
@@ -61,6 +66,8 @@ type Record struct {
 	// Plan identifies the places and vulnerabilities the update covers.
 	Plan  string `json:"plan"`
 	Patch string `json:"patch"`
+	// Left counts the vulnerabilities that the update could not fix yet.
+	Left int `json:"left,omitempty"`
 
 	// Repairs counts how often the agent changed the pull request because the
 	// project's CI failed.
@@ -79,6 +86,15 @@ type Record struct {
 	// Head: an update writes the text first, and can stop before it moves the
 	// branch.
 	Last *Record `json:"last,omitempty"`
+}
+
+// Next starts the record of an update that a run has made.
+func Next(item bundle.Fix) Record {
+	next := Record{To: item.Plan.To(), Plan: ID(item.Plan), Broken: item.Tests.Broken()}
+	if item.Outcome.Status == fix.StatusPartial {
+		next.Left = len(item.Outcome.Remaining)
+	}
+	return next
 }
 
 // at returns the record for a commit, if Mendwire made it.
@@ -116,9 +132,28 @@ func Find(ctx context.Context, client *github.Client, repository string, plan fi
 		found.Status = Merged
 	case found.PullRequest.MergedAt == nil && known && found.Record.To == plan.To():
 		found.Status = Declined
+		if found.Record.Left > 0 {
+			found.Status = DeclinedPart
+		}
 	}
 	return found, nil
 }
+
+// Behind reports whether another attempt at the same update gets further than
+// the pull request. For one that a person closed, only fixing more counts.
+func (p Proposal) Behind(next Record) bool {
+	switch p.Status {
+	case Open:
+		return next.Left < p.Record.Left || next.Left == p.Record.Left && p.Record.Broken && !next.Broken
+	case DeclinedPart:
+		return next.Left < p.Record.Left
+	default:
+		return false
+	}
+}
+
+// Finished reports whether no attempt at the same update can get further.
+func (p Proposal) Finished() bool { return !p.Behind(Record{}) }
 
 // UpToDate reports whether the open pull request already covers the plan and
 // can be merged.

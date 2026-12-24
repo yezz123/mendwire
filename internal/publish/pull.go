@@ -93,7 +93,7 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 		return github.PullRequest{}, err
 	}
 
-	next.Head, next.Broken = head, broken(item.Tests)
+	next.Head = head
 	text, err := marker.Append(body(item, answers), next)
 	if err != nil {
 		return github.PullRequest{}, err
@@ -152,7 +152,7 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 // follow completes the record of a version that replaces the last one in an open
 // pull request.
 func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Record {
-	next.Broken = broken(item.Tests) && (drafted(last) || !draft)
+	next.Broken = next.Broken && (drafted(last) || !draft)
 	next.Drafted = draft && drafted(last) && !next.Broken // until it is ready again
 	if item.Checks != nil {
 		next.Repairs = last.Repairs + 1
@@ -189,11 +189,6 @@ func (p *Publisher) takeBack(ctx context.Context, repository string, pull github
 // drafted reports whether Mendwire made a pull request a draft. One that a
 // person made a draft stays one.
 func drafted(record proposal.Record) bool { return record.Drafted || record.Broken }
-
-// broken reports whether an update breaks tests that did not fail before.
-func broken(tests bundle.Tests) bool {
-	return tests.After == bundle.TestsFailed && tests.Before != bundle.TestsFailed
-}
 
 // stage creates the commit on a temporary branch, which unstage deletes. The
 // pull request's own branch can then move to it in one step. Resetting that

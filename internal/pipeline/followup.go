@@ -22,10 +22,10 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, known settled) (bu
 		w.places--
 	}
 	result := bundle.Fix{Plan: plan, Skipped: known.reason}
-	if known.open == nil {
+	if known.last.Status != proposal.Open {
 		return result, nil
 	}
-	record := known.open.Record
+	record := known.last.Record
 	checks, err := ci.Look(ctx, w.pipeline.GitHub, w.repository.Name, record.Head, record.Base)
 	if err != nil {
 		w.pipeline.Log.Warn("could not read the checks of a pull request", "repository", w.repository.Name, "package", plan.Name, "error", err)

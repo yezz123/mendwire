@@ -191,7 +191,8 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	result.show(existing)
-	if reason := leaveAlone(item, existing.Status); reason != "" {
+	next := proposal.Next(item)
+	if reason := leaveAlone(item, existing, next); reason != "" {
 		result.Status, result.Reason = StatusSkipped, reason
 		return nil
 	}
@@ -212,9 +213,9 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 		return err
 	}
 	digest := sha256.Sum256(patch)
-	next := proposal.Record{To: item.Plan.To(), Plan: proposal.ID(item.Plan), Patch: hex.EncodeToString(digest[:])}
+	next.Patch = hex.EncodeToString(digest[:])
 	isOpen := existing.Status == proposal.Open
-	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan {
+	if isOpen && existing.Record.Patch == next.Patch && existing.Record.Plan == next.Plan && !existing.Behind(next) {
 		result.Status = StatusUnchanged
 		return p.tell(ctx, repository.Name, item, existing, result)
 	}
@@ -244,10 +245,13 @@ func (p *Publisher) publish(ctx context.Context, dir string, repository config.R
 
 // leaveAlone says why there is nothing to do for an update, or returns an empty
 // text when there is.
-func leaveAlone(item bundle.Fix, status proposal.Status) string {
-	reason := status.Settled()
-	if reason == "" && item.Patch == "" && (item.Skipped == "" || status != proposal.Open) {
-		reason = item.Reason()
+func leaveAlone(item bundle.Fix, existing proposal.Proposal, next proposal.Record) string {
+	reason := existing.Status.Settled()
+	switch {
+	case item.Patch != "" && existing.Behind(next):
+		return ""
+	case reason == "" && item.Patch == "" && (item.Skipped == "" || existing.Status != proposal.Open):
+		return item.Reason()
 	}
 	return reason
 }

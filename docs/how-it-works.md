@@ -7,11 +7,11 @@
 1. **Read.** Mendwire clones each repository and reads its lockfiles, version files, Dockerfiles and Compose files. It marks packages that only development uses. If it cannot tell, the package counts as used by the project.
 2. **Match.** It asks each source about the exact versions, and merges entries for the same vulnerability. The highest severity and the highest fixed version count. Then it adds what CISA and EPSS know about attacks.
 3. **Triage,** if it is on. An agent finds out whether each vulnerability [affects the project](#triage).
-4. **Look at open pull requests.** One that is still good stays as it is. If a person pushed to it, Mendwire leaves it alone, and it does not propose a version again that a person closed. Behind the limit of `pull_requests` it makes no new ones, but still looks after the open ones.
+4. **Look at open pull requests.** One that is still good stays as it is. If it fixes only a part or breaks the tests, each run tries again, without the agent, and changes it once it gets further. If a person pushed to it, Mendwire leaves it alone. It does not propose a version again that a person closed, unless that one fixed only a part and now more can be fixed. Behind the limit of `pull_requests` it makes no new ones, but still looks after the open ones.
 5. **Update.** Only a vulnerability that [counts](configuration.md#what-counts) gets one. The project's own package manager makes it. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
 6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already. They find the update committed, as in a pull request.
 7. **Ask the agent,** if it is on, and only when the update fails.
-8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until a new version passes them.
+8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until they pass.
 
 The summary on the page of the run shows what went wrong, how each update ended, and which urgent vulnerabilities got no update.
 
