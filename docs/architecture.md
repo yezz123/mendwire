@@ -67,6 +67,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `report` | writes tables, JSON, Markdown and SARIF |
 | | `config` | reads `mendwire.yml` |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned about each repository |
+| | `journal` | writes down what happens on this computer, if a person wants that |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |
 | | `version` | compares versions and reads version ranges |
