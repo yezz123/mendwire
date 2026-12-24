@@ -31,15 +31,9 @@ var (
 // of the project.
 func yarnLock(files packageFiles) parser {
 	return func(file string, data []byte) ([]model.Component, error) {
-		blocks, err := yarnBlocks(string(data))
+		entries, err := yarnEntries(file, string(data))
 		if err != nil {
 			return nil, err
-		}
-		entries := make([]yarnEntry, len(blocks))
-		for i, block := range blocks {
-			if entries[i], err = block.read(file); err != nil {
-				return nil, err
-			}
 		}
 		var scopes map[int]model.Scope
 		if members, ok := yarnMembers(path.Dir(file), entries, files); ok {
@@ -54,6 +48,20 @@ func yarnLock(files packageFiles) parser {
 		}
 		return components, nil
 	}
+}
+
+func yarnEntries(file, text string) ([]yarnEntry, error) {
+	blocks, err := yarnBlocks(text)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]yarnEntry, len(blocks))
+	for i, block := range blocks {
+		if entries[i], err = block.read(file); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
 }
 
 // yarnBlock is an entry of yarn.lock as it is written: the requests in its key,

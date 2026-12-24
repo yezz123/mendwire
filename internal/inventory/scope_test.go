@@ -282,6 +282,7 @@ func TestManyPackagesOfOneNameInUvLock(t *testing.T) {
 // Many packages in yarn.lock can share one name too, and need each other. A step
 // for each pair of them would fill the memory.
 func TestManyPackagesOfOneNameInYarnLock(t *testing.T) {
+	t.Parallel()
 	const count = 1000
 	for name, needs := range map[string]string{
 		"a request that all answer": "  dependencies:\n    base \"2\"\n" + strings.Repeat("    lib \"1\"\n", 10),
@@ -289,17 +290,25 @@ func TestManyPackagesOfOneNameInYarnLock(t *testing.T) {
 		"packages of the user":      "  dependencies:\n    base \"2\"\n  peerDependencies:\n" + strings.Repeat("    lib \"1\"\n", 10),
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			t.Parallel()
+			dir, lock := t.TempDir(), strings.Repeat("lib@1:\n  version \"1.0.0\"\n"+needs+"\n", count)+"base@2:\n  version \"2.0.0\"\n"
 			writeFile(t, dir, "package.json", `{"dependencies":{"lib":"1"}}`)
-			writeFile(t, dir, "yarn.lock", strings.Repeat("lib@1:\n  version \"1.0.0\"\n"+needs+"\n", count)+"base@2:\n  version \"2.0.0\"\n")
-			var result Result
-			var err error
-			used := allocated(func() { result, err = Project(dir, Options{}) })
+			writeFile(t, dir, "yarn.lock", lock)
+			result, err := Project(dir, Options{})
 			if got := scoped(result.Components); err != nil || got != "base@2.0.0 lib@1.0.0" {
 				t.Errorf("got %s, want both for production, error = %v", got, err)
 			}
-			if used > 1<<26 {
-				t.Errorf("%d entries took %d bytes", count, used)
+			entries, err := yarnEntries("yarn.lock", lock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index, steps := newYarnIndex(entries, nil), 0
+			for _, node := range index.entries {
+				next, _ := index.next(node)
+				steps += len(next)
+			}
+			if steps > 20*count {
+				t.Errorf("%d entries lead to %d others", count, steps)
 			}
 		})
 	}
@@ -307,28 +316,12 @@ func TestManyPackagesOfOneNameInYarnLock(t *testing.T) {
 
 // Many entries can name one folder, and its package.json can be large.
 func TestManyNamesOfOneFolderInYarnLock(t *testing.T) {
-	const count = 1000
-	var lock, manifest strings.Builder
-	lock.WriteString("__metadata:\n  version: 8\n")
-	manifest.WriteString(`{"dependencies":{"lib":"1"`)
-	for i := range count {
-		folder := []string{".", "web"}[i%2]
-		fmt.Fprintf(&lock, "\n\"own%d@workspace:%s\":\n  version: 0.0.0-use.local\n  resolution: \"own%d@workspace:%s\"\n", i, folder, i, folder)
-		fmt.Fprintf(&manifest, `,"own%d":"*"`, i)
-	}
-	lock.WriteString("\n\"lib@npm:1\":\n  version: 1.0.0\n  resolution: \"lib@npm:1.0.0\"\n")
-	dir := t.TempDir()
-	writeFile(t, dir, "package.json", manifest.String()+"}}")
-	writeFile(t, dir, "web/package.json", manifest.String()+"}}")
-	writeFile(t, dir, "yarn.lock", lock.String())
-	var result Result
-	var err error
-	used := allocated(func() { result, err = Project(dir, Options{}) })
-	if got := scoped(result.Components); err != nil || got != "lib@1.0.0" {
-		t.Errorf("got %s, want lib for production, error = %v", got, err)
-	}
-	if used > 1<<25 {
-		t.Errorf("%d entries took %d bytes", count, used)
+	t.Parallel()
+	entries := []yarnEntry{{workspace: "."}, {workspace: "web"}, {workspace: "."}, {workspace: "web"}}
+	reads := 0
+	files := packageFiles{read: func(string) ([]byte, error) { reads++; return []byte(`{"name":"app"}`), nil }}
+	if members, ok := yarnMembers(".", entries, files); !ok || len(members) != 2 || reads != 2 {
+		t.Errorf("read %d files for %d members, complete = %v", reads, len(members), ok)
 	}
 }
 
