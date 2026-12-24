@@ -131,7 +131,7 @@ func (f *Fixer) editReference(ctx context.Context, lines []string, index int, pl
 	for _, match := range imageReference.FindAllStringSubmatchIndex(line, -1) {
 		repository, tag := line[match[2]:match[3]], line[match[4]:match[5]]
 		newTag, ok := replaceVersion(tag, place.Version, place.to)
-		if !ok || inventory.Runtime(repository) != place.Name {
+		if !ok || inventory.ImageRuntime(repository) != place.Name {
 			continue
 		}
 		reference := repository + ":" + newTag
@@ -192,7 +192,7 @@ func (f *Fixer) checkImages(ctx context.Context, wanted request, before, after [
 	var tags []string
 	for _, reference := range after {
 		repository, tag, digest := inventory.SplitImage(reference)
-		if known[reference] || inventory.Runtime(repository) != wanted.name { // nobody else should learn the names of private images
+		if known[reference] || inventory.ImageRuntime(repository) != wanted.name { // nobody else should learn the names of private images
 			continue
 		}
 		known[reference] = true
