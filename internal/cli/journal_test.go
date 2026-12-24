@@ -61,6 +61,21 @@ func TestJournalOfARunAndItsPullRequest(t *testing.T) {
 	contains(t, refused.Error, "keep the write token in the publish job")
 }
 
+func TestJournalOfACheck(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Journal = t.TempDir()
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	app.do(ExitFindings, "check", dir)
+	run := journals(t, app)[0]
+	if run.State != journal.Finished || len(run.Repositories) != 1 {
+		t.Fatalf("%+v", run)
+	}
+	if found := run.Repositories[0]; found.Name != filepath.Base(dir) || found.Findings != 1 || found.Urgent != 1 {
+		t.Errorf("%+v", found)
+	}
+}
+
 func TestJournalOfATriage(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)
