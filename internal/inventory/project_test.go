@@ -128,6 +128,16 @@ func TestParsersReadEveryFormat(t *testing.T) {
 			[]string{"next@16.0.1:09"},
 		},
 		{
+			"yarn classic, with folders of the project", "yarn.lock",
+			"\"a@file:pkg/a\":\n  version \"1.0.0\"\n\nb@./pkg/b:\n  version \"1.0.0\"\n\n\"c@link:../c\":\n  version \"0.0.0\"\n  uid \"\"\n\n\"d@file:pkg/d-1.0.0.tgz\":\n  version \"1.0.0\"\n",
+			[]string{"d@1.0.0:12"},
+		},
+		{
+			"yarn berry, with folders of the project", "yarn.lock",
+			"__metadata:\n  version: 8\n\n\"a@link:../a::locator=x%40workspace%3A.\":\n  version: 0.0.0-use.local\n\n\"b@portal:../b::locator=x%40workspace%3A.\":\n  version: 0.0.0-use.local\n\n\"c@file:./c::locator=x%40workspace%3A.\":\n  version: 1.0.0\n\n\"d@file:./d.tar.gz::locator=x%40workspace%3A.\":\n  version: 1.0.0\n",
+			[]string{"d@1.0.0:14"},
+		},
+		{
 			"bun", "bun.lock",
 			"{\n  \"lockfileVersion\": 1,\n  \"packages\": {\n    \"next\": [\"next@16.0.1\", \"\", {}, \"sha,}\"],\n    \"@a/b\": [\"@a/b@1.0.0\"],\n    \"ui\": [\"ui@workspace:packages/ui\"],\n  },\n}\n",
 			[]string{"@a/b@1.0.0", "next@16.0.1"},

@@ -14,6 +14,10 @@ var (
 	yarnVersion    = regexp.MustCompile(`^  version:?\s+"?([^"\s]*)"?\s*$`)
 	yarnResolution = regexp.MustCompile(`^  resolution:\s+"(.+)@(npm|workspace):([^"]+)"\s*$`)
 	yarnName       = regexp.MustCompile(`^(@[\w.~-]+/)?[\w.~-]+$`)
+	// yarnFolder matches a range that leads to a folder, or to an archive when
+	// yarnArchive matches it too.
+	yarnFolder  = regexp.MustCompile(`^(?:workspace:|link:|portal:|file:|\.{0,2}/)`)
+	yarnArchive = regexp.MustCompile(`\.(?:tgz|tar\.gz)(?:::.*)?$`)
 )
 
 // yarnLock returns a parser that takes the scopes from the package.json files
@@ -197,10 +201,11 @@ func yarnSpecifiers(key string) ([]string, bool) {
 	return specifiers, true
 }
 
-// yarnPackageName returns the package that a request asks for.
+// yarnPackageName returns the package that a request asks for, or "" for a
+// folder of the project. The public registry can have another one of that name.
 func yarnPackageName(specifier string) string {
 	name, value, found := cutSpecifier(specifier)
-	if !found || strings.HasPrefix(value, "workspace:") {
+	if !found || yarnFolder.MatchString(value) && !yarnArchive.MatchString(value) {
 		return ""
 	}
 	if alias, ok := strings.CutPrefix(value, "npm:"); ok {
