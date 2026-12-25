@@ -47,6 +47,14 @@ Say what to do and how to know that it is done. Take a sentence out for each one
 bin/mendwire models test llmgateway/glm-5.4
 ```
 
+### Guides
+
+`skills/guides` holds short texts that the agent opens only when it needs one, so knowledge about one kind of vulnerability belongs there and not in the three files.
+
+- Stay under 500 words, and begin the description with "Use when". The model sees all descriptions in every request.
+- Name the guide in `skills/skills.go`, for the jobs that need it.
+- Most guides come from others. Read the source yourself, name its exact commit and its license in the guide and in `skills/guides/NOTICE.md`, and bring no script along. The ones under CC BY-SA 4.0 keep that license, so never copy their text into other files.
+
 [The eval](../../../docs/eval.md) measures a change on real questions. Say in the pull request which models you tried, or that nobody has tried one yet.
 
 ## Change the team
