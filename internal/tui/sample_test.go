@@ -12,6 +12,8 @@ import (
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
+	data "github.com/yezz123/mendwire/internal/model" // the screen here is called model
+	"github.com/yezz123/mendwire/internal/scanner"
 )
 
 // The data is invented, like that of dashboard/sample.ts.
@@ -81,9 +83,14 @@ func sampleRuns() []journal.Run {
 		{
 			ID: "r3", Start: start("run", ""), State: journal.Finished, Started: before(96), Ended: before(75), Total: total(82, 652_000, 489_000, 34_900, 1.92),
 			Repositories: []journal.Repository{
-				{Name: "acme/shop", Findings: 12, Urgent: 2, Updates: 1, Later: 1, Seconds: 512},
+				{Name: "acme/shop", Findings: 12, Urgent: 2, Updates: 1, Later: 1, Seconds: 512, Weaknesses: 3, Looked: []string{scanner.Gitleaks, scanner.GitleaksHistory, scanner.Trivy}},
 				{Name: "acme/billing", Findings: 5, Urgent: 1, Updates: 1, Waiting: 2, Seconds: 405},
 				{Name: "acme/legacy", Seconds: 3, Error: "the repository has no lockfile that Mendwire can read"},
+			},
+			Weaknesses: []journal.Weakness{
+				{Repository: "acme/shop", Tool: scanner.Gitleaks, Rule: "generic-api-key", Title: "looks like a secret: generic api key", File: "config/settings.py", Line: 12, Severity: data.SeverityCritical},
+				{Repository: "acme/shop", Tool: scanner.Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "deploy/old.pem", Line: 1, Severity: data.SeverityCritical, Commit: "3f1c2ab90d7e4c55b1a6f0e2d8c94b7a61e0f3d2"},
+				{Repository: "acme/shop", Tool: scanner.Trivy, Rule: "AWS-0107", Title: "Security groups should not allow unrestricted ingress to SSH or RDP from any IP address", File: "infra/network.tf", Line: 31, Severity: data.SeverityMedium, URL: "https://avd.aquasec.com/misconfig/aws-0107"},
 			},
 			Answers: []journal.Answer{
 				{Repository: "acme/shop", Vulnerability: "GHSA-0000-aaaa-1111", Package: "tiny-router", Versions: []string{"2.1.0"}, Verdict: "affected", Reach: "easy", Priority: "critical", Reason: "The shop gives the path of each request to match(), without a limit on its length.", Proof: []string{"src/server.ts:41"}},
@@ -107,7 +114,10 @@ func sampleRuns() []journal.Run {
 		},
 		{
 			ID: "r4", Start: start("check", "acme-web"), State: journal.Finished, Started: before(320), Ended: before(319.6),
-			Repositories: []journal.Repository{{Name: "acme-web", Findings: 4, Urgent: 1, Seconds: 22}},
+			Repositories: []journal.Repository{{Name: "acme-web", Findings: 4, Urgent: 1, Seconds: 22, Folder: "~/work/acme-web", Weaknesses: 1, Looked: []string{scanner.Zizmor}}},
+			Weaknesses: []journal.Weakness{
+				{Repository: "acme-web", Tool: scanner.Zizmor, Rule: "template-injection", Title: "code injection via template expansion", File: ".github/workflows/release.yml", Line: 24, Severity: data.SeverityHigh, URL: "https://docs.zizmor.sh/audits/#template-injection"},
+			},
 		},
 	}
 	for day := 1; day < 40; day++ {

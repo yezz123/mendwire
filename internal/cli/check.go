@@ -108,13 +108,7 @@ func (a *App) check(ctx context.Context, options checkOptions, format string, ou
 	if err != nil {
 		return err
 	}
-	urgent := checked.Failing
-	if checked.OwnFiles != nil {
-		urgent -= checked.OwnFiles.Failing
-	}
-	a.notes.Repository(journal.Repository{
-		Name: checked.Target, Findings: len(checked.Findings), Urgent: urgent, Problems: checked.Problems, Seconds: time.Since(started).Seconds(),
-	})
+	a.wroteDown(checked, options, time.Since(started))
 	var problems []error
 	for _, file := range files {
 		problems = append(problems, file.save(checked))
@@ -239,6 +233,29 @@ func (a *App) scan(ctx context.Context, options checkOptions, cfg config.Config)
 		engine.Reports = []source.Source{trivy.About(older.Components)}
 	}
 	return result.Without(engine.Scan(ctx, older)), ctx.Err()
+}
+
+// wroteDown writes a check into the journal. With a baseline, it only knows what
+// is new, so the pages go on showing what the last whole check found in the
+// project's own files.
+func (a *App) wroteDown(checked report.Report, options checkOptions, took time.Duration) {
+	entry := journal.Repository{
+		Name: checked.Target, Findings: len(checked.Findings), Urgent: checked.Failing, Problems: checked.Problems, Seconds: took.Seconds(),
+	}
+	if own := checked.OwnFiles; own != nil {
+		entry.Urgent -= own.Failing
+		entry.Weaknesses = len(own.Found)
+		if dir, err := filepath.Abs(options.dir); err == nil && options.baseline == "" {
+			entry.Folder = fromHome(dir)
+			for _, kind := range scanner.Kinds {
+				if slices.Contains(own.Checked, kind.Problems) {
+					entry.Looked = append(entry.Looked, kind.Check)
+				}
+			}
+			a.notes.Weaknesses(entry.Name, own.Found)
+		}
+	}
+	a.notes.Repository(entry)
 }
 
 // ownFiles looks for problems in the project's own files, and says what went

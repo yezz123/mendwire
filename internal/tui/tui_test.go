@@ -201,10 +201,10 @@ func TestPages(t *testing.T) {
 	for key, wanted := range map[string][]string{
 		"1": {"Waiting for you", "2 stop work", "1 with failed checks", "$18.25", "Agents at work", "investigate", "14 days: $35.61"},
 		"2": {"The repositories in mendwire.yml", "mendwire run", "It needs tracker.repository"},
-		"3": {"Stops work", "acme-dev cannot write to it", "Can wait", "2 questions without an answer"},
-		"4": {"tiny-router 2.1.0", "Critical", "Not affected", "GHSA-0000-aaaa-1111", "src/server.ts:41", "#19"},
+		"3": {"Stops work", "acme-dev cannot write to it", "Can wait", "2 questions without an answer", "2 serious problems in the project's own files"},
+		"4": {"tiny-router 2.1.0", "Critical", "Not affected", "GHSA-0000-aaaa-1111", "src/server.ts:41", "#19", "Problems in your own files", "config/settings.py:12", "gitleaks/private-key"},
 		"5": {"Update tiny-router to 2.1.4", "acme/web#233", "Workflow runs", "old-parser 0.3.0 → 1.0.0"},
-		"6": {"check acme-web", "3 repositories", "$1.92"},
+		"6": {"check acme-web", "3 repositories", "$1.92", "3 problems"},
 		"7": {"Triage: tiny-router", "a team of agents", "3 min 24 s"},
 		"8": {"$35.61", "example-small", "Repair", "Nov 18"},
 		"9": {"the map could not be drawn", "Error", "repository=acme/legacy"},
@@ -264,6 +264,29 @@ func TestLists(t *testing.T) {
 	if press(m, "o"); opened != "" {
 		t.Errorf("opened %q", opened)
 	}
+}
+
+func TestProblemsInOwnFiles(t *testing.T) {
+	t.Parallel()
+	m := sample(t, 140, 40)
+	var opened string
+	m.Open = func(_ context.Context, address string) { opened = address }
+	press(m, "4", "/", "r", "e", "l", "e", "a", "s", "e", "enter", "enter")
+	contains(t, m, "Code injection via template expansion", ".github/workflows/release.yml:24", "~/work/acme-web", "o explanation")
+	if press(m, "o"); opened != "https://docs.zizmor.sh/audits/#template-injection" {
+		t.Errorf("opened %q", opened)
+	}
+	press(m, "esc", "esc", "/", "3", "f", "1", "c", "enter", "enter")
+	contains(t, m, "deploy/old.pem:1", "Revoke it where it was made. It stays in this old commit.")
+	lacks(t, m, "o explanation")
+
+	runs := sampleRuns()
+	runs[2].Repositories[0].Weaknesses = 900
+	m = sample(t, 140, 40)
+	press(m, "4")
+	lacks(t, m, "There are more of them")
+	m.hasRead(hasRead{runs: runs})
+	contains(t, m, "There are more of them")
 }
 
 func TestCommands(t *testing.T) {
@@ -390,10 +413,10 @@ func TestDashboard(t *testing.T) {
 	var opened []string
 	m.Open = func(_ context.Context, address string) { opened = append(opened, address) }
 	ended := make(chan error, 1)
-	page := Page{Address: "http://127.0.0.1:4170/?key=secret", Ended: ended, Stop: func() { ended <- nil }}
+	page := Page{Address: "http://127.0.0.1:4170/?key=sesame", Ended: ended, Stop: func() { ended <- nil }}
 	m.Update(served{page: page})
 	contains(t, m, "● dashboard")
-	lacks(t, m, "secret")
+	lacks(t, m, "sesame")
 	press(m, "d")
 	contains(t, m, page.Address, "Do not share it")
 	if press(m, "o"); !slices.Equal(opened, []string{page.Address}) {
