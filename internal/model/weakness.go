@@ -18,10 +18,18 @@ type Weakness struct {
 	// Commit is set for a problem that is only in an older commit. File and Line
 	// are those in that commit.
 	Commit string `json:"commit,omitempty"`
+	// End is the last line of a secret in the current files. It is not saved.
+	End int `json:"-"`
 }
 
 // ID names the rule, such as "zizmor/artipacked".
 func (w Weakness) ID() string { return w.Tool + "/" + w.Rule }
+
+// AcceptedWeakness is a weakness that the configuration ignores.
+type AcceptedWeakness struct {
+	Weakness
+	Reason string `json:"reason"`
+}
 
 // CompareWeaknesses orders weaknesses, the most severe first.
 func CompareWeaknesses(a, b Weakness) int {
