@@ -60,7 +60,7 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 
 - **You see it** in the issue, in the output of `mendwire triage`, and as `second_look` in its JSON. A pull request and the summary of a run only show a doubt, a changed answer, or that nobody could look. When an answer changed, you see the first one with its reason and proof, so "affected" never goes away unseen.
 - **It costs more.** Every question needs a second job, and a dispute a third one. All of them share what [a question may cost](./configuration.md#triage). When too little is left for the second agent, the answer says that nobody could look, so raise `max_question_usd` if you see that often. Nobody has measured yet how much it adds, or how many mistakes it finds: the arm `single-second-look` of [the eval](./eval.md) does.
-- **It is no guarantee.** Both agents use the same model, and can make the same mistake.
+- **It is no guarantee.** Both agents use the same model, and can make the same mistake. In versions newer than 0.3.0, the second one can have [a model of its own](./agent.md#a-model-for-each-job).
 - An answer from before you turned this on keeps its time, and gets no second look until it ends.
 - For [mistakes in your own code](./what-it-checks.md#a-second-agent-doubts-harmless), it only doubts the answer `harmless`.
 - `mendwire triage DIR` ignores the setting in a file that it only found in the project, because whoever wrote that file does not pay. `mendwire models test` never uses a second agent, because it tests one model alone.

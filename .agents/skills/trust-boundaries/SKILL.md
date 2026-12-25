@@ -31,7 +31,7 @@ Only a bundle goes from `run` to `publish`. `internal/layers_test.go` fails when
 
 **Package managers.** Install scripts and plugins stay off during an update. The project's own tests run only in `run`.
 
-**Files of a project.** Open them through `os.Root`, so that a link cannot lead out of the folder. A `mendwire.yml` that Mendwire only found in a project may belong to a stranger: it cannot name a provider, turn on the team or raise the cost limit.
+**Files of a project.** Open them through `os.Root`, so that a link cannot lead out of the folder. A `mendwire.yml` that Mendwire only found in a project may belong to a stranger: it cannot name a provider, add a second model, turn on the team or raise the cost limit.
 
 **Text from outside.** Advisories, issues, code, logs and answers of a model may hold orders for an agent. They go to a model as data. What comes back is checked in code before it counts.
 
