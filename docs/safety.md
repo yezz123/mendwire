@@ -82,6 +82,8 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 **Your corrections cannot be forged by a project.** [A comment that corrects an answer](./memory.md#when-an-answer-is-wrong) only counts when GitHub says that its author may change the repository with the issues. Mendwire reads it from GitHub each time and never takes it from the results of `run`, or from the text of an issue. The job that runs code of your projects gets a file with the corrections, and no access to issues. Somebody who controls that job can read this file, and can make the agent ignore it. But `publish` reads the comments again, and does not lower a priority when a person has said "affected".
 
+**Only people who may push can ask for a change.** When you [ask for something in a pull request](./how-it-works.md#when-you-want-something-else), `run` and `publish` each ask GitHub who wrote it, and whether that person may change the code. `publish` does nothing when nobody has asked, whatever the results of `run` say. It only adds a commit on top of the one that you saw, and never overwrites a push. Your words can change what the agent does to the code of this pull request, but none of the rules above.
+
 ## What other agents may ask
 
 [Another coding agent](./other-agents.md) can ask Mendwire about your project, when you turn that on. Nobody can know whether a text has tricked that agent, so Mendwire treats its questions like those of a stranger:

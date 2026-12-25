@@ -240,6 +240,15 @@ type Agent struct {
 	Attempts     int           `yaml:"attempts"`
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
+	// ReviewRounds is how often the agent works on what people ask for in one open
+	// pull request. After that, a person has to. Zero turns it off.
+	ReviewRounds int `yaml:"review_rounds"`
+}
+
+// AnswersReviews reports whether people can ask the agent to change an open pull
+// request.
+func (c Config) AnswersReviews() bool {
+	return c.Mode == ModePullRequest && c.Agent.Enabled && c.Agent.ReviewRounds > 0
 }
 
 // Triage configures the agent that finds out which findings matter.
@@ -385,6 +394,7 @@ func Default() Config {
 			Attempts:     2,
 			MaxBudgetUSD: 2,
 			Timeout:      15 * time.Minute,
+			ReviewRounds: 3,
 		},
 		Triage: Triage{
 			Mode:           TriageOff,

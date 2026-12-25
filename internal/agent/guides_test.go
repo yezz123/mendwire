@@ -12,6 +12,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/skills"
 )
 
@@ -81,6 +82,7 @@ func TestEachJobGetsItsOwnGuides(t *testing.T) {
 	}{
 		"a repair":     {work: func(host Host) error { _, err := (&Agent{host}).Run(t.Context(), task(t)); return err }, want: []string{"find-every-case"}},
 		"a workaround": {work: func(host Host) error { _, err := (&Agent{host}).Workaround(t.Context(), workaround(t)); return err }, want: []string{"check-the-change", "find-every-case"}},
+		"a review":     {work: func(host Host) error { _, err := (&Agent{host}).Review(t.Context(), review(t)); return err }, want: []string{"check-the-change", "find-every-case"}},
 		"turned off":   {off: true, work: func(host Host) error { _, err := (&Agent{host}).Run(t.Context(), task(t)); return err }},
 		"without files": {work: func(host Host) error {
 			_, err := (&BlindReader{host}).Ask(t.Context(), project(t), question(), 5)
@@ -102,6 +104,12 @@ func TestEachJobGetsItsOwnGuides(t *testing.T) {
 			t.Errorf("%s: the guides are %q, want %q", name, got, tt.want)
 		}
 	}
+}
+
+func review(t *testing.T) ReviewTask {
+	t.Helper()
+	work := task(t)
+	return ReviewTask{Dir: work.Dir, Plan: work.Plan, Asks: []proposal.Ask{{Text: "Use the new code.", Lines: []proposal.AskedLine{{File: "a.py", Line: 1, Text: "Here."}}}}}
 }
 
 func workaround(t *testing.T) WorkaroundTask {

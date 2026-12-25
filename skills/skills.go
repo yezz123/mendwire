@@ -25,6 +25,7 @@ const (
 	SecondLook  = "second-look"
 	ShowMistake = "show-mistake"
 	RepairCode  = "repair-code"
+	Review      = "answer-review"
 	DoubtCode   = "doubt-code"
 )
 
@@ -58,6 +59,7 @@ var guides = map[string][]string{
 	Judge:       {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 	Repair:      {"find-every-case"},
 	Workaround:  {"find-every-case", "check-the-change"},
+	Review:      {"find-every-case", "check-the-change"},
 	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http"},
 	RepairCode:  {"find-every-case", "check-the-change"},
 	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
