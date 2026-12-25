@@ -175,3 +175,30 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 		t.Errorf("states: %s, %s, %s, %s and %s", secrets.State, old.State, workflows.State, servers.State, code.State)
 	}
 }
+
+// The real Opengrep names a planted mistake, with its file and line, and an entry
+// in the configuration accepts it. `make test-rules` runs this.
+func TestRealMistakeInTheCode(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("MENDWIRE_REAL_SCANNERS") == "" {
+		t.Skip("run make test-rules")
+	}
+	app := newApp(t)
+	app.Runner = execx.System{}
+	app.Endpoints.Clone = repository(t, map[string]string{
+		"shop/orders.py":     "from shop import store\nfrom flask import request\n\n\ndef orders():\n    return store.find(request.args['name'])\n",
+		"shop/store.py":      "import sqlite3\n\n\ndef find(name):\n    return sqlite3.connect('shop.db').execute(f\"SELECT * FROM orders WHERE name = '{name}'\").fetchall()\n",
+		"tests/test_shop.py": "import os\nfrom flask import request\nos.system(request.args['x'])\n",
+	}) + "/"
+	const text = "version: 1\nmode: report\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\nscanners: {opengrep: true}\n"
+	config, results := settings(t, text), t.TempDir()
+	report := app.do(ExitOK, "run", "-c", config, "-o", results)
+	contains(t, report, "| high | [opengrep/python-sql-injection](https://cwe.mitre.org/data/definitions/89.html): Input from a request becomes part of an SQL command. | [shop/store.py:5](")
+	if strings.Contains(report, "test_shop.py") {
+		t.Errorf("a test is no mistake:\n%s", report)
+	}
+	config = settings(t, text+"ignore:\n  - {id: opengrep/python-sql-injection, path: shop/store.py, reason: only for a demo}\n")
+	if report := app.do(ExitOK, "run", "-c", config, "-o", results); strings.Contains(report, "| high | [opengrep/") {
+		t.Errorf("it was accepted:\n%s", report)
+	}
+}

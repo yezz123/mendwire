@@ -44,7 +44,7 @@ test-memory: team ## Test the memory with a real Postgres (needs Docker and open
 	./scripts/test-memory.sh bin/mendwire-team
 
 test-rules: ## Test the rules for mistakes in code with the real Opengrep (needs Docker)
-	MENDWIRE_REAL_SCANNERS=1 go test -race -count=1 -run '^TestReal' ./internal/scanner
+	MENDWIRE_REAL_SCANNERS=1 go test -race -count=1 -run '^TestReal' ./internal/scanner ./internal/cli
 
 fuzz: ## Fuzz the parsers, each for FUZZTIME
 	@go list ./... | while read -r package; do \
