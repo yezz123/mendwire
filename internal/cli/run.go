@@ -28,6 +28,7 @@ type runOptions struct {
 	output     string
 	summary    string
 	memory     string
+	packages   string
 	approved   []string // jobs of agents that need no yes any more
 	// corrections is the file of `mendwire corrections`.
 	corrections string
@@ -53,7 +54,11 @@ func (a *App) runCommand() *cobra.Command {
 					return fmt.Errorf("--approve: %w", err)
 				}
 			}
-			cfg, err := centralConfig(options.configPath, options.only)
+			var only []string
+			for _, names := range options.only { // `mendwire news` puts commas between them
+				only = append(only, strings.Split(names, ",")...)
+			}
+			cfg, err := centralConfig(options.configPath, only)
 			if err != nil {
 				return err
 			}
@@ -72,8 +77,9 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVar(&options.summary, "summary", "", "also write a Markdown summary to this file")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, which commits Gitleaks has read, and the work of a run that was stopped")
 	flags.StringVar(&options.corrections, "corrections", "", "file of mendwire corrections, with what people wrote about wrong answers of the agent")
+	flags.StringVar(&options.packages, "packages", "", "file for the packages of each repository, so that `mendwire news` can compare them later")
 	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp)
-	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
+	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable, or several with commas)")
 	flags.StringSliceVar(&options.approved, "approve", nil, "allow a job that waits for a yes because of ask_first, such as repair, repair:acme/shop, repair:acme/shop:next or all (repeatable)")
 	return command
 }
@@ -114,6 +120,7 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 	a.Steer.AskFirst(steer.Rules{Kinds: cfg.AskFirst.Jobs, AboveUSD: cfg.AskFirst.AboveUSD, Wait: cfg.AskFirst.Wait, Approved: options.approved})
 	started := time.Now().UTC()
 	results, err := a.checkAll(ctx, cfg, options)
+	err = errors.Join(err, a.savePackages(options, results))
 	if len(results.Repositories) == 0 { // it could not even start
 		return errors.Join(err, saveNothing(options.output, bundle.Bundle{StartedAt: started}, allowance))
 	}
@@ -173,8 +180,11 @@ func writeSummary(path string, cfg config.Config, results bundle.Bundle, notes [
 	if err := pipeline.Summary(&text, cfg, results, notes...); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(shorten(text.String())), 0o600)
+	return writeText(path, text.String())
 }
+
+// writeText writes as much of a text as GitHub shows on the page of a run.
+func writeText(path, text string) error { return os.WriteFile(path, []byte(shorten(text)), 0o600) }
 
 // fullyChecked fails when a repository, or a part of one, could not be read.
 func fullyChecked(results bundle.Bundle) error {

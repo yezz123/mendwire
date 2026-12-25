@@ -14,6 +14,7 @@ icon: "terminal"
 | <Icon icon="plug" /> [`mcp`](#mcp) | answers the questions of another coding agent |
 | <Icon icon="sparkles" /> [`models`](#models) | lists and tests AI models |
 | <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
+| <Icon icon="bell-ring" /> [`news`](#news) | says for which repositories a run is worth it now |
 | <Icon icon="message-square" /> [`corrections`](#corrections) | lists the answers of the agent that people corrected |
 | <Icon icon="coins" /> [`costs`](#costs-reserve-settle) | shows what the agent cost, and keeps to a limit for each month |
 | <Icon icon="database" /> [`memory`](#memory) | keeps what a team of agents learned in a database |
@@ -26,7 +27,7 @@ icon: "terminal"
 
 <Note>
 
-`mcp`, `corrections`, `costs`, and the options `--corrections` and `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`news`, `mcp`, `corrections`, `costs`, and the options `--packages`, `--corrections` and `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
@@ -124,13 +125,32 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 
 | Option | What it does |
 | --- | --- |
-| `--repository NAME` | looks only at this repository. You can repeat it |
+| `--repository NAME` | looks only at this repository. You can repeat it, or name several with commas between them |
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
 | `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read. When a run is stopped, it also keeps the plan and the changes by the agent for the next one |
 | `--corrections FILE` | tells the agent [which answers people corrected](./memory.md#when-an-answer-is-wrong). The file comes from [`mendwire corrections`](#corrections) |
+| `--packages FILE` | saves the packages of each repository there for [`mendwire news`](#news). What the file has about other repositories stays |
 | `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
 | `--approve NAME` | allows a job that [waits for a yes](./steer.md#in-a-workflow), such as `repair:acme/shop:next`. You can repeat it |
+
+## news
+
+```bash
+mendwire news
+```
+
+Compares the packages of the last run with what the sources say now, and names the repositories for which a run is worth it. It asks no model and starts nothing. [Start a run when something happens](./news.md) says what counts, and how a workflow uses it. This command is newer than version 0.3.0.
+
+| Option | What it does |
+| --- | --- |
+| `--packages FILE` | the file from `mendwire run --packages`. Without it, `mendwire-packages.json` |
+| `--told FILE` | remembers the news, so that you hear of each only once. Without it, `mendwire-told.json` |
+| `--severity SEVERITY` | from which rating on a new vulnerability counts. Without it, `fail_on` of `mendwire.yml` |
+| `--pushes` | a push counts too when it changes a lockfile, or another file that names what a project uses. For private repositories, this needs `MENDWIRE_READ_TOKEN` |
+| `--summary FILE` | also writes the news as Markdown |
+
+In a GitHub workflow, the step gets the output `repositories`: the names with commas between them, or nothing without news. The exit code is 2 when something could not be read, also when there is news from the other sources.
 
 ## publish
 
