@@ -1,0 +1,9 @@
+mendwire-team is a part of Mendwire, https://github.com/yezz123/mendwire, which has
+the MIT license. It is one file that also holds Bun, which runs it, and the packages
+that are listed below with their licenses.
+
+Bun, https://bun.com, has the MIT license. It contains other software, such as
+JavaScriptCore of WebKit under the LGPL. https://bun.com/docs/project/license names
+all of it, and says where its source is and how to replace it. The source of
+mendwire-team is in the folder team of the repository above, and `make team` builds it
+with the Bun that you have.

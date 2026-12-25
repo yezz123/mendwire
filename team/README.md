@@ -17,6 +17,7 @@ bun install --frozen-lockfile
 bun run check   # types
 bun test
 bun run build   # ../bin/mendwire-team
+bun run build --release   # for every system of a release, into ../bin/team
 ```
 
 From the top folder, `make team` builds the program, and `make test-team` also
@@ -35,6 +36,7 @@ runs it together with Mendwire. `make test-memory` does that with a real Postgre
 | `src/address.ts` | checks the address of the database, and says how to connect to it |
 | `src/graph.ts` | the graph of the code |
 | `roles/*.md` | what each agent is told |
+| `build.ts`, `NOTICE.txt` | makes the program, and the list of licenses that goes with it |
 | `vendor/better-sqlite3` | Bun's own SQLite, under the name that mem0 asks for; it waits for a lock |
 
 ## The protocol

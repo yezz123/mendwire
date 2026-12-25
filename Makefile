@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test team test-team dashboard test-dashboard test-memory test-rules fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team team-release test-team dashboard test-dashboard test-memory test-rules fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -27,7 +27,10 @@ test: ## Run the tests with the race detector
 	go test -race ./...
 
 team: ## Build bin/mendwire-team, for a team of agents (needs Bun)
-	cd team && bun install --frozen-lockfile --ignore-scripts && bun run build
+	cd team && bun install --frozen-lockfile --ignore-scripts && VERSION="$(VERSION)" bun run build
+
+team-release: ## Build mendwire-team for every system of a release into bin/team (needs Bun)
+	cd team && bun install --frozen-lockfile --ignore-scripts && VERSION="$(VERSION)" bun run build --release
 
 test-team: team ## Test the team of agents, alone and together with Mendwire
 	cd team && bun run check && bun test

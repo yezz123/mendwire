@@ -53,6 +53,10 @@ async function serve(line: string | undefined): Promise<void> {
   process.exit(0);
 }
 
+if (process.argv[2] === "--version") {
+  console.log(`mendwire-team ${process.env.MENDWIRE_TEAM_VERSION ?? "dev"} (protocol ${version})`); // build.ts puts the version in
+  process.exit(0);
+}
 if (process.stdin.isTTY) stop("mendwire starts this program when team.enabled is set, and for mendwire memory");
 const input = lines(Bun.stdin.stream());
 const first = await input.next();
