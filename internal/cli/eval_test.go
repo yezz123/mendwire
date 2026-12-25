@@ -316,6 +316,76 @@ func TestEvalRunsTheKindThatWasAsked(t *testing.T) {
 	}
 }
 
+// Whoever pays decides what an eval may cost. Neither a file that was in the folder nor
+// a project that is checked can raise it.
+func TestTheCostLimitOfAnEval(t *testing.T) {
+	const own = "OWN CONFIGURATION"
+	for name, tt := range map[string]struct {
+		budget  string // max_budget_usd in mendwire.yml
+		project string // the mendwire.yml of the projects
+		args    []string
+		limit   string
+		asked   int // of two questions for $20 each
+		says    string
+	}{
+		"nobody sets one":            {limit: "$20.00", asked: 1},
+		"nobody sets one in the own": {args: []string{"--config", own}, limit: "$20.00", asked: 1},
+		"the file wants less":        {budget: "{weekly: 5}", limit: "$5.00", asked: 1},
+		"the file wants more":        {budget: "{weekly: 60}", limit: "$20.00", asked: 1, says: "mendwire.yml allows $60.00 for this eval, but a file that you do not name cannot allow more than $20.00; to use its limit, add --config mendwire.yml"},
+		"another run may cost more":  {budget: "{monthly: 60}", limit: "$20.00", asked: 1},
+		"the user trusts the file":   {budget: "{weekly: 60}", args: []string{"--config", own}, limit: "$60.00", asked: 2},
+		"the user wants more":        {args: []string{"--max-cost", "45"}, limit: "$45.00", asked: 2},
+		"the user wants less":        {budget: "{weekly: 60}", args: []string{"--config", own, "--max-cost", "3"}, limit: "$3.00", asked: 1},
+		"a project wants more":       {project: "version: 1\neval: {max_budget_usd: {weekly: 1000}}\n", limit: "$20.00", asked: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configPath, hosting := evalCentral(t)
+			for _, repository := range []string{"one", "two"} {
+				answers := filepath.Join(filepath.Dir(configPath), "answers", repository+".json")
+				change(t, answers, "ADV-"+repository, "CVE-2026-1")
+				if tt.project != "" {
+					dir := filepath.Join(hosting, "acme", repository+".git")
+					gittest.Write(t, dir, "mendwire.yml", tt.project)
+					gittest.Git(t, dir, "add", ".")
+					gittest.Git(t, dir, "commit", "-q", "-m", "settings")
+					change(t, answers, gittest.Git(t, dir, "rev-parse", "HEAD~1"), gittest.Git(t, dir, "rev-parse", "HEAD"))
+				}
+			}
+			change(t, configPath, "triage: {model: test/m}\n", "")
+			change(t, configPath, "arms: [always-not-sure]", "arms: [single]")
+			budget := ""
+			if tt.budget != "" {
+				budget = "  max_budget_usd: " + tt.budget + "\n"
+			}
+			change(t, configPath, "  max_budget_usd: {weekly: 10, monthly: 10, change: 10}\n", budget)
+			t.Chdir(filepath.Dir(configPath))
+			claude := &fakeClaude{answer: `"answer":"not sure","reach":"unknown","reason":"Nothing in the project shows it."`, cost: 20}
+			app := newApp(t)
+			app.Runner, app.Endpoints = claude, Endpoints{Clone: hosting}
+			args := append([]string{"eval", "--output", filepath.Join(t.TempDir(), "out")}, tt.args...)
+			if index := slices.Index(args, own); index >= 0 {
+				args[index] = configPath
+			}
+
+			printed := app.do(ExitOK, args...)
+
+			contains(t, printed, "this eval may spend up to "+tt.limit, tt.says)
+			if tt.says == "" && strings.Contains(printed, "cannot allow more") {
+				t.Errorf("it warns about nothing:\n%s", printed)
+			}
+			if len(claude.prompts) != tt.asked {
+				t.Errorf("%d questions were asked, want %d", len(claude.prompts), tt.asked)
+			}
+		})
+	}
+	for _, wrong := range []string{"0", "-1", "0.29", "nan", "inf"} {
+		configPath, _ := evalCentral(t)
+		app := newApp(t)
+		app.Runner = &watchedTools{}
+		contains(t, app.do(ExitError, "eval", "--config", configPath, "--output", t.TempDir(), "--max-cost", wrong), "is no limit for an eval: a question needs at least $0.30")
+	}
+}
+
 func TestEvalFailsWhenAChangeRunHasNothingToAsk(t *testing.T) {
 	t.Parallel()
 	configPath, hosting := evalCentral(t) // its questions are in the random pool
@@ -577,7 +647,7 @@ func reportApp(t *testing.T) (app *testApp, server *githubtest.Server, configPat
 	app = newApp(t)
 	app.Endpoints.GitHub = server.URL()
 	app.Getenv = environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
-	return app, server, settings(t, "version: 1\ntracker: {repository: acme/security}\n")
+	return app, server, settings(t, "version: 1\ntracker: {repository: acme/security}\nproviders: [{name: test, url: \"http://127.0.0.1:1\", prices: [{model: m, input: 0, output: 0}]}]\n")
 }
 
 // writeEval writes eval.json into a new folder.

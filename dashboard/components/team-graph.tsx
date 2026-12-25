@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { useId } from "react";
 
-import { compact, count, money, plural } from "@/lib/format";
+import { compact, cost, count, plural } from "@/lib/format";
 import type { Work } from "@/lib/types";
 import { nothing, tokens } from "@/lib/usage";
 
@@ -56,7 +56,7 @@ export function TeamGraph({ work }: { work: Work }) {
 function Agent({ agent, x, y, active }: { agent: NonNullable<Work["agents"]>[number]; x: number; y: number; active: boolean }) {
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>{`${agent.name}: ${count(tokens(agent.total))} tokens, ${plural(agent.total.turns, "request")}, ${plural(agent.tools, "tool")}, ${money(agent.total.cost_usd)}`}</title>
+      <title>{`${agent.name}: ${count(tokens(agent.total))} tokens, ${plural(agent.total.turns, "request")}, ${plural(agent.tools, "tool")}, ${cost(agent.total)}`}</title>
       <rect width={box.width} height={box.height} rx={10} fill={active ? "var(--accent)" : "var(--card)"} stroke={active ? "var(--primary)" : "var(--border)"} strokeWidth={active ? 1.75 : 1.25} />
       <text x={14} y={25} fill="var(--foreground)" fontSize={14.5} fontWeight={600}>
         {agent.name}

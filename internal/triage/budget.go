@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"sync"
+
+	"github.com/yezz123/mendwire/internal/spend"
 )
 
 const (
@@ -18,6 +20,9 @@ const (
 // Budget is what all questions of a run may cost together. The agent notices its
 // limit only after a step, so a run can cost a few cents more.
 type Budget struct {
+	// Purse holds the money of the month, which other jobs can share. It may be nil.
+	Purse *spend.Purse
+
 	limit    float64
 	question float64 // the most that one question may cost
 
@@ -48,26 +53,38 @@ func (b *Budget) LimitQuestion(dollars float64) error {
 func (b *Budget) most() float64 { return min(b.question, b.limit) }
 
 // take reserves money for one question, or returns 0 when too little is left.
-// While other questions run, it waits for what they do not spend.
-func (b *Budget) take() float64 {
+// While other questions run, it waits for what they do not spend. An urgent
+// question can use the part of the month's money that is kept for this.
+func (b *Budget) take(urgent bool) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for b.left < b.question && b.running > 0 {
+	for {
+		amount, least := b.question, b.question
+		if b.running == 0 { // nobody gives anything back any more
+			amount, least = min(b.question, b.left), LeastBudget
+		}
+		if amount <= b.left && amount >= least {
+			if amount = b.Purse.Take(amount, least, urgent); amount > 0 {
+				b.left -= amount
+				b.running++
+				return amount
+			}
+			if b.running == 0 {
+				b.Purse.Refuse()
+			}
+		}
+		if b.running == 0 {
+			return 0
+		}
 		b.returned.Wait()
 	}
-	amount := min(b.question, b.left)
-	if amount < LeastBudget {
-		return 0
-	}
-	b.left -= amount
-	b.running++
-	return amount
 }
 
 // settle ends a question and gives back what it did not spend.
 func (b *Budget) settle(reserved, spent float64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.Purse.Return(reserved - spent)
 	b.left += reserved - spent
 	b.running--
 	b.returned.Broadcast()

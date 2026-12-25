@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,20 +24,27 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // evalFile is the name of the results file that the eval writes and the report reads.
 const evalFile = "eval.json"
 
+// notStarted is in that file when the eval has asked nothing.
+const notStarted = "{\"not_started\": true}\n"
+
 type evalOptions struct {
-	configPath, output, kind, summary string
+	configPath, output, kind, summary, allowance string
+	// maxCost is nil when the user does not say what the run may cost.
+	maxCost *float64
 }
 
 // evalCommand measures the agent. Its subcommands label the questions and report
 // the results.
 func (a *App) evalCommand() *cobra.Command {
 	var options evalOptions
+	var maxCost float64
 	command := &cobra.Command{
 		Use:   "eval",
 		Short: "Measure how well the agent answers",
@@ -46,9 +54,12 @@ func (a *App) evalCommand() *cobra.Command {
 			"the file, posts it and fails on the gate.\n\n" +
 			"It clones the repositories at the labelled commits with " + readTokenVariable + ", and it reads\n" +
 			"the API key of the model. It never uses the team memory of this computer.",
-		Example: "  mendwire eval --output eval-results --run weekly --summary summary.md",
+		Example: "  mendwire eval --config mendwire.yml --output eval-results --max-cost 5",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if command.Flags().Changed("max-cost") {
+				options.maxCost = &maxCost
+			}
 			return a.eval(command.Context(), options)
 		},
 	}
@@ -57,6 +68,8 @@ func (a *App) evalCommand() *cobra.Command {
 	flags.StringVarP(&options.output, "output", "o", "", "folder for "+evalFile)
 	flags.StringVar(&options.kind, "run", string(eval.Weekly), "which run: weekly, monthly or change")
 	flags.StringVar(&options.summary, "summary", "", "also write the Markdown report to this file")
+	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: eval.max_budget_usd, or 20; without --config, a file can only lower it)")
+	flags.StringVar(&options.allowance, "allowance", "", "what this eval may spend of limits.monthly_usd, as printed by mendwire costs reserve; without it and with that limit, the eval does not start")
 	_ = command.MarkFlagRequired("output")
 	command.AddCommand(a.evalQuestionsCommand(), a.evalReportCommand())
 	return command
@@ -78,27 +91,29 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 	if err != nil {
 		return err
 	}
+	limit, err := a.evalLimit(options, &cfg, path, kind)
+	if err != nil {
+		return err
+	}
 	if a.Getenv(writeTokenVariable) != "" {
 		return fmt.Errorf("%s is set: this command shows project code to a model, so keep the write token in the report job", writeTokenVariable)
 	}
 	if err := a.refuseDatabase(); err != nil {
 		return err
 	}
+	allowance, err := a.allowed(cfg, options.allowance)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(options.output, 0o750); err != nil {
 		return err
 	}
-	runner := eval.Runner{
-		Config: cfg, Dir: filepath.Dir(path), Kind: kind, Host: a.evalHost(), Clone: a.evalClone, Git: a.Runner,
-		Log: a.logger(), Mendwire: Version(),
-	}
-	if cfg.Scanners.Gitleaks {
-		runner.Secrets = a.evalSecrets(cfg)
-	}
-	if err := runner.Ready(); err != nil {
-		return err
-	}
-	results, err := runner.Run(ctx)
+	a.logger().Info(fmt.Sprintf("this eval may spend up to $%.2f", limit), "run", kind)
+	results, err := a.measure(ctx, cfg, filepath.Dir(path), kind, allowance)
 	if err != nil {
+		if allowance.ID != "" && !allowance.Used { // then the next job gives the money back
+			err = errors.Join(err, os.WriteFile(filepath.Join(options.output, evalFile), []byte(notStarted), 0o600))
+		}
 		return err
 	}
 	written := filepath.Join(options.output, evalFile)
@@ -110,6 +125,63 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 		_, err = fmt.Fprintln(a.Stdout, written)
 	}
 	return errors.Join(err, ctx.Err())
+}
+
+// evalLimit decides what a run may spend, and puts it into the configuration. The user
+// can say any amount. A file that nobody named, but that was in the folder, can only
+// lower the usual one: whoever wrote it may not be the one who pays.
+func (a *App) evalLimit(options evalOptions, cfg *config.Config, path string, kind eval.Kind) (float64, error) {
+	of := func(budgets *config.EvalBudgets) *float64 {
+		switch kind {
+		case eval.Monthly:
+			return &budgets.Monthly
+		case eval.Change:
+			return &budgets.Change
+		default:
+			return &budgets.Weekly
+		}
+	}
+	limit, usual := of(&cfg.Eval.MaxBudgetUSD), config.Default().Eval.MaxBudgetUSD
+	switch most := *of(&usual); {
+	case options.maxCost != nil:
+		*limit = *options.maxCost
+		if !(*limit >= triage.LeastBudget) || math.IsInf(*limit, 0) { // also when it is not a number
+			return 0, fmt.Errorf("--max-cost %v is no limit for an eval: a question needs at least $%.2f", *limit, triage.LeastBudget)
+		}
+	case options.configPath == "" && *limit > most:
+		a.logger().Warn(fmt.Sprintf("%s allows $%.2f for this eval, but a file that you do not name cannot allow more than $%.2f; "+
+			"to use its limit, add --config %s", path, *limit, most, path))
+		*limit = most
+	}
+	return *limit, nil
+}
+
+// measure runs the eval of a configuration in dir. It fails only before it asks
+// anything, so an error means that nothing was spent.
+func (a *App) measure(ctx context.Context, cfg config.Config, dir string, kind eval.Kind, allowance spend.Allowance) (grade.Results, error) {
+	if !allowance.Unlimited {
+		most, err := eval.MaxCost(cfg, kind)
+		if err != nil {
+			return grade.Results{}, err
+		}
+		if why := allowance.Empty(); why != "" {
+			return grade.Results{}, fmt.Errorf("the eval did not start: it can cost $%.2f, and %s", most, why)
+		}
+		if allowance.USD < most {
+			return grade.Results{}, fmt.Errorf("the eval did not start: it can cost $%.2f, and only $%.2f were set aside for it", most, allowance.USD)
+		}
+	}
+	runner := eval.Runner{
+		Config: cfg, Dir: dir, Kind: kind, Host: a.evalHost(), Clone: a.evalClone, Git: a.Runner,
+		Log: a.logger(), Mendwire: Version(),
+	}
+	if cfg.Scanners.Gitleaks {
+		runner.Secrets = a.evalSecrets(cfg)
+	}
+	if err := runner.Ready(); err != nil {
+		return grade.Results{}, err
+	}
+	return runner.Run(ctx)
 }
 
 // evalHost builds the hosts of the eval from what the runner passes: the memory

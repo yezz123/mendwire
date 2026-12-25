@@ -70,6 +70,28 @@ scanners.gitleaks_history needs scanners.gitleaks, to know which secrets are in 
 	}
 }
 
+// A limit that is not a number would hold nothing back.
+func TestTheLimitForAMonthIsAnAmount(t *testing.T) {
+	t.Parallel()
+	const tracker = "tracker: {repository: acme/security}\n"
+	const wrong = "mendwire.yml: limits.monthly_usd must be more than 0; leave it out to have no limit, and turn agent and triage off to spend nothing"
+	for text, want := range map[string]string{
+		tracker:                                 "<nil>",
+		tracker + "limits: {monthly_usd: 50}":   "<nil>",
+		tracker + "limits: {monthly_usd: 0.5}":  "<nil>",
+		tracker + "limits: {monthly_usd: 0}":    wrong,
+		tracker + "limits: {monthly_usd: -1}":   wrong,
+		tracker + "limits: {monthly_usd: .nan}": wrong,
+		tracker + "limits: {monthly_usd: .inf}": wrong,
+		"limits: {monthly_usd: 50}":             "mendwire.yml: limits.monthly_usd needs tracker.repository, because an issue there counts what was spent",
+	} {
+		_, err := Parse("mendwire.yml", []byte("version: 1\n"+text+"\n"))
+		if got := fmt.Sprint(err); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", text, got, want)
+		}
+	}
+}
+
 func TestATeamNeedsAModelWithItsProvider(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{
@@ -89,9 +111,10 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 	t.Parallel()
 	const base = "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"
 	for name, test := range map[string]struct{ eval, want string }{
-		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
-		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
-		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
+		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be an amount above 0"},
+		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be an amount above 0"},
+		"a budget without an end": {"eval: {max_budget_usd: {change: .inf}}", "eval.max_budget_usd.change must be an amount above 0"},
+		"a budget of nothing":     {"eval: {max_budget_usd: {weekly: .nan}}", "eval.max_budget_usd.weekly must be an amount above 0"},
 		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-guides, single-second-look, single-knowledge, single-false-region, single-corrections, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
@@ -114,6 +137,19 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 				t.Errorf("err = %v\nwant a problem with %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestAnEvalWithoutABudgetMaySpendTwentyDollars(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]EvalBudgets{
+		"eval: {arms: [single]}":                                {Weekly: 20, Monthly: 20, Change: 20},
+		"eval: {arms: [single], max_budget_usd: {monthly: 60}}": {Weekly: 20, Monthly: 60, Change: 20},
+	} {
+		cfg, err := Parse("mendwire.yml", []byte("version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"+text+"\n"))
+		if err != nil || cfg.Eval.MaxBudgetUSD != want {
+			t.Errorf("%s: %+v, %v; want %+v", text, cfg.Eval.MaxBudgetUSD, err, want)
+		}
 	}
 }
 

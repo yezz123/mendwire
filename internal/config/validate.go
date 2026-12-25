@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -160,6 +161,10 @@ func (c Config) checkLimits(p *problems) {
 	p.check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
 	p.check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
 	p.check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
+	if limit := c.Limits.MonthlyUSD; limit != nil {
+		p.check(*limit > 0 && !math.IsInf(*limit, 0), "limits.monthly_usd must be more than 0; leave it out to have no limit, and turn agent and triage off to spend nothing") // not a number is not more than 0
+		p.check(c.Tracker.Repository != "", "limits.monthly_usd needs tracker.repository, because an issue there counts what was spent")
+	}
 }
 
 // maxReviewRounds keeps the text of a pull request short, which lists every wish that
@@ -225,9 +230,10 @@ func (c Config) checkEval(p *problems) {
 		return
 	}
 	budgets := c.Eval.MaxBudgetUSD
-	p.check(budgets.Weekly > 0, "eval.max_budget_usd.weekly must be positive")
-	p.check(budgets.Monthly > 0, "eval.max_budget_usd.monthly must be positive")
-	p.check(budgets.Change > 0, "eval.max_budget_usd.change must be positive")
+	amount := func(limit float64) bool { return limit > 0 && !math.IsInf(limit, 0) } // YAML knows .inf, which limits nothing
+	p.check(amount(budgets.Weekly), "eval.max_budget_usd.weekly must be an amount above 0")
+	p.check(amount(budgets.Monthly), "eval.max_budget_usd.monthly must be an amount above 0")
+	p.check(amount(budgets.Change), "eval.max_budget_usd.change must be an amount above 0")
 	seen := map[string]bool{}
 	for i, arm := range c.Eval.Arms {
 		p.check(slices.Contains(EvalArms, arm), "eval.arms[%d]: %q is not an arm; use one of %s", i, arm, strings.Join(EvalArms, ", "))
