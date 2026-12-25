@@ -207,7 +207,7 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 	var mu sync.Mutex
 	take := t.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i))
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i, slices.ContainsFunc(groups[i], (*topic).pressing)))
 		mu.Lock()
 		defer mu.Unlock()
 		costUSD += cost

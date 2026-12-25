@@ -55,7 +55,7 @@ The [summary](#read-the-summary) shows the plan and what came of it.
 
 - **It only chooses from the list.** Mendwire refuses a plan with a job that is not there, and tells the lead what is wrong with it.
 - **It cannot skip an update.** Updates cost no money of a model. When the lead leaves them out, they come last, and only the repair by the agent waits.
-- **It cannot spend more.** The plan pays from `triage.max_budget_usd`, and has a limit of its own. Repairs keep [the limits](./configuration.md) `agent_runs` and `agent.max_budget_usd`.
+- **It cannot spend more.** The plan pays from `triage.max_budget_usd`, and has a limit of its own. Repairs keep [the limits](./configuration.md) `agent_runs` and `agent.max_budget_usd`. With [a limit for each month](./agent.md#a-limit-for-each-month), the plan pays from that as well, and never from the part that is kept for urgent vulnerabilities.
 - **It cannot mix up the order in a repository.** Questions come before updates, because the answers say what is urgent. Workarounds come last.
 - **It sees no code, no file and no token.** It gets the names of the repositories and packages, the ratings, the chance of attacks, the answers so far, and what you wrote down about the projects and the organization. From the regions, it only hears whether everybody can reach a part of the project. Its reasons are in the summary.
 - **It cannot lose a job.** One that it does not name runs at the end.

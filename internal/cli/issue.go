@@ -43,6 +43,10 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 		return err
 	}
 	options.apply(&cfg)
+	allowance, err := a.openPurse(cfg, options.allowance)
+	if err != nil {
+		return err
+	}
 	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
@@ -50,19 +54,19 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if err := bundle.Prepare(options.output); err != nil {
 		return err
 	}
+	results := bundle.Bundle{StartedAt: time.Now().UTC(), Issue: options.issue}
 	request, err := issues.Request(ctx, options.issue)
 	if err != nil {
-		return err
+		return errors.Join(err, saveNothing(options.output, results, allowance))
 	}
 	memory := pipeline.LoadMemory(options.memory)
-	results := bundle.Bundle{StartedAt: time.Now().UTC(), Issue: options.issue}
 	results.Repositories, err = a.look(ctx, cfg, request, memory)
 	if err != nil && len(results.Repositories) == 0 { // it could not even start
 		for _, name := range request.Repositories {
 			results.Repositories = append(results.Repositories, bundle.Repository{Name: name, Error: err.Error()})
 		}
 	}
-	results.FinishedAt = time.Now().UTC()
+	results.FinishedAt, results.Jobs = time.Now().UTC(), a.purse.Jobs()
 	if err := errors.Join(err, bundle.Write(options.output, results)); err != nil {
 		return err
 	}
@@ -73,8 +77,11 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	if options.configPath != "" {
 		next += fmt.Sprintf(" --config %q", options.configPath)
 	}
-	_, err = fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `%s` writes the answer.\n", options.issue, results.CostUSD(), next)
-	return err
+	fmt.Fprintf(a.Stdout, "Looked into issue %d. Cost: $%.2f. `%s` writes the answer.\n", options.issue, results.CostUSD(), next)
+	for _, note := range a.moneyNotes(cfg) {
+		fmt.Fprintln(a.Stdout, note)
+	}
+	return nil
 }
 
 func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory *pipeline.Memory) ([]bundle.Repository, error) {
@@ -85,12 +92,22 @@ func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Reque
 	}
 	runner.Triager = triager
 	wanted := slices.DeleteFunc(slices.Clone(cfg.Repositories), func(r config.Repository) bool { return !slices.Contains(request.Repositories, r.Name) })
-	return runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
+	results, err := runner.Look(ctx, wanted, cmp.Or(request.Text, "A person asks to look at this again."), request.Covers)
+	if why := a.purse.Why(); why != "" { // the person who asked has to know it
+		for i := range results {
+			if triaged := &results[i].Triage; triaged.Waiting > 0 {
+				triaged.Problems = append(triaged.Problems, why)
+			}
+		}
+	}
+	return results, err
 }
+
+const noLook = "I could not look into this. The log of the workflow says why.\n"
 
 // reply answers the issue in which a person asked the agent to look at
 // something. It answers without results too, so that nobody waits in vain.
-func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue int) error {
+func (a *App) reply(ctx context.Context, cfg config.Config, input, setAside string, issue int) error {
 	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
@@ -101,12 +118,16 @@ func (a *App) reply(ctx context.Context, cfg config.Config, input string, issue 
 	}
 	results, err := readResults(cfg, input)
 	if err != nil {
-		return errors.Join(err, issues.Reply(ctx, request, "I could not look into this. The log of the workflow says why.\n"))
+		return errors.Join(err, issues.Reply(ctx, request, noLook))
 	}
 	if results.Issue != issue {
 		return fmt.Errorf("the results in %s are not about issue %d", input, issue)
 	}
-	err = errors.Join(issues.Answer(ctx, request, results.Repositories), issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
+	settled := issues.Settle(ctx, setAside, results.Spent())
+	if len(results.Repositories) == 0 {
+		return errors.Join(settled, issues.Reply(ctx, request, noLook))
+	}
+	err = errors.Join(issues.Answer(ctx, request, results.Repositories), settled)
 	if time.Since(results.FinishedAt) <= maxAge {
 		err = errors.Join(err, issues.Refresh(ctx, request, results))
 	}

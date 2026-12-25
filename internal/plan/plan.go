@@ -63,6 +63,9 @@ type Offer struct {
 	// MoneyUSD is what all jobs of the kinds questions and code can still cost
 	// together.
 	MoneyUSD float64
+	// MonthUSD is what all jobs can still cost together, also those that repair
+	// something. It is nil when the month has no limit.
+	MonthUSD *float64 `json:",omitempty"`
 	// AtOnce is how many jobs can run at the same time.
 	AtOnce int
 	// Organization holds facts that people wrote down about all projects.

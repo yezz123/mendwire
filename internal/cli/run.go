@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,6 +26,7 @@ type runOptions struct {
 	output     string
 	summary    string
 	memory     string
+	allowance  string
 }
 
 func (a *App) runCommand() *cobra.Command {
@@ -59,6 +61,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&options.summary, "summary", "", "also write a Markdown summary to this file")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, which commits Gitleaks has read, and the work of a run that was stopped")
+	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp)
 	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
 	return command
 }
@@ -86,15 +89,33 @@ func centralConfig(path string, only []string) (config.Config, error) {
 }
 
 func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) error {
+	allowance, err := a.openPurse(cfg, options.allowance)
+	if err != nil {
+		return err
+	}
 	if err := bundle.Prepare(options.output); err != nil {
 		return err
 	}
+	started := time.Now().UTC()
+	results, err := a.checkAll(ctx, cfg, options)
+	if len(results.Repositories) == 0 { // it could not even start
+		return errors.Join(err, saveNothing(options.output, bundle.Bundle{StartedAt: started}, allowance))
+	}
+	notes := a.moneyNotes(cfg)
+	if options.summary != "" {
+		err = errors.Join(err, writeSummary(options.summary, cfg, results, notes))
+	}
+	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results, notes...), fullyChecked(results))
+}
+
+// checkAll checks the repositories and saves the results.
+func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOptions) (bundle.Bundle, error) {
 	memory := pipeline.LoadMemory(options.memory)
 	runner := a.pipeline(cfg, memory)
 	if cfg.Triage.Mode.Asks() {
 		triager, err := a.triager(cfg, runner.Engine, memory)
 		if err != nil {
-			return fmt.Errorf("triage is on but cannot run: %w", err)
+			return bundle.Bundle{}, fmt.Errorf("triage is on but cannot run: %w", err)
 		}
 		runner.Triager, runner.Judge = triager, a.judge(cfg, triager, memory)
 		if cfg.Plan.Enabled { // when it cannot work, the usual order counts
@@ -103,23 +124,16 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {
-			return fmt.Errorf("the agent is enabled but cannot run: %w", err)
+			return bundle.Bundle{}, fmt.Errorf("the agent is enabled but cannot run: %w", err)
 		}
 	}
-	results, err := runner.Run(ctx, options.output)
-	if len(results.Repositories) == 0 { // it could not even start
-		return err
-	}
-	if options.summary != "" {
-		err = errors.Join(err, writeSummary(options.summary, cfg, results))
-	}
-	return errors.Join(err, pipeline.Summary(a.Stdout, cfg, results), fullyChecked(results))
+	return runner.Run(ctx, options.output)
 }
 
 // writeSummary writes as much of the summary as GitHub shows on the page of a run.
-func writeSummary(path string, cfg config.Config, results bundle.Bundle) error {
+func writeSummary(path string, cfg config.Config, results bundle.Bundle, notes []string) error {
 	var text strings.Builder
-	if err := pipeline.Summary(&text, cfg, results); err != nil {
+	if err := pipeline.Summary(&text, cfg, results, notes...); err != nil {
 		return err
 	}
 	return os.WriteFile(path, []byte(shorten(text.String())), 0o600)

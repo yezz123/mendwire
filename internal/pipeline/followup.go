@@ -70,7 +70,7 @@ func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bo
 	key := w.repairKey(record)
 	_, saved := w.pipeline.Memory.work(key, w.commit)
 	return w.places >= 0 && w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
-		record.Repairs < w.pipeline.Config.Agent.Attempts && (saved || w.agentRuns < w.mostRuns && !w.pipeline.Memory.gaveUp(key))
+		record.Repairs < w.pipeline.Config.Agent.Attempts && (saved || w.agentRuns < w.mostRuns && !w.pipeline.Memory.gaveUp(key) && w.affords(plan))
 }
 
 // repair starts from what the pull request changes now, and shows the agent what

@@ -8,6 +8,7 @@ export function add(sum: Total, more: Total): Total {
   sum.usage.cached += more.usage.cached;
   sum.usage.output += more.usage.output;
   sum.cost_usd += more.cost_usd;
+  if (more.unknown) sum.unknown = true;
   return sum;
 }
 

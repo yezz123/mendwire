@@ -243,7 +243,7 @@ func TestActivityAndLogs(t *testing.T) {
 	}
 	work := notes.Begin(journal.Job{Kind: "triage", Model: "test/m", Runs: "agent", Subject: "left-pad"})
 	work.Turn(journal.Turn{Agent: "agent", Usage: llm.Usage{Input: 100, Output: 10}, CostUSD: 0.5})
-	work.End(0.5, nil)
+	work.End(0.5, false, nil)
 	if err := notes.Close(0, nil); err != nil {
 		t.Fatal(err)
 	}

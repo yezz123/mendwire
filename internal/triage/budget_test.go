@@ -19,24 +19,24 @@ func TestAShareKeepsToBothLimits(t *testing.T) {
 	t.Parallel()
 	whole := NewBudget(1.5)
 	small, large := whole.Share(0.6), whole.Share(5)
-	if amount := small.take(); !near(amount, 0.6) || !near(whole.Left(), 0.9) || small.Left() != 0 {
+	if amount := small.take(false); !near(amount, 0.6) || !near(whole.Left(), 0.9) || small.Left() != 0 {
 		t.Errorf("a small share gives $%.2f and leaves $%.2f", amount, whole.Left())
 	}
 	small.settle(0.6, 0.1)
 	if !near(small.Left(), 0.5) || !near(whole.Left(), 1.4) {
 		t.Errorf("$%.2f is left of the share and $%.2f of all", small.Left(), whole.Left())
 	}
-	amount := large.take()
+	amount := large.take(false)
 	large.settle(amount, 1)
 	if amount != 1 || !near(whole.Left(), 0.4) {
 		t.Errorf("a large share gives $%.2f and leaves $%.2f", amount, whole.Left())
 	}
 	// Of the $4 in the share, only $0.40 are really there.
-	if amount := large.take(); !near(amount, 0.4) || !near(large.Left(), 3.6) {
+	if amount := large.take(false); !near(amount, 0.4) || !near(large.Left(), 3.6) {
 		t.Errorf("the large share gives $%.2f and has $%.2f left", amount, large.Left())
 	}
 	large.settle(0.4, 0.4)
-	if amount := small.take(); amount != 0 || !near(small.Left(), 0.5) {
+	if amount := small.take(false); amount != 0 || !near(small.Left(), 0.5) {
 		t.Errorf("nothing is left, but the small share gives $%.2f", amount)
 	}
 	// Whether a question rests depends on what any run could give it.
@@ -50,12 +50,12 @@ func TestAShareWaitsForWhatOthersDoNotSpend(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		whole := NewBudget(1.2)
 		first, second := whole.Share(1.2), whole.Share(1.2)
-		amount := first.take()
+		amount := first.take(false)
 		go func() {
 			time.Sleep(time.Minute)
 			first.settle(amount, 0.1)
 		}()
-		if got := second.take(); got != 1 {
+		if got := second.take(false); got != 1 {
 			t.Errorf("the second question gets $%.2f", got)
 		}
 	})
@@ -68,7 +68,7 @@ func TestOtherWorkSharesTheMoney(t *testing.T) {
 	if !budget.Spend(0.05, 0.5, func(dollars float64) float64 { got = dollars; return 0.2 }) || got != 0.5 || !near(budget.Left(), 0.8) {
 		t.Errorf("the work gets $%.2f and leaves $%.2f", got, budget.Left())
 	}
-	amount := budget.take()
+	amount := budget.take(false)
 	if budget.Spend(0.05, 0.5, func(float64) float64 { t.Error("it ran without money"); return 0 }) {
 		t.Error("a question has all the money, but other work could spend some")
 	}
@@ -201,7 +201,7 @@ func TestTheFirstQuestionGetsTheMoney(t *testing.T) {
 		var group sync.WaitGroup
 		for i := range amounts {
 			group.Go(func() {
-				if amounts[i] = take(i); amounts[i] > 0 {
+				if amounts[i] = take(i, false); amounts[i] > 0 {
 					budget.settle(amounts[i], amounts[i])
 				}
 			})

@@ -429,8 +429,8 @@ func (m *model) runRows() []row {
 	rows := make([]row, 0, len(m.activity.Runs))
 	for _, run := range m.activity.Runs {
 		cost := say(quiet, "–")
-		if run.Total.CostUSD > 0 {
-			cost = say(plain, money(run.Total.CostUSD))
+		if run.Total.CostUSD > 0 || run.Total.Unknown {
+			cost = say(plain, paid(run.Total))
 		}
 		rows = append(rows, row{
 			id: run.ID, more: run.Error,
@@ -563,7 +563,7 @@ func (m *model) agentRows() []row {
 	for _, one := range works(m.activity.Runs) {
 		rows = append(rows, row{
 			id: fmt.Sprintf("%s/%d", one.run, one.Work), more: one.Model + " " + one.Error,
-			cells:  []span{m.badge(string(one.State)), say(plain, one.title()), say(quiet, one.Repository), say(plain, money(one.Total.CostUSD)), say(quiet, ago(one.Started, m.now))},
+			cells:  []span{m.badge(string(one.State)), say(plain, one.title()), say(quiet, one.Repository), say(plain, paid(one.Total)), say(quiet, ago(one.Started, m.now))},
 			detail: func(width int) []line { return m.workDetail(one, width) },
 		})
 	}
@@ -578,7 +578,7 @@ func (m *model) workDetail(one work, width int) []line {
 		t.item(say(bad, "✗"), bad, one.Error)
 	}
 	t.add(nil)
-	t.fact("Cost", say(plain, money(one.Total.CostUSD)))
+	t.fact("Cost", say(plain, paid(one.Total)))
 	t.fact("Time", say(plain, lasted(one.Started, one.Ended, m.now)))
 	t.fact("Tokens", say(plain, compact(tokens(one.Total))), say(quiet, fmt.Sprintf(", %s of them known already", compact(one.Total.Usage.Cached))))
 	t.fact("Requests", say(plain, compact(one.Total.Turns)))
@@ -600,7 +600,7 @@ func (m *model) workDetail(one work, width int) []line {
 			more = ", " + report.Count(agent.Tools, "tool") + choose(agent.Last != "", ", last "+agent.Last, "")
 		}
 		t.add(append(fit(line{say(brand, "✦ "), say(plain, agent.Name)}, 16), say(brand, gone), say(edge, left),
-			say(plain, fmt.Sprintf(" %6s tokens", compact(tokens(agent.Total)))), say(quiet, "  "+money(agent.Total.CostUSD)), say(quiet, more)))
+			say(plain, fmt.Sprintf(" %6s tokens", compact(tokens(agent.Total)))), say(quiet, "  "+paid(agent.Total)), say(quiet, more)))
 	}
 	return t.lines
 }

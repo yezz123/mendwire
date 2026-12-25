@@ -20,6 +20,7 @@ The task is JSON:
 | `Projects` | the repositories, with `Notes` that their teams wrote down. `Public` means that everybody can reach a part of it |
 | `Organization` | facts that people wrote down about all their projects |
 | `MoneyUSD` | what all jobs of the kinds `questions` and `code` can still cost together |
+| `MonthUSD` | what all jobs can still cost together, with the repairs. Without it, only `MoneyUSD` counts |
 | `AtOnce` | how many jobs run at the same time |
 | `Done` | what came of the jobs that have ended |
 

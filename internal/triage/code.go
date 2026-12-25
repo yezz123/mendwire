@@ -189,6 +189,9 @@ type place struct {
 	refused   string
 }
 
+// pressing is like that of a topic.
+func (p *place) pressing() bool { return p.found.Severity == model.SeverityCritical }
+
 // Run asks about as many places as the budget allows, the most severe first. When
 // the context ends, it returns what was answered until then.
 func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, err error) {
@@ -224,7 +227,7 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 	var mu sync.Mutex
 	take := j.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := j.ask(ctx, project, request, groups[i], take(i))
+		cost, err := j.ask(ctx, project, request, groups[i], take(i, slices.ContainsFunc(groups[i], (*place).pressing)))
 		mu.Lock()
 		defer mu.Unlock()
 		result.CostUSD += cost
