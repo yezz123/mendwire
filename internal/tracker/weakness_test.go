@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 func files(found ...model.Weakness) bundle.Bundle {
@@ -172,6 +173,28 @@ func TestEachToolHasItsOwnIssue(t *testing.T) {
 
 // GitHub refuses a text that is too long. So an issue about many problems does
 // not name them all, but it still has to notice a new one.
+func TestAnIssueAboutCodeShowsWhatTheAgentSays(t *testing.T) {
+	t.Parallel()
+	run := files(model.Weakness{Tool: scanner.Opengrep, Rule: "python-sql-injection", File: "shop.py", Line: 5, Severity: model.SeverityHigh})
+	run.Repositories[0].Weaknesses.Checked = []string{scanner.Opengrep}
+	run.Repositories[0].Judged = triage.Judged{Judgements: []triage.Judgement{
+		{Rule: "opengrep/python-sql-injection", File: "shop.py", Line: 5, Verdict: triage.Harmless, Reason: "Only three names are allowed."},
+	}}
+	for mode, shown := range map[config.TriageMode]bool{config.TriageOff: false, config.TriageWatch: false, config.TriageSuggest: true, config.TriageLead: true} {
+		tracker, server, _ := newTracker(t)
+		tracker.Config.Triage.Mode = mode
+		sync(t, tracker, run)
+		body := server.Issues[0].Body
+		requireText(t, body, "**Priority: high.** Due on", "The code of acme/web has 1 place that can be a mistake.") // whatever the agent says
+		if strings.Contains(body, "| harmless, not confirmed | [shop.py:5](") != shown || strings.Contains(body, "Only three names are allowed.") != shown {
+			t.Errorf("%s:\n%s", mode, body)
+		}
+		if got := sync(t, tracker, run); got != (Summary{}) {
+			t.Errorf("%s: the same answer changed the issue: %+v", mode, got)
+		}
+	}
+}
+
 func TestManyProblemsFitIntoOneIssue(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a folder @ (1)/", 14)

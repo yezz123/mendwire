@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // weaknessLabel is for issues about a project's own files. There is one for each
@@ -31,6 +32,8 @@ type weaknessRecord struct {
 	Found []model.Weakness `json:"found,omitempty"`
 	More  int              `json:"more,omitempty"`
 	Count int              `json:"count,omitempty"`
+	// judged is what the agent says about them. It is not saved in the issue.
+	judged triage.Judged
 	// Pull is the address of the open pull request that repairs some of them.
 	Pull string `json:"pull,omitempty"`
 	// Project names no component and no path, because the issue is about all of
@@ -118,6 +121,9 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
 			next := foundBy(tool, repository, done.now)
+			if tool == scanner.Opengrep && t.Config.Triage.Mode.Shows() {
+				next.judged = repository.Judged
+			}
 			if tool == scanner.Zizmor {
 				next.Pull = repairOf(repository.Name, published)
 			}
@@ -308,6 +314,9 @@ func (r weaknessRecord) text() string {
 	}
 	if len(r.Found) > 0 {
 		out.WriteString("\n" + r.table())
+	}
+	if answers := r.judged.Table(r.Project.Repository, r.Commit, r.Found, maxList/4); answers != "" {
+		out.WriteString("\nAn agent read the code around these places. It can be wrong, so it only helps you to start with the right ones:\n\n" + answers)
 	}
 	if r.Project.open() {
 		first := r.Found[0]
