@@ -51,10 +51,13 @@ func (r *Repo) Export(ctx context.Context, commit, into string) error {
 	folder := commit + ":" + strings.TrimSuffix(strings.TrimRight(inside, "\r\n"), "/")
 	tree, err := r.offline(ctx, "rev-parse", "--quiet", "--verify", folder) // the part after the colon is a path, so nothing can follow it
 	if err != nil {
-		if _, err := r.offline(ctx, "cat-file", "-e", commit+"^{commit}"); err != nil {
-			return err
+		// An empty list says that the commit has no such folder. It is an error when a
+		// tree on the way is missing, as in a partial clone.
+		listed, err := r.offline(ctx, "ls-tree", "--full-tree", "-d", commit, "--", strings.TrimRight(inside, "\r\n"))
+		if err == nil && listed != "" {
+			err = errors.New("git cannot read the older files")
 		}
-		return nil
+		return err
 	}
 	objects, err := r.git(ctx, "rev-parse", "--git-path", "objects")
 	if err != nil {

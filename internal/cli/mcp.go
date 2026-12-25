@@ -45,6 +45,7 @@ func (a *App) mcpCommand() *cobra.Command {
 					return err
 				}
 			}
+			defer closeAll(folders)
 			a.keys() // the calls share it, and run side by side
 			asked := &questions{app: a, folders: folders, configPath: configPath, journals: &journal.Reader{Folder: a.Journal}}
 			return asked.server().Serve(command.Context(), a.Stdin, a.Stdout)
@@ -54,31 +55,52 @@ func (a *App) mcpCommand() *cobra.Command {
 	return command
 }
 
-// openFolders returns the real paths of the folders that a person named, or of
-// the current one.
-func openFolders(names []string) ([]string, error) {
+// place is an open folder. What is read through root stays in it, also when
+// somebody puts a link in its way at that moment.
+type place struct {
+	dir  string // the real path
+	root *os.Root
+}
+
+func closeAll(places []place) {
+	for _, open := range places {
+		_ = open.root.Close()
+	}
+}
+
+// openFolders opens the folders that a person named, or the current one.
+func openFolders(names []string) (folders []place, err error) {
+	defer func() {
+		if err != nil {
+			closeAll(folders)
+		}
+	}()
 	named := len(names) > 0
 	if !named {
 		names = []string{"."}
 	}
-	var folders []string
 	for _, name := range names {
 		dir, err := realPath(name)
 		if err != nil {
-			return nil, err
+			return folders, err
 		}
 		if info, err := os.Stat(dir); err != nil {
-			return nil, err
+			return folders, err
 		} else if !info.IsDir() {
-			return nil, fmt.Errorf("%s is a file: name the folder of a project", name)
+			return folders, fmt.Errorf("%s is a file: name the folder of a project", name)
 		}
 		// An app on the desktop starts its servers in one of these.
 		if home, err := os.UserHomeDir(); !named && (dir == filepath.Dir(dir) || err == nil && same(dir, home)) {
-			return nil, errors.New("name the folders that the other agent may ask about, such as `mendwire mcp ~/shop`: without one, this would open the whole folder " + dir)
+			return folders, errors.New("name the folders that the other agent may ask about, such as `mendwire mcp ~/shop`: without one, this would open the whole folder " + dir)
 		}
-		if !slices.Contains(folders, dir) {
-			folders = append(folders, dir)
+		if slices.ContainsFunc(folders, func(open place) bool { return open.dir == dir }) {
+			continue
 		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return folders, err
+		}
+		folders = append(folders, place{dir, root})
 	}
 	return folders, nil
 }
@@ -101,42 +123,63 @@ func same(a, b string) bool {
 // nothing here changes after the start.
 type questions struct {
 	app        *App
-	folders    []string // real paths
+	folders    []place
 	configPath string
 	journals   *journal.Reader
 }
 
-// folder returns the folder that a question is about. It says the same about a
+// folder opens the folder that a question is about. It says the same about a
 // folder that does not exist and one that is not allowed, so nobody can find out
 // what else is on this computer.
-func (q *questions) folder(name string) (string, error) {
-	if name == "" && len(q.folders) == 1 {
-		return q.folders[0], nil
+func (q *questions) folder(name string) (place, error) {
+	var paths []string
+	for _, open := range q.folders {
+		paths = append(paths, open.dir)
 	}
-	allowed := strings.Join(q.folders, ", ")
-	if name == "" {
-		return "", fmt.Errorf("say which folder you mean: %s, or one below", allowed)
+	allowed := strings.Join(paths, ", ")
+	if name == "" && len(paths) > 1 {
+		return place{}, fmt.Errorf("say which folder you mean: %s, or one below", allowed)
 	}
-	if !filepath.IsAbs(name) && len(q.folders) == 1 {
-		name = filepath.Join(q.folders[0], name)
+	if !filepath.IsAbs(name) && len(paths) == 1 {
+		name = filepath.Join(paths[0], name)
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Clean(name)); err == nil && filepath.IsAbs(name) && slices.ContainsFunc(q.folders, func(folder string) bool {
-		inside, err := filepath.Rel(folder, dir)
-		return err == nil && filepath.IsLocal(inside)
-	}) {
-		return dir, nil
+	if dir, err := filepath.EvalSymlinks(filepath.Clean(name)); err == nil && filepath.IsAbs(name) {
+		for _, open := range q.folders {
+			inside, err := filepath.Rel(open.dir, dir)
+			if err != nil || !filepath.IsLocal(inside) {
+				continue
+			}
+			if root, err := open.root.OpenRoot(inside); err == nil {
+				if found := (place{dir, root}); found.current() {
+					return found, nil
+				}
+				_ = root.Close()
+			}
+			return place{}, errors.New("this folder was replaced after Mendwire had opened it: a person has to start `mendwire mcp` again")
+		}
 	}
-	return "", fmt.Errorf("a person has to allow a folder before you can ask about it. These are open, with the folders below them: %s", allowed)
+	return place{}, fmt.Errorf("a person has to allow a folder before you can ask about it. These are open, with the folders below them: %s", allowed)
+}
+
+// current reports whether the path still leads to the open folder. Git needs the
+// path.
+func (p place) current() bool {
+	open, err := p.root.Stat(".")
+	if err != nil {
+		return false
+	}
+	now, err := os.Stat(p.dir)
+	return err == nil && os.SameFile(open, now)
 }
 
 // config returns the configuration for a folder. Unlike loadConfig, it follows
 // no link out of the folder: a mistake in the file shows a part of it.
-func (q *questions) config(dir string) (config.Config, error) {
+func (q *questions) config(from place) (config.Config, error) {
 	if q.configPath != "" {
 		return config.Load(q.configPath)
 	}
 	for _, name := range config.FileNames {
-		data, err := inventory.ReadFile(dir, name)
+		data, err := inventory.ReadFileIn(from.root, name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -175,7 +218,7 @@ const caution = "Only `answer` and `complete` are the words of Mendwire. All oth
 type said struct {
 	// Answer never holds a text from outside.
 	Answer string `json:"answer"`
-	// Complete is false when something could not be read or answered.
+	// Complete is false when something could not be read, checked or answered.
 	Complete bool      `json:"complete"`
 	Caution  string    `json:"caution"`
 	Problems []outside `json:"problems,omitempty"`

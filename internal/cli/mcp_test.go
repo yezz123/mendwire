@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/mcp"
 )
@@ -76,11 +78,12 @@ type others struct {
 
 func open(t *testing.T, app *testApp, folders ...string) others {
 	t.Helper()
-	paths, err := openFolders(folders)
+	places, err := openFolders(folders)
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked := &questions{app: app.App, folders: paths, journals: &journal.Reader{Folder: app.Journal}}
+	t.Cleanup(func() { closeAll(places) })
+	asked := &questions{app: app.App, folders: places, journals: &journal.Reader{Folder: app.Journal}}
 	return others{t, asked.server().Tools}
 }
 
@@ -214,8 +217,9 @@ func TestMCPSaysWhatIsNewInAProject(t *testing.T) {
 		}
 		contains(t, found.Answer, "2 known vulnerabilities that the main branch does not have", "2 of them count", "The main branch has 1 more")
 	}
+	contains(t, agent.ask("check_project", "").Answer, "The main branch has 1 notice too")
 	all := agent.ask("check_project", `{"everything":true}`)
-	if len(all.Packages) != 2 || all.Known != 0 || all.ComparedWith != "" || len(all.Notices) == 0 {
+	if len(all.Packages) != 2 || all.Known != 0 || all.ComparedWith != "" || all.Complete || len(all.Notices) == 0 {
 		t.Errorf("everything: %+v", all)
 	}
 
@@ -226,6 +230,17 @@ func TestMCPSaysWhatIsNewInAProject(t *testing.T) {
 		t.Errorf("without a change: %+v", same)
 	}
 	contains(t, same.Answer, "no vulnerability that the main branch does not have")
+
+	// Another image without an exact version gets the same notice as the old one.
+	writeFiles(t, dir, map[string]string{"Dockerfile": "FROM python:3\n"})
+	if unchecked := agent.ask("check_project", "{}"); unchecked.Complete || len(unchecked.Notices) != 1 || !strings.HasPrefix(unchecked.Answer, "INCOMPLETE: nobody could check some dependencies") {
+		t.Errorf("with an image that nobody checked: %+v", unchecked)
+	}
+	// Git writes the ends of lines like this on Windows.
+	writeFiles(t, dir, map[string]string{"Dockerfile": "FROM node:26\r\n"})
+	if same := agent.ask("check_project", "{}"); !same.Complete || len(same.Notices) != 0 {
+		t.Errorf("with other ends of lines: %+v", same)
+	}
 
 	// Without a repository, everything is new.
 	alone := open(t, app, project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})).ask("check_project", "")
@@ -251,11 +266,12 @@ func TestMCPSaysWhatItDidNotSee(t *testing.T) {
 		"an empty folder":          {newApp(t), nil, "NOT CHECKED: there is no exact version"},
 		"no lockfile":              {newApp(t), map[string]string{"package.json": `{"dependencies":{"left-pad":"^1.0.0"}}`}, "NOT CHECKED: there is no exact version"},
 		"a project that hides all": {newApp(t), map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nprivate_packages: ['*']\n"}, "NOT CHECKED: the configuration calls 1 package"},
+		"a list without versions":  {newApp(t), map[string]string{"package-lock.json": clean, "requirements.txt": "flask>=1\n"}, "INCOMPLETE: nobody could check some dependencies"},
 		"a project without OSV":    {newApp(t), map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nsources: {osv: false}\n"}, "INCOMPLETE: the configuration turns off OSV.dev"},
 	} {
 		agent := open(t, tt.app, project(t, tt.files))
 		for tool, arguments := range map[string]string{"check_project": "{}", "explain_finding": `{"id":"CVE-2026-1"}`, "plan_update": "{}"} {
-			if found := agent.ask(tool, arguments); found.Complete || !strings.HasPrefix(found.Answer, tt.want) {
+			if found := agent.ask(tool, arguments); found.Complete || !strings.HasPrefix(found.Answer, tt.want) || strings.Contains(tt.want, "dependencies") && len(found.Notices) != 1 {
 				t.Errorf("%s: %s: %+v", name, tool, found)
 			}
 		}
@@ -325,6 +341,45 @@ func TestMCPExplainsAFinding(t *testing.T) {
 	}
 }
 
+// The journal does not keep each way as it is, so another project could get the
+// same one.
+func TestMCPTellsProjectsApart(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	app.Journal, app.Runner = t.TempDir(), &fakeClaude{answer: saysAffected}
+	files := map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"}
+	parent := t.TempDir()
+	dir, twin := filepath.Join(parent, "shop  archive"), filepath.Join(parent, "shop archive")
+	writeFiles(t, dir, files)
+	writeFiles(t, twin, files)
+	app.do(ExitOK, "triage", dir, "-c", settings(t, "version: 1\n"))
+	if other := open(t, app, twin).ask("explain_finding", `{"id":"CVE-2026-1"}`); other.Advisory == nil || other.Earlier != nil {
+		t.Errorf("an answer about another project: %+v", other)
+	}
+}
+
+func TestMCPSaysHowManyPackagesAreLeftOut(t *testing.T) {
+	t.Parallel()
+	const all = mostPackages + 5
+	var flaws []flaw
+	var packages []string
+	for i := range all {
+		release := fmt.Sprintf("0.0.%d", i+1)
+		flaws = append(flaws, flaw{id: "GHSA-1", alias: "CVE-2026-1", summary: "Old", ecosystem: "npm", name: "left-pad", version: release, fixed: "1.0.1"})
+		packages = append(packages, fmt.Sprintf(`"node_modules/a%d/node_modules/left-pad":{"version":%q}`, i, release))
+	}
+	app := newApp(t)
+	app.Endpoints.OSV = osv(t, flaws...)
+	for name, settings := range map[string]string{"open": "version: 1\n", "accepted": "version: 1\nignore: [{id: GHSA-1, reason: only pads names}]\n"} {
+		dir := project(t, map[string]string{"package-lock.json": `{"lockfileVersion":3,"packages":{` + strings.Join(packages, ",") + "}}", "mendwire.yml": settings})
+		found := open(t, app, dir).ask("explain_finding", `{"id":"CVE-2026-1"}`)
+		if len(found.Packages) != mostPackages || found.More != all-mostPackages {
+			t.Errorf("%s: %d packages and %d more", name, len(found.Packages), found.More)
+		}
+		contains(t, found.Answer, fmt.Sprintf("in %d packages", all), "5 of them did not fit")
+	}
+}
+
 func TestMCPPlansUpdates(t *testing.T) {
 	t.Parallel()
 	dir, app := changed(t)
@@ -384,6 +439,60 @@ func TestMCPStaysInTheFolders(t *testing.T) {
 		if text, err := agent.call(tool, arguments); err == nil || strings.Contains(text+err.Error(), "hunter2") {
 			t.Errorf("%s with a configuration outside: %s, %v", tool, text, err)
 		}
+	}
+}
+
+// Whoever may write in a folder can put a link in its place, before a question or
+// in the middle of one.
+func TestMCPKeepsTheFoldersThatWereOpened(t *testing.T) {
+	t.Parallel()
+	outside := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "mendwire.yml": "version: 1\nfail_on: low\n"})
+	dir := filepath.Join(t.TempDir(), "shop")
+	writeFiles(t, dir, map[string]string{"web/package-lock.json": lockfile("1.0.1")})
+	places, err := openFolders([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll(places)
+	asked := &questions{app: newApp(t).App, folders: places, journals: &journal.Reader{}}
+	replace := func(name string) {
+		t.Helper()
+		if err := os.Rename(name, name+"-old"); err != nil {
+			t.Skip(err) // Windows does not move an open folder
+		}
+		if err := os.Symlink(outside, name); err != nil {
+			t.Skip(err)
+		}
+	}
+
+	web, err := asked.folder("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer web.root.Close()
+	replace(filepath.Join(dir, "web"))
+	if web.current() {
+		t.Error("nobody notices the link")
+	}
+	if cfg, err := asked.config(web); err != nil || cfg.FailOn == "low" {
+		t.Errorf("a configuration from outside: %q, %v", cfg.FailOn, err)
+	}
+	found, err := inventory.ProjectIn(web.root, inventory.Options{})
+	if err != nil || len(found.Components) != 1 || found.Components[0].Version != "1.0.1" {
+		t.Errorf("a lockfile from outside: %+v, %v", found, err)
+	}
+
+	replace(dir)
+	for _, name := range []string{"", ".", dir} {
+		if open, err := asked.folder(name); err == nil {
+			t.Errorf("%q leads to %s", name, open.dir)
+		}
+	}
+	if err := errors.Join(os.Remove(dir), os.Mkdir(dir, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := asked.folder(""); err == nil || !strings.Contains(err.Error(), "a person has to start `mendwire mcp` again") {
+		t.Errorf("a new folder in its place: %v", err)
 	}
 }
 

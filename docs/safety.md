@@ -90,7 +90,8 @@ For triage, to judge mistakes in your own code, and to look for missing access c
 
 [Another coding agent](./other-agents.md) can ask Mendwire about your project, when you turn that on. Nobody can know whether a text has tricked that agent, so Mendwire treats its questions like those of a stranger:
 
-- It only opens the folders that you allowed, and what is below them. A link that leads out of them is not followed. The answer is the same for a folder that is closed and for one that does not exist.
+- It only opens the folders that you allowed, and what is below them. A link that leads out of them is not followed, also when somebody puts it there in the middle of a question. The answer is the same for a folder that is closed and for one that does not exist.
+- Two things can be outside of these folders. Git reads the repository that a folder belongs to. And when [the journal](./dashboard.md#the-journal) is on, Mendwire looks through all of it for earlier answers, and passes on only those about the same folder.
 - No question can change a file, run code of the project, or start an AI model or another tool. Mendwire only starts Git, to read older versions of the files.
 - A `mendwire.yml` in the project can hide something from a check, as it can for `mendwire check`. The answer then says what was accepted or not checked.
 - It listens to the program that started it, and opens no port.

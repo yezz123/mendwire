@@ -66,7 +66,7 @@ Before you add or update a package, ask Mendwire about the exact version. After 
 | `explain_finding` | what one vulnerability is about, where the project has it, and what [`mendwire triage`](./agent.md) said about it before |
 | `plan_update` | which updates would help, in which files, and what has no fix yet. It changes nothing |
 
-Each answer says whether it is `complete`. When a file or a source could not be read, it is not, and the answer names what is missing.
+Each answer says whether it is `complete`. It is not when a file or a source could not be read, or when a package has no exact version, so that nobody could check it. The answer names what is missing. `check_project` only does this for files that changed since the main branch, unless the agent asks for `everything`.
 
 - **It knows packages and runtimes.** It does not look for secrets, unsafe workflows or mistakes in your code. [`mendwire check --also`](./check.md) does.
 - **It does not know whether a package is honest.** No known vulnerability can also mean that the package is new, or that its name has a typing mistake.
@@ -78,7 +78,7 @@ Each answer says whether it is `complete`. When a file or a source could not be 
 
 Your agent may read a text that tries to trick it, such as the page of a package. So Mendwire keeps to fixed limits, whatever the agent asks:
 
-- **Only your project.** Mendwire opens the folder in which it was started, and what is below it. To allow others, name them: `mendwire mcp ~/shop ~/blog`. It does not start in your home folder, unless you name that. A link that leads out of the folder is not followed.
+- **Only your project.** Mendwire opens the folder in which it was started, and what is below it. To allow others, name them: `mendwire mcp ~/shop ~/blog`. It does not start in your home folder, unless you name that. A link that leads out of the folder is not followed. Only Git and the search in the journal [read more than that](./safety.md#what-other-agents-may-ask).
 - **It changes nothing.** No question can write a file, run code of the project, or start an AI model or another tool. For `check_project`, it asks Git for the older files, and puts them in a temporary folder.
 - **Texts of strangers are marked.** The summary of a vulnerability comes from whoever wrote it. It has its own field, and the other agent is told not to follow what it says. That helps, but no model keeps to it every time.
 - **Known kinds of keys are hidden** in all answers.
@@ -92,6 +92,7 @@ The names and versions of packages go to [the same services](./safety.md#what-le
 | The agent cannot start `mendwire` | Write the full path in its settings. `which mendwire` shows it, and on Windows `where mendwire` |
 | `name the folders` | The agent was started in your home folder. Start it in the project, or write the folder behind `mcp` |
 | `a person has to allow a folder` | The agent asked about a folder that is not open. Write it behind `mcp` as well |
+| `this folder was replaced` | The folder was deleted and made again, for example with a new clone. Start the agent again |
 | `NOT CHECKED` | There is no lockfile that Mendwire [can read](./what-it-checks.md), or `mendwire.yml` turns something off |
 | `could not be compared with the main branch` | The folder is no Git repository, or it has no branch `main` or `master`. The answer then has everything |
 

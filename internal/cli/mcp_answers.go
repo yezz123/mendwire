@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -125,28 +126,46 @@ func describeVulnerability(finding model.Finding, failing []model.Finding) vulne
 
 // glance is what a question found out about a folder.
 type glance struct {
-	dir    string
+	place
+
 	cfg    config.Config
 	engine *scan.Engine
 	result scan.Result
+	// unchecked says which dependencies nobody could look up, such as those without
+	// an exact version. The other notices are about what was looked up.
+	unchecked []model.Notice
 }
 
+// open opens a folder and reads its configuration. The caller closes it.
+func (q *questions) open(folder string) (glance, error) {
+	from, err := q.folder(folder)
+	if err != nil {
+		return glance{}, err
+	}
+	cfg, err := q.config(from)
+	if err != nil {
+		_ = from.root.Close()
+		return glance{}, err
+	}
+	return glance{place: from, cfg: cfg, engine: q.app.engine(cfg)}, nil
+}
+
+// look checks a folder. The caller closes it.
 func (q *questions) look(ctx context.Context, folder string) (glance, error) {
-	dir, err := q.folder(folder)
+	looked, err := q.open(folder)
 	if err != nil {
 		return glance{}, err
 	}
-	cfg, err := q.config(dir)
+	found, err := inventory.ProjectIn(looked.root, looked.cfg.Reading(config.Repository{}))
+	if err == nil {
+		looked.result, looked.unchecked = looked.engine.Scan(ctx, found), found.Notices
+		err = ctx.Err()
+	}
 	if err != nil {
+		_ = looked.root.Close()
 		return glance{}, err
 	}
-	found, err := inventory.Project(dir, cfg.Reading(config.Repository{}))
-	if err != nil {
-		return glance{}, err
-	}
-	looked := glance{dir: dir, cfg: cfg, engine: q.app.engine(cfg)}
-	looked.result = looked.engine.Scan(ctx, found)
-	return looked, ctx.Err()
+	return looked, nil
 }
 
 func (g glance) failing() []model.Finding {
@@ -168,6 +187,8 @@ func (g glance) say() said {
 		answer.add("NOT CHECKED: the configuration calls " + private + " here private, so nobody was asked about it.")
 	case g.result.Components == 0:
 		answer.add("NOT CHECKED: there is no exact version of a package or a runtime here that Mendwire can read. It may be the wrong folder, or a lockfile is missing.")
+	case slices.ContainsFunc(g.result.Notices, func(notice model.Notice) bool { return listed(g.unchecked, notice) }):
+		answer.add("INCOMPLETE: nobody could check some dependencies, such as those without an exact version. `notices` says where.")
 	default:
 		answer.Complete = true
 		if g.result.Private > 0 {
@@ -197,6 +218,13 @@ type notice struct {
 	Title  outside `json:"title"`
 	Detail outside `json:"detail"`
 	Path   outside `json:"path,omitempty"`
+}
+
+// listed reports whether a list has the same notice.
+func listed(notices []model.Notice, notice model.Notice) bool {
+	return slices.ContainsFunc(notices, func(other model.Notice) bool {
+		return other.Title == notice.Title && other.Detail == notice.Detail && other.Path == notice.Path
+	})
 }
 
 func (s *said) notice(notices []model.Notice) {
@@ -260,15 +288,11 @@ func (q *questions) checkPackage(ctx context.Context, question packageQuestion) 
 	if err != nil {
 		return packageAnswer{}, err
 	}
-	dir, err := q.folder(question.Folder)
+	asked, err := q.open(question.Folder)
 	if err != nil {
 		return packageAnswer{}, err
 	}
-	cfg, err := q.config(dir)
-	if err != nil {
-		return packageAnswer{}, err
-	}
-	asked := glance{dir: dir, cfg: cfg, engine: q.app.engine(cfg)}
+	defer asked.root.Close()
 	check := func(release string) scan.Result {
 		component.Version = release
 		return asked.engine.Scan(ctx, inventory.Result{Components: []model.Component{component}})
@@ -372,19 +396,19 @@ func (q *questions) checkProject(ctx context.Context, question projectQuestion) 
 	if err != nil {
 		return projectAnswer{}, err
 	}
+	defer looked.root.Close()
 	var from string
 	alone := "" // why there is nothing to compare with
+	repeated := 0
 	if !question.Everything && len(looked.result.Findings)+len(looked.result.Notices) > 0 {
 		var older scan.Result
 		if older, from, err = q.older(ctx, looked); err != nil {
 			alone = "It could not be compared with the main branch, so this is everything."
 		} else {
 			looked.result = looked.result.Without(older)
-			looked.result.Notices = slices.DeleteFunc(slices.Clone(looked.result.Notices), func(notice model.Notice) bool {
-				return slices.ContainsFunc(older.Notices, func(known model.Notice) bool {
-					return known.Title == notice.Title && known.Detail == notice.Detail && known.Path == notice.Path
-				})
-			})
+			all := len(looked.result.Notices)
+			looked.result.Notices = slices.DeleteFunc(slices.Clone(looked.result.Notices), func(notice model.Notice) bool { return listed(older.Notices, notice) })
+			repeated = all - len(looked.result.Notices)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -407,6 +431,9 @@ func (q *questions) checkProject(ctx context.Context, question projectQuestion) 
 	if answer.Known > 0 {
 		answer.add(fmt.Sprintf("The main branch has %d more: ask with `everything` to see all.", answer.Known))
 	}
+	if repeated > 0 {
+		answer.add("The main branch has " + report.Count(repeated, "notice") + " too, and the files did not change: `everything` shows them.")
+	}
 	if answer.Accepted > 0 {
 		answer.add(fmt.Sprintf("The configuration accepts %d more.", answer.Accepted))
 	}
@@ -418,6 +445,8 @@ func (q *questions) checkProject(ctx context.Context, question projectQuestion) 
 }
 
 // older checks the project as it was where the current work left the main branch.
+// Its notices are only those about files that are still the same: a list without
+// exact versions can have a new package now, and the notice about it does not tell.
 func (q *questions) older(ctx context.Context, looked glance) (result scan.Result, from string, err error) {
 	repository := gitx.Open(q.app.Runner, looked.dir)
 	commit, branch, err := repository.Fork(ctx)
@@ -440,8 +469,17 @@ func (q *questions) older(ctx context.Context, looked glance) (result scan.Resul
 	if err != nil {
 		return result, "", err
 	}
-	return looked.engine.Scan(ctx, found), branch + " at " + commit[:min(len(commit), 12)], nil
+	result = looked.engine.Scan(ctx, found)
+	result.Notices = slices.DeleteFunc(result.Notices, func(notice model.Notice) bool {
+		was, err := inventory.ReadFile(before, notice.Path)
+		is, problem := inventory.ReadFileIn(looked.root, notice.Path)
+		return err != nil || problem != nil || !bytes.Equal(unixLines(was), unixLines(is))
+	})
+	return result, branch + " at " + commit[:min(len(commit), 12)], nil
 }
+
+// unixLines undoes what Git does with the ends of lines on Windows.
+func unixLines(text []byte) []byte { return bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n")) }
 
 type findingQuestion struct {
 	ID      string `json:"id"`
@@ -453,7 +491,9 @@ type findingAnswer struct {
 	said
 	Advisory *advisory  `json:"advisory,omitempty"`
 	Packages []affected `json:"packages,omitempty"`
-	Earlier  []earlier  `json:"earlier_answers_of_an_agent,omitempty"`
+	// More counts the packages that are not in the list.
+	More    int       `json:"more_packages,omitempty"`
+	Earlier []earlier `json:"earlier_answers_of_an_agent,omitempty"`
 }
 
 type advisory struct {
@@ -490,33 +530,43 @@ func (q *questions) explainFinding(ctx context.Context, question findingQuestion
 	if err != nil {
 		return findingAnswer{}, err
 	}
+	defer looked.root.Close()
 	asked := func(finding model.Finding) bool {
 		return hasID(finding, question.ID) && (question.Package == "" || model.SameName(question.Package, finding.Component.Name))
 	}
 	answer := findingAnswer{said: looked.say()}
+	answer.notice(looked.result.Notices)
 	var found []model.Finding
 	for _, finding := range looked.result.Findings {
 		if asked(finding) {
 			found = append(found, finding)
 		}
 	}
-	answer.Packages, _ = describeFindings(found, looked.failing())
+	answer.Packages, answer.More = describeFindings(found, looked.failing())
 	for _, ignored := range looked.result.Ignored {
 		if !asked(ignored.Finding) {
 			continue
 		}
-		if !slices.ContainsFunc(found, func(other model.Finding) bool { return other.Component.Key() == ignored.Component.Key() }) {
+		known := slices.ContainsFunc(found, func(other model.Finding) bool { return other.Component.Key() == ignored.Component.Key() })
+		found = append(found, ignored.Finding)
+		switch {
+		case known:
+		case len(answer.Packages) == mostPackages:
+			answer.More++
+		default:
 			described := describePackage([]model.Finding{ignored.Finding}, nil)
 			described.Vulnerabilities[0].Accepted = outside(ignored.Reason)
 			answer.Packages = append(answer.Packages, described)
 		}
-		found = append(found, ignored.Finding)
 	}
 	if len(found) == 0 {
 		answer.add("Nothing that Mendwire read in this folder has this vulnerability. Its ID may be wrong, or it is about something that Mendwire cannot see, such as the project's own code.")
 		return answer, nil
 	}
-	answer.add("The project has this vulnerability in " + report.Count(len(answer.Packages), "package") + ".")
+	answer.add("The project has this vulnerability in " + report.Count(len(answer.Packages)+answer.More, "package") + ".")
+	if answer.More > 0 {
+		answer.add(fmt.Sprintf("%d of them did not fit in the list: `mendwire check` shows all.", answer.More))
+	}
 	if answer.Advisory, err = q.advisory(ctx, looked.engine, found[0].Advisory); err != nil {
 		answer.Complete = false
 		answer.Problems = append(answer.Problems, outside("the text of the advisory: "+err.Error()))
@@ -619,6 +669,7 @@ func (q *questions) planUpdate(ctx context.Context, question updateQuestion) (up
 	if err != nil {
 		return updateAnswer{}, err
 	}
+	defer looked.root.Close()
 	options := fixOptions{all: question.Everything}
 	if question.Package != "" {
 		options.packages = []string{question.Package}
@@ -627,6 +678,7 @@ func (q *questions) planUpdate(ctx context.Context, question updateQuestion) (up
 		}
 	}
 	answer := updateAnswer{said: looked.say()}
+	answer.notice(looked.result.Notices)
 	plans := options.plans(looked.cfg, looked.result)
 	for _, plan := range plans[:min(len(plans), mostPackages)] {
 		answer.Updates = append(answer.Updates, describePlan(plan))

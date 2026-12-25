@@ -86,6 +86,43 @@ func TestForkAndExport(t *testing.T) {
 	}
 }
 
+// A partial clone can lack the lists of files. Then nobody knows what was in a
+// folder, and it must not look as if it had been empty.
+func TestExportNeedsTheWholeTree(t *testing.T) {
+	t.Parallel()
+	dir := gittest.Repository(t, map[string]string{"web/app/a.txt": "one\n"})
+	gittest.Write(t, dir, "new/b.txt", "two\n")
+	commit := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+	export := func(folder string) error {
+		return Open(execx.System{}, filepath.Join(dir, folder)).Export(t.Context(), commit, t.TempDir())
+	}
+	lose := func(name string) {
+		t.Helper()
+		tree := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", commit+":"+name))
+		if err := os.Remove(filepath.Join(dir, ".git", "objects", tree[:2], tree[2:])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, folder := range []string{"web/app", "new"} {
+		if err := export(folder); err != nil {
+			t.Errorf("%s: %v", folder, err)
+		}
+	}
+	lose("web")
+	if err := export("web/app"); err == nil {
+		t.Error("a folder whose list is missing looks empty")
+	}
+	if err := export("new"); err != nil {
+		t.Errorf("the commit certainly has no such folder: %v", err)
+	}
+	lose("")
+	for _, folder := range []string{".", "web/app", "new"} {
+		if err := export(folder); err == nil {
+			t.Errorf("%s: without any list, it looks empty", folder)
+		}
+	}
+}
+
 func TestForkFindsTheMainBranch(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {

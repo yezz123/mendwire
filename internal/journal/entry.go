@@ -30,7 +30,8 @@ type Start struct {
 	Version string `json:"version"`
 	// Project is the folder that the command looks at, without the way there.
 	Project string `json:"project,omitempty"`
-	// Folder is the whole way to it. Another project can have the same name.
+	// Folder is the whole way to it, because another project can have the same name.
+	// It is empty when the journal cannot hold it as it is.
 	Folder string `json:"folder,omitempty"`
 	// NumbersOnly leaves out what the models work on, and why something failed. An
 	// eval sets it: people who tune the agent look at the journal, and some of the
