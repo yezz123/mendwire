@@ -115,10 +115,10 @@ team:                   # several agents for one question or change; see "A team
   graph: true           # ask Graphify what calls what, if it is installed
 
 eval:                   # only for repositories that have `answers`
-  max_budget_usd:       # dollars; with `answers`, set all three above 0
-    weekly: 0           # the run every week
-    monthly: 0          # the larger run every month
-    change: 0           # the run for a pull request that changes the agent
+  max_budget_usd:       # dollars that one run may spend
+    weekly: 20          # the run every week
+    monthly: 20         # the larger run every month
+    change: 20          # the run for a pull request that changes the agent
   models: []            # empty: the triage model; others need provider/model
   arms: []              # empty: the usual ones; see "The eval"
 
@@ -272,7 +272,11 @@ An issue shows the `id` or the sentence. The agent can also repeat any of these 
 
 The [eval](./eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
-With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
+`eval.max_budget_usd` is what a `weekly`, a `monthly` and a `change` run may spend. It is $20 for each one that you leave out. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
+
+To allow more than $20, name the file: `mendwire eval --config mendwire.yml`. Without `--config`, Mendwire also reads the `mendwire.yml` in the current folder, but that file can only lower the limit, because somebody else may have written it. `--max-cost` sets the limit of one run, whatever the file says. The projects that the eval clones have no say in it.
+
+In version 0.3.0 and before, all three limits are needed, and there is no `--max-cost`.
 
 `models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, [only some of them run](./eval.md#the-arms), because the others cost more or need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
