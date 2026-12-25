@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,15 +37,18 @@ type App struct {
 // Permissions says what a token may do, such as "contents": "read".
 type Permissions map[string]string
 
-// Allows reports whether these permissions include the others.
-func (p Permissions) Allows(others Permissions) bool {
+// Lacking lists which of the other permissions these do not include, such as
+// "contents: write".
+func (p Permissions) Lacking(others Permissions) []string {
 	level := map[string]int{"read": 1, "write": 2, "admin": 3}
+	var lacking []string
 	for name, wanted := range others {
 		if level[p[name]] < level[wanted] {
-			return false
+			lacking = append(lacking, name+": "+wanted)
 		}
 	}
-	return true
+	slices.Sort(lacking)
+	return lacking
 }
 
 // CreateApp finishes what a person began on GitHub's page for a new app. The
@@ -110,7 +114,9 @@ type Installation struct {
 	ID      int64 `json:"id"`
 	Account struct {
 		Login string `json:"login"`
+		Type  string `json:"type"` // "User" or "Organization"
 	} `json:"account"`
+	URL         string      `json:"html_url"` // the settings of the installation
 	Permissions Permissions `json:"permissions"`
 	SuspendedAt *time.Time  `json:"suspended_at"`
 }
