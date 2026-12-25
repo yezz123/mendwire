@@ -16,7 +16,7 @@ The [Release workflow](../.github/workflows/release.yml) does the rest:
 
 | Job | Publishes |
 | --- | --- |
-| `team` | nothing. It builds `mendwire-team`, the program for [a team of agents](team.md), for the next job |
+| `bun` | nothing. It builds the page of [the dashboard](dashboard.md), and `mendwire-team` for [a team of agents](team.md), for the next job |
 | `binaries` | both programs for macOS, Linux and Windows with checksums and a signature, on the GitHub releases page |
 | `images` | the Docker images, signed |
 | `homebrew` | the formulas of both programs, in the repository `yezz123/homebrew-tap` |
@@ -30,7 +30,7 @@ The page of the release lists every pull request since the last one. For a relea
 gh release edit v0.2.0 --repo yezz123/mendwire --notes-file notes.md
 ```
 
-To see the files of a release without publishing anything, run `make snapshot`. It needs Docker and Bun. CI does the same for each pull request, installs the result with Homebrew, Chocolatey and both scripts, and lets a team work with a model that is made up.
+To see the files of a release without publishing anything, run `make snapshot`. It needs Docker and Bun. CI does the same for each pull request, installs the result with Homebrew, Chocolatey and both scripts, opens the dashboard, and lets a team work with a model that is made up.
 
 ## Try a version first
 
