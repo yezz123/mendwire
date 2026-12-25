@@ -6,12 +6,6 @@ icon: "users"
 
 Normally one agent does each job alone. With a team, that agent becomes the lead: you give it the job, and it decides how to do it. It still does simple jobs by itself. For the others, it creates the agents that it needs, tells each one who it is and what to do, and asks them again when something is missing. This is off until you turn it on.
 
-<Note>
-
-A release has the program for a team when it is newer than version 0.2.0. Until the next release, [build both programs yourself](#build-both-yourself).
-
-</Note>
-
 ## Turn it on
 
 1. **Install the program.** The team runs in a second program, `mendwire-team`. It takes 70 to 100 MB, so it does not come with Mendwire unless you ask for it:
@@ -23,7 +17,7 @@ A release has the program for a team when it is newer than version 0.2.0. Until 
 | a workflow on GitHub | give [`yezz123/mendwire/setup`](./action.md#run-other-commands) the input `team: "true"` |
 | something else, also Chocolatey | download the file that starts with `mendwire-team` from [the release](https://github.com/yezz123/mendwire/releases) of your Mendwire, and put the program in it on your `PATH` |
 
-2. **Update both together.** They only understand each other when they come from the same release. Otherwise the work stops with a message that says so. Homebrew and the scripts keep them together.
+2. **Update both together.** Programs from different releases may not understand each other, and then the work stops with a message that says so. The scripts always update both. With Homebrew, `brew upgrade mendwire mendwire-team` does.
 
 3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](./agent.md#choose-a-model):
 
@@ -46,6 +40,12 @@ You need Go, [Bun](https://bun.sh) and a clone of this repository. Both programs
 
 ```bash
 make build team
+```
+
+Mendwire looks for `mendwire-team` on your `PATH`. This puts both on it, until you close the window:
+
+```bash
+export PATH="$PWD/bin:$PATH"
 ```
 
 There is no program for Linux with musl, such as Alpine, and none in the Docker images. On Alpine, the same command makes one that works there.
@@ -98,7 +98,7 @@ Mendwire can add [what people decided](./memory-database.md#what-people-decided)
 | `decision` | a pull request of Mendwire that a person closed |
 
 - Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown. A decision has a link in place of a line.
-- Decisions only come from `mendwire publish --memory DIR`, which is newer than version 0.2.0. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
+- Decisions only come from `mendwire publish --memory DIR`. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
 - The line itself is not kept, only a hash of it. So a password that nobody has noticed yet does not get into the memory with its line. Keys that Mendwire recognizes are also cut out of a fact's text.
 - A fact lives for 90 days, and a repository keeps its newest 200, and 20 decisions beside them. When a team notes a fact again, its time starts anew. The time of a decision starts when the pull request was closed.
 - A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.

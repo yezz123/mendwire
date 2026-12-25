@@ -38,6 +38,7 @@ type triageOptions struct {
 	memory     string
 	output     string
 	code       bool
+	allowance  string
 }
 
 func (a *App) triageCommand() *cobra.Command {
@@ -81,7 +82,7 @@ func (a *App) triageCommand() *cobra.Command {
 				}
 				return a.triageIssue(command.Context(), options)
 			}
-			for _, name := range []string{"memory", "output"} {
+			for _, name := range []string{"memory", "output", "allowance"} {
 				if command.Flags().Changed(name) {
 					return fmt.Errorf("--%s works only with --issue", name)
 				}
@@ -102,6 +103,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.Var((*issueNumber)(&options.issue), "issue", "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
+	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp+"; for --issue")
 	for _, name := range []string{"repository", "expect", "package", "id", "format", "code"} {
 		command.MarkFlagsMutuallyExclusive("issue", name)
 	}

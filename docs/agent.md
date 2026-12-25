@@ -98,13 +98,51 @@ You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what 
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
-## A map of the code
+### A limit for each month
 
 <Note>
 
-The map is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+This limit is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 </Note>
+
+The other limits are for one run or one question. This one is for all that the agent does in a calendar month, in UTC:
+
+```yaml
+limits:
+  monthly_usd: 50
+tracker:
+  repository: acme/security # keeps the issue about the costs
+```
+
+| When | What happens |
+| --- | --- |
+| 80% is spent or set aside | the run and the weekly summary say so. The rest is only for urgent vulnerabilities, and for the label `triage` |
+| everything is spent or set aside | no question and no repair starts any more, and the run says how many waited. Checks, updates, pull requests and issues go on |
+| the next month begins | the whole amount is there again |
+
+It counts `mendwire run`, the label `triage` and [the eval](./eval.md#what-it-costs). It does not count what you start on your own computer: `mendwire triage` without `--issue`, and `mendwire models test`.
+
+Two runs at the same time never spend the same dollar. Before a run, a job of its own sets money aside: all that the run can need, but at most half of what is left, unless that is too little for one question or repair. After the run, `publish` gives back what was not spent. [Setup](./setup.md#a-limit-for-each-month) shows the workflow.
+
+- **Without that job,** no agent works, and the run says why. A limit that nobody can check is no limit.
+- **When a run is stopped** before it can say what it cost, all that was set aside for it counts. `mendwire costs` shows such runs, and [`mendwire costs settle`](./commands.md#costs-reserve-settle) corrects the amount.
+- **When you run only a failed job again** in GitHub, its agent gets no money, because the first try may have spent it. Run the whole workflow again instead.
+- **When nobody knows the price of a model,** the agent stops after the first job with it, because the limit cannot count it. Add the [price](#add-your-own-provider), or 0 if the model is free.
+
+The amounts come from the job that also runs the code of your projects. [Hostile code could change them](./safety.md#what-you-should-do), so set a limit at your provider too.
+
+### See where the money goes
+
+`publish` keeps an issue in the tracker about the costs, also without a limit. `mendwire costs` prints the same text. For this month and the last one, it shows:
+
+- the costs and the tokens by repository, by kind of job and by model, and how much of the input the provider still knew from an earlier request, which is cheaper
+- the five most expensive jobs
+- what the money brought: what an answer and a repaired update cost on average, and how much went into work that was thrown away
+
+A model without a price is shown as "unknown", and never as free.
+
+## A map of the code
 
 Every turn sends the whole conversation again, so what an agent reads early is sent many times. That is why an agent can read only some lines of a file. And with [Graphify](https://github.com/Graphify-Labs/graphify) installed, it can ask a map which lines those are: which functions a file has, and what calls them.
 
@@ -153,12 +191,6 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
 ### Guides
-
-<Note>
-
-The guides are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
 
 Some questions need more knowledge than these files have room for. So the agent can open a guide, a text of one page, when it needs one:
 

@@ -308,7 +308,7 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 // ask puts one question, and saves the answers after the second look, in the way of
 // Triager.ask.
 func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place) (cost float64, err error) {
-	budget := j.Budget.take()
+	budget := j.Budget.take(slices.ContainsFunc(open, func(item *place) bool { return item.found.Severity == model.SeverityCritical }))
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}

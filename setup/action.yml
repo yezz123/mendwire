@@ -23,6 +23,8 @@ runs:
   steps:
     # setup-go changes the Go of the whole job, and setup-bun its Bun. This
     # remembers the ones that were there, and they come back after each build.
+    # setup-bun also writes over the Bun of an earlier setup-bun in the home folder,
+    # so it gets another home.
     - name: Remember the Go and the Bun of the job
       id: job
       shell: bash
@@ -37,6 +39,7 @@ runs:
         echo "toolchain=$GOTOOLCHAIN" >> "$GITHUB_OUTPUT"
         if root=$(GOTOOLCHAIN=local go env GOROOT 2>/dev/null); then echo "go=$root/bin" >> "$GITHUB_OUTPUT"; fi
         if [ "$TEAM" = false ]; then exit 0; fi
+        echo "home=$RUNNER_TEMP/mendwire-bun" >> "$GITHUB_OUTPUT"
         sed -n 's/.*"packageManager": "bun@\([0-9.]*\)".*/wanted=\1/p' "$GITHUB_ACTION_PATH/../team/package.json" >> "$GITHUB_OUTPUT"
         if bun=$(command -v bun); then
           bun=$(dirname "$bun")
@@ -64,6 +67,9 @@ runs:
     - name: Set up Bun
       if: inputs.team == 'true'
       uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      env:
+        HOME: ${{ steps.job.outputs.home }}
+        USERPROFILE: ${{ steps.job.outputs.home }} # the same on Windows
       with:
         bun-version: ${{ steps.job.outputs.wanted }}
         no-cache: true # other jobs could fill a cache with something harmful

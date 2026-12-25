@@ -87,7 +87,7 @@ func (a *App) readToken(ctx context.Context, owner string) (string, error) {
 func (a *App) host(cfg config.Config) agent.Host {
 	host := agent.Host{
 		Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv,
-		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes,
+		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes, Purse: a.purse,
 	}
 	if host.Remembers() {
 		host.Decisions = memory.DecisionsIn(host.Memory, namesOf(cfg), time.Now())
@@ -165,6 +165,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 		return nil, err
 	}
 	budget := triage.NewBudget(cfg.Triage.MaxBudgetUSD)
+	budget.Purse = a.purse
 	if err := budget.LimitQuestion(cfg.Triage.MaxQuestionUSD); err != nil {
 		return nil, err
 	}
@@ -202,5 +203,5 @@ func (a *App) tracker(ctx context.Context, cfg config.Config) (*tracker.Tracker,
 	if key.Token == "" {
 		return nil, fmt.Errorf("no token for the issues in %s: set GITHUB_TOKEN in a workflow of that repository, or %s elsewhere", name, writeTokenVariable)
 	}
-	return &tracker.Tracker{GitHub: a.github(key.Token), Config: cfg, Log: a.logger(), Now: time.Now}, nil
+	return &tracker.Tracker{GitHub: a.github(key.Token), Config: cfg, Log: a.logger(), Now: time.Now, Patience: a.Patience}, nil
 }

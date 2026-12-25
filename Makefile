@@ -96,7 +96,7 @@ snapshot: team-release dashboard-release ## Build a release into dist, without p
 public-check: ## List what to do before this repository becomes public (needs Docker)
 	./scripts/public-check.sh
 
-release: ## Check, tag and push a release: make release VERSION=0.2.0
+release: ## Check, tag and push a release: make release VERSION=0.3.0
 	./scripts/release.sh $(if $(filter command,$(origin VERSION)),"$(VERSION)")
 
 update: ## Update the Go modules and the built-in root certificates

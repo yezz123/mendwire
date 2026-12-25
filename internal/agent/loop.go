@@ -134,7 +134,7 @@ func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (ll
 	if err != nil {
 		turn.Error = err.Error()
 	}
-	j.notes.Turn(turn)
+	j.turn(turn)
 	return answer, err
 }
 

@@ -5,12 +5,6 @@ description: "See the work, the cost and what waits for you, on a page on your o
 icon: "layout-dashboard"
 ---
 
-<Note>
-
-The dashboard is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 The dashboard is a page on your own computer that shows what Mendwire does there: what it costs, how far the agents are, which pull requests are open, and what waits for you. You do not need it. Every command works the same without it.
 
 Do you like a terminal more? [`mendwire tui`](./terminal.md) shows the same there.
@@ -55,7 +49,7 @@ If you then move the program, move the folder `mendwire-dashboard` with it, or n
 
 Pull requests, issues and workflow runs come from GitHub, for the repositories in `mendwire.yml`. All the rest comes from this computer. So the page does not show what agents used in a workflow on GitHub.
 
-Some models report no cost. Their tokens count, and their cost shows as zero.
+A model without a price is shown as "unknown", and a sum with one as "$1.50+", because it was more. Add [the price](./agent.md#add-your-own-provider), or 0 if the model is free.
 
 ### Problems in your own files
 

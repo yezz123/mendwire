@@ -6,7 +6,7 @@
 # file, or two with a team of agents, and adds their folder to your PATH. It needs
 # no administrator.
 #
-# MENDWIRE_VERSION      a version such as 0.2.0; default: the newest
+# MENDWIRE_VERSION      a version such as 0.3.0; default: the newest
 # MENDWIRE_INSTALL_DIR  default: %LOCALAPPDATA%\Programs\mendwire
 # MENDWIRE_TEAM         1 also installs mendwire-team, for a team of agents
 # MENDWIRE_BASE_URL     a mirror with the files of the release
@@ -66,6 +66,8 @@
                 throw "mendwire: the checksum of $archive is wrong; nothing was installed"
             }
             Expand-Archive "$work\$archive" -DestinationPath "$work\$program"
+            & "$work\$program\$program.exe" --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "mendwire: $program $version does not start on this computer; nothing was installed" }
         }
         New-Item -ItemType Directory -Force $directory | Out-Null
         foreach ($program in $programs) { Copy-Item -Force "$work\$program\$program.exe" $directory }

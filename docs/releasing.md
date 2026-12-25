@@ -9,7 +9,7 @@ This page is for the maintainers of Mendwire.
 3. Run this in a clean checkout of `main`. It checks all of that, lists the changes and asks before it signs and pushes the tag:
 
 ```bash
-make release VERSION=0.2.0
+make release VERSION=0.3.0
 ```
 
 The [Release workflow](../.github/workflows/release.yml) does the rest:
@@ -27,7 +27,7 @@ The install commands always use the newest release, so they need no step.
 The page of the release lists every pull request since the last one. For a release with a lot in it, write a short summary for the people who use Mendwire, and put it in place of that list:
 
 ```bash
-gh release edit v0.2.0 --repo yezz123/mendwire --notes-file notes.md
+gh release edit v0.3.0 --repo yezz123/mendwire --notes-file notes.md
 ```
 
 To see the files of a release without publishing anything, run `make snapshot`. It needs Docker and Bun. CI does the same for each pull request, installs the result with Homebrew, Chocolatey and both scripts, opens the dashboard, and lets a team work with a model that is made up.
@@ -37,13 +37,13 @@ To see the files of a release without publishing anything, run `make snapshot`. 
 A version with a suffix is a pre-release:
 
 ```bash
-make release VERSION=0.2.0-rc.1
+make release VERSION=0.3.0-rc.1
 ```
 
 It gets files and images under its own name. Homebrew, Chocolatey, the install commands and the image `latest` stay at the last full version. To install it, name it:
 
 ```bash
-curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.2.0-rc.1 sh
+curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.3.0-rc.1 sh
 ```
 
 ## Set up once

@@ -61,12 +61,6 @@ A run has almost two hours. After that it stops, and only the projects that are 
 
 ### A GitHub App instead of tokens
 
-<Note>
-
-`mendwire access` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 A GitHub App belongs to you, reaches only the repositories that you choose, and gives out tokens that last an hour. Its pull requests come from the app, so you can also approve them. Mendwire makes one with you:
 
 ```bash
@@ -93,12 +87,6 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also c
 `mendwire access` says whether it worked. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
 
 ### On your own computer
-
-<Note>
-
-`mendwire access`, and the login of `gh` for `publish`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
 
 ```bash
 mendwire access
@@ -138,6 +126,84 @@ To try triage on your computer first, run this in a project. Without a key it us
 ```bash
 mendwire triage --max-cost 1
 ```
+
+### A limit for each month
+
+<Note>
+
+This limit is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+Name the most that all runs together may spend in a month:
+
+```yaml
+limits:
+  monthly_usd: 50
+```
+
+A run cannot see what the others have spent, because its token must not reach your issues. So the workflow needs one job more, before the job `run`:
+
+```yaml
+  # Sets a part of the month's money aside for this run. It can write to the
+  # issues, and runs no code of your projects.
+  reserve:
+    if: github.event.schedule != '41 6 * * 1' # the same as in the job run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      allowance: ${{ steps.money.outputs.allowance }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.3.0 # the same version as in the other jobs
+      - id: money
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: |
+          allowance=$(mendwire costs reserve --for run)
+          echo "allowance=$allowance" >> "$GITHUB_OUTPUT"
+```
+
+The jobs `run` and `publish` get what it printed:
+
+```yaml
+  run:
+    needs: reserve
+    # Also when nobody could set money aside. Then the run does without the agent.
+    if: ${{ !cancelled() && github.event.schedule != '41 6 * * 1' }}
+    # In the step that calls mendwire run:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: >-
+          exec mendwire run --allowance "$ALLOWANCE" --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [reserve, run]
+    # In the step that calls mendwire publish:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: mendwire publish --allowance "$ALLOWANCE" --input "$RUNNER_TEMP/results"
+```
+
+Keep the other lines of these jobs, also those under `env`. The other workflows need the same, with other names:
+
+| Workflow | `--for` | The job that asks the agent | The job that publishes |
+| --- | --- | --- | --- |
+| `mendwire.yml` | `run` | `run` | `publish` |
+| `triage.yml` | `issue` | `look` | `answer` |
+| `eval.yml` | `eval-weekly`, `eval-monthly` or `eval-change`, as in `--run` | `eval` | `eval-report` |
+
+Until a workflow has the job, its agent does no work, and each run says so.
+
+[What it may cost](./agent.md#a-limit-for-each-month) explains the rules, and what to do after a run that was stopped.
 
 ## Working with the pull requests
 

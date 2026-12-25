@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `revoked`, `scanners.gitleaks_history`, `scanners.opengrep`, `scanners.trivy_config`, `triage.max_question_usd` and `triage.second_look` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default:
 
 ```yaml
 version: 1
@@ -77,6 +77,7 @@ organization:           # facts about all projects; see "The organization and th
 limits:
   pull_requests: 5      # per repository, the most urgent first; older ones stay open
   agent_runs: 3         # per repository and run
+  # monthly_usd: 50     # for all that the agent does in a month; see docs/agent.md
   parallel: 4           # repositories at once
   test_timeout: 15m     # per command
 
@@ -204,12 +205,6 @@ In a private repository, the agent also gets the notes when it repairs an update
 
 ## The organization and the regions
 
-<Note>
-
-This part is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 Some facts are about all projects, and some only about one place where they run. A region is any such place: a country, a data center, a cluster.
 
 ```yaml
@@ -276,12 +271,6 @@ An issue shows the `id` or the sentence. The agent can also repeat any of these 
 
 ## The eval
 
-<Note>
-
-The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 The [eval](./eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
 With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
@@ -319,12 +308,6 @@ If a tool cannot run, the run fails and says so. [How it works](./how-it-works.m
 
 ### Repairs of workflows
 
-<Note>
-
-`fix_workflows` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 With `fix_workflows: true`, Mendwire opens a draft pull request that repairs some of what zizmor finds. It is off until you turn it on, and needs `zizmor: true` and `mode: pull-request`:
 
 ```yaml
@@ -352,12 +335,6 @@ Only problems that [count](#what-counts) get a repair. All others stay in the is
 GitHub wants [one more permission](./setup.md#repairs-of-workflows) for this. [Safety and privacy](./safety.md#the-exception-for-workflows) says what that permission allows. Only your central `mendwire.yml` can turn the option on. One in a project that Mendwire checks does nothing.
 
 ### Revoked secrets
-
-<Note>
-
-`revoked` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
 
 A leaked secret works until somebody revokes it, and nobody but you can do that. Taking it out of the code does not help, because Git keeps the old version. So Mendwire changes nothing until you say that the secret is revoked:
 

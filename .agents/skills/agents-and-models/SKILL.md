@@ -30,6 +30,7 @@ An instruction asks, and only code can make sure. So each of these has a check i
 | the priority follows fixed rules | `internal/triage/priority.go` |
 | files that may hold secrets stay closed | `internal/agent/private.go` |
 | the cost, the turns and the time have limits | `internal/agent/loop.go`, `internal/triage/budget.go` |
+| a month has a limit, which every job takes its money from | `internal/spend/purse.go` |
 | some files may not change | `internal/bundle/protect.go` |
 
 Add a check first, and then the sentence in the instructions that helps a model to pass it. The agent has no shell, no network and no token. Do not give it one.

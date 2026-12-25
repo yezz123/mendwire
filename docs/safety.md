@@ -41,12 +41,6 @@ Some files take effect before anybody has read the change. Mendwire calls them p
 
 ### The exception for workflows
 
-<Note>
-
-This is newer than version 0.2.0.
-
-</Note>
-
 If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire may change files in `.github/workflows`, and only there. Updates of packages still cannot. GitHub can run a changed workflow as soon as its branch exists, before anybody has read it. So the exception is small:
 
 - There are three repairs: fix an action to a commit, keep the key out of the checkout, and take permissions away. None of them adds a step or gives a workflow more rights.
@@ -59,12 +53,6 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 **What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it only if you use the option, and only for the repositories in `mendwire.yml`.
 
 ### Leaked secrets
-
-<Note>
-
-This is newer than version 0.2.0.
-
-</Note>
 
 Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of the code. A pull request about a secret shows everybody who can read it where to look. So the rules are strict:
 
@@ -86,7 +74,7 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 - <Icon icon="eye" /> **Read every pull request** before you merge it, above all changes by the agent.
 - <Icon icon="key-round" /> **Give `run` only a token that can read.** The tests run beside this token and the key of your model, and hostile code could look for them.
-- <Icon icon="coins" /> **Give the model's key a low spending limit**, for the same reason.
+- <Icon icon="coins" /> **Give the model's key a low spending limit**, for the same reason. [Mendwire's own limit for a month](./agent.md#a-limit-for-each-month) does not replace it: `run` says what it cost, so hostile code in a test could report less.
 - <Icon icon="folder-git-2" /> **Keep the central repository private.** Its issues show which projects are vulnerable.
 
 Mendwire stops what a test leaves running, except on Windows, and never uses the token in a folder where tests ran. But hostile code can hide from that. The write token may reach more, because `publish` runs no project code.
