@@ -46,6 +46,28 @@ All arms of a repository get the same model, commit and questions. Nothing in a 
 
 The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
+## Compare the plan with the usual order
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+A [lead agent](./plan.md) can decide which questions of a run come first. With `eval.plan: true`, the weekly and the monthly run measure what that is worth:
+
+1. The arm `single` asks all questions, as always.
+2. Mendwire takes these answers and what each of them cost, and goes through them once more in the usual order, until the money of one run is used up. That is [`triage.max_budget_usd`](./configuration.md#triage). It does this once for each repository, with that one first, and takes the mean.
+3. The lead gets the same questions and the same money, and Mendwire goes through the answers in its order.
+
+So both orders get the same answers, and only the plan costs something more. The report shows:
+
+- **Asked:** how many questions each order got to.
+- **Found:** how many of those with the label `affected` got this answer. A lead is worth its money when it finds more.
+- **The plan cost:** what the lead used of the same money. "No plan" means that it handed in none, or that the money was enough for every question. Then lower `triage.max_budget_usd`, or label more questions.
+
+The lead gets the `notes` of the answer files, and no text about the organization or the regions. Made questions do not count here, because no run would see them. A run that stops before it has asked everything compares nothing. The comparison never fails [the gate](#when-it-fails).
+
 ## Set it up
 
 1. **Write the questions** from a checkout of the project: the vulnerabilities that triage would ask about, with each advisory as it is today. The repository must be in `mendwire.yml`, but still without `answers`. The command calls no model, overwrites no file and makes no folder:

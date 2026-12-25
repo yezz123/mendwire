@@ -68,6 +68,10 @@ Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of 
 
 For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
 
+A lead that [plans a run](./plan.md) opens no file and changes nothing. It chooses from a list of jobs that Mendwire makes, and cannot delay what attackers already use.
+
+The file of [`--memory`](./commands.md#run) can hold changes of the agent from a run that was stopped, with parts of your code. Keep it as private as the code. Mendwire tests each of these changes again, and refuses the same files as always.
+
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
 
 ## What you should do
@@ -90,7 +94,7 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io, and for Opengrep github.com | nothing about you: the other tools and Trivy's list, if you turn them on |
-| Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project, and what people wrote when they closed a pull request, with their login |
+| Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project, and what people wrote when they closed a pull request, with their login. With [a plan](./plan.md), also a list of your repositories in one request, with their vulnerabilities |
 | Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files, and what people wrote when they closed a pull request, with their login |
 | The service that you chose for [the agents' steps](./traces.md), if you turn that on | everything that the agents read and write, for the repositories that you name. That is also what you wrote down for them, and with a team what the row about the model says |
 

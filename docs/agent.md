@@ -85,8 +85,11 @@ Whoever runs the model receives the code that the agent reads.
 - the advisory, and whether attackers use the vulnerability
 - for a mistake in your own code, the rule, and up to 12 lines before and after the place
 - your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs and workarounds, it only gets them in a private repository
+- for the repair of an update, what triage found out about its vulnerabilities, with the lines that prove it. Like the notes, only in a private repository, and only when `triage.mode` is `suggest` or `lead`
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
+
+The lead that [plans a run](./plan.md) sees no code at all.
 
 ## What it may cost
 
@@ -94,6 +97,7 @@ You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what 
 
 - The last request can go a little over a limit, because its cost is only known afterwards.
 - When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
+- When a run is stopped, the file of [`--memory`](./commands.md#run) keeps the answers and the changes that are paid for. The next run tests the changes again, and does not pay twice.
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
@@ -129,6 +133,8 @@ Models that run in Claude Code read files in their own way, and do not use the m
 
 ## Several agents
 
+[A lead agent](./plan.md) can decide what a run does first. This is off by default.
+
 One agent does each job alone, unless you turn on [a team](./team.md): then it can create other agents, within the same limits for money and time.
 
 ## The instructions
@@ -139,6 +145,7 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | --- | --- |
 | [triage-vulnerability](https://github.com/yezz123/mendwire/blob/main/skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
 | [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
+| [plan-run](https://github.com/yezz123/mendwire/blob/main/skills/plan-run/SKILL.md) | what a run does first, and which job gets which money |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |

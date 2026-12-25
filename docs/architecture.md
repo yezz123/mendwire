@@ -68,7 +68,9 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | notice | something a person should look at; it never fails a check |
 | problem | something that could not be read, so the check is incomplete |
 | weakness | a problem in the project's own files, such as a leaked secret |
-| plan | the update of one package or runtime, everywhere in the project |
+| plan | in `fix`, the update of one package or runtime, everywhere in the project; in the package `plan`, the order in which a run does its jobs |
+| visit | the work on one repository in a run |
+| job, step | a part of a visit that a lead can move, such as its updates |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |

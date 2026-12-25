@@ -103,6 +103,12 @@ triage:                 # does a vulnerability affect the project?
   timeout: 10m          # per question
   second_look: false    # let a second agent try to prove each answer wrong; see docs/how-it-works.md
 
+plan:                   # a lead agent decides what a run does first; see "The plan of a run"
+  enabled: false        # needs triage
+  model: ""             # empty: the triage model
+  max_budget_usd: 0.5   # for all plans of a run, as a part of triage.max_budget_usd
+  timeout: 5m           # per plan
+
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
@@ -121,6 +127,7 @@ eval:                   # only for repositories that have `answers`
     change: 0           # the run for a pull request that changes the agent
   models: []            # empty: the triage model; others need provider/model
   arms: []              # empty: the usual ones; see "The eval"
+  plan: false           # also compare the plan of a run with the usual order
 
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
@@ -182,6 +189,10 @@ The label `triage` on an issue works in every mode, also `off`, as soon as the k
 A question is about one package with all its vulnerabilities, or about one file of your own code. `max_question_usd` is the most that it may cost, and it never gets more than what is left of `max_budget_usd`. With a higher limit, a hard question gets further, but a run may answer fewer of them.
 
 `mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limits, but not raise them above $2 for a run and $1 for a question. A file that you name with `--config` can, and `--max-cost` for the run.
+
+## The plan of a run
+
+With `plan.enabled`, a lead agent decides in which order a run does its work, and which job gets which part of the money. It needs `triage.mode`, and is newer than version 0.3.0. [The plan of a run](./plan.md) explains what it can decide, and what no plan can change.
 
 ## Notes about a project
 
@@ -275,6 +286,8 @@ The [eval](./eval.md) measures how well the agent answers. It runs for each repo
 With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
 
 `models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+
+`plan` also [compares the plan of a lead with the usual order](./eval.md#compare-the-plan-with-the-usual-order). It needs the arm `single`, and does nothing in a `change` run.
 
 Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
 
