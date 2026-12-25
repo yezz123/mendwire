@@ -58,6 +58,16 @@ type Total struct {
 	Turns   int       `json:"turns"`
 	Usage   llm.Usage `json:"usage"`
 	CostUSD float64   `json:"cost_usd"`
+	// Unknown says that a part of the requests has no price, so they cost more.
+	Unknown bool `json:"unknown,omitempty"`
+}
+
+// Add counts other requests too.
+func (t *Total) Add(more Total) {
+	t.Turns += more.Turns
+	t.Usage.Add(more.Usage)
+	t.CostUSD += more.CostUSD
+	t.Unknown = t.Unknown || more.Unknown
 }
 
 func (t *Total) add(turn Turn) {
@@ -250,6 +260,12 @@ func (r *Run) takeWork(entry Entry) {
 			work.State, work.Ended, work.Error = Finished, entry.Time, entry.Done.Error
 			if work.Error != "" {
 				work.State = Failed
+			}
+			if entry.Done.Unknown {
+				r.Total.Unknown, work.Total.Unknown = true, true
+				for i := range work.Agents {
+					work.Agents[i].Total.Unknown = true
+				}
 			}
 			// The limit counts when nobody knows what a request cost.
 			if more := entry.Done.CostUSD - work.Total.CostUSD; more > 0 {

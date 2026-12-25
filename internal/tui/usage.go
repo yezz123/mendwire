@@ -37,9 +37,7 @@ func between(usage []dashboard.Usage, days []string) []dashboard.Usage {
 func sum(usage []dashboard.Usage) journal.Total {
 	var total journal.Total
 	for _, row := range usage {
-		total.Turns += row.Total.Turns
-		total.Usage.Add(row.Total.Usage)
-		total.CostUSD += row.Total.CostUSD
+		total.Add(row.Total)
 	}
 	return total
 }
@@ -72,12 +70,16 @@ func (m *model) usage(width int) []line {
 	t := text{width: width}
 	total := sum(usage)
 	t.add(line{
-		loud(plain, money(total.CostUSD)), say(quiet, " and "), loud(plain, compact(tokens(total))), say(quiet, fmt.Sprintf(" tokens in the last %d days", len(days))),
+		loud(plain, paid(total)), say(quiet, " and "), loud(plain, compact(tokens(total))), say(quiet, fmt.Sprintf(" tokens in the last %d days", len(days))),
 	})
 	if len(usage) == 0 {
 		t.add(nil)
 		t.say(quiet, choose(m.Journal.On, "No agent has worked in these days. Checks and updates are free. Only agents use tokens.", "The journal is off, so nobody counts. Press J to turn it on."))
 		return t.lines
+	}
+
+	if total.Unknown {
+		t.say(quiet, "A model without a price cost more than this. Add its price to mendwire.yml, under providers.")
 	}
 
 	for _, group := range []struct {
@@ -146,8 +148,7 @@ func (m *model) shares(usage []dashboard.Usage, key func(dashboard.Usage) string
 		}
 		one := &found[index]
 		one.works += row.Works
-		one.total.Usage.Add(row.Total.Usage)
-		one.total.CostUSD += row.Total.CostUSD
+		one.total.Add(row.Total)
 	}
 	slices.SortStableFunc(found, func(a, b share) int { return cmp.Compare(measure(b.total), measure(a.total)) })
 	var lines []line
@@ -157,7 +158,7 @@ func (m *model) shares(usage []dashboard.Usage, key func(dashboard.Usage) string
 			name, sign = modelName(one.name), say(colorOf(names, one.name), "■ ")
 		}
 		lines = append(lines, append(fit(line{sign, say(plain, name)}, min(28, width/2)),
-			say(plain, fmt.Sprintf(" %10s", money(one.total.CostUSD))), say(quiet, fmt.Sprintf(" %8s tokens  %s", compact(tokens(one.total)), report.Count(one.works, "job")))))
+			say(plain, fmt.Sprintf(" %10s", paid(one.total))), say(quiet, fmt.Sprintf(" %8s tokens  %s", compact(tokens(one.total)), report.Count(one.works, "job")))))
 	}
 	return lines
 }

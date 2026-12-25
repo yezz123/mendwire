@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Ago, Badge, Empty, Loading, Panel } from "@/components/parts";
 import { Code } from "@/components/shell";
 import { WorkCard } from "@/components/work-card";
-import { kindName, money } from "@/lib/format";
+import { cost, kindName } from "@/lib/format";
 import { useLive } from "@/lib/live";
 import { works } from "@/lib/usage";
 
@@ -53,7 +53,7 @@ export default function Agents() {
                 <span className="shrink-0 text-right">
                   <Badge state={one.state} />
                   <span className="block text-muted-foreground tabular-nums">
-                    {money(one.total.cost_usd)}, <Ago at={one.started} />
+                    {cost(one.total)}, <Ago at={one.started} />
                   </span>
                 </span>
               </button>

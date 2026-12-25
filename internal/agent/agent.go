@@ -173,8 +173,9 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 	}
 	work.tally = &tally{}
 	result, err := do(ctx, model, work)
-	h.Purse.Add(work.spent(model, result, err))
-	work.notes.End(result.CostUSD, err)
+	spent := work.spent(model, result, err)
+	h.Purse.Add(spent)
+	work.notes.End(result.CostUSD, spent.Unknown, err)
 	work.steps.end(result, taken, err)
 	return result, err
 }
