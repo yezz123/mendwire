@@ -27,6 +27,9 @@ func (f *fakeJudge) AskAboutCode(_ context.Context, _ string, question CodeQuest
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, question)
 	reply := CodeReply{Judgements: map[int]Judgement{}, CostUSD: f.cost}
+	if len(question.Models) > 0 {
+		reply.Model = question.Models[0]
+	}
 	for _, place := range question.Places {
 		if answer, known := f.answer[place.Rule]; known {
 			reply.Judgements[place.Number] = answer
@@ -82,7 +85,7 @@ func TestTheAgentJudgesPlacesInTheCode(t *testing.T) {
 		"opengrep/b": proves(Harmless, 8, "if column not in SORTABLE:"),
 	}}
 	memory := judgements{}
-	judge := &Judge{Asker: asker, Model: "test/m", Budget: NewBudget(10), Memory: memory, Now: func() time.Time { return now }}
+	judge := &Judge{Asker: asker, Models: []string{"test/m"}, Budget: NewBudget(10), Memory: memory, Now: func() time.Time { return now }}
 	request := CodeRequest{Repository: "acme/shop", Dir: dir, Found: []model.Weakness{inShop("b", above+10, model.SeverityMedium), inShop("a", above+5, model.SeverityHigh)}, Notes: "The shop is public."}
 	step := func(name string, questions int) Judged {
 		t.Helper()
@@ -118,7 +121,7 @@ func TestTheAgentJudgesPlacesInTheCode(t *testing.T) {
 	step("the notes changed", 3)
 	now = now.Add(MaxAge)
 	step("a month later", 4)
-	judge.Model = "test/other"
+	judge.Models = []string{"test/other"}
 	step("another model", 5)
 	write("\n\n", shop+"\n# more\n")
 	if step("the code changed again", 6); len(memory) == 0 {

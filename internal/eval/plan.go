@@ -177,7 +177,7 @@ func (s *run) replay(ctx context.Context, saved *tape, modelName string, first i
 	again := &pipeline.Pipeline{
 		Config: cfg, Memory: pipeline.LoadMemory(""), Log: s.log(),
 		Triager: &triage.Triager{
-			Asker: &player{calls: saved.calls, next: map[string]int{}}, Model: modelName, Budget: budget,
+			Asker: &player{calls: saved.calls, next: map[string]int{}}, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget,
 			Details: frozen(slices.Concat(saved.asked...)), Now: s.now, // the answers are checked against the same texts
 		},
 	}

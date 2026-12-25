@@ -1,6 +1,7 @@
 package grade
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,6 +28,13 @@ func Markdown(r Results) string {
 		"Exposure counts each labelled region of a question once, made questions too. " +
 		"The other columns add up every repeat. Made questions are scored apart.\n\n")
 
+	if r.Mix != "" {
+		var parts []string
+		for part := range strings.SplitSeq(r.Mix, ", ") { // each is short enough, and together they may not be
+			parts = append(parts, cell(part))
+		}
+		fmt.Fprintf(&b, "The mix: %s.\n\n", strings.Join(parts[:min(len(parts), maxMix)], ", "))
+	}
 	writeUnfinished(&b, r)
 	var all []entry
 	for _, repo := range r.Repositories {
@@ -64,6 +72,8 @@ func cell(s string) string {
 }
 
 const (
+	// maxMix is how many models of a mix the report names.
+	maxMix = 10
 	// maxUnfinished is how many bytes the slots that did not finish may take. The
 	// table of all repositories comes after them, and has to fit in the comment.
 	maxUnfinished = 10_000
@@ -199,15 +209,21 @@ func writeComparisons(b *strings.Builder, arms []ArmSummary) {
 	var lines []string
 	for i, a := range arms {
 		for _, v := range a.Versus {
-			if j, ok := position[armKey{a.Model, v.Other}]; !ok || j < i {
+			if j, ok := position[armKey{cmp.Or(v.Model, a.Model), v.Other}]; !ok || j < i {
 				continue
+			}
+			this, other := cell(a.Arm), cell(v.Other)
+			start := cell(a.Model) + ", " + this
+			if v.Model != "" {
+				this, other = cell(a.Model), cell(v.Model)
+				start = cell(a.Arm) + ", " + this
 			}
 			verdict := "no clear difference"
 			if v.Clear {
 				verdict = "a clear difference"
 			}
-			lines = append(lines, fmt.Sprintf("- %s, %s against %s: only %s right on %d, only %s right on %d, %s (p = %.3f over groups)",
-				cell(a.Model), cell(a.Arm), cell(v.Other), cell(a.Arm), v.OnlyThis, cell(v.Other), v.OnlyOther, verdict, v.P))
+			lines = append(lines, fmt.Sprintf("- %s against %s: only %s right on %d, only %s right on %d, %s (p = %.3f over groups)",
+				start, other, this, v.OnlyThis, other, v.OnlyOther, verdict, v.P))
 		}
 	}
 	if len(lines) == 0 {

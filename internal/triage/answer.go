@@ -84,6 +84,7 @@ const (
 	minReason = 20
 	maxReason = 700
 	maxProof  = 8
+	maxModel  = 200 // characters of the name
 )
 
 // Validate checks the form of an answer. It is also used on answers that were
@@ -94,6 +95,8 @@ func (a Answer) Validate() error {
 		return fmt.Errorf("the answer must be %q, %q or %q, not %q", Affected, NotAffected, NotSure, a.Verdict)
 	case !slices.Contains([]Reach{"", ReachEasy, ReachHard, ReachUnknown}, a.Reach):
 		return fmt.Errorf("reach must be %q, %q or %q, not %q", ReachEasy, ReachHard, ReachUnknown, a.Reach)
+	case utf8.RuneCountInString(a.Model) > maxModel:
+		return fmt.Errorf("the name of the model is longer than %d characters", maxModel)
 	}
 	if err := validReason(a.Reason); err != nil {
 		return err

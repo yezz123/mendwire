@@ -351,9 +351,13 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		heard = &recorder{calls: map[string][]said{}}
 	}
 	alive := s.survive(t, func() {
-		host := s.Host(s.configFor(modelName, a), folder, plant, trace)
+		cfg := s.configFor(modelName, a)
+		host := s.Host(cfg, folder, plant, trace)
 		reader := &agent.Reader{Host: host}
-		triager := &triage.Triager{Asker: reader, Model: modelName, Budget: s.budget, Details: frozen(asked), Now: s.now, Unchecked: a.blind}
+		triager := &triage.Triager{
+			Asker: reader, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure,
+			Budget: s.budget, Details: frozen(asked), Now: s.now, Unchecked: a.blind,
+		}
 		if a.blind {
 			triager.Asker = &agent.BlindReader{Host: host}
 		}
@@ -450,10 +454,13 @@ func without(questions []grade.Question, text string) string {
 	return text
 }
 
-// configFor returns the configuration of one model with one arm.
+// configFor returns the configuration of one model with one arm. A mix is the only
+// one that keeps the other models.
 func (r Runner) configFor(modelName string, a arm) config.Config {
 	cfg := r.Config
-	cfg.Triage.Model = modelName
+	if modelName != config.Mix {
+		cfg = cfg.Only(modelName)
+	}
 	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.team && a.graph, a.memory
 	cfg.Graph, cfg.Guides, cfg.Triage.SecondLook = a.graph && !a.team, a.guides, a.secondLook
 	return cfg

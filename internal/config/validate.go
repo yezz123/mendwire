@@ -175,8 +175,7 @@ func (c Config) checkAgent(p *problems) {
 	if !c.Agent.Enabled {
 		return
 	}
-	_, err := c.FindModel(c.Agent.Model)
-	p.check(err == nil, "agent.model: %v", err)
+	p.checkModels(c, c.agentModels())
 	p.check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
 	p.check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
 	p.check(c.Agent.Timeout > 0, "agent.timeout must be positive")
@@ -185,8 +184,8 @@ func (c Config) checkAgent(p *problems) {
 func (c Config) checkTriage(p *problems) {
 	p.check(slices.Contains([]TriageMode{TriageOff, TriageWatch, TriageSuggest, TriageLead}, c.Triage.Mode),
 		"triage.mode must be %q, %q, %q or %q, not %q", TriageOff, TriageWatch, TriageSuggest, TriageLead, c.Triage.Mode)
-	_, err := c.FindModel(c.Triage.Model) // the label on an issue uses it in every mode
-	p.check(err == nil, "triage.model: %v", err)
+	p.checkModels(c, c.triageModels()) // the label on an issue uses them in every mode
+	p.check(!c.Triage.BackupWhenNotSure || len(c.Triage.Backup) > 0, "triage.backup_when_not_sure needs a model in triage.backup")
 	if !c.Triage.Mode.Asks() {
 		return
 	}
@@ -201,12 +200,34 @@ func (c Config) checkPlan(p *problems) {
 	}
 	p.check(c.Triage.Mode.Asks(), "plan.enabled needs triage.mode to be on: without questions, there is no money to share")
 	if c.Plan.Model != "" {
-		_, err := c.FindModel(c.Plan.Model)
-		p.check(err == nil, "plan.model: %v", err)
+		p.checkModels(c, []setting{{"plan.model", c.Plan.Model}})
 	}
 	p.check(c.Plan.MaxBudgetUSD > 0, "plan.max_budget_usd must be positive")
 	p.check(!(c.Plan.MaxBudgetUSD > c.Triage.MaxBudgetUSD), "plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that")
 	p.check(c.Plan.Timeout > 0, "plan.timeout must be positive")
+}
+
+// backups names the models of a list that takes over.
+func backups(job string, names []string) []setting {
+	var all []setting
+	for i, name := range names {
+		all = append(all, setting{fmt.Sprintf("%s.backup[%d]", job, i), name})
+	}
+	return all
+}
+
+// checkModels adds a problem for each model that nobody can find, and for one that
+// would take over for itself.
+func (p *problems) checkModels(c Config, all []setting) {
+	taken := map[string]string{}
+	for _, one := range all {
+		_, err := c.FindModel(one.model)
+		p.check(err == nil, "%s: %v", one.option, err)
+		if strings.Contains(one.option, ".backup[") {
+			p.check(taken[one.model] == "", "%s: %s is already in %s", one.option, one.model, taken[one.model])
+		}
+		taken[one.model] = one.option
+	}
 }
 
 func (c Config) checkTeam(p *problems) {
@@ -217,17 +238,24 @@ func (c Config) checkTeam(p *problems) {
 	p.check(c.Team.Depth >= 0, "team.depth cannot be negative")
 	p.check(c.Team.Parallel > 0, "team.parallel must be at least 1")
 	if c.Triage.Mode.Asks() {
-		p.checkMember("triage.model", c, c.Triage.Model)
+		p.checkMembers(c, c.triageModels())
 	}
 	if c.Agent.Enabled {
-		p.checkMember("agent.model", c, c.Agent.Model)
+		p.checkMembers(c, c.agentModels())
+	}
+	if c.Team.HelpersModel != "" {
+		helpers := []setting{{"team.helpers_model", c.Team.HelpersModel}}
+		p.checkModels(c, helpers)
+		p.checkMembers(c, helpers)
 	}
 }
 
-// checkMember adds a problem for a model that cannot be in a team.
-func (p *problems) checkMember(setting string, c Config, name string) {
-	if model, err := c.FindModel(name); err == nil {
-		p.check(model.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
+// checkMembers adds a problem for each model that cannot be in a team.
+func (p *problems) checkMembers(c Config, all []setting) {
+	for _, one := range all {
+		if model, err := c.FindModel(one.model); err == nil {
+			p.check(model.Provider.Name != Anthropic, "%s: %v", one.option, WorksAlone(one.model))
+		}
 	}
 }
 
@@ -256,21 +284,43 @@ func (c Config) checkEval(p *problems) {
 	teams := len(c.Eval.Arms) == 0 || slices.ContainsFunc(c.Eval.Arms, func(arm string) bool { return strings.HasPrefix(arm, "team") })
 	// Without a list of arms, teams is true.
 	blind, graph := slices.Contains(c.Eval.Arms, "no-code"), slices.Contains(c.Eval.Arms, "single-graph")
-	for i, name := range c.EvalModels() {
-		setting := fmt.Sprintf("eval.models[%d]", i)
-		if len(c.Eval.Models) == 0 {
-			setting = "eval.models" // empty, so it is the triage model
-		}
-		found, err := c.FindModel(name)
-		p.check(err == nil, "%s: %v", setting, err)
+	for _, one := range c.evalModels(p) {
+		found, err := c.FindModel(one.model)
+		p.check(err == nil, "%s: %v", one.option, err)
+		name := one.model
 		switch {
 		case err != nil:
 		case teams:
-			p.check(found.Provider.Name != Anthropic, "%s: %v", setting, WorksAlone(name))
+			p.check(found.Provider.Name != Anthropic, "%s: %v", one.option, WorksAlone(name))
 		case blind:
-			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/%s", setting, name, name)
+			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which can always read the files; the arm no-code needs a model with its provider, for example llmgateway/%s", one.option, name, name)
 		case graph:
-			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which reads the files in its own way; the arm single-graph needs a model with its provider, for example llmgateway/%s", setting, name, name)
+			p.check(found.Provider.Name != Anthropic, "%s: %s runs in Claude Code, which reads the files in its own way; the arm single-graph needs a model with its provider, for example llmgateway/%s", one.option, name, name)
 		}
 	}
+}
+
+// evalModels returns the models of the eval with their options. A mix is all models
+// that are in it.
+func (c Config) evalModels(p *problems) []setting {
+	var all []setting
+	for i, name := range c.EvalModels() {
+		option := fmt.Sprintf("eval.models[%d]", i)
+		if len(c.Eval.Models) == 0 {
+			option = "eval.models" // empty, so it is what triage uses
+		}
+		if name != Mix {
+			all = append(all, setting{option, name})
+			continue
+		}
+		p.check(c.Mixes(), "%s: %s stands for several models, but triage has only one; add triage.backup, triage.second_look_model or team.helpers_model", option, Mix)
+		c.Triage.SecondLook = true // an arm of the eval can turn it on
+		for _, one := range c.triageModels() {
+			all = append(all, setting{option + " with " + one.option, one.model})
+		}
+		if c.Team.HelpersModel != "" {
+			all = append(all, setting{option + " with team.helpers_model", c.Team.HelpersModel})
+		}
+	}
+	return all
 }

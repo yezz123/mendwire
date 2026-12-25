@@ -34,6 +34,15 @@ team:
 
 `mendwire models test NAME --config mendwire.yml` then tests the model with a team.
 
+5. **Give the others a cheaper model,** if you want. The lead keeps its own:
+
+```yaml
+team:
+  helpers_model: llmgateway/small-model
+```
+
+This is newer than version 0.3.0. [A model for each job](./agent.md#a-model-for-each-job) explains it.
+
 ### Build both yourself
 
 You need Go, [Bun](https://bun.sh) and a clone of this repository. Both programs are then in `bin`:

@@ -33,7 +33,8 @@ const (
 
 // Planner makes the plan of a run. It returns the cost also when it fails.
 type Planner interface {
-	Model() string
+	// Models names those that can plan, the usual one first.
+	Models() []string
 	Plan(ctx context.Context, offer plan.Offer, budgetUSD float64) (reply plan.Reply, costUSD float64, err error)
 }
 
@@ -200,7 +201,10 @@ func (l *lead) ended(ctx context.Context, s *step, left outlook, err error) {
 	}
 }
 
-const maxResult = 300 // characters of what came of a job
+const (
+	maxResult = 300 // characters of what came of a job
+	maxNote   = 800 // characters of what a person has to know about the plan
+)
 
 // canLook reports whether there is a plan that the lead could change.
 func (l *lead) canLook(ctx context.Context) bool {
@@ -282,7 +286,7 @@ func (l *lead) look(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.record.CostUSD += cost; cost > 0 {
-		l.record.Model = l.Planner.Model()
+		l.record.Model = cmp.Or(reply.Model, l.Planner.Models()[0])
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -303,7 +307,12 @@ func (l *lead) look(ctx context.Context) {
 	if !first {
 		l.record.Changes++
 	}
-	l.record.Model, l.record.Why = l.Planner.Model(), cmp.Or(reply.Why, l.record.Why)
+	for _, note := range reply.Notes {
+		if !strings.Contains(l.record.Note, note) {
+			l.record.Note = plan.Line(l.record.Note+" "+note+".", maxNote)
+		}
+	}
+	l.record.Model, l.record.Why = cmp.Or(reply.Model, l.Planner.Models()[0]), cmp.Or(reply.Why, l.record.Why)
 	l.apply(reply, offered)
 	l.Memory.keepPlan(l.saved())
 	l.save()
@@ -493,7 +502,7 @@ func (l *lead) saved() *savedPlan {
 // that are left. Nobody pays for a plan twice then.
 func (l *lead) resume(choices []*step) bool {
 	saved := l.Memory.plan()
-	if saved == nil || saved.Model != l.Planner.Model() {
+	if saved == nil || !slices.Contains(l.Planner.Models(), saved.Model) {
 		return false
 	}
 	reply, offered := plan.Reply{Why: saved.Why}, map[int]*step{}

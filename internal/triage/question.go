@@ -22,7 +22,10 @@ const (
 type Question struct {
 	// Repository keeps what a team remembers about one project apart from the
 	// others. It is not a part of what the agent reads.
-	Repository      string `json:"-"`
+	Repository string `json:"-"`
+	// Models names who is asked: the first one, and the next one when that cannot be
+	// used. Without any, the asker decides. The agent does not read this either.
+	Models          []string `json:"-"`
 	Package         string
 	Ecosystem       string
 	Uses            []Use
@@ -69,6 +72,10 @@ type Accepted struct{ Vulnerability, Reason string }
 type Reply struct {
 	Answers []Answer
 	CostUSD float64
+	// Model is who answered, or the last one that tried.
+	Model string
+	// Notes says which models could not be used before that.
+	Notes []string
 }
 
 // ErrUnfinished says that the agent has no answer, because it used up its money,
@@ -129,7 +136,9 @@ func questionAbout(request Request, open, all []*topic) Question {
 func (q Question) again(open []*topic) Question {
 	q.Refused, q.Vulnerabilities = nil, nil
 	for _, item := range open {
-		q.Refused = append(q.Refused, item.finding.Advisory.ID+": "+item.refused)
+		if item.refused != "" {
+			q.Refused = append(q.Refused, item.finding.Advisory.ID+": "+item.refused)
+		}
 		q.Vulnerabilities = append(q.Vulnerabilities, describe(item))
 	}
 	return q

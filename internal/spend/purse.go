@@ -103,17 +103,19 @@ func (p *Purse) Refuse() {
 	p.refused++
 }
 
-// Add writes down a job that has ended. When the limit cannot count its model,
-// nothing else starts.
-func (p *Purse) Add(job Job) {
+// Add writes down a job that has ended, and after it the parts of its helpers. When
+// the limit cannot count one of their models, nothing else starts.
+func (p *Purse) Add(jobs ...Job) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.jobs = append(p.jobs, job.tidy())
-	if job.Unknown && !p.allowance.Unlimited {
-		p.unpriced = job.Model
+	for _, job := range jobs {
+		p.jobs = append(p.jobs, job.tidy())
+		if job.Unknown && !p.allowance.Unlimited {
+			p.unpriced = job.Model
+		}
 	}
 }
 
