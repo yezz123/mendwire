@@ -72,7 +72,13 @@
         New-Item -ItemType Directory -Force $directory | Out-Null
         foreach ($program in $programs) { Copy-Item -Force "$work\$program\$program.exe" $directory }
     } finally {
-        Remove-Item -Recurse -Force $work
+        # Windows can hold a program for a moment after it ended.
+        foreach ($pause in 0, 200, 800, 2000) {
+            Start-Sleep -Milliseconds $pause
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+            if (-not (Test-Path $work)) { break }
+        }
+        if (Test-Path $work) { Write-Warning "mendwire: Windows still uses the temporary folder $work. You can delete it later." }
     }
 
     foreach ($program in $programs) { Write-Host "Installed $(& "$directory\$program.exe" --version) in $directory" }
