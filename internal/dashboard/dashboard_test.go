@@ -65,8 +65,8 @@ func serve(t *testing.T, app string) *site {
 	cfg.Repositories = []config.Repository{{Name: "acme/web"}}
 	cfg.Tracker.Repository = "acme/security"
 	s.server = httptest.NewUnstartedServer(nil)
-	dashboard := &Server{
-		Reader: &journal.Reader{Folder: s.folder}, Config: cfg, App: app, Version: "test",
+	dashboard := &Server{App: app, Version: "test", Source: &Source{
+		Reader: &journal.Reader{Folder: s.folder}, Config: cfg,
 		Access: func(context.Context) []access.Item {
 			s.asked++
 			return []access.Item{{Group: access.Programs, Name: "docker", State: access.Missing, Text: "not installed"}}
@@ -77,7 +77,7 @@ func serve(t *testing.T, app string) *site {
 				Runner: execx.System{}, GitHub: func(string) *github.Client { return s.hub.Client() },
 			}
 		},
-	}
+	}}
 	handler, first, err := dashboard.Start(s.server.Listener.Addr())
 	if err != nil {
 		t.Fatal(err)

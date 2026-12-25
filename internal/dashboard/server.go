@@ -10,7 +10,6 @@ package dashboard
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -32,7 +31,6 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/access"
-	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/journal"
 )
 
@@ -41,20 +39,13 @@ import (
 const Protocol = 1
 
 const (
-	fresh   = time.Minute // how long an answer about GitHub is good
-	again   = 5 * time.Second
 	maxRuns = 200  // commands with all their details
 	maxLogs = 2000 // messages in one answer
 )
 
 // Server answers the page.
 type Server struct {
-	Reader *journal.Reader
-	Config config.Config
-	// Access looks at what is missing, and Keys opens GitHub. Both start from
-	// nothing each time, because a person may have logged in since.
-	Access func(context.Context) []access.Item
-	Keys   func() *access.Keys
+	*Source
 	// App is the folder with the built page.
 	App     string
 	Version string
@@ -62,8 +53,6 @@ type Server struct {
 	key    string
 	cookie string
 	app    *os.Root
-	access cached[[]access.Item]
-	hub    cached[Hub]
 }
 
 // Start prepares the server for an address, and returns its handler and the path
@@ -263,7 +252,7 @@ type Usage struct {
 }
 
 func (s *Server) runs(w http.ResponseWriter) ([]journal.Run, bool) {
-	runs, err := s.Reader.Runs(time.Now())
+	runs, err := s.Runs()
 	if err != nil {
 		http.Error(w, "the journal cannot be read", http.StatusInternalServerError)
 		return nil, false
@@ -329,68 +318,24 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 	answer(w, r, runs[index])
 }
 
-// Line is a message, and the command that it comes from.
-type Line struct {
-	Run     string `json:"run"`
-	Command string `json:"command"`
-	journal.LogLine
-}
-
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	runs, ok := s.runs(w)
 	if !ok {
 		return
 	}
-	lines := []Line{}
-	for _, run := range runs {
-		for _, line := range run.Logs {
-			lines = append(lines, Line{run.ID, run.Start.Command, line})
-		}
-		if len(lines) >= maxLogs {
-			break // the runs before this one are older
-		}
-	}
-	slices.SortStableFunc(lines, func(a, b Line) int { return b.Time.Compare(a.Time) })
-	answer(w, r, lines[:min(len(lines), maxLogs)])
+	answer(w, r, Lines(runs))
 }
 
-// cached keeps an answer that takes a while. Only one request at a time asks for
-// a new one, and the others wait for it.
-type cached[T any] struct {
-	mu    sync.Mutex
-	value T
-	at    time.Time
+// anew says whether a person wants an answer that is not an old one.
+func anew(r *http.Request) bool { return r.URL.Query().Has("fresh") }
+
+func (s *Server) showAccess(w http.ResponseWriter, r *http.Request) {
+	answer(w, r, s.Items(r.Context(), anew(r)))
 }
 
-func (c *cached[T]) get(age time.Duration, find func() T) T {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.at.IsZero() || time.Since(c.at) > age {
-		c.value, c.at = find(), time.Now()
-	}
-	return c.value
+func (s *Server) showHub(w http.ResponseWriter, r *http.Request) {
+	answer(w, r, s.OnGitHub(r.Context(), anew(r)))
 }
-
-// age is how old an answer may be. A person can ask for a new one.
-func age(r *http.Request) time.Duration {
-	if r.URL.Query().Has("fresh") {
-		return again
-	}
-	return fresh
-}
-
-// items and onGitHub go on when the browser has left, because the next request
-// gets what they find.
-func (s *Server) items(r *http.Request) []access.Item {
-	return s.access.get(age(r), func() []access.Item { return s.Access(context.WithoutCancel(r.Context())) })
-}
-
-func (s *Server) onGitHub(r *http.Request) Hub {
-	return s.hub.get(age(r), func() Hub { return ask(context.WithoutCancel(r.Context()), s.Keys(), s.Config) })
-}
-
-func (s *Server) showAccess(w http.ResponseWriter, r *http.Request) { answer(w, r, s.items(r)) }
-func (s *Server) showHub(w http.ResponseWriter, r *http.Request)    { answer(w, r, s.onGitHub(r)) }
 
 func (s *Server) blockers(w http.ResponseWriter, r *http.Request) {
 	runs, ok := s.runs(w)
@@ -400,8 +345,8 @@ func (s *Server) blockers(w http.ResponseWriter, r *http.Request) {
 	var items []access.Item
 	var hub Hub
 	var asked sync.WaitGroup
-	asked.Go(func() { items = s.items(r) })
-	asked.Go(func() { hub = s.onGitHub(r) })
+	asked.Go(func() { items = s.Items(r.Context(), anew(r)) })
+	asked.Go(func() { hub = s.OnGitHub(r.Context(), anew(r)) })
 	asked.Wait()
 	answer(w, r, Blockers(runs, items, hub, time.Now()))
 }

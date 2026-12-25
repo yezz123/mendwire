@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/access"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
 )
@@ -92,42 +94,62 @@ func (a *App) dashboard(ctx context.Context, options dashboardOptions) error {
 	if folder == "" {
 		return errors.New("the dashboard shows the journal, and " + journalVariable + "=off turns that off")
 	}
-	app, err := a.dashboardApp(options.app)
+	site, err := a.site(ctx, a.source(cfg, folder), options)
 	if err != nil {
 		return err
+	}
+	if _, err := os.Stat(folder); errors.Is(err, os.ErrNotExist) {
+		if err := journal.Create(folder); err != nil {
+			return errors.Join(err, site.listener.Close())
+		}
+		fmt.Fprintf(a.Stdout, "From now on, Mendwire writes down what it does in %s.\n`mendwire dashboard --forget` deletes that and turns it off.\n\n", folder)
+	}
+	fmt.Fprintf(a.Stdout, "The dashboard is on this page, until you stop this command:\n  %s\n", site.address)
+	if !options.stay {
+		a.open(ctx, site.address)
+	}
+	return site.serve(ctx)
+}
+
+// source is where the dashboard and the terminal UI get what they show.
+func (a *App) source(cfg config.Config, folder string) *dashboard.Source {
+	return &dashboard.Source{
+		Reader: &journal.Reader{Folder: folder}, Config: cfg, Keys: a.newKeys,
+		Access: func(ctx context.Context) []access.Item { return a.checkAccess(ctx, a.newKeys(), cfg) },
+	}
+}
+
+// site is a dashboard that listens, and answers once it is served.
+type site struct {
+	address  string // with the key that opens it
+	listener net.Listener
+	handler  http.Handler
+	log      *log.Logger
+}
+
+func (a *App) site(ctx context.Context, source *dashboard.Source, options dashboardOptions) (*site, error) {
+	app, err := a.dashboardApp(options.app)
+	if err != nil {
+		return nil, err
 	}
 	var listen net.ListenConfig
 	listener, err := listen.Listen(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(options.port)))
 	if err != nil {
-		return fmt.Errorf("%w; take another port with --port", err)
+		return nil, fmt.Errorf("%w; take another port with --port", err)
 	}
-	server := &dashboard.Server{
-		Reader: &journal.Reader{Folder: folder}, Config: cfg, App: app, Version: Version(), Keys: a.newKeys,
-		Access: func(ctx context.Context) []access.Item { return a.checkAccess(ctx, a.newKeys(), cfg) },
-	}
+	server := &dashboard.Server{App: app, Version: Version(), Source: source}
 	handler, first, err := server.Start(listener.Addr())
 	if err != nil {
-		return errors.Join(err, listener.Close())
+		return nil, errors.Join(err, listener.Close())
 	}
-	if _, err := os.Stat(folder); errors.Is(err, os.ErrNotExist) {
-		if err := journal.Create(folder); err != nil {
-			return errors.Join(err, listener.Close())
-		}
-		fmt.Fprintf(a.Stdout, "From now on, Mendwire writes down what it does in %s.\n`mendwire dashboard --forget` deletes that and turns it off.\n\n", folder)
-	}
-	page := "http://" + listener.Addr().String() + first
-	fmt.Fprintf(a.Stdout, "The dashboard is on this page, until you stop this command:\n  %s\n", page)
-	if !options.stay {
-		a.open(ctx, page)
-	}
-	return serve(ctx, listener, handler)
+	return &site{"http://" + listener.Addr().String() + first, listener, handler, log.New(a.Stderr, "mendwire: ", 0)}, nil
 }
 
 // serve answers until the command is stopped, which is how this one ends well.
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+func (s *site) serve(ctx context.Context) error {
+	server := &http.Server{Handler: s.handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: s.log}
 	failed := make(chan error, 1)
-	go func() { failed <- server.Serve(listener) }()
+	go func() { failed <- server.Serve(s.listener) }()
 	select {
 	case err := <-failed:
 		return err
