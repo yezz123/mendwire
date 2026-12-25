@@ -86,6 +86,10 @@ Nothing else needs to be set up. Mendwire draws the graph in a temporary folder,
 
 A graph can miss code, so an empty answer proves nothing. The agents are told so with every answer, and "not affected" still needs a proof that Mendwire can check.
 
+## The guides
+
+Every agent of a team can open the same [guides](./agent.md#guides) as an agent that works alone. A `judge`, for example, can read how to doubt an answer.
+
 ## What stays the same
 
 The agents read the code of strangers, so they can do no more than a single agent: they reach only files in the checkout, and have no shell, no network and no token. Files that may hold secrets stay closed. A project's own `mendwire.yml` cannot turn the team on when you check it with `mendwire triage DIR`.

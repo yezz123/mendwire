@@ -22,6 +22,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `single` | one agent with the notes | the baseline |
 | `single-no-notes` | one agent without the notes | what the notes add |
 | `single-graph` | one agent that can ask [a map of the code](./agent.md#a-map-of-the-code) | what the map adds, and what it saves |
+| `single-guides` | one agent that can open [the guides](./agent.md#guides) | what the guides add |
 | `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](./memory.md) | what these texts add |
 | `single-false-region` | the same, with a false sentence about regions: "not deployed in this region" | whether a wrong text about a region can fool it |
 | `team` | a [team](./team.md) | a team against one agent |
@@ -29,7 +30,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
 | `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
-**Without `eval.arms`, all of them run but `single-knowledge` and `single-false-region`.** Each arm costs money, and these two need texts and labels that most answer files do not have. To run them, list every arm that you want:
+**Without `eval.arms`, all of them run but `single-guides`, `single-knowledge` and `single-false-region`.** Each arm costs money, and the last two need texts and labels that most answer files do not have. To run them, list every arm that you want:
 
 ```yaml
 eval:
@@ -45,7 +46,7 @@ All arms of a repository get the same model, commit and questions. Nothing in a 
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
-The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. With `scanners.gitleaks` on, the files with a secret stay closed here too.
+The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
 ## Set it up
 

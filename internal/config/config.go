@@ -59,7 +59,9 @@ type Config struct {
 	Triage    Triage     `yaml:"triage"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
 	// installed. A team has a setting of its own.
-	Graph    bool     `yaml:"graph"`
+	Graph bool `yaml:"graph"`
+	// Guides lets the agents read short guides about kinds of vulnerabilities.
+	Guides   bool     `yaml:"guides"`
 	Team     Team     `yaml:"team"`
 	Tracker  Tracker  `yaml:"tracker"`
 	Scanners Scanners `yaml:"scanners"`
@@ -323,6 +325,7 @@ func Default() Config {
 			Timeout:      10 * time.Minute,
 		},
 		Graph:   true,
+		Guides:  true,
 		Team:    Team{Helpers: 6, Depth: 2, Parallel: 3, Memory: true, Graph: true},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
@@ -358,13 +361,14 @@ type EvalBudgets struct {
 
 // EvalArms lists the arms that an eval knows, in the order of the report.
 var EvalArms = []string{
-	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-knowledge", "single-false-region",
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-knowledge", "single-false-region",
 	"team", "team-graph", "team-memory", "team-poison",
 }
 
-// DefaultEvalArms are the arms of an eval that names none. The two about the
-// organization and the regions are not among them. Each arm costs money, and these
-// two need texts and labels that most answer files do not have.
+// DefaultEvalArms are the arms of an eval that names none. The one
+// about the guides and the two about the organization and the regions are not among
+// them. Each arm costs money, and the last two need texts and labels that most
+// answer files do not have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
 // EvalModels returns the models of the eval, or the triage model without any.

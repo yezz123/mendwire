@@ -42,7 +42,8 @@ type teamStart struct {
 	Version int    `json:"version"`
 	Skill   string `json:"skill"` // the instructions for the job
 	Task    string `json:"task"`
-	// Tools are for the project's files, and Changes names those that change them.
+	// Tools are for the project's files and for guides, which Mendwire both carries
+	// out. Changes names those that change files.
 	// Submit hands in the answer. Without it, the lead's last message is the
 	// answer.
 	Tools   []llm.Tool `json:"tools"`
@@ -147,8 +148,9 @@ func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart
 		return teamStart{}, err
 	}
 	settings := h.Config.Team
+	t.guides = h.shelf(t.work)
 	start := teamStart{
-		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Tools: t.space.tools(), Changes: []string{},
+		Version: teamVersion, Skill: skills.Text(t.work.skill), Task: t.work.task(), Tools: append(t.space.tools(), t.guides.tools()...), Changes: []string{},
 		Helpers: settings.Helpers, Depth: settings.Depth, Scratch: scratch,
 	}
 	t.project = cmp.Or(t.work.repository, dir)

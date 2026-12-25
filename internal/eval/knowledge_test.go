@@ -116,12 +116,12 @@ func TestTheKnowledgeArmsDifferFromSingleOnlyInTheTexts(t *testing.T) {
 	c.repository("acme/shop", shop, "Frozen notes.", about)
 	c.knows("Every service is behind a login.", regions()...)
 	c.run(Weekly)
-	if !c.cfg.Graph {
-		t.Fatal("the map is off by default, so this test shows nothing")
+	if !c.cfg.Graph || !c.cfg.Guides {
+		t.Fatal("the map or the guides are off by default, so this test shows nothing")
 	}
 	hosts := c.hosts.all()
-	if len(hosts) != 3 || hosts[0].cfg.Graph || c.model.saw("graph_outline") {
-		t.Fatalf("%d hosts, and an agent had the map", len(hosts))
+	if len(hosts) != 3 || hosts[0].cfg.Graph || hosts[0].cfg.Guides || c.model.saw("graph_outline") || c.model.saw("read_guide") {
+		t.Fatalf("%d hosts, and an agent had the map or the guides", len(hosts))
 	}
 	for _, host := range hosts[1:] {
 		if !reflect.DeepEqual(host, hosts[0]) {
@@ -146,6 +146,13 @@ func TestTheKnowledgeArmsDifferFromSingleOnlyInTheTexts(t *testing.T) {
 	}
 	if got := mapped.model.tasks(); !reflect.DeepEqual(got, tasks[:1]) {
 		t.Errorf("single-graph heard %+v, want what single hears, %+v", got, tasks[0])
+	}
+
+	guided := newCentral(t, "single-guides")
+	guided.repository("acme/shop", shop, "Frozen notes.", about)
+	guided.knows("Every service is behind a login.", regions()...)
+	if slot := slotOf(t, guided.run(Weekly), "acme/shop", "single-guides", 1); slot.Status != grade.Done || !guided.model.saw("read_guide") || guided.model.saw("graph_outline") {
+		t.Errorf("%+v, want an agent with only the guides", slot)
 	}
 }
 

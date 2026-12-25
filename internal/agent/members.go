@@ -28,6 +28,7 @@ const (
 type team struct {
 	work     job
 	space    *workspace
+	guides   shelf
 	model    config.Model
 	client   *llm.Client
 	parallel int
@@ -187,11 +188,18 @@ func (t *team) settle(ctx context.Context, m *member, answer llm.Turn, err error
 	return err == nil
 }
 
-// use lets an agent use a tool for files.
+// use lets an agent use a tool for files, or read a guide.
 func (t *team) use(request teamRequest) string {
 	change := changes(request.Name)
 	if t.room(request.Agent, 0) <= 0 && !change { // half a repair is worse than a long conversation
 		return noRoom
+	}
+	call := llm.Call{Name: request.Name, Arguments: request.Arguments}
+	if t.guides.has(request.Name) { // no look at the project
+		output := t.guides.do(call)
+		t.work.used(request.Agent, call, output)
+		t.room(request.Agent, len(output))
+		return output
 	}
 	if change {
 		t.files.Lock()
@@ -200,7 +208,6 @@ func (t *team) use(request teamRequest) string {
 		t.files.RLock()
 		defer t.files.RUnlock()
 	}
-	call := llm.Call{Name: request.Name, Arguments: request.Arguments}
 	output := t.space.do(call)
 	t.work.used(request.Agent, call, output)
 	t.room(request.Agent, len(output))

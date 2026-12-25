@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `organization` and `regions` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization` and `regions` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -98,6 +98,7 @@ triage:                 # does a vulnerability affect the project?
   timeout: 10m          # per question
 
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
+guides: true            # let the agents open short security guides; see docs/agent.md
 
 team:                   # several agents for one question or change; see "A team of agents"
   enabled: false

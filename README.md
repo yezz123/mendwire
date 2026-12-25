@@ -192,4 +192,4 @@ It looks at exact versions, so a dependency without a lockfile is listed as not 
 
 ## License
 
-[MIT](LICENSE). The dashboard also has [parts by others](dashboard/NOTICE.md) with their own terms.
+[MIT](LICENSE). The dashboard also has [parts by others](dashboard/NOTICE.md) with their own terms, and so do [the guides for the agent](skills/guides/NOTICE.md).
