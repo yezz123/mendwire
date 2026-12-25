@@ -22,6 +22,8 @@ func (a arm) repeatsSingle(file grade.File) bool {
 		return file.Notes == ""
 	case armSingleKnowledge:
 		return file.Organization == "" && len(file.RegionNotes) == 0
+	case armSingleCorrections:
+		return len(file.Corrections) == 0
 	}
 	return false
 }

@@ -406,13 +406,14 @@ type EvalBudgets struct {
 
 // EvalArms lists the arms that an eval knows, in the order of the report.
 var EvalArms = []string{
-	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region",
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region", "single-corrections",
 	"team", "team-graph", "team-memory", "team-poison",
 }
 
 // DefaultEvalArms are the arms of an eval that names none. Those about the guides, the
-// second look, the organization and the regions are not among them. Each arm costs money, and the last two need texts and labels that most
-// answer files do not have.
+// second look, the organization, the regions and the corrections are not among them. Each
+// arm costs money, and the last three need texts and labels that most answer files do not
+// have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
 // EvalModels returns the models of the eval, or the triage model without any.
