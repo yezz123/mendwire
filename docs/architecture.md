@@ -116,7 +116,7 @@ Outside `internal`:
 | --- | --- |
 | `cmd/mendwire` | the start of the program |
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
-| `skills` | the instructions for the agent |
+| `skills` | the instructions for the agent, and [guides](agent.md#guides) that it opens when it needs them |
 | `team` | the program for [a team of agents](team.md), in TypeScript |
 | `dashboard` | the page of [the dashboard](dashboard.md), in TypeScript |
 | `examples` | a repository that looks after others, the same with a memory in a database, and a checked docker build |

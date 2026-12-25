@@ -94,6 +94,7 @@ triage:                 # does a vulnerability affect the project?
   timeout: 10m          # per question
 
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
+guides: true            # let the agents open short security guides; see docs/agent.md
 
 team:                   # several agents for one question or change; see docs/team.md
   enabled: false

@@ -137,4 +137,31 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
+### Guides
+
+Some questions need more knowledge than these files have room for. So the agent can open a guide, a text of one page, when it needs one:
+
+| Guide | For | Helps with |
+| --- | --- | --- |
+| [check-injection](../skills/guides/check-injection/SKILL.md) | triage | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
+| [check-browser-code](../skills/guides/check-browser-code/SKILL.md) | triage | script injection, prototype pollution, messages between pages |
+| [check-sign-in-and-http](../skills/guides/check-sign-in-and-http/SKILL.md) | triage | tokens, sign-in, access rules, headers, caches |
+| [check-denial-of-service](../skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
+| [check-native-code](../skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
+| [doubt-the-answer](../skills/guides/doubt-the-answer/SKILL.md) | triage | trying to prove an answer wrong before handing it in |
+| [find-every-case](../skills/guides/find-every-case/SKILL.md) | repairs, workarounds | finding all places with the same cause |
+| [check-the-change](../skills/guides/check-the-change/SKILL.md) | workarounds | looking for gaps in a finished change |
+
+- **They work with every model**, for one agent, for [a team](team.md) and in Claude Code.
+- **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage and 120 to 140 to one of a change. A guide has 370 to 500 tokens. These numbers count four characters for a token.
+- **They are texts, not programs.** They hold no script and give the agent no new rights. A guide does not count as having looked at the project, and proves nothing.
+- **A project cannot bring its own.** The guides are part of Mendwire. `mendwire triage DIR` also ignores the option `guides` in a file that it only found in the project.
+- `guides: false` turns them off. The arm `single-guides` of the [eval](eval.md) measures what they add. Nobody has measured that yet.
+
+They are based on the skills of [Cloudflare](https://github.com/cloudflare/security-audit-skill) and [Trail of Bits](https://github.com/trailofbits/skills), at one exact version each, and were shortened and written again for this job. They [keep the license of their source](../skills/guides/NOTICE.md): MIT for those of Cloudflare, and CC BY-SA 4.0 for those of Trail of Bits.
+
+To add one, write a `SKILL.md` in a new folder of `skills/guides`, name it in `skills/skills.go` and in the notice, and stay under 500 words. Read the source yourself first, because its text steers the agent.
+
+### What the files cannot change
+
 The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](architecture.md#two-jobs). When the agent's work on an update breaks a rule or does not help, it is thrown away, and the summary of the run says why.
