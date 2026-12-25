@@ -178,6 +178,20 @@ lists: &lists
     from: $LIST
     to: $ITEM
 
+# A program wrote these from other files of the project. Following values through a
+# bundle of some MB takes each rule a minute, and finds nothing.
+written: &written
+  exclude:
+    - '**/dist/**/*.js'
+    - '**/dist/**/*.cjs'
+    - '**/dist/**/*.mjs'
+    - '**/out/**/*.js'
+    - '**/out/**/*.cjs'
+    - '**/out/**/*.mjs'
+    - '**/build/**/*.js'
+    - '**/build/**/*.cjs'
+    - '**/build/**/*.mjs'
+
 # A person said yes to this value.
 approved: &approved
   patterns:
@@ -650,6 +664,7 @@ rules:
     metadata: { cwe: CWE-1426 }
     severity: ERROR
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources: [*answer]
@@ -669,6 +684,7 @@ rules:
     metadata: { cwe: CWE-1426 }
     severity: WARNING
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources: [*answer]
@@ -688,6 +704,7 @@ rules:
     metadata: { cwe: CWE-1426 }
     severity: WARNING
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources: [*answer]
@@ -710,6 +727,7 @@ rules:
     metadata: { cwe: CWE-1427 }
     severity: WARNING
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources:
@@ -743,6 +761,7 @@ rules:
     metadata: { cwe: CWE-201 }
     severity: WARNING
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources:
@@ -760,6 +779,7 @@ rules:
     metadata: { cwe: CWE-359 }
     severity: INFO
     languages: [javascript, typescript]
+    paths: *written
     mode: taint
     options: *settings
     pattern-sources:

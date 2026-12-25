@@ -98,6 +98,7 @@ It leaves a place alone when it sees that somebody has to agree first, that the 
 - **Other ways to ask a model,** such as a plain HTTP request, a library that is not in the list above, or another language.
 - **A workflow with a personal token,** or one that does not write down its permissions. The rules only know the permissions that the file names.
 - **Tool servers in other files,** such as the TOML settings of Codex. [`mendwire check --ai`](./check.md#see-what-uses-ai) lists them, and says which ones start in any version.
+- **JavaScript in the folders `dist`, `out` and `build`.** A program usually wrote these files from others of the project, and they can be so large that a check takes many minutes. The rules read the files that they were made from.
 - **Whether a model really follows such an order,** and what the provider does with your data.
 
 We ran these rules on 30 open source projects that use models, agents or tool servers, in December 2026. They found seven places in six of them: five tool servers without a fixed version, and two servers that run the SQL command of a model. We read all seven, and each one is what the rule says. For the two servers, that is their purpose, so only you can say whether it is a danger. This says little about what the rules miss.
