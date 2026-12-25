@@ -304,7 +304,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		span.End(err)
 	}()
 	cost, err = t.answer(ctx, project, request, question, open, budget, span)
-	cost += t.lookAgain(ctx, project, request, question, open, budget-cost, span)
+	cost += t.lookAgain(ctx, project, request, question, open, forSecond(budget-cost, err), span)
 	return cost, err
 }
 

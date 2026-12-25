@@ -11,6 +11,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -125,6 +126,15 @@ func (q Question) second(answered []*topic) SecondQuestion {
 		question.Answers = append(question.Answers, Claim{item.finding.Advisory.ID, item.answer.Verdict, item.answer.Reason, item.answer.Proof})
 	}
 	return question
+}
+
+// forSecond returns the money for a second look, after the first agent ended with an
+// error or none. Whoever stops an agent wants no other one to go on with its job.
+func forSecond(left float64, err error) float64 {
+	if errors.Is(err, steer.ErrStopped) {
+		return 0
+	}
+	return left
 }
 
 // lookAgain lets a second agent doubt the new answers to a question, and then saves

@@ -379,7 +379,7 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		span.End(err)
 	}()
 	cost, err = j.answer(ctx, project, request, open, budget, span)
-	cost += j.lookAgain(ctx, project, request, open, budget-cost, span)
+	cost += j.lookAgain(ctx, project, request, open, forSecond(budget-cost, err), span)
 	for _, item := range open {
 		if item.judgement != nil {
 			j.save(item, *item.judgement)

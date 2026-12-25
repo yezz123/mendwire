@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -100,6 +101,52 @@ func TestAStoppedQuestionRests(t *testing.T) {
 		}
 		now = now.Add(wait)
 	}
+}
+
+// The first agent answers about one of two, and a person stops it at its second try.
+func TestNobodyLooksAgainAfterAPersonStoppedTheAgent(t *testing.T) {
+	t.Parallel()
+	now, asked := time.Now(), 0
+	doubter := &fakeDoubter{answer: func(Claim) Answer { return Answer{} }}
+	target := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+		if asked++; asked == 2 {
+			return Reply{}, steer.ErrStopped
+		}
+		reply := proven(question)
+		reply.Answers = reply.Answers[:1]
+		return reply, nil
+	}), nil, &now)
+	target.Doubter = doubter
+	findings := []model.Finding{finding("first", "CVE-1"), finding("first", "CVE-2")}
+	result, err := target.Run(t.Context(), Request{Repository: "acme/web", Dir: checkout(t), Findings: findings})
+	if err != nil || asked != 2 || len(result.Answers) != 1 || result.Answers[0].Second == nil || len(doubter.asked) != 0 {
+		t.Errorf("%+v, %v after %d questions, and %d to the second agent", result, err, asked, len(doubter.asked))
+	}
+
+	request := shopWithExport(t)
+	request.Found = append(request.Found, inShop("a", 5, model.SeverityHigh))
+	second := &fakeCodeDoubter{says: codeIsReal}
+	judge := &Judge{Asker: &stoppedLater{}, Doubter: second, Budget: NewBudget(1), Now: time.Now}
+	if judged, err := judge.Run(t.Context(), request); err != nil || len(judged.Judgements) != 1 || judged.Judgements[0].Second == nil || len(second.asked) != 0 {
+		t.Errorf("%+v, %v, and %d questions to the second agent", judged, err, len(second.asked))
+	}
+}
+
+// stoppedLater answers about line 10 of the shop. A person stops it when it is asked
+// about the rest.
+type stoppedLater struct{ asked int }
+
+func (s *stoppedLater) AskAboutCode(_ context.Context, _ string, question CodeQuestion, _ float64) (CodeReply, error) {
+	if s.asked++; s.asked == 2 {
+		return CodeReply{}, steer.ErrStopped
+	}
+	reply := CodeReply{Judgements: map[int]Judgement{}}
+	for _, place := range question.Places {
+		if place.Line == 10 {
+			reply.Judgements[place.Number] = codeIsHarmless
+		}
+	}
+	return reply, nil
 }
 
 func TestAPersonSteersWhatIsAskedAboutCode(t *testing.T) {
