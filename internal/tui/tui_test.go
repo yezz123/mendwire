@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode"
@@ -462,13 +463,35 @@ func TestRun(t *testing.T) {
 		t.Error(err)
 	}
 	_ = keys.Close()
+}
 
-	// The one who started it can also end it.
+// The one who started it can also end it, even before it is there. Many at once
+// make it likely that the end comes first.
+func TestAnEarlyEnd(t *testing.T) {
+	t.Parallel()
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	if err := Run(ctx, Options{Source: source(t), Journal: Journal{On: true}, Input: &bytes.Buffer{}, Output: io.Discard}); err != nil {
-		t.Error(err)
+	var all sync.WaitGroup
+	for range 64 {
+		all.Go(func() {
+			for range 10 {
+				ended := make(chan error, 1)
+				go func() {
+					ended <- Run(ctx, Options{Source: source(t), Journal: Journal{On: true}, Input: &bytes.Buffer{}, Output: io.Discard})
+				}()
+				select {
+				case err := <-ended:
+					if err != nil {
+						t.Error(err)
+					}
+				case <-time.After(time.Minute):
+					t.Error("it goes on")
+					return
+				}
+			}
+		})
 	}
+	all.Wait()
 }
 
 func TestOutput(t *testing.T) {

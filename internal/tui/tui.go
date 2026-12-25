@@ -78,8 +78,9 @@ func Run(ctx context.Context, options Options) error {
 	defer stop()
 	program := tea.NewProgram(newModel(ctx, options),
 		tea.WithInput(options.Input), tea.WithOutput(options.Output), tea.WithoutSignalHandler())
-	// A signal ends it like a person does, so that the terminal is as it was.
-	defer context.AfterFunc(ctx, program.Quit)()
+	// A signal ends it like a person does, so that the terminal is as it was. Quit
+	// would lose one that comes before the start, and Send waits for it.
+	defer context.AfterFunc(ctx, func() { program.Send(tea.Quit()) })()
 	_, err := program.Run()
 	return err
 }
