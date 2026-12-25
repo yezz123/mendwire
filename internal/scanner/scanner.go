@@ -107,7 +107,7 @@ func (s *Scanner) Weaknesses(ctx context.Context, dir string) Weaknesses {
 		name string
 		on   bool
 		look func(context.Context, string) ([]model.Weakness, error)
-	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Zizmor, s.Config.Zizmor, s.workflows}} {
+	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Zizmor, s.Config.Zizmor, s.Workflows}} {
 		if !tool.on {
 			continue
 		}

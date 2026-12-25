@@ -69,6 +69,7 @@ type Repository struct {
 	Triage triage.Result `json:"triage,omitzero"`
 	// Weaknesses are in the project's own files.
 	Weaknesses scanner.Weaknesses `json:"weaknesses,omitzero"`
+	Workflows  Workflows          `json:"workflows,omitzero"`
 	Fixes      []Fix              `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
@@ -245,7 +246,7 @@ func (r Repository) check(dir string) error {
 	for _, item := range r.Fixes {
 		problems = append(problems, item.check(dir))
 	}
-	return errors.Join(problems...)
+	return errors.Join(append(problems, r.Workflows.check())...)
 }
 
 func (f Fix) check(dir string) error {

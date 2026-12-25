@@ -66,6 +66,14 @@ func (t *Tags) find(ctx context.Context, repository, tag string) (Pin, error) {
 	return Pin{commit, exact(references, tag, commit)}, nil
 }
 
+// SameOwner reports whether two repositories belong to the same account. Only
+// then may a key for one of them ask about the other.
+func SameOwner(repository, action string) bool {
+	owner, _, _ := strings.Cut(repository, "/")
+	other, _, _ := strings.Cut(action, "/")
+	return strings.EqualFold(owner, other)
+}
+
 // exact returns the longest version of a commit that a tag stands for, so v4.2.2
 // for v4. People and Dependabot can tell from it what is installed.
 func exact(references map[string]string, tag, commit string) string {

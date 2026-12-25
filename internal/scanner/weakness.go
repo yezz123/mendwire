@@ -126,8 +126,8 @@ func (a audit) weakness() model.Weakness {
 	return weakness
 }
 
-// workflows runs zizmor on GitHub Actions workflows.
-func (s *Scanner) workflows(ctx context.Context, dir string) ([]model.Weakness, error) {
+// Workflows runs zizmor on GitHub Actions workflows.
+func (s *Scanner) Workflows(ctx context.Context, dir string) ([]model.Weakness, error) {
 	report, err := s.offline(ctx, Zizmor, dir, nil, "--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", checkout)
 	if says(err, "no inputs collected") {
 		return nil, nil // the project has no workflows
