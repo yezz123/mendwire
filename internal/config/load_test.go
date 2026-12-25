@@ -89,6 +89,7 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"blank reason":       {"version: 1\nignore: [{id: CVE-2026-1, reason: ' '}]\n", "reason is required"},
 		"blank id":           {"version: 1\nignore: [{id: ' ', reason: x}]\n", "id is required"},
 		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
+		"repairs alone":      {"version: 1\nscanners: {fix_workflows: true}\n", "scanners.fix_workflows needs zizmor: true"},
 		"path of a rule":     {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
 		"excluded path":      {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
 		"excluded root":      {"version: 1\nexclude_paths: [./]\n", `exclude_paths[0] must look like docs/a.yml`},

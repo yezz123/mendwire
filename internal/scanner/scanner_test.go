@@ -337,6 +337,13 @@ func TestNothingToDo(t *testing.T) {
 	if !slices.Equal(got.Checked, []string{Zizmor}) || len(got.Problems) != 0 {
 		t.Errorf("a project without workflows: %+v", got)
 	}
+	// Certain files have to be there, and zizmor has to say which it cannot read.
+	if _, err := (&Scanner{Runner: tools}).Workflows(ctx, t.TempDir(), []string{".github/workflows/ci.yml"}); err == nil {
+		t.Error("a file that was not read counts as clean")
+	}
+	if last := tools.ran[len(tools.ran)-2]; !strings.Contains(last, " --strict-collection /src/.github/workflows/ci.yml") {
+		t.Errorf("ran %s", last)
+	}
 }
 
 func TestImagesArePinned(t *testing.T) {

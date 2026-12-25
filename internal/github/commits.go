@@ -7,9 +7,26 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/yezz123/mendwire/internal/httpx"
 )
 
 const headPrefix = "refs/heads/"
+
+// BranchHead returns the last commit of a branch, or nothing when there is no such
+// branch.
+func (c *Client) BranchHead(ctx context.Context, repository, branch string) (string, error) {
+	var found struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/git/ref/heads/"+branch, nil, nil, &found)
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return "", nil
+	}
+	return found.Object.SHA, err
+}
 
 // CreateBranch points a new branch at a commit.
 func (c *Client) CreateBranch(ctx context.Context, repository, branch, commit string) error {

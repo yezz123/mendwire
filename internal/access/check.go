@@ -66,6 +66,7 @@ func (k *Keys) Check(ctx context.Context, cfg config.Config, needs []Need) []Ite
 	items := []Item{k.checkLogin(ctx)}
 	items = append(items, k.checkApps(ctx, cfg)...)
 	items = append(items, k.checkToken(ctx, ReadVariable), k.checkToken(ctx, WriteVariable))
+	items = append(items, k.checkWorkflows(ctx, cfg)...)
 	items = append(items, k.checkRepositories(ctx, cfg)...)
 	for _, need := range needs {
 		item := Item{Group: Models, Name: need.Model, State: Ready, Text: "ready for " + need.For}
@@ -147,6 +148,53 @@ func (k *Keys) checkToken(ctx context.Context, name string) Item {
 		item.State, item.Text, item.Fix = Broken, "GitHub does not accept it: "+reason(err), "Create a new token"
 	default:
 		item.State, item.Text = Ready, "set, and belongs to "+user.Login
+	}
+	return item
+}
+
+// checkWorkflows looks at the keys that change workflows, if the configuration
+// wants that.
+func (k *Keys) checkWorkflows(ctx context.Context, cfg config.Config) []Item {
+	if !cfg.RepairsWorkflows() {
+		return nil
+	}
+	var items []Item
+	seen := map[string]bool{}
+	for _, repository := range cfg.Repositories {
+		owner := ownerOf(repository.Name)
+		if name := strings.ToLower(owner); !seen[name] {
+			seen[name] = true
+			items = append(items, k.checkWorkflowKey(ctx, owner))
+		}
+	}
+	return items
+}
+
+func (k *Keys) checkWorkflowKey(ctx context.Context, owner string) Item {
+	item := Item{Group: OnGitHub, Name: "Workflows of " + owner, State: Missing, Link: setupGuide}
+	key, err := k.Workflows(ctx, owner)
+	switch {
+	case err != nil:
+		item.Text, item.Fix = reason(err), "Finish the setup of the GitHub App"
+		return item
+	case key.Token == "":
+		item.Text, item.Fix = "there is no key that repairs workflows", "Create a GitHub App with `mendwire access create-app --workflows`, or set "+WriteVariable
+		return item
+	case key.app:
+		item.State, item.Text = Ready, "repairs come from "+key.From
+		return item
+	}
+	_, scopes, err := k.GitHub(key.Token).User(ctx)
+	switch {
+	case err != nil || len(scopes) == 0: // checkToken says what is wrong with the key itself
+		item.State, item.Text = Ready, "repairs come from "+key.From+", and GitHub does not say whether it may change workflows"
+	case !slices.Contains(scopes, "workflow"):
+		item.Text, item.Fix = key.From+" may not change workflows", "Create a token that has the scope workflow"
+		if key.From == loginName {
+			item.Fix = "Run `gh auth refresh --scopes workflow`"
+		}
+	default:
+		item.State, item.Text = Ready, "repairs come from "+key.From
 	}
 	return item
 }

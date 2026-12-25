@@ -3,6 +3,7 @@ package gitx
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -395,6 +396,35 @@ func TestBranches(t *testing.T) {
 	}
 }
 
+func TestRemoteRefs(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "one\n"})
+	first := gittest.Git(t, source, "rev-parse", "HEAD")
+	gittest.Git(t, source, "tag", "v1")
+	gittest.Git(t, source, "tag", "--annotate", "--message", "one", "v1.0.0")
+	gittest.Write(t, source, "a.txt", "two\n")
+	second := gittest.Commit(t, source)
+	got, err := RemoteRefs(t.Context(), execx.System{}, source, "")
+	want := map[string]string{"refs/heads/trunk": second, "refs/tags/v1": first, "refs/tags/v1.0.0": first}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("RemoteRefs = %v, %v, want %v", got, err, want)
+	}
+	if got, err := RemoteRefs(t.Context(), execx.System{}, filepath.Join(source, "gone"), ""); err == nil {
+		t.Errorf("a repository that is not there has %v", got)
+	}
+}
+
+func TestALongListIsCutOff(t *testing.T) {
+	t.Parallel()
+	output := &limited{left: 10}
+	if _, err := output.Write([]byte("0123456789")); err != nil {
+		t.Error(err)
+	}
+	if _, err := output.Write([]byte("0")); err == nil || output.text.Len() != 10 {
+		t.Errorf("%q, %v", output.text.String(), err)
+	}
+}
+
 func TestIgnored(t *testing.T) {
 	t.Parallel()
 	dir := origin(t, map[string]string{
@@ -437,6 +467,7 @@ func TestNothingAroundUsGetsTheToken(t *testing.T) {
 	for name, ask := range map[string]func() error{
 		"Branches":   func() error { _, err := Branches(t.Context(), execx.System{}, url, token); return err },
 		"References": func() error { _, err := References(t.Context(), execx.System{}, url, token); return err },
+		"RemoteRefs": func() error { _, err := RemoteRefs(t.Context(), execx.System{}, url, token); return err },
 		"Clone":      func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
 		"SavePatch": func() error {
 			return SavePatch(t.Context(), execx.System{}, url, "main", "1", token, filepath.Join(t.TempDir(), "x"))

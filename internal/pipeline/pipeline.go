@@ -137,6 +137,9 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	weaknesses, closed, waits := p.weaknesses(ctx, repository, dir)
 	found.Weaknesses = weaknesses
+	if found.Workflows, err = p.workflows(ctx, repository, repo, weaknesses); err != nil {
+		return found, err
+	}
 	p.addOldSecrets(ctx, repository, &found, dir+"-history")
 	if p.Triager != nil && waits != nil {
 		found.Triage.Problems = append(found.Triage.Problems, waits.Error())

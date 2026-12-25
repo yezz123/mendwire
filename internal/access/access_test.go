@@ -50,7 +50,8 @@ type hub struct {
 	t *testing.T
 
 	mu            sync.Mutex
-	asked         []string // the permissions of each token that the app got
+	asked         []string // what each token of the app may do with contents
+	changes       []string // and with workflows
 	installations string
 	reachable     string
 	lasts         time.Duration
@@ -78,6 +79,7 @@ func newHub(t *testing.T) *hub {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.asked = append(h.asked, request.Permissions["contents"])
+		h.changes = append(h.changes, request.Permissions["workflows"])
 		fmt.Fprintf(w, `{"token":"app-%s-%d","expires_at":%q}`, request.Permissions["contents"], len(h.asked), time.Now().Add(h.lasts).Format(time.RFC3339))
 	})
 	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) {
@@ -121,6 +123,8 @@ func (h *hub) user(w http.ResponseWriter, r *http.Request) {
 	switch r.Header.Get("Authorization") {
 	case "Bearer gh-token":
 		w.Header().Set("X-OAuth-Scopes", "gist, repo")
+	case "Bearer strong":
+		w.Header().Set("X-OAuth-Scopes", "repo, workflow")
 	case "Bearer weak":
 		w.Header().Set("X-OAuth-Scopes", "gist")
 	case "Bearer fine":
@@ -278,6 +282,122 @@ func TestAnAppThatIsNotReady(t *testing.T) {
 	}
 }
 
+// canRepair is the installation of an app that may change workflows.
+const canRepair = `[{"id":7,"account":{"login":"Acme","type":"Organization"},"html_url":"https://github.com/organizations/acme/settings/installations/7",
+	"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read","workflows":"write"}}]`
+
+// The permission is only in the token for repairs of workflows, so no other step
+// can use it.
+func TestOnlyRepairsOfWorkflowsMayChangeThem(t *testing.T) {
+	t.Parallel()
+	h := newHub(t)
+	h.installations = canRepair
+	keys := h.keys(&tools{}, nil)
+	if err := keys.Save(h.app()); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, find := range []func(context.Context, string) (Key, error){keys.Read, keys.Write, keys.Workflows, keys.Write, keys.Workflows, keys.Issues} {
+		key, err := find(t.Context(), "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[key.Token] = true
+	}
+	if got := strings.Join(h.changes, ","); got != ",,write" || len(seen) != 3 {
+		t.Errorf("asked for workflows: %q, tokens %v", got, seen)
+	}
+}
+
+// Without the permission, only the repairs of workflows stop.
+func TestAnAppWithoutThePermissionForWorkflows(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ installation, page, accept string }{
+		"a person": {
+			`"account":{"login":"Acme","type":"User"},"html_url":"https://github.com/settings/installations/7"`,
+			"https://github.com/settings/apps/mendwire-acme/permissions", "https://github.com/settings/installations/7",
+		},
+		"an organization": {
+			`"account":{"login":"Acme","type":"Organization"}`,
+			"https://github.com/organizations/Acme/settings/apps/mendwire-acme/permissions", "https://github.com/apps/mendwire-acme/installations/new",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHub(t)
+			h.installations = `[{"id":7,` + tt.installation + `,"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}}]`
+			keys := h.keys(&tools{programs: "gh", token: "strong"}, nil)
+			if err := keys.Save(h.app()); err != nil {
+				t.Fatal(err)
+			}
+			if key, err := keys.Write(t.Context(), "acme"); err != nil || key.Token == "" {
+				t.Errorf("updates: %+v, %v", key, err)
+			}
+			key, err := keys.Workflows(t.Context(), "acme")
+			if err == nil || key.Token != "" {
+				t.Fatalf("key %+v, %v", key, err)
+			}
+			for _, want := range []string{"(workflows: write)", "add it at " + tt.page + ",", "accept it at " + tt.accept} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("no %q in %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckTheKeysForWorkflows(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		variables     map[string]string
+		login         string
+		installations string // of an app, if there is one
+		off           bool
+		state         State
+		text, fix     string
+	}{
+		"the option is off":      {off: true, login: "strong"},
+		"no key":                 {state: Missing, text: "there is no key", fix: "create-app --workflows"},
+		"gh without the scope":   {login: "gh-token", state: Missing, text: "the login of gh may not change workflows", fix: "gh auth refresh --scopes workflow"},
+		"gh with the scope":      {login: "strong", state: Ready, text: "repairs come from the login of gh"},
+		"a token without scopes": {variables: map[string]string{WriteVariable: "fine"}, state: Ready, text: "GitHub does not say"},
+		"an old token":           {variables: map[string]string{WriteVariable: "weak"}, state: Missing, text: "may not change workflows", fix: "Create a token"},
+		"an app":                 {installations: canRepair, state: Ready, text: "the GitHub App mendwire-acme"},
+		"an app that lacks it":   {installations: strings.Replace(canRepair, `,"workflows":"write"`, "", 1), login: "strong", state: Missing, text: "lacks a permission (workflows: write)", fix: "Finish"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHub(t)
+			keys := h.keys(&tools{programs: "gh", token: tt.login}, tt.variables)
+			if tt.installations != "" {
+				h.installations = tt.installations
+				if err := keys.Save(h.app()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := config.Default()
+			cfg.Mode = config.ModePullRequest
+			cfg.Scanners = config.Scanners{Zizmor: true, FixWorkflows: !tt.off}
+			cfg.Repositories = []config.Repository{{Name: "acme/web"}, {Name: "Acme/api"}}
+			var found []Item
+			for _, item := range keys.Check(t.Context(), cfg, nil) {
+				if strings.HasPrefix(item.Name, "Workflows of") {
+					found = append(found, item)
+				}
+			}
+			if tt.off {
+				if len(found) != 0 {
+					t.Errorf("items %+v", found)
+				}
+				return
+			}
+			if len(found) != 1 || found[0].State != tt.state || !strings.Contains(found[0].Text, tt.text) || !strings.Contains(found[0].Fix, tt.fix) {
+				t.Errorf("items %+v", found)
+			}
+		})
+	}
+}
+
 func TestSaveKeepsAnEarlierApp(t *testing.T) {
 	t.Parallel()
 	h := newHub(t)
@@ -334,6 +454,10 @@ func TestTheSetupPages(t *testing.T) {
 		if strings.Contains(page, never) {
 			t.Errorf("the app asks for %s", never)
 		}
+	}
+	setup.Workflows = true
+	if _, page := get(NewPath); !strings.Contains(page, `"workflows":"write"`) || !strings.Contains(page, `"actions":"read"`) || !strings.Contains(page, "Workflows: read and write") {
+		t.Errorf("a person wants repairs of workflows, and the app does not ask for them:\n%s", page)
 	}
 	if code, _ := get(NewPath + "?org=" + url.QueryEscape(`x"/../y`)); code != http.StatusBadRequest {
 		t.Errorf("a wrong organization: %d", code)

@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/internal/workflow"
 )
 
 // vulnerable is a finding in version 1.0.0 of a package.
@@ -83,6 +84,13 @@ func TestSummary(t *testing.T) {
 				Found:    []model.Weakness{secret},
 				Problems: []string{"zizmor could not run: exit status 1"},
 				Notices:  []model.Notice{{Title: "Opengrep could not follow all input", Detail: "Each file was still checked."}},
+			},
+		},
+		{
+			Name: "acme/workflows", Commit: strings.Repeat("c", 40),
+			Workflows: bundle.Workflows{
+				Changes: []bundle.WorkflowChange{{File: ".github/workflows/ci.yml", Problems: []workflow.Problem{{Rule: workflow.Unpinned, Line: 8}, {Rule: workflow.Credentials, Line: 8}}}},
+				Left:    []bundle.WorkflowLeft{{Rule: workflow.Permissions, Line: 1, File: ".github/workflows/release.yml", Reason: "the workflow uses its token"}},
 			},
 		},
 		{

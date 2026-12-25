@@ -28,7 +28,9 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | like secrets |
 | <Icon icon="file-code" /> Your code and its packages | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets, mistakes in your code and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these five in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
+You solve secrets, mistakes in your code and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these five in a project, and it says what to do. For three common mistakes in workflows, it can also [propose the repair](./configuration.md#repairs-of-workflows), if you turn that on.
+
+Trivy can also give a second opinion about vulnerable packages.
 
 ## Not yet
 

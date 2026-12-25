@@ -162,7 +162,7 @@ func (l pnpmLock) version(name, value string) string {
 func pnpmLocks(data []byte) ([]pnpmLock, error) {
 	var locks []pnpmLock
 	for _, document := range yamlDocuments(data) {
-		parsed, err := parseYAML(document)
+		parsed, err := ParseYAML(document)
 		if err != nil {
 			return nil, err
 		}

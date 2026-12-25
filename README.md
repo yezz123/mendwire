@@ -26,8 +26,8 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
 | 🔑 **Secrets** | passwords and keys in your files, and in older commits (newer than version 0.2.0) | says where, and never shows the secret. It can keep an issue for them | `check --also`, pull requests, `run` and [Gitleaks](https://gitleaks.io) |
 | 🐛 **Mistakes in your code** | places where a stranger could attack your own code, such as an SQL injection. For seven languages, and newer than version 0.2.0 | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Opengrep](https://www.opengrep.dev) |
-| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them | the same, and [zizmor](https://docs.zizmor.sh) |
-| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | the same | the same, and [Trivy](https://trivy.dev), newer than version 0.2.0 |
+| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and, after version 0.2.0, [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | the same, and [zizmor](https://docs.zizmor.sh) |
+| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Trivy](https://trivy.dev), newer than version 0.2.0 |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 

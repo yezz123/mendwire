@@ -121,8 +121,9 @@ func tomlString(data []byte) int {
 	return len(data)
 }
 
-// parseYAML reads the documents of a YAML file.
-func parseYAML(data []byte) (*ast.File, error) {
+// ParseYAML reads the documents of a YAML file from a project. It refuses one
+// that would take too much memory or time, or end the program.
+func ParseYAML(data []byte) (*ast.File, error) {
 	tokens := yamlTokens(data)
 	if len(tokens) > maxTokens {
 		return nil, errShape

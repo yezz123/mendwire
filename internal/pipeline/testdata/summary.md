@@ -1,12 +1,13 @@
 ## Mendwire run
 
-Repositories checked: 6. Time: 1m23s. Mode: pull-request.
+Repositories checked: 7. Time: 1m23s. Mode: pull-request.
 
 | Repository | Critical | High | Medium | Low | Unknown | Needs action | New updates |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | acme/gone | could not be checked | | | | | | |
 | acme/web | 1 | 9 | 0 | 0 | 0 | 10 | 6 |
 | acme/api | 0 | 1 | 2 | 1 | 1 | 4 | 0 |
+| acme/workflows | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/incomplete | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/clean | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -64,6 +65,16 @@ Needs action, without an update in this run:
 - high [CVE-no-update](https://osv.dev/CVE-no-update) in `no-update@1.0.0`
 - medium [CVE-in-use](https://osv.dev/CVE-in-use) in `in-use@1.0.0`
 - unknown [CVE-unrated](https://osv.dev/CVE-unrated) in `unrated@1.0.0`, fixed in `2.0.0`
+
+### acme/workflows
+
+Ready for a draft pull request:
+
+- [.github/workflows/ci.yml](https://github.com/acme/workflows/blob/cccccccccccccccccccccccccccccccccccccccc/.github/workflows/ci.yml): 2 unsafe settings
+
+A person has to repair these:
+
+- [.github/workflows/release.yml:1](https://github.com/acme/workflows/blob/cccccccccccccccccccccccccccccccccccccccc/.github/workflows/release.yml#L1), excessive-permissions: the workflow uses its token
 
 ### acme/incomplete
 
