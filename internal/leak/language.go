@@ -169,7 +169,7 @@ func (l *lexer) long(quotes string) {
 // template reads a string in backticks, and the code in it.
 func (l *lexer) template() {
 	index, start, plain := len(l.pieces), l.at, true
-	l.pieces = append(l.pieces, piece{kind: quoted, start: start})
+	l.pieces = append(l.pieces, piece{quoted, start, start, false}) // empty until its end is known, for the code in it
 	for l.at++; l.at < len(l.code) && l.code[l.at] != '`'; {
 		switch {
 		case l.code[l.at] == '\\':
