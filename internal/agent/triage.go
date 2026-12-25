@@ -45,9 +45,20 @@ func (r *Reader) answer(ctx context.Context, dir, skill string, question triage.
 
 // AskAboutCode implements triage.CodeAsker.
 func (r *Reader) AskAboutCode(ctx context.Context, dir string, question triage.CodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
+	return r.judge(ctx, dir, skills.Judge, question, question, budgetUSD)
+}
+
+// DoubtCode implements triage.CodeDoubter. Like Doubt, it is a job of its own.
+func (r *Reader) DoubtCode(ctx context.Context, dir string, question triage.SecondCodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
+	return r.judge(ctx, dir, skills.DoubtCode, question.CodeQuestion, question, budgetUSD)
+}
+
+// judge is answer, for a question about places in the code. The question holds the code
+// around them, so the agent may answer without opening a file.
+func (r *Reader) judge(ctx context.Context, dir, skill string, question triage.CodeQuestion, data any, budgetUSD float64) (triage.CodeReply, error) {
 	reply := triage.CodeReply{}
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skills.Judge, data: question, shown: true,
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skill, data: data, shown: true,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout, schema: codeForm,
 		accept: func(answer json.RawMessage) error {
 			var form struct {
