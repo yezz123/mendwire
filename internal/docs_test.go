@@ -145,10 +145,23 @@ func TestThePagesWorkOnTheWebsite(t *testing.T) {
 				t.Errorf("it needs a title, a description and an icon, and has %+v", about)
 			}
 			text := prose(body)
+			var open []string // the tags that no other tag has closed yet
 			for _, match := range tag.FindAllStringSubmatch(text, -1) {
 				if path.Ext(name) == ".md" && (!slices.Contains(onGitHub, match[1]) || match[1] == "Icon" && match[2] == "") {
 					t.Errorf("GitHub cannot show %s", match[0])
 				}
+				switch last := len(open) - 1; {
+				case match[2] != "": // it closes itself
+				case !strings.HasPrefix(match[0], "</"):
+					open = append(open, match[1])
+				case last >= 0 && open[last] == match[1]:
+					open = open[:last]
+				default:
+					t.Errorf("%s closes nothing", match[0])
+				}
+			}
+			if len(open) > 0 {
+				t.Errorf("nothing closes %v", open)
 			}
 			for _, match := range icon.FindAllStringSubmatch(text, -1) {
 				if !iconOK.MatchString(match[1]) {
