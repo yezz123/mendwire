@@ -12,7 +12,7 @@ Repositories checked: 7. Time: 1m23s. Mode: pull-request.
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/clean | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-The agent cost $1.05.
+The agent cost $1.15.
 
 ### acme/gone
 
@@ -45,12 +45,20 @@ Needs action, without an update in this run:
 - **Problem:** zizmor could not run: exit status 1
 - **Note:** Opengrep could not follow all input. Each file was still checked.
 - **Triage:** the agent ran out of time
+- **Triage:** old.py: the agent must not read this file
 
 In the project's own files:
 
 | Severity | Problem | Where |
 | --- | --- | --- |
 | critical | gitleaks/private-key: looks like a secret: private key | [deploy.sh:3](https://github.com/acme/api/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/deploy.sh#L3) |
+| high | opengrep/a: SQL | [shop.py:5](https://github.com/acme/api/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/shop.py#L5) |
+
+| The agent says | Where | Problem | Why |
+| --- | --- | --- | --- |
+| real | [shop.py:5](https://github.com/acme/api/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/shop.py#L5) | `a` | It comes from the address. |
+
+The agent has not looked at: 1 more place.
 
 | Priority | Vulnerability | Affects the project | Why |
 | --- | --- | --- | --- |

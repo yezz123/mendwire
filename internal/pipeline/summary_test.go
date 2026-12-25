@@ -76,12 +76,15 @@ func TestSummary(t *testing.T) {
 				urgent, vulnerable("asked", model.SeverityMedium, "2.0.0"), vulnerable("no-update", model.SeverityHigh, ""), vulnerable("unrated", model.SeverityUnknown, "2.0.0"),
 				vulnerable("in-use", model.SeverityMedium, ""),
 			}},
+			Judged: triage.Judged{CostUSD: 0.1, Waiting: 1, Problems: []string{"old.py: the agent must not read this file"}, Judgements: []triage.Judgement{
+				{Rule: "opengrep/a", File: "shop.py", Line: 5, Verdict: triage.Real, Reason: "It comes from the address."},
+			}},
 			Triage: triage.Result{CostUSD: 0.05, Waiting: 2, Problems: []string{"the agent ran out of time"}, Answers: []triage.Answer{
 				{Vulnerability: "CVE-asked", Ecosystem: "npm", Package: "asked", Verdict: triage.NotAffected, Reason: "Nothing calls it."},
 				{Vulnerability: "CVE-in-use", Ecosystem: "npm", Package: "in-use", Verdict: triage.Affected, Reach: triage.ReachEasy, Reason: "Every request calls it."},
 			}},
 			Weaknesses: scanner.Weaknesses{
-				Found:    []model.Weakness{secret},
+				Found:    []model.Weakness{secret, {Tool: scanner.Opengrep, Rule: "a", Title: "SQL", File: "shop.py", Line: 5, Severity: model.SeverityHigh}},
 				Problems: []string{"zizmor could not run: exit status 1"},
 				Notices:  []model.Notice{{Title: "Opengrep could not follow all input", Detail: "Each file was still checked."}},
 			},

@@ -39,6 +39,8 @@ type Pipeline struct {
 	Agent  *agent.Agent
 	// Triager finds out which findings matter. It may be nil.
 	Triager *triage.Triager
+	// Judge finds out which mistakes in the code are real. It may be nil.
+	Judge *triage.Judge
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
 	// ReadToken returns the token for the repositories of an owner, or "" when
@@ -147,6 +149,14 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 		found.Triage, err = p.Triager.Run(ctx, question(p.Config, repository, dir, found.Scan, closed))
 		if err != nil { // the findings are still good without answers
 			found.Triage.Problems = append(found.Triage.Problems, err.Error())
+		}
+	}
+	if p.Judge != nil && waits == nil {
+		if found.Judged, err = p.Judge.Run(ctx, triage.CodeRequest{
+			Repository: repository.Name, Dir: dir, Found: weaknesses.InCode(), Closed: closed,
+			Notes: repository.Facts, Organization: p.Config.Organization.Facts,
+		}); err != nil {
+			found.Judged.Problems = append(found.Judged.Problems, err.Error())
 		}
 	}
 	if p.Config.Mode == config.ModeReport {
