@@ -6,7 +6,7 @@ builds:
     env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=withpage] # the page of the dashboard, from `make dashboard-release`
     ldflags: ["-s -w -X github.com/yezz123/mendwire/internal/cli.version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 

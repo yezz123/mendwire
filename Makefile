@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test team team-release test-team dashboard test-dashboard test-memory test-rules fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team team-release test-team dashboard dashboard-release test-dashboard test-memory test-rules fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -39,9 +39,14 @@ test-team: team ## Test the team of agents, alone and together with Mendwire
 dashboard: ## Build bin/mendwire-dashboard, the page of `mendwire dashboard` (needs Bun)
 	cd dashboard && bun install --frozen-lockfile --ignore-scripts && bun run build
 
-test-dashboard: dashboard ## Test the page, alone and behind Mendwire
+dashboard-release: dashboard ## Build the page to where a release takes it from (needs Bun)
+	rm -rf internal/dashboard/page
+	cp -R bin/mendwire-dashboard internal/dashboard/page
+
+test-dashboard: dashboard-release ## Test the page, alone, behind Mendwire and inside it
 	cd dashboard && bun run check && bun test
 	MENDWIRE_BUILT_DASHBOARD="$(CURDIR)/bin/mendwire-dashboard" go test -race -count=1 -run '^TestTheBuiltPage' ./internal/dashboard
+	go test -tags withpage -race -count=1 -run '^TestTheBuiltPage' ./internal/dashboard
 
 test-memory: team ## Test the memory with a real Postgres (needs Docker and openssl)
 	./scripts/test-memory.sh bin/mendwire-team
@@ -84,7 +89,7 @@ test-docker: ## Test the check inside a docker build
 test-fix: ## Test mendwire fix with the real npm, uv and Go
 	./scripts/test-fix.sh $(IMAGE)-runner
 
-snapshot: team-release ## Build a release into dist, without publishing it (needs Docker and Bun)
+snapshot: team-release dashboard-release ## Build a release into dist, without publishing it (needs Docker and Bun)
 	docker run --rm -v "$(CURDIR):/src" -w /src --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GOPATH=/tmp/go $(GORELEASER) release --snapshot --clean --skip=sign
 	./scripts/packages.sh "$$(sed -n 's/.*mendwire_\(.*\)_linux_amd64.tar.gz/\1/p' dist/checksums.txt)" dist/checksums.txt dist/packages
 

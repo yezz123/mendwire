@@ -4,7 +4,7 @@ description: "Install, update or remove Mendwire on macOS, Linux and Windows, or
 icon: "download"
 ---
 
-Pick one way. All of them give you the same program.
+Pick one way. All of them give you the same program, but only a release has the page of [the dashboard](./dashboard.md) in it. With Docker and Go it is missing.
 
 | You have | Run this |
 | --- | --- |
@@ -126,7 +126,7 @@ git clone https://github.com/yezz123/mendwire.git
 cd mendwire && make build
 ```
 
-The program is then `bin/mendwire`. The [dashboard](./dashboard.md#open-it) and the [team of agents](./team.md#turn-it-on) are programs of their own, and also need [Bun](https://bun.sh).
+The program is then `bin/mendwire`. The page of the [dashboard](./dashboard.md#open-it) and the program for a [team of agents](./team.md#build-both-yourself) also need [Bun](https://bun.sh).
 
 ## Next
 
