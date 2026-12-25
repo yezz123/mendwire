@@ -196,7 +196,7 @@ func silent(name string) error { return fmt.Errorf("%s said nothing about %s", t
 
 func (s Store) ask(ctx context.Context, action string, repositories []Known, limit time.Duration) (answer storeAnswer, err error) {
 	if !s.Runner.Available(teamProgram) {
-		return answer, errors.New("this needs the program " + teamProgram + ", and " + teamProgram + " is not installed: docs/team.md says how to build it")
+		return answer, errors.New("this needs the program " + teamProgram + ", and " + teamProgram + " is not installed: docs/team.md says how to install it")
 	}
 	// As for a team, no settings of a stranger are in the folder where it runs.
 	scratch, err := os.MkdirTemp("", teamProgram+"-")

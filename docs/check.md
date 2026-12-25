@@ -119,12 +119,6 @@ Found 2 problems in the project's own files: 1 critical, 1 high.
 - <Icon icon="file-warning" /> **A file that a tool cannot read** makes the check incomplete, for example a workflow with a mistake in it. The report names it. Only for `code` it is a `low` problem and the check goes on, because Opengrep does not know every way to write correct code.
 - <Icon icon="check" /> **To accept a problem,** write its name into `ignore`, such as `gitleaks/private-key`, and the file as `path`.
 
-<Note>
-
-`--also` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 ## More ways to check
 
 - <Icon icon="git-pull-request" /> **Only what a change adds:** [compare with an older version](./configuration.md#only-what-a-change-adds).

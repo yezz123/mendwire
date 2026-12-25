@@ -24,10 +24,10 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | ⚙️ **Runtimes and images** | versions of Node.js, Python, nginx, PostgreSQL and others with known vulnerabilities | writes the new version into your files | the same |
 | 🐳 **Containers** | known vulnerabilities in what is installed in an image | tells you, and can stop the build | `check --rootfs` |
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
-| 🔑 **Secrets** | passwords and keys in your files, and in older commits (newer than version 0.2.0) | says where, without the secret itself. It can keep an issue for them. After you revoked one, and after version 0.2.0, it can [prepare the code for the new one](docs/configuration.md#revoked-secrets). That pull request [shows the old line](docs/safety.md#leaked-secrets), so revoke first | `check --also`, pull requests, `run` and [Gitleaks](https://gitleaks.io) |
-| 🐛 **Mistakes in your code** | places where a stranger could attack your own code, such as an SQL injection. For seven languages, and newer than version 0.2.0 | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Opengrep](https://www.opengrep.dev) |
-| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and, after version 0.2.0, [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | the same, and [zizmor](https://docs.zizmor.sh) |
-| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Trivy](https://trivy.dev), newer than version 0.2.0 |
+| 🔑 **Secrets** | passwords and keys in your files, and in older commits | says where, without the secret itself. It can keep an issue for them. After you revoked one, it can [prepare the code for the new one](docs/configuration.md#revoked-secrets). That pull request [shows the old line](docs/safety.md#leaked-secrets), so revoke first | `check --also`, pull requests, `run` and [Gitleaks](https://gitleaks.io) |
+| 🐛 **Mistakes in your code** | places where a stranger could attack your own code, such as an SQL injection. For seven languages | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Opengrep](https://www.opengrep.dev) |
+| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | the same, and [zizmor](https://docs.zizmor.sh) |
+| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Trivy](https://trivy.dev) |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 
@@ -84,7 +84,7 @@ An AI agent reads your code, and says for each vulnerability whether it affects 
 mendwire triage
 ```
 
-With `--code`, it also says [which mistakes in your own code are real](docs/what-it-checks.md#let-an-agent-look-at-them). That is newer than version 0.2.0, and needs Docker.
+With `--code`, it also says [which mistakes in your own code are real](docs/what-it-checks.md#let-an-agent-look-at-them). That needs Docker.
 
 ### 4. Look for secrets and unsafe workflows
 
@@ -155,7 +155,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         with:
           fail-on: high
           only-new: "true"
@@ -224,8 +224,6 @@ This page only reads, never gets a key, and only your computer can open it. [The
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
 
 `check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish. [Commands](docs/commands.md) lists every option.
-
-`access`, `dashboard`, `eval`, `memory`, `tui` and `check --also` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](docs/install.md#build-the-newest-version) to use them.
 
 ## Documentation
 

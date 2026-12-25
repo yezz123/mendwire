@@ -16,7 +16,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -46,23 +45,32 @@ const (
 // Server answers the page.
 type Server struct {
 	*Source
-	// App is the folder with the built page.
+	// App is the folder with the built page. Empty is the page inside this program.
 	App     string
 	Version string
 
 	key    string
 	cookie string
-	app    *os.Root
+	app    fs.FS
 }
 
 // Start prepares the server for an address, and returns its handler and the path
 // that opens it.
 func (s *Server) Start(address net.Addr) (handler http.Handler, first string, err error) {
-	if s.app, err = os.OpenRoot(s.App); err != nil {
-		return nil, "", err
+	if s.app = builtIn; s.App != "" {
+		folder, err := os.OpenRoot(s.App)
+		if err != nil {
+			return nil, "", err
+		}
+		s.app = folder.FS()
+		defer func() {
+			if handler == nil {
+				_ = folder.Close()
+			}
+		}()
 	}
 	if err := s.readable(); err != nil {
-		return nil, "", errors.Join(err, s.app.Close())
+		return nil, "", err
 	}
 	_, port, _ := net.SplitHostPort(address.String())
 	// Cookies do not know ports, and another program may use the same name.
@@ -90,7 +98,7 @@ func (s *Server) Start(address net.Addr) (handler http.Handler, first string, er
 
 // readable makes sure that the page and this program understand each other.
 func (s *Server) readable() error {
-	data, err := fs.ReadFile(s.app.FS(), "mendwire.json")
+	data, err := fs.ReadFile(s.app, "mendwire.json")
 	if err != nil {
 		return fmt.Errorf("%s does not hold the dashboard: %w", s.App, err)
 	}
@@ -152,10 +160,10 @@ func refuse(w http.ResponseWriter) {
 // page serves the files of the app.
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if info, err := s.app.Stat(cmp.Or(name, ".")); err == nil && info.IsDir() {
+	if info, err := fs.Stat(s.app, cmp.Or(name, ".")); err == nil && info.IsDir() {
 		name = path.Join(name, "index.html")
 	}
-	data, err := fs.ReadFile(s.app.FS(), name)
+	data, err := fs.ReadFile(s.app, name)
 	if err != nil {
 		s.missing(w, r)
 		return
@@ -170,7 +178,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) missing(w http.ResponseWriter, r *http.Request) {
-	data, err := fs.ReadFile(s.app.FS(), "404.html")
+	data, err := fs.ReadFile(s.app, "404.html")
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -61,12 +61,6 @@ A run has almost two hours. After that it stops, and only the projects that are 
 
 ### A GitHub App instead of tokens
 
-<Note>
-
-`mendwire access` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 A GitHub App belongs to you, reaches only the repositories that you choose, and gives out tokens that last an hour. Its pull requests come from the app, so you can also approve them. Mendwire makes one with you:
 
 ```bash
@@ -114,12 +108,6 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also c
 `mendwire access` says whether it worked. For a GitHub App, it also says which of the two steps is missing, and links to it. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
 
 ### On your own computer
-
-<Note>
-
-`mendwire access`, and the login of `gh` for `publish`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
 
 ```bash
 mendwire access

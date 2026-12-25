@@ -41,12 +41,6 @@ Some files take effect before anybody has read the change. Mendwire calls them p
 
 ### The exception for workflows
 
-<Note>
-
-This is newer than version 0.2.0.
-
-</Note>
-
 If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire may change files in `.github/workflows`, and only there. Updates of packages still cannot. GitHub can run a changed workflow as soon as its branch exists, before anybody has read it. So the exception is small:
 
 - There are three repairs: fix an action to a commit, keep the key out of the checkout, and take permissions away. None of them adds a step or gives a workflow more rights.
@@ -59,12 +53,6 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 **What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. But the app itself has the permission from the beginning, so whoever has the key of the app can use it. `mendwire access create-app --workflows=false` makes an app without it. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it to a token only if you use the option, and only for the repositories in `mendwire.yml`.
 
 ### Leaked secrets
-
-<Note>
-
-This is newer than version 0.2.0.
-
-</Note>
 
 Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of the code. A pull request about a secret shows everybody who can read it where to look. So the rules are strict:
 

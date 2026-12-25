@@ -53,7 +53,7 @@ jobs:
           path: ${{ runner.temp }}/memory.json
           key: mendwire-memory-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mendwire-memory-
-      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: yezz123/mendwire/setup@v0.3.0
       - name: Check the repositories and prepare updates
         # At this limit only the step fails, and the projects that are done by then
         # are still published. At the limit of the job, GitHub skips the steps below.
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: yezz123/mendwire/setup@v0.3.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mendwire-results
@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: yezz123/mendwire/setup@v0.3.0
       - name: Post the weekly summary
         env:
           GITHUB_TOKEN: ${{ github.token }}
