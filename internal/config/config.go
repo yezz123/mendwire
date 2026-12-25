@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // Mode says how far Mendwire may go on its own.
@@ -60,6 +61,7 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Plan      Plan       `yaml:"plan"`
+	AskFirst  AskFirst   `yaml:"ask_first"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
 	// installed. A team has a setting of its own.
 	Graph bool `yaml:"graph"`
@@ -256,6 +258,16 @@ type Plan struct {
 	Timeout      time.Duration `yaml:"timeout"`
 }
 
+// AskFirst says which jobs of agents wait for the yes of a person. Without a rule,
+// none does.
+type AskFirst struct {
+	Jobs []steer.Kind `yaml:"jobs"`
+	// AboveUSD also covers every job that may cost more than this.
+	AboveUSD float64 `yaml:"above_usd"`
+	// Wait is how long a job waits for an answer before it is left out.
+	Wait time.Duration `yaml:"wait"`
+}
+
 // TriageMode says how much the agent's answers count.
 type TriageMode string
 
@@ -382,11 +394,12 @@ func Default() Config {
 			MaxQuestionUSD: 1,
 			Timeout:        10 * time.Minute,
 		},
-		Plan:    Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
-		Graph:   true,
-		Guides:  true,
-		Team:    Team{Parallel: 3, Memory: true, Graph: true},
-		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
+		Plan:     Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
+		AskFirst: AskFirst{Wait: 10 * time.Minute},
+		Graph:    true,
+		Guides:   true,
+		Team:     Team{Parallel: 3, Memory: true, Graph: true},
+		Tracker:  Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
 
