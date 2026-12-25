@@ -190,6 +190,10 @@ func (r Runner) Run(ctx context.Context) (grade.Results, error) {
 	if err != nil {
 		return grade.Results{}, err
 	}
+	budget := triage.NewBudget(limit)
+	if err := budget.LimitQuestion(r.Config.Triage.MaxQuestionUSD); err != nil {
+		return grade.Results{}, err
+	}
 	if r.Host == nil || r.Clone == nil {
 		return grade.Results{}, errors.New("the eval needs a way to build hosts and to clone repositories")
 	}
@@ -207,7 +211,7 @@ func (r Runner) Run(ctx context.Context) (grade.Results, error) {
 	}
 	defer os.RemoveAll(root)
 
-	s := &run{Runner: r, budget: triage.NewBudget(limit), limit: limit, root: root, checkouts: map[string]*checkout{}}
+	s := &run{Runner: r, budget: budget, limit: limit, root: root, checkouts: map[string]*checkout{}}
 	results := grade.Results{Kind: string(r.Kind), Mendwire: r.Mendwire, Started: s.now().UTC()}
 	for _, modelName := range r.Config.EvalModels() {
 		if !slices.Contains(results.Models, modelName) { // a model listed twice would make two slots with one name

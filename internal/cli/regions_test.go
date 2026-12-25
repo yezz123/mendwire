@@ -43,7 +43,7 @@ func TestTriageShowsTheExposure(t *testing.T) {
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
 	app, claude := newApp(t), &fakeClaude{answer: saysAffected + saysExposure}
 	app.Runner = claude
-	contains(t, app.do(ExitOK, "triage", dir, "-c", config, "--repository", "acme/web"), "\n  north: reachable (web-public)\n  south: unknown\n  A second agent looked too")
+	contains(t, app.do(ExitOK, "triage", dir, "-c", config, "--repository", "acme/web"), "\n  north: reachable (web-public)\n  south: unknown\n\n")
 	contains(t, claude.prompts[0], `"Organization": "Every service is behind a login."`, `"Text": "The shop is open to all visitors."`, `"ID": "web-public"`)
 
 	var answers struct {
@@ -65,7 +65,7 @@ func TestTriageShowsTheExposure(t *testing.T) {
 			t.Errorf("without a repository, the answer is:\n%s", text)
 		}
 	}
-	if all := strings.Join(claude.prompts, ""); len(claude.prompts) != 4 || strings.Contains(all, "behind a login") || strings.Contains(all, "open to all") {
+	if len(claude.prompts) != 2 || strings.Contains(claude.prompts[0], "behind a login") || strings.Contains(claude.prompts[0], "open to all") {
 		t.Errorf("without a repository, the questions are %q", claude.prompts)
 	}
 }

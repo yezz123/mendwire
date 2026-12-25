@@ -86,7 +86,7 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 | ghcr.io, and for Opengrep github.com | nothing about you: the other tools and Trivy's list, if you turn them on |
 | Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project, and what people wrote when they closed a pull request, with their login |
 | Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files, and what people wrote when they closed a pull request, with their login |
-| The service that you chose for [the agents' steps](./traces.md), if you turn that on | everything that the agents read and write, for the repositories that you name |
+| The service that you chose for [the agents' steps](./traces.md), if you turn that on | everything that the agents read and write, for the repositories that you name. That is also what you wrote down for them, and with a team what the row about the model says |
 
 Mendwire itself collects nothing about you. To keep the name of a package out of all requests, add it to `private_packages` in [the configuration](./configuration.md). Mendwire then does not check it.
 

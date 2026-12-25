@@ -154,7 +154,7 @@ func TestMistakesAreNamedWithoutTheirLine(t *testing.T) {
 func TestParseAccepts(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
-		"what is off":         "version: 1\nagent: {enabled: false, attempts: 0, max_budget_usd: 0, timeout: 0s}\ntriage: {mode: 'off', max_budget_usd: 0, timeout: 0s}\n",
+		"what is off":         "version: 1\nagent: {enabled: false, attempts: 0, max_budget_usd: 0, timeout: 0s}\ntriage: {mode: 'off', max_budget_usd: 0, max_question_usd: 0, timeout: 0s}\n",
 		"test with a comment": "version: 1\nrepositories: [{name: a/b, test: [\"# all tests\\nnpm test\"]}]\n",
 		"managed users":       "version: 1\nrepositories: [{name: sam_acme/tool, owner: kim-lee_acme}]\n",
 		"patterns for paths":  "version: 1\nexclude_paths: [examples/, 'docs/**', '**/testdata', '*.lock', .github/old.yml]\n",

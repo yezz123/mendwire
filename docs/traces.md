@@ -38,7 +38,7 @@ question: next
 - **A turn** shows what was new for the model, what it answered, and its reasoning if the provider passes that on. Many do not. Claude Code gives a summary of it.
 - **A tool** shows what the agent wanted from it, and what came out. For a new agent, that is also why it was needed.
 - **A check** shows whether Mendwire took the answer, or what was wrong with its proof.
-- **[The second look](./how-it-works.md#a-second-agent-doubts-each-answer)** is a job of its own. After it, you see what Mendwire kept of the doubt. When both sides have a proof, the first job follows once more.
+- **[The second look](./how-it-works.md#a-second-agent-doubts-each-answer)** is a job of its own, if you turn it on. After it, you see what Mendwire kept of the doubt. When both sides have a proof, the first job follows once more.
 - Work that broke down, ran out of money or was stopped is there as well, with the reason.
 
 It is off until you turn it on, and nothing else changes with it.
@@ -46,6 +46,8 @@ It is off until you turn it on, and nothing else changes with it.
 ## What is sent
 
 **Parts of your code leave your computer:** everything that the agents read and write, for the repositories that you name. Name only those whose code the service may have.
+
+That is more than code. The agents also read [what you wrote down](./memory.md) about the project, your organization and your regions. With [a team](./team.md), they get the facts that it learned, and what people wrote when they closed a pull request, with their login.
 
 Mendwire replaces keys and tokens that it recognizes with `[removed]`. It cannot recognize every secret, so this is no reason to name a repository with secrets in it. A long text is cut after 32,000 bytes.
 

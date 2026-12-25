@@ -81,7 +81,7 @@ func TestJournalOfATriage(t *testing.T) {
 	app := newApp(t)
 	app.Journal, app.Runner = t.TempDir(), &fakeClaude{answer: saysAffected}
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
-	app.do(ExitOK, "triage", dir)
+	app.do(ExitOK, "triage", dir, "-c", settings(t, "version: 1\ntriage: {second_look: true}\n"))
 	run := journals(t, app)[0]
 	if run.Start.Project != filepath.Base(dir) || len(run.Works) != 2 || run.Works[0].Subject != "left-pad" || run.Works[1].Kind != "second-look" || run.Total.CostUSD != 0.2 {
 		t.Errorf("%+v", run)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -695,6 +696,36 @@ func TestAQuestionWithLessThanTheFullAmountWasNotAsked(t *testing.T) {
 	slices.Sort(states)
 	if !slices.Equal(states, []State{Answered, NotAsked}) {
 		t.Errorf("states = %v", states)
+	}
+}
+
+// The limit holds for all that a question needs: a second attempt, the second look,
+// and the last word after a dispute.
+func TestAPersonSetsWhatAQuestionMayCost(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{cost: 0.5}
+	asker.answer = func(Question, string) Answer {
+		return []Answer{saysUnproven, saysNot, saysAffected}[len(asker.asked)-1]
+	}
+	doubter := &fakeDoubter{cost: 0.5, answer: func(Claim) Answer { return saysAffected }}
+	target := triager(asker, nil, &now)
+	target.Doubter = doubter
+	if err := target.Budget.LimitQuestion(2); err != nil {
+		t.Fatal(err)
+	}
+	result, err := target.Run(t.Context(), Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1")}})
+	if err != nil || len(result.Answers) != 1 || result.CostUSD != 2 {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	if want := []float64{2, 1.5, 0.5}; !slices.Equal(asker.budget, want) || !slices.Equal(doubter.budget, []float64{1}) {
+		t.Errorf("the agents may spend %v and %v", asker.budget, doubter.budget)
+	}
+	// With less than any question needs, a run would ask nothing and not say why.
+	for _, low := range []float64{0, 0.29, -1, math.NaN()} {
+		if target.Budget.LimitQuestion(low) == nil {
+			t.Errorf("$%v is enough", low)
+		}
 	}
 }
 
