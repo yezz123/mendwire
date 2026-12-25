@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks that everything is ready, then signs and pushes the tag of a release.
 # The Release workflow does the rest.
-# Usage: release.sh VERSION, such as 0.2.0 or 0.2.0-rc.1
+# Usage: release.sh VERSION, such as 0.3.0 or 0.3.0-rc.1
 set -euo pipefail
 
 fail() {
@@ -25,7 +25,7 @@ not_ready() {
 
 given=${1:?usage: release.sh VERSION} version=${given#v} tag=v${given#v}
 repository=yezz123/mendwire tap=yezz123/homebrew-tap
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "\"$version\" is not a version such as 0.2.0"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "\"$version\" is not a version such as 0.3.0"
 [ -z "$(git status --porcelain)" ] || fail "there are changes that are not committed"
 [ "$(git branch --show-current)" = main ] || fail "releases are made from main"
 git fetch --quiet --tags origin main
@@ -35,7 +35,7 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then fail "$tag e
 if [[ $version != *-* ]]; then
   old=$(grep -roE 'yezz123/mendwire(/setup)?@v[0-9][0-9A-Za-z.-]*' README.md docs examples | grep -vE "@$tag\$" | sort -u || true)
   [ -z "$old" ] || fail "these files still name another version:"$'\n'"$old"
-  newer=$(grep -rnoE 'newer than version [0-9.]+[0-9]' README.md docs --include='*.md' --include='*.mdx' | grep -vE " ${version//./\\.}\$" || true)
+  newer=$(grep -rnoE '(newer than|after) v(ersion )?[0-9.]+[0-9]' README.md docs examples | grep -vE "[ v]${version//./\\.}\$" || true)
   [ -z "$newer" ] || fail "these pages still say that a part is in no release:"$'\n'"$newer"
 fi
 

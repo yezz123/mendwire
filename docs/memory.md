@@ -19,12 +19,6 @@ An agent that changes the code of a public repository gets none of the texts fro
 
 [Configuration](./configuration.md#the-organization-and-the-regions) explains the files.
 
-<Note>
-
-What you write about the organization and the regions, and what people decided, is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 What agents learn stays with its repository. When several repositories share a fact, `mendwire memory push` [shows it to people](./memory-database.md#facts-that-repositories-share). Only they can write it into the file of the organization.
 
 ## What it can never change

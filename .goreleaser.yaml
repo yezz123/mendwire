@@ -6,7 +6,7 @@ builds:
     env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
-    flags: [-trimpath]
+    flags: [-trimpath, -tags=withpage] # the page of the dashboard, from `make dashboard-release`
     ldflags: ["-s -w -X github.com/yezz123/mendwire/internal/cli.version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 
@@ -15,6 +15,52 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+  # mendwire-team, the program for a team of agents. GoReleaser cannot build it, so
+  # `make team-release` does that first. An upload in between forgets its mode.
+  - id: team_darwin_amd64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_darwin_amd64"
+    files:
+      - { src: bin/team/darwin_amd64/mendwire-team, strip_parent: true, info: { mode: 0755 } }
+      - &license { src: LICENSE }
+      - &notice { src: bin/team/NOTICE.txt, strip_parent: true }
+  - id: team_darwin_arm64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_darwin_arm64"
+    files:
+      - { src: bin/team/darwin_arm64/mendwire-team, strip_parent: true, info: { mode: 0755 } }
+      - *license
+      - *notice
+  - id: team_linux_amd64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_linux_amd64"
+    files:
+      - { src: bin/team/linux_amd64/mendwire-team, strip_parent: true, info: { mode: 0755 } }
+      - *license
+      - *notice
+  - id: team_linux_arm64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_linux_arm64"
+    files:
+      - { src: bin/team/linux_arm64/mendwire-team, strip_parent: true, info: { mode: 0755 } }
+      - *license
+      - *notice
+  - id: team_windows_amd64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_windows_amd64"
+    formats: [zip]
+    files:
+      - { src: bin/team/windows_amd64/mendwire-team.exe, strip_parent: true, info: { mode: 0755 } }
+      - *license
+      - *notice
+  - id: team_windows_arm64
+    meta: true
+    name_template: "mendwire-team_{{ .Version }}_windows_arm64"
+    formats: [zip]
+    files:
+      - { src: bin/team/windows_arm64/mendwire-team.exe, strip_parent: true, info: { mode: 0755 } }
+      - *license
+      - *notice
 
 checksum:
   name_template: checksums.txt
@@ -33,13 +79,4 @@ signs:
     args: [sign-blob, "--bundle=${signature}", "${artifact}", --yes]
 
 changelog:
-  use: github
-  sort: asc
-  abbrev: 7
-  format: "{{ .SHA }} {{ .Message }}" # the default adds email addresses
-  groups:
-    - { title: Features, regexp: '^feat', order: 0 }
-    - { title: Fixes, regexp: '^fix', order: 1 }
-    - { title: Other, order: 9 }
-  filters:
-    exclude: ['^test', '^style', '^chore', '^docs']
+  use: github-native # one line for each pull request, and not for each commit
