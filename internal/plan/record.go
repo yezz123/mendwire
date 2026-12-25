@@ -78,7 +78,7 @@ func (r *Record) Check() error {
 	if slices.ContainsFunc(texts, func(text string) bool { return utf8.RuneCountInString(text) > maxText }) {
 		return errors.New("the plan has a text that is too long")
 	}
-	if slices.ContainsFunc(amounts, func(dollars float64) bool { return !(dollars >= 0) || math.IsInf(dollars, 0) }) { //nolint:staticcheck // this also refuses what is not a number
+	if slices.ContainsFunc(amounts, func(dollars float64) bool { return !(dollars >= 0) || math.IsInf(dollars, 0) }) { // also what is not a number
 		return errors.New("the plan has a cost that is no amount of money")
 	}
 	return nil

@@ -75,7 +75,7 @@ func TestReadChecksTheBundle(t *testing.T) {
 func TestThePlanOfARun(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	step := plan.Step{Job: plan.Job{Repository: "acme/web", Kind: plan.Updates}, By: plan.ByLead, State: plan.Finished, CostUSD: 0.5}
+	step := plan.Step{Repository: "acme/web", Kind: plan.Updates, By: plan.ByLead, State: plan.Finished, CostUSD: 0.5}
 	want := Bundle{
 		Repositories: []Repository{{Name: "acme/web", Triage: triage.Result{CostUSD: 0.25}, Fixes: []Fix{{Agent: &Agent{CostUSD: 0.5}}, {}}}},
 		Plan:         &plan.Record{CostUSD: 0.125, Steps: []plan.Step{step}},

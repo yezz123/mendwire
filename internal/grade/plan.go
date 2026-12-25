@@ -3,6 +3,7 @@ package grade
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -37,10 +38,9 @@ func (p PlanResult) check() error {
 	if p.Model == "" || p.Repeat < 1 || notCount(p.Questions) || notCount(p.Affected) || p.Affected > p.Questions {
 		return errors.New("it has no model, no repeat or impossible counts")
 	}
-	for _, amount := range []float64{p.MoneyUSD, p.PlanUSD, p.Usual.CostUSD, p.Lead.CostUSD, p.Usual.Asked, p.Usual.Found, p.Lead.Asked, p.Lead.Found} {
-		if notAmount(amount) {
-			return errors.New("a cost or a count is negative or not a number")
-		}
+	amounts := []float64{p.MoneyUSD, p.PlanUSD, p.Usual.CostUSD, p.Lead.CostUSD, p.Usual.Asked, p.Usual.Found, p.Lead.Asked, p.Lead.Found}
+	if slices.ContainsFunc(amounts, notAmount) {
+		return errors.New("a cost or a count is negative or not a number")
 	}
 	for _, order := range []Order{p.Usual, p.Lead} {
 		if order.Asked > float64(p.Questions) || order.Found > float64(p.Affected) {

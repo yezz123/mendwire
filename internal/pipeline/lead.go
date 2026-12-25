@@ -172,6 +172,7 @@ func (l *lead) ended(ctx context.Context, s *step, left outlook, err error) {
 			other.waiting, other.findings = left.updates.waiting, left.updates.findings
 		case plan.Workarounds:
 			other.waiting, other.findings = left.workarounds.waiting, left.workarounds.findings
+		default: // the questions of a project change nothing about its other questions
 		}
 	}
 	switch {
@@ -417,7 +418,7 @@ func (l *lead) apply(reply plan.Reply, offered map[int]*step) {
 			chosen = append(chosen, s)
 		}
 	}
-	l.steps = append(order, inTurn(append(chosen, last...))...)
+	l.steps = slices.Concat(order, inTurn(slices.Concat(chosen, last)))
 }
 
 // wholes rounds an amount up to a multiple of another one.

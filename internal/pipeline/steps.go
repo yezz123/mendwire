@@ -129,7 +129,7 @@ func (v *visit) steps() []*step {
 			by = plan.ByRule
 		}
 		steps = append(steps, &step{
-			Step:  plan.Step{Job: plan.Job{Repository: v.repository.Name, Kind: kind, Part: part}, By: by},
+			Repository: v.repository.Name, Kind: kind, Part: part, By: by,
 			visit: v, waiting: waiting, findings: findings, free: true,
 		})
 	}

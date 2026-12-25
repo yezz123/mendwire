@@ -104,8 +104,8 @@ func (j Judged) With(later Judged) Judged {
 		return later
 	}
 	for _, judgement := range j.Judgements {
-		if !slices.ContainsFunc(later.Judgements, func(new Judgement) bool {
-			return new.Rule == judgement.Rule && new.File == judgement.File && new.Line == judgement.Line
+		if !slices.ContainsFunc(later.Judgements, func(newer Judgement) bool {
+			return newer.Rule == judgement.Rule && newer.File == judgement.File && newer.Line == judgement.Line
 		}) {
 			later.Judgements = append(later.Judgements, judgement)
 			later.Waiting--

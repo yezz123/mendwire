@@ -159,7 +159,7 @@ func (r *Reply) Check(offer Offer) error {
 		}
 		seen[choice.Number] = true
 		choice.Why = tidy(choice.Why)
-		if !(choice.USD > 0) || math.IsInf(choice.USD, 0) { //nolint:staticcheck // this also refuses what is not a number
+		if !(choice.USD > 0) || math.IsInf(choice.USD, 0) { // also what is not a number
 			choice.USD = 0
 		}
 		return nil

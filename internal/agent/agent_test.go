@@ -96,7 +96,7 @@ func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 
 func TestAgentLearnsTheFixOfEachVersion(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	work := task(t)
 	older := work.Plan.Findings[0]
 	older.Component.Version, older.FixedVersion = "15.0.1", "15.4.2"
@@ -111,7 +111,7 @@ func TestAgentLearnsTheFixOfEachVersion(t *testing.T) {
 
 func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	if _, err := (&Agent{host(runner, "k")}).Run(context.Background(), task(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 	} {
-		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}]}}`}
+		runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}]}}`}
 		if err := start(host(runner, "k")); err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +206,7 @@ func described(skill string) []string {
 // file, so git can tell what the rules mean.
 func TestClaudeCodeKeepsOutOfPrivateFiles(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	if _, err := (&Agent{host(runner, "k")}).Run(t.Context(), task(t)); err != nil {
 		t.Fatal(err)
 	}

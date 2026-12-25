@@ -497,13 +497,13 @@ func TestAPlanWithAProjectThatFails(t *testing.T) {
 // first.
 func TestAPlanLosesNoJob(t *testing.T) {
 	t.Parallel()
-	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a test needs no secret numbers
+	random := rand.New(rand.NewPCG(1, 2))
 	for range 500 {
 		l := &lead{Pipeline: &Pipeline{Config: config.Default(), Triager: &triage.Triager{Budget: triage.NewBudget(5)}}, used: map[*visit]int{}}
 		for range 1 + random.IntN(4) {
 			visit := &visit{pipeline: l.Pipeline, worker: &worker{pipeline: l.Pipeline}}
 			for _, kind := range []plan.Kind{plan.Questions, plan.Questions, plan.Code, plan.Updates, plan.Workarounds} {
-				l.steps = append(l.steps, &step{Step: plan.Step{Job: plan.Job{Kind: kind}}, visit: visit, waiting: 1, free: true, started: random.IntN(5) == 0})
+				l.steps = append(l.steps, &step{Kind: kind, visit: visit, waiting: 1, free: true, started: random.IntN(5) == 0})
 			}
 		}
 		before := slices.Clone(l.steps)
@@ -545,7 +545,7 @@ func TestALongPlanOffersTheMostUrgent(t *testing.T) {
 		if i > maxOffered {
 			part = plan.Serious
 		}
-		l.steps = append(l.steps, &step{Step: plan.Step{Job: plan.Job{Repository: fmt.Sprint("acme/", i), Kind: plan.Questions, Part: part}}, visit: &visit{pipeline: l.Pipeline}, waiting: 1})
+		l.steps = append(l.steps, &step{Repository: fmt.Sprint("acme/", i), Kind: plan.Questions, Part: part, visit: &visit{pipeline: l.Pipeline}, waiting: 1})
 	}
 	offer, _ := l.offer(l.steps)
 	last := offer.Jobs[len(offer.Jobs)-1]
