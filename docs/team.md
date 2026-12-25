@@ -23,7 +23,7 @@ A release has the program for a team when it is newer than version 0.2.0. Until 
 | a workflow on GitHub | give [`yezz123/mendwire/setup`](./action.md#run-other-commands) the input `team: "true"` |
 | something else, also Chocolatey | download the file that starts with `mendwire-team` from [the release](https://github.com/yezz123/mendwire/releases) of your Mendwire, and put the program in it on your `PATH` |
 
-2. **Update both together.** They only understand each other when they come from the same release. Otherwise the work stops with a message that says so. Homebrew and the scripts keep them together.
+2. **Update both together.** Programs from different releases may not understand each other, and then the work stops with a message that says so. The scripts always update both. With Homebrew, `brew upgrade mendwire mendwire-team` does.
 
 3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](./agent.md#choose-a-model):
 
@@ -46,6 +46,12 @@ You need Go, [Bun](https://bun.sh) and a clone of this repository. Both programs
 
 ```bash
 make build team
+```
+
+Mendwire looks for `mendwire-team` on your `PATH`. This puts both on it, until you close the window:
+
+```bash
+export PATH="$PWD/bin:$PATH"
 ```
 
 There is no program for Linux with musl, such as Alpine, and none in the Docker images. On Alpine, the same command makes one that works there.
