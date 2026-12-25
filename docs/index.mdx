@@ -1,0 +1,76 @@
+---
+title: "Welcome to Mendwire"
+sidebarTitle: "Welcome"
+description: "Find vulnerable dependencies, update them, and test the result."
+icon: "house"
+---
+
+Your projects use code from many other people. Sometimes a part of that code has a security hole. Mendwire finds those parts, updates them, and runs your tests to see whether everything still works.
+
+**You always decide what gets merged.** Mendwire never merges anything.
+
+<Columns cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Check your first project. You need no account and no settings.
+  </Card>
+  <Card title="Install" icon="download" href="/install">
+    macOS, Linux, Windows, Docker or Go.
+  </Card>
+</Columns>
+
+## What do you want to do?
+
+<Columns cols={2}>
+  <Card title="Check a project" icon="shield-check" href="/check">
+    See what is vulnerable, and what matters first.
+  </Card>
+  <Card title="Fix a project" icon="wrench" href="/fix">
+    Let your own package manager make the updates.
+  </Card>
+  <Card title="Check every pull request" icon="git-pull-request" href="/action">
+    Stop new vulnerabilities before they are merged.
+  </Card>
+  <Card title="Check Docker images" icon="container" href="/docker">
+    While you build an image, or later.
+  </Card>
+  <Card title="Look after many repositories" icon="boxes" href="/setup">
+    Get issues and tested pull requests for all of them.
+  </Card>
+  <Card title="Watch the work" icon="layout-dashboard" href="/dashboard">
+    See the runs, the cost and what waits for you.
+  </Card>
+</Columns>
+
+## How it works
+
+<Steps>
+  <Step title="It reads" icon="list-checks">
+    Mendwire reads your lockfiles, version files and Dockerfiles. So it knows the exact versions that you use.
+  </Step>
+  <Step title="It compares" icon="radar">
+    It asks [OSV.dev](https://osv.dev), the projects' own security pages and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) about these versions.
+  </Step>
+  <Step title="It sorts" icon="scale">
+    It shows what attackers already use, and how likely an attack is.
+  </Step>
+  <Step title="It updates and tests" icon="test-tube">
+    When you ask for it, your package manager makes the update. When Mendwire looks after many repositories, it also runs your tests before and after.
+  </Step>
+  <Step title="You decide" icon="user-check">
+    You read the change, and merge it or not.
+  </Step>
+</Steps>
+
+## Good to know
+
+<Columns cols={3}>
+  <Card title="AI is optional" icon="bot" href="/agent">
+    An agent can find out whether a vulnerability affects you. It is off until you turn it on, and works with models from many providers.
+  </Card>
+  <Card title="Your tokens stay safe" icon="lock" href="/safety">
+    The job that runs your projects' code cannot write to GitHub.
+  </Card>
+  <Card title="Something is wrong?" icon="life-buoy" href="/troubleshooting">
+    Find the message that you see, and what to do about it.
+  </Card>
+</Columns>

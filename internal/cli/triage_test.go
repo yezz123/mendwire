@@ -115,24 +115,26 @@ func TestAProjectCannotRedirectTheKey(t *testing.T) {
 
 // Every question costs a dollar here. The limit of a file that only lies in the
 // project may be lower than the usual $2, but not higher.
-// Nor may it decide that several agents work, which can cost more.
-func TestAProjectCannotTurnOnTheTeam(t *testing.T) {
+// Nor may it decide that several agents work, which can cost more, or what the
+// agents read as their instructions.
+func TestAProjectCannotTurnOnTheTeamOrChangeTheGuides(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{
-		"mendwire.yml": "version: 1\ntriage: {model: llmgateway/m}\nagent: {model: llmgateway/m}\nteam: {enabled: true, helpers: 20}\n",
+		"mendwire.yml": "version: 1\ntriage: {model: llmgateway/m}\nagent: {model: llmgateway/m}\nteam: {enabled: true, helpers: 20}\nguides: false\n",
 	})
 	for name, tt := range map[string]struct {
 		options triageOptions
 		enabled bool
 		helpers int
+		guides  bool
 	}{
-		"a file that was only found": {triageOptions{dir: dir}, false, 6},
-		"a file that was named":      {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml")}, true, 20},
-		"the command line":           {triageOptions{dir: dir, team: true}, true, 6},
+		"a file that was only found": {triageOptions{dir: dir}, false, 6, true},
+		"a file that was named":      {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml")}, true, 20, false},
+		"the command line":           {triageOptions{dir: dir, team: true}, true, 6, true},
 	} {
 		cfg, _, err := tt.options.settings()
-		if err != nil || cfg.Team.Enabled != tt.enabled || cfg.Team.Helpers != tt.helpers {
-			t.Errorf("%s: %+v, %v", name, cfg.Team, err)
+		if err != nil || cfg.Team.Enabled != tt.enabled || cfg.Team.Helpers != tt.helpers || cfg.Guides != tt.guides {
+			t.Errorf("%s: %+v, guides %t, %v", name, cfg.Team, cfg.Guides, err)
 		}
 	}
 }

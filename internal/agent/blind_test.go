@@ -18,7 +18,7 @@ func TestABlindReaderHasNoTools(t *testing.T) {
 		t.Fatalf("%+v, %v, %d requests", reply, err, len(*bodies))
 	}
 	body := (*bodies)[0]
-	for _, tool := range []string{listTool, searchTool, readTool, editTool, writeTool} {
+	for _, tool := range []string{listTool, searchTool, readTool, editTool, writeTool, guideTool} {
 		if strings.Contains(body, `"name":"`+tool+`"`) {
 			t.Errorf("the model is offered %s", tool)
 		}

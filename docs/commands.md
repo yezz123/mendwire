@@ -1,0 +1,220 @@
+---
+title: "Commands"
+description: "Every command and every option."
+icon: "terminal"
+---
+
+`mendwire --help` shows this list too, and `mendwire check --help` explains one command.
+
+| Command | What it does |
+| --- | --- |
+| <Icon icon="shield-check" /> [`check`](#check) | checks a project, or the software in a container |
+| <Icon icon="wrench" /> [`fix`](#fix) | updates what is vulnerable |
+| <Icon icon="bot" /> [`triage`](#triage) | asks an agent which vulnerabilities affect the project |
+| <Icon icon="sparkles" /> [`models`](#models) | lists and tests AI models |
+| <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
+| <Icon icon="database" /> [`memory`](#memory) | keeps what a team of agents learned in a database |
+| <Icon icon="key-round" /> [`access`](#access) | shows what Mendwire can reach on GitHub, and what is missing |
+| <Icon icon="layout-dashboard" /> [`dashboard`](#dashboard) | shows the work on a page in your browser |
+| <Icon icon="gauge" /> [`eval`](#eval) | measures how well the agent answers |
+| <Icon icon="settings" /> [`config validate`](#config-validate) | finds mistakes in `mendwire.yml` |
+| <Icon icon="package-check" /> `version` | prints the version |
+
+> [!NOTE]
+> `access`, `dashboard`, `eval` and `memory` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+Most commands read `mendwire.yml` in the folder where you are. `-c` or `--config` names another file.
+
+## check
+
+```bash
+mendwire check [DIR]
+```
+
+Checks the project in `DIR`, or here. [Check a project](./check.md) explains the report.
+
+| Option | What it does |
+| --- | --- |
+| `--fail-on SEVERITY` | the lowest severity that fails the check: `low`, `medium`, `high` or `critical` |
+| `--ignore-unfixed` | does not fail for what has no fix yet |
+| `--allow-partial` | does not fail when a file or a source could not be read |
+| `--baseline DIR` | leaves out what an older version of the project has too |
+| `--rootfs DIR` | checks the software in this container filesystem, and not a project |
+| `--trivy-report FILE` | adds what Trivy found |
+| `-f`, `--format FORMAT` | what you see: `table`, `json`, `markdown` or `sarif` |
+| `-o`, `--output FORMAT=PATH` | also writes a file. You can repeat it |
+
+## fix
+
+```bash
+mendwire fix [DIR]
+```
+
+Updates what `check` would fail for. [Fix a project](./fix.md) explains what it needs.
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | lists the updates, and changes nothing |
+| `--all` | also updates what is below `fail_on` |
+| `-p`, `--package NAME` | updates only this package or runtime. You can repeat it |
+
+## triage
+
+```bash
+mendwire triage [DIR]
+```
+
+An AI model reads the code, and says which vulnerabilities affect the project. This costs money, at most $2 unless you change it. [The AI agent](./agent.md) explains how to choose a model.
+
+| Option | What it does |
+| --- | --- |
+| `-m`, `--model NAME` | the model to ask |
+| `--max-cost DOLLARS` | the most it may spend |
+| `--id ID` | asks only about this vulnerability. You can repeat it |
+| `-p`, `--package NAME` | asks only about this package. You can repeat it |
+| `--team` | lets the agent call [helpers](./team.md) |
+| `-f`, `--format FORMAT` | `text` or `json` |
+| `--expect FILE` | compares the answers with those in a file, and fails when they differ |
+| `--repository NAME` | says which repository of `mendwire.yml` the folder is, to use [what you wrote about it](./memory.md) |
+| `--issue NUMBER` | answers a question in an issue of the tracker. For workflows |
+| `-o`, `--output DIR` | with `--issue`: the folder for the results |
+| `--memory FILE` | with `--issue`: the file that remembers the answers |
+
+## models
+
+```bash
+mendwire models [SEARCH]
+```
+
+Lists the models that can do the work, with prices. It needs no key. `--provider NAME` shows only one provider.
+
+```bash
+mendwire models test MODEL
+```
+
+Gives a model small jobs with known results. This costs a few cents to a dollar, and never more than `--max-cost DOLLARS`, which is 3 when you leave it out.
+
+## run
+
+```bash
+mendwire run
+```
+
+Checks every repository in `mendwire.yml` and prepares updates. It never writes to GitHub. [Look after many repositories](./setup.md) shows the whole way.
+
+| Option | What it does |
+| --- | --- |
+| `--repository NAME` | looks only at this repository. You can repeat it |
+| `-o`, `--output DIR` | the folder for the results |
+| `--summary FILE` | also writes a summary as Markdown |
+| `--memory FILE` | remembers what the agent answered, so that you do not pay twice |
+
+## publish
+
+```bash
+mendwire publish
+```
+
+Opens pull requests and keeps the issues, from the results of `run`. It runs no code of your projects, and never merges.
+
+| Option | What it does |
+| --- | --- |
+| `-i`, `--input DIR` | the folder with the results |
+| `--issue NUMBER` | only answers this issue, from the results of `triage --issue` |
+
+## digest
+
+```bash
+mendwire digest
+```
+
+Prints what is open, what is late and what was solved in the last week. `--post` writes it into an issue.
+
+## memory
+
+```bash
+mendwire memory pull --output DIR
+```
+
+```bash
+mendwire memory push --input DIR
+```
+
+`pull` gets the facts of a team of agents from [your database](./memory-database.md), and `push` stores new ones.
+
+| Option | What it does |
+| --- | --- |
+| `-o`, `--output DIR` | for `pull`: a new folder for the facts |
+| `-i`, `--input DIR` | for `push`: the folder with the facts |
+| `--repository NAME` | only this repository. You can repeat it |
+| `--summary FILE` | also writes a summary as Markdown |
+
+## access
+
+```bash
+mendwire access
+```
+
+Shows what Mendwire can reach from this computer. It changes nothing, and never shows a key. `--json` prints JSON. The exit code is 2 when something is missing.
+
+```bash
+mendwire access create-app
+```
+
+Creates [a GitHub App of your own](./setup.md#a-github-app-instead-of-tokens). You confirm it on GitHub.
+
+| Option | What it does |
+| --- | --- |
+| `--org NAME` | makes the app for an organization |
+| `--name NAME` | the name of the app, up to 34 characters |
+| `--no-browser` | only prints the address of the page |
+
+## dashboard
+
+```bash
+mendwire dashboard
+```
+
+Opens [the dashboard](./dashboard.md) in your browser.
+
+| Option | What it does |
+| --- | --- |
+| `--port NUMBER` | the port on this computer. `0` takes any free one |
+| `--no-browser` | only prints the address |
+| `--app DIR` | the folder with the built page |
+| `--forget` | deletes [the journal](./dashboard.md#the-journal), and writes no new one |
+
+## eval
+
+These commands belong to [the eval](./eval.md):
+
+| Command | What it does |
+| --- | --- |
+| `mendwire eval questions DIR` | writes the questions of a project, for people to answer |
+| `mendwire eval` | asks the agent, and grades its answers |
+| `mendwire eval report` | posts the results, and fails when they are not good enough |
+
+| Option | For | What it does |
+| --- | --- | --- |
+| `--repository NAME` | `questions` | which repository of `mendwire.yml` the folder is |
+| `-o`, `--output` | `questions`, `eval` | the new file with the questions, or the folder for `eval.json` |
+| `--run NAME` | `eval` | `weekly`, `monthly` or `change` |
+| `--summary FILE` | `eval` | also writes the report as Markdown |
+| `-i`, `--input DIR` | `report` | the folder with `eval.json` |
+| `--pull-request NUMBER` | `report` | comments on this pull request, and makes no issue |
+
+## config validate
+
+```bash
+mendwire config validate [FILE]
+```
+
+Checks `mendwire.yml`, or another file, and lists every mistake.
+
+## Exit codes
+
+| Code | Means |
+| --- | --- |
+| `0` | everything is fine |
+| `1` | `check` found something that counts, or an update of `fix` did not work |
+| `2` | the command could not finish, or something is missing |

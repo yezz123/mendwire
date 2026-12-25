@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -133,6 +134,15 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 	if work.schema != "" {
 		args = append(args, "--json-schema", work.schema)
 	}
+	instructions := skills.Text(work.skill)
+	if guides := h.shelf(work); len(guides) > 0 {
+		dir, note, err := guides.lay()
+		if err != nil {
+			return Result{}, err
+		}
+		defer os.RemoveAll(dir)
+		args, instructions = append(args, "--add-dir", dir), instructions+note
+	}
 	env := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
 	if key := h.Getenv(KeyVariable); key != "" { // otherwise Claude Code uses its own login
 		env = append(env, KeyVariable+"="+key)
@@ -141,7 +151,7 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 	started := time.Now()
 	messages, err := h.Runner.Run(ctx, execx.Command{
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
-		Stdin: skills.Text(work.skill) + "\n" + work.task(), Stdout: &printed,
+		Stdin: instructions + "\n" + work.task(), Stdout: &printed,
 	})
 	if errors.Is(err, execx.ErrTimeout) || killed(err) {
 		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)

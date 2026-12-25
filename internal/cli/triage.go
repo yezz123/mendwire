@@ -200,7 +200,7 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 	}
 	if o.configPath == "" { // whoever wrote the file does not pay, and starts no programs
 		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
-		cfg.Team = config.Default().Team
+		cfg.Team, cfg.Guides = config.Default().Team, config.Default().Guides
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {

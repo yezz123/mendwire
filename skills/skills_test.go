@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +21,9 @@ func TestSkillsFollowTheOpenFormat(t *testing.T) {
 	}
 	var names []string
 	for _, entry := range entries {
+		if entry.Name() == "guides" { // they have a test of their own
+			continue
+		}
 		names = append(names, entry.Name())
 		data, err := files.ReadFile(entry.Name() + "/SKILL.md")
 		if err != nil {
@@ -48,3 +52,66 @@ func TestSkillsFollowTheOpenFormat(t *testing.T) {
 		t.Errorf("skills = %v, want %v", names, want)
 	}
 }
+
+// source is what the header of a guide says about where it comes from.
+type source struct {
+	Name, Description, License string
+	Metadata                   struct{ Author, Source, Version string }
+}
+
+func TestGuidesNameTheirSourceAndStayShort(t *testing.T) {
+	t.Parallel()
+	notice, err := files.ReadFile("guides/NOTICE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]bool{}
+	for skill := range guides {
+		for _, guide := range Guides(skill) {
+			offered[guide.Name] = true
+			if len(guide.Description) < 40 || len(guide.Description) > 120 || !strings.HasPrefix(guide.Description, "Use when ") {
+				t.Errorf("%s: every turn sends the description %q", guide.Name, guide.Description)
+			}
+			if words := len(strings.Fields(guide.Text)); words > 500 || !strings.HasPrefix(guide.Text, "# ") {
+				t.Errorf("%s has %d words:\n%s", guide.Name, words, guide.Text)
+			}
+		}
+	}
+	entries, err := files.ReadDir("guides")
+	if err != nil {
+		t.Fatal(err)
+	}
+	licenses := map[string]string{
+		"https://github.com/cloudflare/security-audit-skill": "MIT", "https://github.com/trailofbits/skills": "CC-BY-SA-4.0",
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() { // the notice
+			continue
+		}
+		header, text := read("guides/" + entry.Name())
+		var from source
+		if err := yaml.UnmarshalWithOptions([]byte(header), &from, yaml.Strict()); err != nil {
+			t.Fatalf("%s: %v", entry.Name(), err)
+		}
+		if from.Name != entry.Name() || from.Metadata.Author == "" || from.License == "" || from.License != licenses[from.Metadata.Source] {
+			t.Errorf("%s has the header %+v", entry.Name(), from)
+		}
+		// The notice has to credit each guide, with the version that it is based on.
+		if !commit.MatchString(from.Metadata.Version) || !strings.Contains(string(notice), from.Metadata.Source+"/tree/"+from.Metadata.Version) ||
+			!strings.Contains(string(notice), "`"+entry.Name()+"`") {
+			t.Errorf("guides/NOTICE.md does not name %s of %s", entry.Name(), from.Metadata.Version)
+		}
+		if found := cmp.Or(specific.FindString(header+text), foreign.FindString(text)); found != "" {
+			t.Errorf("%s holds %q", entry.Name(), found)
+		}
+		if !offered[entry.Name()] {
+			t.Errorf("no skill offers %s", entry.Name())
+		}
+	}
+}
+
+var (
+	commit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// foreign finds what a guide must not bring along: addresses, and commands to run.
+	foreign = regexp.MustCompile("(?i)https?://|```|\\b(npx|npm|pip|uv|curl|git|sh|python3?) ")
+)

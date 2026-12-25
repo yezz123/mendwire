@@ -89,7 +89,7 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
 		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
 		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
-		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-knowledge, single-false-region, team, team-graph, team-memory, team-poison`},
+		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-guides, single-knowledge, single-false-region, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
 			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [glm-5.4]}",
@@ -160,7 +160,9 @@ func TestEvalModelsFallBackToTheTriageModel(t *testing.T) {
 // files have, so they start only when somebody names them.
 func TestAnEvalWithoutAListOfArmsLeavesOutTheTwoWithTexts(t *testing.T) {
 	t.Parallel()
-	want := slices.DeleteFunc(slices.Clone(EvalArms), func(arm string) bool { return arm == "single-knowledge" || arm == "single-false-region" })
+	want := slices.DeleteFunc(slices.Clone(EvalArms), func(arm string) bool {
+		return arm == "single-guides" || arm == "single-knowledge" || arm == "single-false-region"
+	})
 	if !slices.Equal(DefaultEvalArms, want) || !slices.Contains(want, "single-graph") {
 		t.Errorf("the arms without a list are %v, want %v", DefaultEvalArms, want)
 	}

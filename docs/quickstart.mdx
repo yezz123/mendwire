@@ -1,0 +1,107 @@
+---
+title: "Quick start"
+description: "Install Mendwire, check a project, and fix what it finds."
+icon: "rocket"
+---
+
+This takes a few minutes. You need no account, no key and no settings.
+
+<Steps>
+  <Step title="Install Mendwire" icon="download">
+    <Tabs>
+      <Tab title="macOS, Linux" icon="terminal">
+        ```bash
+        brew install yezz123/tap/mendwire
+        ```
+      </Tab>
+      <Tab title="Windows" icon="monitor">
+        ```powershell
+        choco install mendwire
+        ```
+      </Tab>
+      <Tab title="Docker" icon="container">
+        Nothing to install. Use this wherever the next step says `mendwire check`:
+
+        ```bash
+        docker run --rm -v "$PWD:/work:ro" ghcr.io/yezz123/mendwire check
+        ```
+      </Tab>
+    </Tabs>
+
+    No Homebrew or Chocolatey? There are [other ways](/install).
+  </Step>
+
+  <Step title="Check your project" icon="shield-check">
+    Go to the folder of a project, and run:
+
+    ```bash
+    mendwire check
+    ```
+
+    You get a list like this one:
+
+    ```text
+    lodash@4.17.20  package-lock.json
+      high    CVE-2021-23337  fixed in 4.17.21  (EPSS 21%) Command Injection in lodash
+      high    CVE-2026-4800   fixed in 4.18.0   (EPSS 3.1%) lodash vulnerable to Code Injection via `_.template`…
+      medium  CVE-2020-28500  fixed in 4.17.21  (EPSS 7.4%) Regular Expression Denial of Service (ReDoS) in lodash
+      medium  CVE-2025-13465  fixed in 4.17.23  (EPSS 2.0%) Lodash has Prototype Pollution Vulnerability in…
+
+    Found 4 vulnerabilities in 1 component in 1 file: 2 high, 2 medium.
+    2 of them count against this check (high or worse, unrated, or urgent).
+    4 in what the project runs, 0 only in tools for development, tests or docs.
+    ```
+
+    The first line is the package and the file that asks for it. Below it is each known vulnerability, how bad it is, and the version that fixes it. [Read the report](/check#read-the-report) explains the rest.
+  </Step>
+
+  <Step title="See what an update would change" icon="eye">
+    This changes nothing yet:
+
+    ```bash
+    mendwire fix --dry-run
+    ```
+
+    ```text
+    lodash: 4.17.20, needs 4.18.0 or later
+    ```
+  </Step>
+
+  <Step title="Update" icon="wrench">
+    ```bash
+    mendwire fix
+    ```
+
+    ```text
+    lodash: 4.17.20, needs 4.18.0 or later
+      fixed, now 4.18.0: 2 resolved, 0 left, 1 new
+    ```
+
+    Two serious vulnerabilities are gone. `1 new` means that version 4.18.0 has one of its own, which is less serious here. To update everything that is vulnerable, add `--all`.
+  </Step>
+
+  <Step title="Look at it and test it" icon="test-tube">
+    Mendwire only changes files. So look at the change, run your tests, and commit it when you are happy:
+
+    ```bash
+    git diff
+    ```
+  </Step>
+</Steps>
+
+## What next?
+
+<Columns cols={2}>
+  <Card title="Check every pull request" icon="git-pull-request" href="/action">
+    One small file in your repository does it.
+  </Card>
+  <Card title="Look after many repositories" icon="boxes" href="/setup">
+    Mendwire checks them twice a day.
+  </Card>
+  <Card title="Ask an AI agent" icon="bot" href="/agent">
+    Does this vulnerability really affect my project?
+  </Card>
+  <Card title="All commands" icon="terminal" href="/commands">
+    Every command and every option.
+  </Card>
+</Columns>
