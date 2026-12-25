@@ -97,7 +97,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	if err != nil {
 		return earlier, err
 	}
-	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
+	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model} // or the one that takes over
 	if earlier.Agent != nil {
 		record = *earlier.Agent
 	}
@@ -135,6 +135,9 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 func (w *worker) count(record *bundle.Agent, reply agent.Result, err error) {
 	w.agentRuns++
 	record.CostUSD += reply.CostUSD
+	if reply.Model != "" && (err == nil || !record.Changed) { // an earlier change keeps its author
+		record.Model = reply.Model
+	}
 	if !errors.Is(err, agent.ErrUnavailable) {
 		record.Attempts++
 	}

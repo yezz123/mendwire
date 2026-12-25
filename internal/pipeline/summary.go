@@ -138,6 +138,9 @@ func problemList(repository bundle.Repository) string {
 	for _, problem := range slices.Concat(repository.Triage.Problems, repository.Judged.Problems) {
 		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
 	}
+	for _, note := range slices.Concat(repository.Triage.Notes, repository.Judged.Notes) {
+		fmt.Fprintf(&out, "- **Note:** %s\n", report.Escape(note))
+	}
 	return out.String()
 }
 

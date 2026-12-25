@@ -37,7 +37,7 @@ eval:
   arms: [single, single-knowledge, single-false-region, team]
 ```
 
-All arms of a repository get the same model, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
+All arms of a repository get the same models, commit and questions. Nothing in a project runs, and the team never uses the memory of your computer. An arm without any answer fails [the gate](#when-it-fails), so leave out of `eval.arms` what you cannot run:
 
 - `no-code`, `single-graph` and the team arms need a model with a provider. `single-graph` and `team-graph` need Graphify.
 - `single-knowledge` needs `organization` or `region_notes` in the [answer file](#label-the-questions). Where both are missing, it asks the same as `single`: its row repeats that one. When `single` is not in your list, the arm still runs, without any text, and its row shows what `single` would. `single-no-notes` does the same where the file has no `notes`.
@@ -47,6 +47,24 @@ All arms of a repository get the same model, commit and questions. Nothing in a 
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
 The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
+
+## Compare several models
+
+`eval.models` lists what to compare. In versions newer than 0.3.0, `mix` stands for all the models that triage uses together, each in its own [job](./agent.md#a-model-for-each-job):
+
+```yaml
+triage:
+  model: llmgateway/glm-5.4
+  backup: [llmgateway/large-model]
+  backup_when_not_sure: true
+eval:
+  models: [mix, llmgateway/glm-5.4, llmgateway/large-model]
+```
+
+Every model answers all questions, so each one adds the whole price of an eval. The report then compares the mix with each single model on the same questions, for every arm, and says which models were in it. It does not compare the single models with each other: look at their rows for that.
+
+- When you leave `models` out and triage has several models, the eval measures only the mix.
+- `second_look_model` only works in the arm `single-second-look`, and `helpers_model` only in the team arms.
 
 ## Set it up
 

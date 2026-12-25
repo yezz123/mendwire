@@ -305,16 +305,27 @@ func Summarize(version string, runs []journal.Run, zone *time.Location) Activity
 	return summary
 }
 
+// add counts a piece of work for its model. What helpers with another model did
+// counts for that one, but the work itself only once.
 func (a *Activity) add(work journal.WorkState, zone *time.Location) {
-	day := work.Started.In(zone).Format(time.DateOnly)
-	index := slices.IndexFunc(a.Usage, func(u Usage) bool { return u.Day == day && u.Model == work.Model && u.Kind == work.Kind })
-	if index < 0 {
-		index = len(a.Usage)
-		a.Usage = append(a.Usage, Usage{Day: day, Model: work.Model, Kind: work.Kind})
+	own := Usage{Day: work.Started.In(zone).Format(time.DateOnly), Model: work.Model, Kind: work.Kind, Works: 1, Total: work.Total}
+	for _, agent := range work.Agents {
+		if agent.Model != "" && agent.Model != work.Model {
+			a.count(Usage{Day: own.Day, Model: agent.Model, Kind: work.Kind, Total: agent.Total})
+			own.Total.Subtract(agent.Total)
+		}
 	}
-	usage := &a.Usage[index]
-	usage.Works++
-	usage.Total.Add(work.Total)
+	a.count(own)
+}
+
+func (a *Activity) count(more Usage) {
+	index := slices.IndexFunc(a.Usage, func(u Usage) bool { return u.Day == more.Day && u.Model == more.Model && u.Kind == more.Kind })
+	if index < 0 {
+		a.Usage = append(a.Usage, more)
+		return
+	}
+	a.Usage[index].Works += more.Works
+	a.Usage[index].Total.Add(more.Total)
 }
 
 func (s *Server) run(w http.ResponseWriter, r *http.Request) {

@@ -43,6 +43,14 @@ func (r Report) Bought() (answers, repairs float64) {
 // Lost returns the jobs that brought nothing, and what they cost: questions that
 // ended without an answer, and repairs that did not help.
 func (r Report) Lost() (jobs int, usd float64) {
-	failed := slices.DeleteFunc(slices.Clone(r.Jobs), func(job Job) bool { return !job.Failed || !Reads(job.Kind) })
-	return len(failed) + r.LostRepairs, Sum(failed) + r.LostUSD
+	for _, job := range r.Jobs {
+		if !job.Failed || !Reads(job.Kind) {
+			continue
+		}
+		usd += max(0, job.USD)
+		if !job.Helpers {
+			jobs++
+		}
+	}
+	return jobs + r.LostRepairs, usd + r.LostUSD
 }
