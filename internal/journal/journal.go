@@ -221,6 +221,14 @@ func (j *Journal) Begin(job Job) *Work {
 	return &Work{j, job.Work}
 }
 
+// ID returns the number of the work in its journal, or 0 without a journal.
+func (w *Work) ID() int {
+	if w == nil {
+		return 0
+	}
+	return w.id
+}
+
 // Turn writes down one request to the model.
 func (w *Work) Turn(turn Turn) {
 	if w != nil {

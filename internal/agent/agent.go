@@ -27,6 +27,7 @@ import (
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -67,6 +68,8 @@ type Host struct {
 	Trace *Trace
 	// Journal, when set, gets the progress and the tokens of every agent.
 	Journal *journal.Journal
+	// Steer, when set, lets a person stop each job.
+	Steer *steer.Control
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -135,6 +138,12 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 	return h.record(ctx, "agent", model, work, h.runLoop)
 }
 
+// kindOf says what a person calls the work with a skill.
+var kindOf = map[string]steer.Kind{
+	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code,
+	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
+}
+
 type way func(ctx context.Context, model config.Model, work job) (Result, error)
 
 // record does the work in one of the ways, and writes that down in the journal. A
@@ -160,7 +169,12 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 			}
 		}
 	}
+	ctx, end := h.Steer.Begin(ctx, steer.Job{Kind: kindOf[work.skill], Repository: work.repository, Subject: work.subject, MostUSD: work.budgetUSD}, work.notes.ID())
 	result, err := do(ctx, model, work)
+	if err != nil && steer.WasAsked(ctx) {
+		err = steer.ErrStopped
+	}
+	end(result.CostUSD, err)
 	work.notes.End(result.CostUSD, err)
 	work.steps.end(result, taken, err)
 	return result, err

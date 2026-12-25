@@ -131,6 +131,7 @@ func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result
 	t := newTeam(h.client(model), model, work, root, h.Config.Team.Parallel, stop)
 	t.started, t.timeout = time.Now(), limit
 	defer context.AfterFunc(ctx, t.wake)()
+	go t.stopWhenAsked(ctx)
 
 	start, err := h.teamStart(ctx, t, scratch)
 	if err != nil {
