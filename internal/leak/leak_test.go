@@ -252,7 +252,7 @@ func TestReadStaysInTheProject(t *testing.T) {
 // Whatever the code is, a change only touches the string, and no secret stays.
 func FuzzReplace(f *testing.F) {
 	for _, seed := range []string{
-		"const a = \"%s\"\n", "a = `x${f(\"%s\")}`", "x = {\"a\": '%s'}\r\n", "\"\"\"a\"\"\"\nfrom __future__ import (a,\nb)\nk = '%s'",
+		"const a = \"%s\"\n", "a = `x${f(\"%s\")}`", "a = `x${(b)} ${(\"%s\")}`", "x = {\"a\": '%s'}\r\n", "\"\"\"a\"\"\"\nfrom __future__ import (a,\nb)\nk = '%s'",
 		"package a\n\nvar k = \"%s\"\n", "package a\nimport (\n\t\"fmt\"\n)\nvar k = fmt.Sprint(`%s`)\n", "/[\"/]/ + '%s'", "a = <p>it's</p>, \"%s\"", "from __future__ import (", "`${`${",
 	} {
 		for file := range map[string]bool{"a.js": true, "a.py": true, "a.go": true, "a.java": true, "a.rb": true} {
