@@ -27,7 +27,7 @@ Run the smallest check while you work, and all that fit before you commit.
 What they need:
 
 - **Docker** for everything that starts with `make lint`, for `make docker`, `test-docker`, `test-fix`, `test-memory`, `test-rules` and `snapshot`.
-- **Bun** for `make test-team`, `test-dashboard` and `test-memory`.
+- **Bun** for `make test-team`, `test-dashboard`, `test-memory` and `snapshot`.
 - **The network** for `make test-docker` and `test-fix`, because they use real package managers.
 
 `make lint` runs all linters, and `make help` lists every target. When something is missing on this computer, say which check you left out.

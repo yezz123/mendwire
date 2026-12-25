@@ -4,7 +4,7 @@ description: "Install, update or remove Mendwire on macOS, Linux and Windows, or
 icon: "download"
 ---
 
-Pick one way. All of them give you the same program.
+Pick one way. All of them give you the same program, but only a release has the page of [the dashboard](./dashboard.md) in it. With Docker and Go it is missing.
 
 | You have | Run this |
 | --- | --- |
@@ -54,6 +54,7 @@ Set these variables before you run a script:
 | --- | --- |
 | `MENDWIRE_VERSION` | installs this version, such as `0.2.0`, and not the newest |
 | `MENDWIRE_INSTALL_DIR` | puts the program into this folder |
+| `MENDWIRE_TEAM` | with `1`, also installs the program for [a team of agents](#with-a-team-of-agents) |
 | `MENDWIRE_BASE_URL` | downloads from this address, for example a mirror in your company |
 
 On macOS and Linux, write them before `sh`:
@@ -71,11 +72,32 @@ irm https://mendwire.dev/install.ps1 | iex
 
 You can also [download the files](https://github.com/yezz123/mendwire/releases) yourself.
 
+### With a team of agents
+
+[A team of agents](./team.md) needs a second program, `mendwire-team`. With Homebrew, name both, also when you already have Mendwire. Homebrew only trusts what you name:
+
+```bash
+brew install yezz123/tap/mendwire yezz123/tap/mendwire-team
+```
+
+With the scripts, on macOS and Linux, and in PowerShell:
+
+```bash
+curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_TEAM=1 sh
+```
+
+```powershell
+$env:MENDWIRE_TEAM = '1'
+irm https://mendwire.dev/install.ps1 | iex
+```
+
+After that, the scripts always update both. This works with releases newer than version 0.2.0.
+
 ## Update
 
 | You installed with | Run this |
 | --- | --- |
-| Homebrew | `brew upgrade mendwire` |
+| Homebrew | `brew upgrade mendwire`, and with a team `brew upgrade mendwire mendwire-team` |
 | Chocolatey | `choco upgrade mendwire` |
 | Docker | `docker pull ghcr.io/yezz123/mendwire` |
 | Go, or a script | the same command as before |
@@ -84,10 +106,10 @@ You can also [download the files](https://github.com/yezz123/mendwire/releases) 
 
 | You installed with | Run this |
 | --- | --- |
-| Homebrew | `brew uninstall mendwire` |
+| Homebrew | `brew uninstall mendwire`, and before that `brew uninstall mendwire-team` if you have it |
 | Chocolatey | `choco uninstall mendwire` |
 | Docker | `docker image rm ghcr.io/yezz123/mendwire` |
-| `install.sh` | `rm ~/.local/bin/mendwire` |
+| `install.sh` | `rm -f ~/.local/bin/mendwire ~/.local/bin/mendwire-team` |
 | `install.ps1` | `Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\mendwire"` |
 
 Some optional parts keep files in a folder named `mendwire` in your user's cache folder. `mendwire access create-app` keeps the key of your GitHub App in a folder of the same name in your user's settings folder. Delete the app on GitHub before you delete its key.
@@ -104,7 +126,7 @@ git clone https://github.com/yezz123/mendwire.git
 cd mendwire && make build
 ```
 
-The program is then `bin/mendwire`. The [dashboard](./dashboard.md#open-it) and the [team of agents](./team.md#turn-it-on) are programs of their own, and also need [Bun](https://bun.sh).
+The program is then `bin/mendwire`. The page of the [dashboard](./dashboard.md#open-it) and the program for a [team of agents](./team.md#build-both-yourself) also need [Bun](https://bun.sh).
 
 ## Next
 

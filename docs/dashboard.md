@@ -13,27 +13,29 @@ The dashboard is newer than version 0.2.0. Until the next release, [build Mendwi
 
 The dashboard is a page on your own computer that shows what Mendwire does there: what it costs, how far the agents are, which pull requests are open, and what waits for you. You do not need it. Every command works the same without it.
 
-Do you like a terminal more? [`mendwire tui`](./terminal.md) shows the same there, and has no page to build.
+Do you like a terminal more? [`mendwire tui`](./terminal.md) shows the same there.
 
 ![The overview: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.](./dashboard/overview-light.webp)
 
 ## Open it
 
-1. **Build it.** The page is a program of its own, which is not part of a release yet. You need Go, [Bun](https://bun.sh) and a clone of this repository:
+1. **Start it** in the folder with your `mendwire.yml`, or anywhere without one. The page opens in your browser, and stays until you stop the command:
+
+```bash
+mendwire dashboard
+```
+
+2. **Work as always**, in another terminal. The page follows along.
+
+`--port` changes the port, and `--no-browser` only prints the address.
+
+The page is a part of each release. A program from `go install` or `make build` does not have it. For that one, build the page in a clone of this repository, with [Bun](https://bun.sh):
 
 ```bash
 make build dashboard
 ```
 
-2. **Start it** in the folder with your `mendwire.yml`, or anywhere without one. The page opens in your browser, and stays until you stop the command:
-
-```bash
-path/to/mendwire/bin/mendwire dashboard
-```
-
-3. **Work as always**, in another terminal. The page follows along.
-
-If you move the program, move the folder `mendwire-dashboard` with it, or name that folder in `MENDWIRE_DASHBOARD`. `--port` changes the port, and `--no-browser` only prints the address.
+If you then move the program, move the folder `mendwire-dashboard` with it, or name that folder in `MENDWIRE_DASHBOARD`.
 
 ## What it shows
 
@@ -98,4 +100,4 @@ The page is in the folder `dashboard`, written with Next.js, shadcn/ui and Motio
 cd dashboard && bun install --frozen-lockfile --ignore-scripts && bun run build && bun run sample
 ```
 
-`make test-dashboard` checks the page, alone and behind Mendwire. Parts of it come from others, and [a notice](https://github.com/yezz123/mendwire/blob/main/dashboard/NOTICE.md) says which. Use only invented data in pictures.
+`make test-dashboard` checks the page, alone, behind Mendwire and as a part of it. Parts of it come from others, and [a notice](https://github.com/yezz123/mendwire/blob/main/dashboard/NOTICE.md) says which. Use only invented data in pictures.

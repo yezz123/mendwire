@@ -16,4 +16,5 @@ These parts of the dashboard come from others and keep their own terms:
 - **Outfit** and **Figtree.** Both fonts have the
   [SIL Open Font License 1.1](https://openfontlicense.org).
 
-The packages in `package.json` have licenses of their own.
+The packages in `package.json` have licenses of their own. A built page has their text in
+`LICENSES.txt`, and `mendwire dashboard` shows it at `/LICENSES.txt`.

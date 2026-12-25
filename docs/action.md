@@ -169,12 +169,14 @@ The image is never started. Its files are only copied out:
 
 ### Run other commands
 
-`yezz123/mendwire/setup` only installs Mendwire, for a workflow that runs its commands. It has no inputs. Its outputs are `version` and `path`, the path of the program:
+`yezz123/mendwire/setup` only installs Mendwire, for a workflow that runs its commands. Its outputs are `version` and `path`, the path of the program:
 
 ```yaml
       - uses: yezz123/mendwire/setup@v0.2.0
       - run: mendwire config validate
 ```
+
+Its only input is `team`. With `"true"`, it also builds the program for [a team of agents](./team.md), with packages from npm. This input is newer than version 0.2.0.
 
 ## Good to know
 

@@ -40,8 +40,8 @@ func (a *App) dashboardCommand() *cobra.Command {
 			"The first start turns on a journal: from then on, commands on this computer write down\n" +
 			"what they do, without prompts, code or keys. --forget deletes the journal and turns it\n" +
 			"off. With a mendwire.yml, the page also shows what is open on GitHub.\n\n" +
-			"You can use Mendwire without this. The page is a program of its own, which\n" +
-			"`make dashboard` builds in a clone of Mendwire's repository.",
+			"You can use Mendwire without this. A release holds the page. For a program that you\n" +
+			"built yourself, `make dashboard` builds it in a clone of Mendwire's repository.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if forget {
@@ -52,7 +52,7 @@ func (a *App) dashboardCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml here, if there is one)")
-	flags.StringVar(&options.app, "app", "", "folder with the built page (default: "+dashboardVariable+", or "+dashboardFolder+" beside this program)")
+	flags.StringVar(&options.app, "app", "", "folder with the built page (default: "+dashboardVariable+", or the page of this release, or "+dashboardFolder+" beside this program)")
 	flags.IntVar(&options.port, "port", dashboardPort, "port on this computer; 0 takes any that is free")
 	flags.BoolVar(&options.stay, "no-browser", false, "only print the address of the page")
 	flags.BoolVar(&forget, "forget", false, "delete the journal, and write no new one")
@@ -163,10 +163,14 @@ func (s *site) serve(ctx context.Context) error {
 	}
 }
 
-// dashboardApp finds the built page.
+// dashboardApp finds the folder with the built page. It is empty when this program
+// holds the page itself, which always fits.
 func (a *App) dashboardApp(named string) (string, error) {
 	if named = cmp.Or(named, a.Getenv(dashboardVariable)); named != "" {
 		return named, nil
+	}
+	if dashboard.BuiltIn() {
+		return "", nil
 	}
 	program, err := os.Executable()
 	if err == nil {
@@ -177,7 +181,7 @@ func (a *App) dashboardApp(named string) (string, error) {
 	}
 	folder := filepath.Join(filepath.Dir(program), dashboardFolder)
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-		return "", errors.New("the page is not installed: run `make dashboard` in a clone of https://github.com/yezz123/mendwire, and name the folder bin/" + dashboardFolder + " with --app")
+		return "", errors.New("this program was built without the page: install a release, or run `make dashboard` in a clone of https://github.com/yezz123/mendwire, and name the folder bin/" + dashboardFolder + " with --app")
 	}
 	return folder, nil
 }
