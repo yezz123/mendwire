@@ -23,9 +23,9 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | 📦 **Packages** | known vulnerabilities in packages for JavaScript, Python, Go, Rust, Ruby and PHP | updates them with your own package manager | `check`, `fix`, pull requests, `run` |
 | ⚙️ **Runtimes and images** | versions of Node.js, Python, nginx, PostgreSQL and others with known vulnerabilities | writes the new version into your files | the same |
 | 🐳 **Containers** | known vulnerabilities in what is installed in an image | tells you, and can stop the build | `check --rootfs` |
-| 🧠 **Your code** | whether it reaches a known vulnerability, with the lines that prove it | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
-| 🔑 **Secrets** | passwords and keys in your files | keeps an issue that says where, and never shows the secret | `run` and [Gitleaks](https://gitleaks.io) |
-| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | keeps an issue that links to an explanation of each | `run` and [zizmor](https://docs.zizmor.sh) |
+| 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
+| 🔑 **Secrets** | passwords and keys in your files | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
+| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them | `run` and [zizmor](https://docs.zizmor.sh) |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 
@@ -34,9 +34,9 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 ## Why Mendwire
 
 - **It hears about flaws early.** Besides [OSV.dev](https://osv.dev), it reads the advisories that projects publish themselves and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire). These often name an urgent flaw before the shared databases list the affected versions.
-- **It shows what matters first.** Each vulnerability says whether attackers [already use it](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [how likely attacks are](https://www.first.org/epss/). An agent can also find out whether it affects you, with proof from your code.
+- **It shows what matters first.** Each vulnerability says whether attackers [already use it](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [how likely attacks are](https://www.first.org/epss/). An agent can also look whether it affects you, and shows the lines of your code behind its answer.
 - **It does the work, and tests it.** Your own package manager makes the update. When Mendwire looks after your repositories, your tests run before and after it.
-- **It reminds the right person.** In one private repository, each serious problem gets an issue with an owner and a deadline.
+- **It reminds the right person.** When you turn on the issues, each serious problem gets one in a private repository, with an owner and a deadline.
 - **It is careful itself.** The job that installs and tests your projects cannot write to GitHub. Gitleaks and zizmor look at your files in containers without network. Mendwire never merges anything.
 - **AI is optional.** The agent is off until you turn it on, and works with [models from many providers](docs/agent.md).
 
@@ -76,7 +76,7 @@ mendwire fix
 
 ### 3. Ask whether your code is affected
 
-An AI agent reads your code, and says for each vulnerability whether it affects you. Mendwire looks up every proof. This needs [an AI model](docs/agent.md#choose-a-model), and costs what the model costs:
+An AI agent reads your code, and says for each vulnerability whether it affects you. Mendwire looks up every line that the agent quotes, but the answer can still be wrong. This needs [an AI model](docs/agent.md#choose-a-model), and costs what the model costs:
 
 ```bash
 mendwire triage
@@ -157,7 +157,7 @@ jobs:
 
 ![How Mendwire works: the run job reads, matches, updates and tests, the publish job opens pull requests and issues, and a person decides](docs/architecture.svg)
 
-One private repository can check all your others twice a day. It keeps an issue for each serious vulnerability, and one for each project with leaked secrets or unsafe workflows. Each has an owner and a deadline. When you turn it on, it also opens tested pull requests.
+One private repository can check all your others twice a day. When you turn it on, it keeps an issue for each serious vulnerability, and for the leaked secrets and the unsafe workflows of each project. Each issue has an owner and a deadline. It can also open tested pull requests.
 
 [Setup](docs/setup.md) shows how, step by step. It starts with reports only, which need no token.
 
