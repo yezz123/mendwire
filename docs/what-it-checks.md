@@ -22,19 +22,42 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | | What Mendwire does | When |
 | --- | --- | --- |
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
+| <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | the same |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | the same |
 | <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | the same |
 | <Icon icon="file-code" /> Your code | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets and unsafe settings yourself. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these three in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
+You solve secrets and unsafe settings yourself. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these four in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
 
 ## Not yet
 
 Use another tool for these, because Mendwire does not find them:
 
 - <Icon icon="bug" /> **New mistakes in your own code,** such as an SQL injection or a missing access check. The agent only looks for ways to vulnerabilities that are already known.
-- <Icon icon="git-commit-vertical" /> **Secrets in older commits.** Only the current files are read.
 - <Icon icon="git-pull-request" /> **Secrets and unsafe settings in a pull request.** `mendwire check` and [the GitHub Action](./action.md) only look for known vulnerabilities.
+
+## Secrets in older commits
+
+If somebody commits a password and deletes it later, everybody who can read the repository can still find it. With `gitleaks_history` in [`scanners`](./configuration.md#other-tools), Mendwire reads the commits of all branches and tags. It names the commit, the file and the line, never the secret.
+
+What to do with one:
+
+1. Revoke it where it was made. Rewriting the history is not enough, because there can be copies of it.
+2. Accept it with [`ignore`](./configuration.md), for one file or for a folder. It stays in the old commits, so Mendwire would name it again.
+
+The first run takes longer. For Django, with 53,000 commits, a whole run took one and a half minutes on a laptop. Later runs only read the new commits, if you keep the file of `--memory`, as [the example](https://github.com/yezz123/mendwire/tree/main/examples/central) does. After 30 days, Mendwire reads all commits again.
+
+Some secrets are not found:
+
+- **In a merge.** Git does not show what somebody typed while solving a conflict. If it is still there, the check of the current files finds it.
+- **In pull requests** whose commits are in no branch and no tag.
+- **In a very large project,** if Gitleaks needs more than ten minutes. The run then says that it could not finish.
+
+<Note>
+
+`gitleaks_history` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 ## Files for servers and clouds
 

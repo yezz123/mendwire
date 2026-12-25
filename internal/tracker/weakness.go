@@ -61,6 +61,11 @@ func (r weaknessRecord) words() words {
 			"Trivy", "Unsafe server settings",
 			fmt.Sprintf("The files of %s that describe servers, containers or clouds have %s.", repository, report.Count(count, "unsafe setting")), settingAdvice,
 		}
+	case scanner.GitleaksHistory:
+		return words{
+			"Gitleaks", "Secrets in old commits",
+			fmt.Sprintf("%s in older commits of %s look like passwords, keys or tokens. They are no longer in the current files, but everybody who can read the repository can still find them.", report.Count(count, "text"), repository), oldSecretAdvice,
+		}
 	default:
 		return words{
 			"Gitleaks", "Leaked secrets",
@@ -119,7 +124,7 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessRecord {
 	next := weaknessRecord{Tool: tool, Commit: repository.Commit, Project: place{Repository: repository.Name, FirstSeen: now}}
 	for _, found := range repository.Weaknesses.Found {
-		if found.Tool == tool {
+		if scanner.CheckOf(found) == tool {
 			next.Found = append(next.Found, found)
 			next.Project.Priority = max(next.Project.Priority, found.Severity)
 		}
@@ -207,6 +212,9 @@ const (
 	secretAdvice = "This issue does not show them. For each real one:\n\n" +
 		"1. Revoke it where it was made, and create a new one. Deleting the line is not enough, because Git keeps the old version.\n" +
 		"2. Keep the new one out of the code, for example in a secret of the repository.\n"
+	oldSecretAdvice = "This issue does not show them. For each real one:\n\n" +
+		"1. Revoke it where it was made. Rewriting the history is not enough, because there can be copies of it.\n" +
+		"2. Then accept it as shown below, because it stays in the old commits.\n"
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
 	settingAdvice  = "They can let strangers read data, or give an attacker more power than needed. Each name links to an explanation, and to how to fix it.\n"
 )

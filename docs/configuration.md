@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions` and `scanners.trivy_config` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history` and `scanners.trivy_config` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -129,6 +129,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   trivy: false          # a second opinion about vulnerable packages
   trivy_config: false   # unsafe settings of servers, containers and clouds
   gitleaks: false       # passwords and keys in the files
+  gitleaks_history: false # the same in older commits, needs gitleaks
   zizmor: false         # unsafe GitHub Actions workflows
 ```
 
@@ -291,6 +292,7 @@ An issue that a person closes opens again only for something new: another projec
 | `trivy` | [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
 | `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
 | `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
+| `gitleaks_history` | Gitleaks | [passwords and keys that are only in older commits](./what-it-checks.md#secrets-in-older-commits) | one more issue for each project |
 | `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
 
 The tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.

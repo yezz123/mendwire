@@ -26,6 +26,9 @@ func TestReadChecksTheBundle(t *testing.T) {
 	checked := func(tools ...string) []Repository {
 		return []Repository{{Name: "acme/web", Weaknesses: scanner.Weaknesses{Checked: tools}}}
 	}
+	older := func(commit string) []Repository {
+		return []Repository{{Name: "acme/web", Weaknesses: scanner.Weaknesses{Found: []model.Weakness{{Tool: scanner.Gitleaks, Commit: commit}}}}}
+	}
 	tests := []struct {
 		name         string
 		repositories []Repository
@@ -47,6 +50,8 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"all tools", checked(scanner.OwnFiles...), ""},
 		{"tool twice", checked(scanner.Gitleaks, scanner.Zizmor, scanner.Gitleaks), `unexpected tool "gitleaks"`},
 		{"tool that does not exist", checked("invented"), `unexpected tool "invented"`},
+		{"secret in an older commit", older(strings.Repeat("a", 40)), ""},
+		{"bad commit of a secret", older("main/../../../x"), "invalid commit"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -70,7 +70,7 @@ It becomes a draft pull request, and the issue stays open until the real update.
 - Base images outside [the list](./what-it-checks.md#official-images) are not matched by their tag. Check the built image with `--rootfs`.
 - Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, an address or a local file, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
 - Mendwire does not look for new mistakes in your own code. [Not yet](./what-it-checks.md#not-yet) lists what else is missing.
-- Gitleaks looks at the current files, not at Git's history.
+- Gitleaks looks at the current files. It only reads [older commits](./what-it-checks.md#secrets-in-older-commits) if you ask for it.
 - Only GitHub Actions is read, no other CI service.
 - An update that changes more than 32 MB is not proposed.
 - An update needs a person when it changes a [protected file](./safety.md#files-that-it-never-changes), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.

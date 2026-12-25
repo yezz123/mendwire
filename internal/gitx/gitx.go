@@ -188,23 +188,31 @@ func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir
 
 // Branches lists the branches of a repository, without a checkout.
 func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]string, error) {
-	var output strings.Builder
-	messages, err := runner.Run(ctx, execx.Command{
-		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Timeout: networkTimeout, Stdout: &output,
-		// Otherwise git reads the settings of the repository around the current folder.
-		// Project code can change them, and make git start a program with the token.
-		Env: append(environment(token), "GIT_DIR="+os.DevNull),
-	})
+	output, err := listRemote(ctx, runner, url, token, "--heads")
 	if err != nil {
-		return nil, fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+		return nil, err
 	}
 	var branches []string
-	for line := range strings.Lines(output.String()) {
+	for line := range strings.Lines(output) {
 		if _, name, found := strings.Cut(strings.TrimSpace(line), "\trefs/heads/"); found {
 			branches = append(branches, name)
 		}
 	}
 	return branches, nil
+}
+
+func listRemote(ctx context.Context, runner execx.Runner, url, token string, kinds ...string) (string, error) {
+	var output strings.Builder
+	messages, err := runner.Run(ctx, execx.Command{
+		Name: "git", Args: slices.Concat([]string{"ls-remote", "--quiet"}, kinds, []string{"--", url}), Timeout: networkTimeout, Stdout: &output,
+		// Otherwise git reads the settings of the repository around the current folder.
+		// Project code can change them, and make git start a program with the token.
+		Env: append(environment(token), "GIT_DIR="+os.DevNull),
+	})
+	if err != nil {
+		return "", fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+	}
+	return output.String(), nil
 }
 
 // environment keeps git away from prompts, hooks, personal settings and work in

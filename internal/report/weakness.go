@@ -40,7 +40,12 @@ func Weaknesses(repository, commit string, found []model.Weakness) string {
 				if at.Line > 0 {
 					name += fmt.Sprintf(":%d", at.Line)
 				}
-				places = append(places, Link(name, FileURL(repository, commit, at.File, at.Line)))
+				in := commit
+				if at.Commit != "" {
+					in = at.Commit
+					name += " in " + at.Commit[:min(len(at.Commit), 7)]
+				}
+				places = append(places, Link(name, FileURL(repository, in, at.File, at.Line)))
 			}
 		}
 		where := strings.Join(places, ", ")

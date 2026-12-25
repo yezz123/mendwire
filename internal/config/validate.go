@@ -66,6 +66,7 @@ func (c Config) Validate() error {
 	c.checkTeam(&found)
 	c.checkTracker(&found)
 	c.checkEval(&found)
+	found.check(!c.Scanners.GitleaksHistory || c.Scanners.Gitleaks, "scanners.gitleaks_history needs scanners.gitleaks, to know which secrets are in the current files")
 	return errors.Join(found...)
 }
 

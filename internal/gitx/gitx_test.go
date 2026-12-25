@@ -409,8 +409,9 @@ func TestNothingAroundUsGetsTheToken(t *testing.T) {
 	t.Chdir(folder)
 	const url, token = "https://127.0.0.1:9/acme/web", "secret" // nobody answers there
 	for name, ask := range map[string]func() error{
-		"Branches": func() error { _, err := Branches(t.Context(), execx.System{}, url, token); return err },
-		"Clone":    func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
+		"Branches":   func() error { _, err := Branches(t.Context(), execx.System{}, url, token); return err },
+		"References": func() error { _, err := References(t.Context(), execx.System{}, url, token); return err },
+		"Clone":      func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
 		"SavePatch": func() error {
 			return SavePatch(t.Context(), execx.System{}, url, "main", "1", token, filepath.Join(t.TempDir(), "x"))
 		},

@@ -111,7 +111,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `--repository NAME` | looks only at this repository. You can repeat it |
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
-| `--memory FILE` | remembers what the agent answered, so that you do not pay twice |
+| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read |
 
 ## publish
 
