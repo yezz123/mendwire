@@ -197,3 +197,23 @@ func TestAnEvalWithoutAListOfArmsLeavesOutTheTwoWithTexts(t *testing.T) {
 		t.Errorf("the new arms need no team: %v", err)
 	}
 }
+
+func TestAccessChecksNeedAPrivatePlaceAndAModel(t *testing.T) {
+	t.Parallel()
+	const on = "access_checks: {enabled: true}\n"
+	for text, want := range map[string]string{
+		on:                             "mendwire.yml: access_checks.enabled needs triage.mode watch, suggest or lead, because the agents use its model, and it says where their answers appear",
+		on + "triage: {mode: suggest}": "<nil>",
+		"access_checks: {enabled: true, max_budget_usd: 0}\ntriage: {mode: watch}":                     "mendwire.yml: access_checks.max_budget_usd must be positive",
+		on + "triage: {mode: watch}\ntracker: {repository: acme/security, allow_public: true}":         "mendwire.yml: access_checks.enabled does not work with tracker.allow_public, because an issue about a missing check shows strangers how to get in",
+		"access_checks: {max_budget_usd: 1}\ntracker: {repository: acme/security, allow_public: true}": "<nil>",
+	} {
+		_, err := Parse("mendwire.yml", []byte("version: 1\n"+text+"\n"))
+		if got := fmt.Sprint(err); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", text, got, want)
+		}
+	}
+	if Default().AccessChecks.Enabled {
+		t.Error("they are on, although nobody asked for them")
+	}
+}
