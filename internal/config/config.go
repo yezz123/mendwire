@@ -225,6 +225,9 @@ type Limits struct {
 type Agent struct {
 	Enabled bool   `yaml:"enabled"`
 	Model   string `yaml:"model"`
+	// Backup lists the models that take over, in this order, when the provider of
+	// the one before fails.
+	Backup []string `yaml:"backup"`
 	// Attempts is how often the agent may try, seeing the test output each time.
 	Attempts     int           `yaml:"attempts"`
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
@@ -235,6 +238,11 @@ type Agent struct {
 type Triage struct {
 	Mode  TriageMode `yaml:"mode"`
 	Model string     `yaml:"model"`
+	// Backup is as in Agent.
+	Backup []string `yaml:"backup"`
+	// BackupWhenNotSure also asks the next model when an answer stays "not sure" or
+	// without a proof. That costs more, so it is off.
+	BackupWhenNotSure bool `yaml:"backup_when_not_sure"`
 	// MaxBudgetUSD is the most that all questions of one run may cost together.
 	MaxBudgetUSD float64 `yaml:"max_budget_usd"`
 	// MaxQuestionUSD is the most that one question may cost, with all its attempts
@@ -244,6 +252,8 @@ type Triage struct {
 	// SecondLook lets a second agent try to prove each answer wrong. It is off,
 	// because nobody has measured yet what it costs and how many mistakes it finds.
 	SecondLook bool `yaml:"second_look"`
+	// SecondLookModel is who does that. Without it, the model that answers does.
+	SecondLookModel string `yaml:"second_look_model"`
 }
 
 // TriageMode says how much the agent's answers count.
@@ -273,6 +283,9 @@ type Team struct {
 	// Helpers is the most agents that may join the first one, or 0 for as many as
 	// it wants. The money and the time end the work in any case.
 	Helpers int `yaml:"helpers"`
+	// HelpersModel is the model of all agents but the first one. Without it, they
+	// have the same.
+	HelpersModel string `yaml:"helpers_model"`
 	// Depth is how many levels of helpers there may be, or 0 for any number. With
 	// 1, no helper can have helpers of its own.
 	Depth int `yaml:"depth"`
@@ -393,7 +406,8 @@ func (c Config) Threshold() model.Severity {
 type Eval struct {
 	// MaxBudgetUSD is what one run may spend, by the kind of run.
 	MaxBudgetUSD EvalBudgets `yaml:"max_budget_usd"`
-	// Models are the models to measure. Without any, it is the triage model.
+	// Models are the models to measure, each of them alone. Mix stands for all that
+	// triage uses together. Without any, it is what triage uses.
 	Models []string `yaml:"models"`
 	// Arms are the ways to answer that are compared. Without any, DefaultEvalArms.
 	Arms []string `yaml:"arms"`
@@ -418,10 +432,13 @@ var EvalArms = []string{
 // answer files do not have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
-// EvalModels returns the models of the eval, or the triage model without any.
+// EvalModels returns the models of the eval, or without any what triage uses.
 func (c Config) EvalModels() []string {
-	if len(c.Eval.Models) == 0 {
-		return []string{c.Triage.Model}
+	switch {
+	case len(c.Eval.Models) > 0:
+		return c.Eval.Models
+	case c.Mixes():
+		return []string{Mix}
 	}
-	return c.Eval.Models
+	return []string{c.Triage.Model}
 }
