@@ -23,6 +23,7 @@ It is then on `http://127.0.0.1:4171`. `PORT` changes the port. After a change, 
 - **Only this computer can open it.** The address holds a new key at every start. Load nothing from another server: fonts, scripts and pictures are part of the build.
 - **The journal may hold private code** in the reasons of the agents. Prompts, lines of code and keys stay out of it. Think twice before you add a field.
 - **Both sides know the data.** The Go types are in `internal/dashboard`, `internal/journal` and `internal/access`, and the page has them in `dashboard/lib/types.ts`. When a field changes its meaning, raise `Protocol` in Go and in `dashboard/lib/protocol.json`.
+- **`mendwire tui` shows the same** in a terminal, from the same `Source` in `internal/dashboard`. When you change what a page says, look at `internal/tui` as well.
 - **New data needs an example** in `dashboard/sample.ts`, with invented names such as `acme/shop`.
 - **Use the parts that are there,** in `dashboard/components/parts.tsx` and `dashboard/components/ui`. Colors and sizes come from `dashboard/app/globals.css`.
 - **Parts by others** keep their terms. Add new ones to `dashboard/NOTICE.md`, and check first that the terms allow it.

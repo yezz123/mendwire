@@ -50,9 +50,28 @@ Pull requests, issues and workflow runs come from GitHub, for the repositories i
 
 Some models report no cost. Their tokens count, and their cost shows as zero.
 
+## In a terminal
+
+`mendwire tui` shows the same pages in your terminal, without a browser and without anything to build. You can also start the other commands there, and turn the dashboard on and off.
+
+![Mendwire in a terminal: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.](./terminal/overview-light.webp)
+
+| Key | Does |
+| --- | --- |
+| `1` to `9`, `0`, `tab` | goes to a page |
+| `↑` `↓`, `enter`, `esc` | moves, opens or starts something, goes back |
+| `/` | searches in a list |
+| `o` | opens it on GitHub |
+| `d` | starts the dashboard, or shows its address |
+| `x` | stops the command that you started |
+| `?` | shows all keys |
+| `q` | leaves |
+
+Looking around changes nothing. What changes something or costs money asks you first, and says what it will do. A command that you start there does the same as in a terminal, and keeps the limits of your `mendwire.yml`. When you leave, it stops, and so does the dashboard.
+
 ## The journal
 
-The first start of the dashboard turns on a journal. From then on, commands on this computer write down what they do. If you never start the dashboard, there is no journal.
+The first start of the dashboard turns on a journal, and `mendwire tui` asks if you want one. From then on, commands on this computer write down what they do. Without either, there is no journal.
 
 - **What is in it:** names of repositories, packages and files, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, so treat the journal like the code itself.
 - **What is not:** prompts, lines of your code, and keys. `mendwire memory` writes nothing into it, because it holds the address of [a database](./memory-database.md).

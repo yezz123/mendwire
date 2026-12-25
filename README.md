@@ -83,7 +83,8 @@ Both scripts compare the checksum of the download and need no administrator. [In
 | `mendwire run`, `publish`, `digest` | Look after many repositories, usually in a workflow |
 | `mendwire memory pull`, `push` | Keep what a team of agents learned in a database between two runs |
 | `mendwire access` | Shows what Mendwire can reach on GitHub, and what is missing |
-| `mendwire dashboard` | Shows what Mendwire does on this computer, on a page in your browser |
+| `mendwire tui` | Shows what Mendwire does on this computer, and starts the other commands, with keys in your terminal |
+| `mendwire dashboard` | Shows the same on a page in your browser |
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
 
 `check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish. [Commands](docs/commands.md) lists every option.
@@ -124,14 +125,23 @@ You can also open the pull requests from your own computer. Mendwire then uses t
 
 ## See what it does
 
-An optional page on your computer shows what the agents work on and cost, the runs, the pull requests, the triage, the log, and everything that waits for you:
+`mendwire tui` shows in your terminal what the agents work on and cost, the runs, the pull requests, the triage, the log, and everything that waits for you:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/terminal/overview-dark.webp">
+  <img src="docs/terminal/overview-light.webp" alt="Mendwire in a terminal: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.">
+</picture>
+
+You can start the other commands there, too. What changes something or costs money asks you first. Press `?` to see all keys. Scripts and workflows do not need it: every command works the same without it.
+
+If you like a browser more, press `d`, or run `mendwire dashboard`:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard/overview-dark.webp">
   <img src="docs/dashboard/overview-light.webp" alt="The dashboard: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.">
 </picture>
 
-It only reads, never gets a key, and only your computer can open it. It is not part of a release yet. [The dashboard](docs/dashboard.md) shows how to build it.
+This page only reads, never gets a key, and only your computer can open it. It is not part of a release yet. [The dashboard](docs/dashboard.md) shows how to build it.
 
 ## Check inside a docker build
 

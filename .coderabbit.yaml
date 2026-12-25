@@ -51,7 +51,7 @@ reviews:
         file, an answer that counts without a checked proof, or a cost above the limit.
         Every feature must work with models from any provider, also through LLM Gateway
         or a local server. See the agents-and-models skill.
-    - path: "internal/{redact,access,journal,dashboard}/**"
+    - path: "internal/{redact,access,journal,dashboard,tui}/**"
       instructions: |
         Failure here is a key, a token or private code in a log, a journal, an error or
         a page. The dashboard only reads, and only this computer may open it.

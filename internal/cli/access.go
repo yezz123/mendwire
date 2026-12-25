@@ -174,15 +174,22 @@ func (a *App) createApp(ctx context.Context, organization, name string, browser 
 // open shows a page in the person's browser. When that does not work, the person
 // still has the address.
 func (a *App) open(ctx context.Context, page string) {
-	// Without setsid, a browser that starts now would end with xdg-open.
-	command := execx.Command{Name: "setsid", Args: []string{"--fork", "xdg-open", page}, Timeout: 10 * time.Second}
-	switch runtime.GOOS {
-	case "darwin":
-		command.Name = "open"
-	case "windows":
-		command.Name, command.Args = "rundll32", []string{"url.dll,FileProtocolHandler", page}
-	}
-	if a.Runner.Available(command.Name) {
+	if command := opener(runtime.GOOS, page); a.Runner.Available(command.Name) {
 		_, _ = a.Runner.Run(ctx, command)
 	}
+}
+
+// opener returns the program that shows a page on an operating system.
+func opener(system, page string) execx.Command {
+	command := execx.Command{Timeout: 10 * time.Second}
+	switch system {
+	case "darwin":
+		command.Name, command.Args = "open", []string{page}
+	case "windows":
+		command.Name, command.Args = "rundll32", []string{"url.dll,FileProtocolHandler", page}
+	default:
+		// Without setsid, a browser that starts now would end with xdg-open.
+		command.Name, command.Args = "setsid", []string{"--fork", "xdg-open", page}
+	}
+	return command
 }

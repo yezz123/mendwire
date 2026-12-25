@@ -37,6 +37,8 @@ var (
 // App holds what the commands need from the outside world. Tests replace the
 // fields.
 type App struct {
+	// Stdin is only for the terminal UI. All other commands ask nothing.
+	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
 	Runner         execx.Runner
@@ -64,7 +66,7 @@ type Endpoints struct {
 // New returns an App connected to the real process.
 func New() *App {
 	return &App{
-		Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{},
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{},
 		Journal: journal.Folder(os.Getenv(journalVariable)), Apps: access.Folder(), UseLogin: true,
 	}
 }
@@ -93,7 +95,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
 	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand(), a.memoryCommand())
-	root.AddCommand(a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
+	root.AddCommand(a.tuiCommand(), a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	code, err := a.exit(root.ExecuteContext(ctx))
 	if err := a.notes.Close(code, err); err != nil {
