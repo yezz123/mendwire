@@ -10,6 +10,7 @@ font. It is read from the packages of the dashboard: run `make dashboard` first.
 
 import math
 import pathlib
+import subprocess
 
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
@@ -18,6 +19,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 HERE = pathlib.Path(__file__).parent
 DASHBOARD = HERE.parent.parent / "dashboard"
+ACCESS = HERE.parent.parent / "internal/access"
 FONT = DASHBOARD / "node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2"
 
 # Petal, overlap and name, for light and dark backgrounds and in one color.
@@ -97,6 +99,10 @@ def main():
     )
     icon = mark("", "").replace('path fill=""', 'path class="a"').replace('g fill=""', 'g class="b"')
     (DASHBOARD / "app/icon.svg").write_text(svg(100, 100, style + icon))
+    # GitHub takes no SVG for the picture of an app, and shows it in a white circle.
+    picture = f'<rect width="100" height="100" fill="#fff"/><g transform="translate(14 14.2) scale(.72)">{mark(light, shade)}</g>'
+    draw = f'require("sharp")(Buffer.from(process.argv[1]), {{density: 288}}).resize(400).flatten().png({{palette: true}}).toFile(process.argv[2])'
+    subprocess.run(["bun", "-e", draw, svg(100, 100, picture), ACCESS / "logo.png"], cwd=DASHBOARD, check=True)
 
 
 main()
