@@ -188,11 +188,12 @@ func TestThePage(t *testing.T) {
 	}
 }
 
-// `make test-dashboard` builds the page and names its folder.
+// `make test-dashboard` builds the page and names its folder. It also runs this for a
+// program that holds the page, as in a release.
 func TestTheBuiltPage(t *testing.T) {
 	t.Parallel()
 	app := os.Getenv("MENDWIRE_BUILT_DASHBOARD")
-	if app == "" {
+	if app == "" && !BuiltIn() {
 		t.Skip("run make test-dashboard")
 	}
 	s := serve(t, app)
@@ -212,6 +213,10 @@ func TestTheBuiltPage(t *testing.T) {
 				t.Errorf("%s needs %s: %d", path, file[1], answer.StatusCode)
 			}
 		}
+	}
+	// A copy of the page has to come with the licenses of its parts.
+	if answer, body := s.get("/LICENSES.txt"); answer.StatusCode != http.StatusOK || !strings.Contains(body, "\nreact 1") || !strings.Contains(body, "SIL OPEN FONT LICENSE") {
+		t.Errorf("licenses: %d, %d characters", answer.StatusCode, len(body))
 	}
 }
 

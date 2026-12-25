@@ -2,6 +2,7 @@
 /bin/
 /dist/
 /mendwire-results/
+/internal/dashboard/page/
 
 # Test and coverage output
 *.out
