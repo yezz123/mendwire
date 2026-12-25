@@ -26,7 +26,7 @@ An instruction asks, and only code can make sure. So each of these has a check i
 | Rule | Where |
 | --- | --- |
 | a proof has to be a real line of the project | `internal/triage` |
-| with `triage.second_look`, a second agent tries to prove each new answer wrong | `internal/triage/second.go` |
+| with `triage.second_look`, a second agent tries to prove each new answer wrong, and each new `harmless` about a project's own code | `internal/triage/second.go`, `second_code.go` |
 | the priority follows fixed rules | `internal/triage/priority.go` |
 | files that may hold secrets stay closed | `internal/agent/private.go` |
 | the cost, the turns and the time have limits | `internal/agent/loop.go`, `internal/triage/budget.go` |

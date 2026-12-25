@@ -34,6 +34,31 @@ func (c *codeTools) Run(ctx context.Context, command execx.Command) (string, err
 	return "", err
 }
 
+func TestTriageDoubtsHarmlessCode(t *testing.T) {
+	t.Parallel()
+	const (
+		harmless = `"place":1,"answer":"harmless","reason":"The page stops unless it is a number.","proof":[{"file":"shop.js","line":1,"text":"if (!isNumber(number)) return"}]`
+		mistake  = `"place":1,"answer":"real","reason":"The export calls this without the check.","proof":[{"file":"export.js","line":1,"text":"find(request.query.number)"}]`
+	)
+	app, tools := newApp(t), &codeTools{report: `{"results":[{"check_id":"javascript-sql-injection","path":"/src/shop.js","start":{"line":2}}],"errors":[],"paths":{}}`}
+	tools.answer, tools.doubt = harmless, mistake
+	app.Runner = tools
+	dir := project(t, map[string]string{"shop.js": "if (!isNumber(number)) return\ndb.query(`SELECT ${number}`)\n", "export.js": "find(request.query.number)\n"})
+	config := settings(t, "version: 1\ntriage: {second_look: true}\n")
+	contains(t, app.do(ExitOK, "triage", dir, "--code", "-c", config),
+		"NOT SURE  opengrep/javascript-sql-injection in shop.js:2", "One says that this is harmless: The page stops unless it is a number.",
+		"\n  A second agent does not agree, and has a proof. It says \"real\": The export calls this without the check.\n  its proof: export.js:1\n", "Cost: $0.30.")
+	if len(tools.prompts) != 3 || !strings.Contains(tools.prompts[1], "The page stops unless") || !strings.Contains(tools.prompts[2], "The export calls this") {
+		t.Errorf("prompts: %q", tools.prompts)
+	}
+	contains(t, app.do(ExitOK, "triage", dir, "--code", "-c", config, "--format", "json"), `"answer": "not sure"`, `"second_look": {`)
+
+	tools.prompts = nil
+	if text := app.do(ExitOK, "triage", dir, "--code"); len(tools.prompts) != 1 || strings.Contains(text, "second agent") {
+		t.Errorf("without the setting, %d questions:\n%s", len(tools.prompts), text)
+	}
+}
+
 func TestTriageJudgesTheCode(t *testing.T) {
 	t.Parallel()
 	const (

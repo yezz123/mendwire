@@ -31,6 +31,9 @@ const (
 	Unclear              = CodeVerdict(NotSure)
 )
 
+// codeVerdicts are the verdicts, as a second agent may give them.
+var codeVerdicts = []Verdict{Verdict(Real), Verdict(Harmless), Verdict(Unclear)}
+
 // Judgement is what the agent found out about one place that a rule found in the
 // project's own code. Like an Answer, it never hides the place.
 type Judgement struct {
@@ -47,11 +50,14 @@ type Judgement struct {
 	Model string    `json:"model,omitempty"`
 	// Unfinished marks an entry in the memory that is no answer, as in Answer.
 	Unfinished bool `json:"unfinished,omitempty"`
+	// Second is what a second agent says about the answer. It is nil when nobody was
+	// asked.
+	Second *Second `json:"second_look,omitempty"`
 }
 
 // Validate checks the form, also of what was saved.
 func (j Judgement) Validate() error {
-	if !slices.Contains([]CodeVerdict{Real, Harmless, Unclear}, j.Verdict) {
+	if !slices.Contains(codeVerdicts, Verdict(j.Verdict)) {
 		return fmt.Errorf("the answer must be %q, %q or %q, not %q", Real, Harmless, Unclear, j.Verdict)
 	}
 	if err := validReason(j.Reason); err != nil {
@@ -60,11 +66,17 @@ func (j Judgement) Validate() error {
 	if err := validProof(j.Proof, Verdict(j.Verdict)); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(j.Proof, func(proof Proof) bool { return proof.Search != "" }) {
+	if slices.ContainsFunc(j.Proof, isSearch) || j.Second != nil && slices.ContainsFunc(j.Second.Proof, isSearch) {
 		return errors.New("only lines of the project count as a proof here, and no search")
 	}
-	return nil
+	return j.Second.validate(codeVerdicts...)
 }
+
+func isSearch(proof Proof) bool { return proof.Search != "" }
+
+// SecondLook says in a sentence what a second agent thinks of the answer. It is
+// empty when nobody was asked.
+func (j Judgement) SecondLook() string { return j.Second.about(Verdict(j.Verdict)) }
 
 // about reports whether the judgement is about a place.
 func (j Judgement) about(found model.Weakness) bool {
@@ -131,7 +143,10 @@ type CodeMemory interface {
 // and remembers them.
 type Judge struct {
 	Asker CodeAsker
-	Model string
+	// Doubter lets a second agent try to prove each new "harmless" wrong. Without it,
+	// nobody looks twice.
+	Doubter CodeDoubter
+	Model   string
 	// Budget can be the one of a Triager, so that both together keep to it.
 	Budget *Budget
 	Memory CodeMemory // may be nil
@@ -273,7 +288,7 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 		return nil, ""
 	}
 	limit := MaxAge
-	if saved.Verdict == Unclear {
+	if saved.Verdict == Unclear || saved.Second.missing() { // or somebody should still look
 		limit = maxAgeNotSure
 	}
 	if age := j.Now().Sub(saved.Asked); age < 0 || age >= limit {
@@ -283,13 +298,15 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 		return nil, fmt.Sprintf("the agent did not finish on %s, so it tries again on %s",
 			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
 	}
+	saved.Second = saved.Second.still(project)
 	if checked, err := project.judge(saved, item.found); err == nil {
 		return &checked, ""
 	}
 	return nil, ""
 }
 
-// ask puts one question and checks the answers, in the way of Triager.ask.
+// ask puts one question, and saves the answers after the second look, in the way of
+// Triager.ask.
 func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place) (cost float64, err error) {
 	budget := j.Budget.take()
 	if budget == 0 {
@@ -298,10 +315,9 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 	defer func() { j.Budget.settle(budget, cost) }()
 	ctx, span := traces.Begin(ctx, request.Repository, "question: "+open[0].found.File)
 	span.Set(traces.Given, request.question(open))
-	all := open
 	defer func() {
 		judgements := []Judgement{}
-		for _, item := range all {
+		for _, item := range open {
 			if item.judgement != nil {
 				judgements = append(judgements, *item.judgement)
 			}
@@ -309,6 +325,19 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		span.Set(traces.CameOut, judgements)
 		span.End(err)
 	}()
+	cost, err = j.answer(ctx, project, request, open, budget, span)
+	cost += j.lookAgain(ctx, project, request, open, budget-cost, span)
+	for _, item := range open {
+		if item.judgement != nil {
+			j.save(item, *item.judgement)
+		}
+	}
+	return cost, err
+}
+
+// answer lets the agent answer a question, and tells it once what did not pass the
+// checks.
+func (j *Judge) answer(ctx context.Context, project *Project, request CodeRequest, open []*place, budget float64, span *traces.Span) (cost float64, err error) {
 	most := budget >= j.Budget.most()
 	for attempt := 1; ; attempt++ {
 		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(open), budget-cost)
@@ -316,27 +345,20 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		if err != nil {
 			if errors.Is(err, ErrUnfinished) && most && ctx.Err() == nil {
 				for _, item := range open {
-					j.keep(item, Judgement{Verdict: Unclear, Unfinished: true})
+					j.save(item, j.complete(item, Judgement{Verdict: Unclear, Unfinished: true}))
 				}
 			}
 			return cost, err
 		}
 		var left []*place
 		for i, item := range open {
-			check := span.Child(traces.Work, fmt.Sprintf("%splace %d", checks, i+1))
-			judgement, known := reply.Judgements[i+1]
-			check.Set(traces.Given, judgement)
-			err := fmt.Errorf("there is no answer about place %d", i+1)
-			if known {
-				judgement, err = project.judge(Judgement{Verdict: judgement.Verdict, Reason: tidy(judgement.Reason), Proof: judgement.Proof}, item.found)
-			}
-			check.End(err)
+			judgement, err := j.checked(project, item, i+1, reply, span)
 			if err != nil {
 				item.refused = err.Error()
 				left = append(left, item)
 				continue
 			}
-			item.judgement = j.keep(item, judgement)
+			item.judgement = &judgement // it is saved after the second look
 		}
 		open = left
 		broke := budget-cost < LeastBudget
@@ -346,13 +368,28 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		case attempt == attempts, broke && most:
 			for _, item := range open {
 				reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
-				item.judgement = j.keep(item, Judgement{Verdict: Unclear, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)})
+				judgement := j.complete(item, Judgement{Verdict: Unclear, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)})
+				item.judgement = &judgement
 			}
 			return cost, nil
 		case broke:
 			return cost, nil // the rest waits for a run with more money for it
 		}
 	}
+}
+
+// checked looks up what the agent says about the place with a number, as a step in the
+// span that a person can see.
+func (j *Judge) checked(project *Project, item *place, number int, reply CodeReply, span *traces.Span) (Judgement, error) {
+	check := span.Child(traces.Work, fmt.Sprintf("%splace %d", checks, number))
+	judgement, known := reply.Judgements[number]
+	check.Set(traces.Given, judgement)
+	err := fmt.Errorf("there is no answer about place %d", number)
+	if known {
+		judgement, err = project.judge(Judgement{Verdict: judgement.Verdict, Reason: tidy(judgement.Reason), Proof: judgement.Proof}, item.found)
+	}
+	check.End(err)
+	return j.complete(item, judgement), err
 }
 
 // question asks about places in one file. The second time, it says what was wrong
@@ -368,14 +405,17 @@ func (r CodeRequest) question(open []*place) CodeQuestion {
 	return question
 }
 
-// keep fills in what the agent does not decide, and saves the judgement.
-func (j *Judge) keep(item *place, judgement Judgement) *Judgement {
+// complete fills in what the agent does not decide.
+func (j *Judge) complete(item *place, judgement Judgement) Judgement {
 	judgement.Rule, judgement.File, judgement.Line = item.found.ID(), item.found.File, item.found.Line
 	judgement.Asked, judgement.Model = j.Now().UTC().Truncate(time.Second), j.Model
+	return judgement
+}
+
+func (j *Judge) save(item *place, judgement Judgement) {
 	if j.Memory != nil {
 		j.Memory.SaveJudgement(item.key, judgement)
 	}
-	return &judgement
 }
 
 // judge looks up every proof of a judgement and returns it with the lines
@@ -384,7 +424,7 @@ func (j *Judge) keep(item *place, judgement Judgement) *Judgement {
 func (p *Project) judge(judgement Judgement, found model.Weakness) (Judgement, error) {
 	judgement.Line = found.Line // it may have moved since
 	if judgement.Verdict == Unclear {
-		judgement.Proof = p.holding(slices.DeleteFunc(slices.Clone(judgement.Proof), func(proof Proof) bool { return proof.Search != "" }))
+		judgement.Proof = p.holding(slices.DeleteFunc(slices.Clone(judgement.Proof), isSearch))
 		return judgement, judgement.Validate()
 	}
 	if err := judgement.Validate(); err != nil {
@@ -427,13 +467,20 @@ func (j Judged) Table(repository, commit string, found []model.Weakness, size in
 			if index < 0 || j.Judgements[index].Verdict != kind.verdict {
 				continue
 			}
-			why := report.Escape(j.Judgements[index].Reason)
-			var proofs []string
-			for _, proof := range j.Judgements[index].Proof {
-				proofs = append(proofs, link(proof.File, proof.Line))
+			judgement := j.Judgements[index]
+			links := func(before string, proofs []Proof) string {
+				var texts []string
+				for _, proof := range proofs {
+					texts = append(texts, link(proof.File, proof.Line))
+				}
+				if len(texts) == 0 {
+					return ""
+				}
+				return before + strings.Join(texts, ", ")
 			}
-			if len(proofs) > 0 {
-				why += " See " + strings.Join(proofs, ", ")
+			why := report.Escape(judgement.Reason) + links(" See ", judgement.Proof)
+			if second := judgement.SecondLook(); second != "" {
+				why += "<br>" + report.Escape(second) + links(" See ", judgement.Second.Proof)
 			}
 			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", kind.text, link(place.File, place.Line), report.Code(place.Rule), why))
 		}

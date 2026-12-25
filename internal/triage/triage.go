@@ -209,7 +209,7 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 		return nil, ""
 	}
 	limit := MaxAge
-	if saved.Verdict == NotSure || saved.Second != nil && saved.Second.Verdict == "" { // or somebody should still look
+	if saved.Verdict == NotSure || saved.Second.missing() { // or somebody should still look
 		limit = maxAgeNotSure
 	}
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
@@ -220,11 +220,7 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
 	}
 	saved.Exposure = saved.CheckedExposure(request.Regions)
-	if saved.Second != nil {
-		second := *saved.Second
-		second.Proof = project.holding(second.Proof)
-		saved.Second = &second
-	}
+	saved.Second = saved.Second.still(project)
 	checked, err := project.verify(saved, item.text(), item.files())
 	switch {
 	case err == nil:
