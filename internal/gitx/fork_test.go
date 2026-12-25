@@ -29,7 +29,7 @@ func TestForkAndExport(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	for _, hook := range []string{"post-checkout", "post-index-change"} {
 		gittest.Write(t, clone, ".git/hooks/"+hook, "#!/bin/sh\ntouch '"+marker+"'\n")
-		if err := os.Chmod(filepath.Join(clone, ".git", "hooks", hook), 0o700); err != nil { //nolint:gosec // a hook has to be executable
+		if err := os.Chmod(filepath.Join(clone, ".git", "hooks", hook), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

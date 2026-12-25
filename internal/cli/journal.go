@@ -33,8 +33,8 @@ func (a *App) writeDown(command *cobra.Command, args []string) {
 	if slices.Contains([]string{"check", "triage", "fix"}, name) {
 		if dir, err := filepath.Abs(cmp.Or(strings.Join(args, ""), ".")); err == nil {
 			project = filepath.Base(dir)
-			if real, err := realPath(dir); err == nil {
-				folder = fromHome(real)
+			if whole, err := realPath(dir); err == nil {
+				folder = fromHome(whole)
 			}
 		}
 	}

@@ -76,11 +76,11 @@ type others struct {
 
 func open(t *testing.T, app *testApp, folders ...string) others {
 	t.Helper()
-	real, err := openFolders(folders)
+	paths, err := openFolders(folders)
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked := &questions{app: app.App, folders: real, journals: &journal.Reader{Folder: app.Journal}}
+	asked := &questions{app: app.App, folders: paths, journals: &journal.Reader{Folder: app.Journal}}
 	return others{t, asked.server().Tools}
 }
 
@@ -209,8 +209,8 @@ func TestMCPSaysWhatIsNewInAProject(t *testing.T) {
 		if !found.Complete || found.Known != 1 || !strings.HasPrefix(found.ComparedWith, "main at ") || len(found.Packages) != 1 || len(found.Notices) != 0 {
 			t.Fatalf("%q: %+v", arguments, found)
 		}
-		if new := found.Packages[0]; new.Name != "right-pad" || new.UpdateTo != "2.0.1" || len(new.Vulnerabilities) != 2 || !strings.HasSuffix(new.Files[0], "package-lock.json") {
-			t.Errorf("%q: %+v", arguments, new)
+		if added := found.Packages[0]; added.Name != "right-pad" || added.UpdateTo != "2.0.1" || len(added.Vulnerabilities) != 2 || !strings.HasSuffix(added.Files[0], "package-lock.json") {
+			t.Errorf("%q: %+v", arguments, added)
 		}
 		contains(t, found.Answer, "2 known vulnerabilities that the main branch does not have", "2 of them count", "The main branch has 1 more")
 	}

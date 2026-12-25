@@ -215,6 +215,7 @@ This page only reads, never gets a key, and only your computer can open it. [The
 | `mendwire check [DIR]` | Finds known vulnerabilities in a project, or with `--rootfs /` in a container |
 | `mendwire fix [DIR]` | Updates what counts against the check, or everything vulnerable with `--all` |
 | `mendwire triage [DIR]` | Lets an agent find out which vulnerabilities affect the project |
+| `mendwire mcp [DIR]` | Answers the questions of [another coding agent](docs/other-agents.md) |
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices, and tests them |
 | `mendwire eval` | Measures how well the agent answers, on questions that people labelled |
 | `mendwire run`, `publish`, `digest` | Look after many repositories, also for secrets and unsafe workflows. Usually in a workflow |
