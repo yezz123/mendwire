@@ -398,6 +398,13 @@ func (f askerFunc) Ask(_ context.Context, _ string, question Question, budget fl
 	return f(question, budget)
 }
 
+// stoppable is an asker that hears when its run is stopped.
+type stoppable func(ctx context.Context, question Question) (Reply, error)
+
+func (f stoppable) Ask(ctx context.Context, _ string, question Question, _ float64) (Reply, error) {
+	return f(ctx, question)
+}
+
 func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	t.Parallel()
 	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
@@ -513,7 +520,8 @@ func TestAStoppedRunReturnsWhatWasAnswered(t *testing.T) {
 	var early sync.WaitGroup
 	early.Add(4)
 	budget := NewBudget(10)
-	target := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+	// Each one waits for its own context. That of the test ends a moment before.
+	target := triager(stoppable(func(ctx context.Context, question Question) (Reply, error) {
 		switch question.Package {
 		case "last":
 			early.Wait()
