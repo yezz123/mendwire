@@ -130,6 +130,43 @@ func (r *Repo) read(ctx context.Context, objects []string, limit int) ([][]byte,
 	return stored, nil
 }
 
+// Empty makes a repository without a commit in an empty folder. FileAt can then
+// fetch into it, and what it fetches stays out of the checkout of a project.
+func Empty(ctx context.Context, runner execx.Runner, dir string) (*Repo, error) {
+	repo := Open(runner, dir)
+	_, err := repo.git(ctx, "init", "--quiet")
+	return repo, err
+}
+
+// FileAt returns a file as it was in a commit, which must be the full hash. It
+// asks the remote for a commit that the repository does not have.
+func (r *Repo) FileAt(ctx context.Context, url, token, commit, name string, limit int) ([]byte, error) {
+	existing, err := r.Existing(ctx, []string{commit})
+	if err != nil {
+		return nil, err
+	}
+	if !existing[commit] {
+		if !fullCommit.MatchString(commit) {
+			return nil, fmt.Errorf("%q is not a full commit hash", commit)
+		}
+		messages, err := r.runner.Run(ctx, execx.Command{
+			Dir: r.Dir, Name: "git", Env: environment(token), Timeout: networkTimeout,
+			Args: []string{"fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, commit},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("git fetch: %w%s", err, detail(messages))
+		}
+	}
+	if strings.Contains(name, "\n") {
+		return nil, fmt.Errorf("%q is not the name of a file", name)
+	}
+	found, err := r.read(ctx, []string{commit + ":" + name}, limit)
+	if err != nil {
+		return nil, fmt.Errorf("commit %s does not have a file %s that can be read: %w", commit, name, err)
+	}
+	return found[0], nil
+}
+
 // catFile asks git about many objects in one call.
 func (r *Repo) catFile(ctx context.Context, option string, objects []string) (string, error) {
 	var output strings.Builder

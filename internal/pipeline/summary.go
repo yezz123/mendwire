@@ -71,6 +71,7 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		repository.Judged.Table(repository.Name, repository.Commit, repository.Weaknesses.Found, maxJudged),
 		left("The agent has not looked at", repository.Judged.Waiting, "place"),
 		workflowList(repository),
+		secretList(repository),
 		triageTable(repository),
 		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
 		updateTable(repository.Fixes),
@@ -156,6 +157,35 @@ func workflowList(repository bundle.Repository) string {
 			}
 			fmt.Fprintf(&out, "- %s, %s: %s\n", report.Link(fmt.Sprintf("%s:%d", item.File, item.Line), report.FileURL(repository.Name, repository.Commit, item.File, item.Line)),
 				report.Escape(item.Rule), report.Escape(item.Reason))
+		}
+	}
+	return out.String()
+}
+
+// secretList says which revoked secrets the code can read from the environment, and
+// which ones a person has to take out of it.
+func secretList(repository bundle.Repository) string {
+	const limit = 50
+	var out strings.Builder
+	if changes := repository.Secrets.Changes; len(changes) > 0 {
+		out.WriteString("The code can read these revoked secrets from the environment:\n\n")
+		for _, change := range changes[:min(len(changes), limit)] {
+			fmt.Fprintf(&out, "- %s: %s\n", report.Link(change.File, report.FileURL(repository.Name, repository.Commit, change.File, change.Places[0].Line)), report.Count(len(change.Places), "place"))
+		}
+		if more := len(changes) - limit; more > 0 {
+			fmt.Fprintf(&out, "- and %s\n", report.Count(more, "more file"))
+		}
+	}
+	if left := repository.Secrets.Left; len(left) > 0 {
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString("A person has to take these revoked secrets out of the code:\n\n")
+		for _, item := range left[:min(len(left), limit)] {
+			fmt.Fprintf(&out, "- %s: %s\n", report.Link(fmt.Sprintf("%s:%d", item.File, item.Line), report.FileURL(repository.Name, item.Commit, item.File, item.Line)), report.Escape(item.Reason))
+		}
+		if more := len(left) - limit; more > 0 {
+			fmt.Fprintf(&out, "- and %s\n", report.Count(more, "more secret"))
 		}
 	}
 	return out.String()

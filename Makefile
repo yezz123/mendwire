@@ -43,7 +43,7 @@ test-dashboard: dashboard ## Test the page, alone and behind Mendwire
 test-memory: team ## Test the memory with a real Postgres (needs Docker and openssl)
 	./scripts/test-memory.sh bin/mendwire-team
 
-test-rules: ## Test the rules for mistakes in code with the real Opengrep (needs Docker)
+test-rules: ## Test the search for mistakes and secrets in code with the real tools (needs Docker)
 	MENDWIRE_REAL_SCANNERS=1 go test -race -count=1 -run '^TestReal' ./internal/scanner ./internal/cli
 
 fuzz: ## Fuzz the parsers, each for FUZZTIME

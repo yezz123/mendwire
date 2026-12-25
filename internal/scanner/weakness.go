@@ -61,22 +61,47 @@ var skippedLine = regexp.MustCompile(`(?m) ERR skipping (?:file|directory): [^="
 // secrets runs Gitleaks. It hides the secrets in its report, and this code does
 // not even read the fields that would hold them.
 func (s *Scanner) secrets(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+	leaks, skipped, err := s.leaks(ctx, dir)
+	if err == nil {
+		err = unread(Gitleaks, skipped, exclude)
+	}
+	return weaknesses(leaks), err
+}
+
+// leaks also returns the files that Gitleaks could not read, as skippedLine
+// matches them.
+func (s *Scanner) leaks(ctx context.Context, dir string) (found []Leak, skipped [][]string, err error) {
 	messages := &limited{}
 	report, err := s.offline(ctx, Gitleaks, dir, messages, nil,
 		"dir", checkout, "--redact=100", "--no-banner", "--no-color", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	found, err := readLeaks(report)
+	if found, err = readLeaks(report); err != nil {
+		return nil, nil, err
+	}
+	said := messages.buffer.String()
+	skipped = skippedLine.FindAllStringSubmatch(said, -1)
+	if messages.full || len(skipped) < strings.Count(said, "\n") { // it says something else, which could quote a secret
+		return found, nil, fmt.Errorf("%s could not read all files; run it by hand to see why", Gitleaks)
+	}
+	return found, skipped, nil
+}
+
+// Leaks runs Gitleaks and returns what it finds in certain files, with the
+// columns. It fails when Gitleaks could not read one of them.
+func (s *Scanner) Leaks(ctx context.Context, dir string, files []string) ([]Leak, error) {
+	found, skipped, err := s.leaks(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	said := messages.buffer.String()
-	skipped := skippedLine.FindAllStringSubmatch(said, -1)
-	if messages.full || len(skipped) < strings.Count(said, "\n") { // it says something else, which could quote a secret
-		return found, fmt.Errorf("%s could not read all files; run it by hand to see why", Gitleaks)
+	for _, line := range skipped {
+		name := skippedPath(line)
+		if slices.ContainsFunc(files, func(file string) bool { return file == name || strings.HasPrefix(file, name+"/") }) {
+			return nil, fmt.Errorf("%s could not read %s", Gitleaks, name)
+		}
 	}
-	return found, unread(Gitleaks, skipped, exclude)
+	return slices.DeleteFunc(found, func(leak Leak) bool { return !slices.Contains(files, leak.File) }), nil
 }
 
 // GitleaksSettings are the files in which a project tells Gitleaks what is fine.
@@ -97,32 +122,48 @@ func (s *Scanner) SecretsInHistory(ctx context.Context, clone, read string) ([]m
 	if messages.full || messages.buffer.Len() > 0 {
 		return nil, fmt.Errorf("%s could not read all commits; run it by hand to see why", Gitleaks)
 	}
-	return readLeaks(report)
+	leaks, err := readLeaks(report)
+	return weaknesses(leaks), err
 }
 
-func readLeaks(report []byte) ([]model.Weakness, error) {
-	var leaks []struct {
-		Rule   string `json:"RuleID"`
-		File   string `json:"File"`
-		Line   int    `json:"StartLine"`
-		End    int    `json:"EndLine"`
-		Commit string `json:"Commit"`
-	}
+// Leak is an entry in the report of Gitleaks, without the fields that would hold
+// the secret.
+type Leak struct {
+	Rule   string `json:"RuleID"`
+	File   string `json:"File"`
+	Line   int    `json:"StartLine"`
+	End    int    `json:"EndLine"`
+	Commit string `json:"Commit"`
+	// From and To are columns. They can be off by one, and what is between them can
+	// hold more than the secret.
+	From int `json:"StartColumn"`
+	To   int `json:"EndColumn"`
+}
+
+func readLeaks(report []byte) ([]Leak, error) {
+	var leaks []Leak
 	if json.Unmarshal(report, &leaks) != nil { // its error could quote the report
 		return nil, fmt.Errorf("the report of %s could not be read", Gitleaks)
 	}
+	for i := range leaks {
+		leaks[i].File = inside(leaks[i].File)
+	}
+	return leaks, nil
+}
+
+func weaknesses(leaks []Leak) []model.Weakness {
 	var found []model.Weakness
 	for _, leak := range leaks {
 		weakness := model.Weakness{
 			Tool: Gitleaks, Rule: leak.Rule, Title: "looks like a secret: " + strings.ReplaceAll(leak.Rule, "-", " "),
-			File: inside(leak.File), Line: leak.Line, Commit: leak.Commit, Severity: model.SeverityCritical,
+			File: leak.File, Line: leak.Line, Commit: leak.Commit, Severity: model.SeverityCritical,
 		}
 		if leak.Commit == "" { // the memory compares those with a commit, and does not save this
 			weakness.End = leak.End
 		}
 		found = append(found, weakness)
 	}
-	return found, nil
+	return found
 }
 
 // audit is one entry in zizmor's report. The report also quotes the workflow,

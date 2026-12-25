@@ -18,11 +18,7 @@ const maxUnread = 5
 func unread(tool string, lines [][]string, exclude []string) error {
 	var files []string
 	for _, line := range lines {
-		file, err := strconv.Unquote(line[1])
-		if err != nil {
-			file = line[1]
-		}
-		if file = inside(file); !glob.MatchAny(exclude, file) && !slices.Contains(files, file) {
+		if file := skippedPath(line); !glob.MatchAny(exclude, file) && !slices.Contains(files, file) {
 			files = append(files, file)
 		}
 	}
@@ -35,4 +31,14 @@ func unread(tool string, lines [][]string, exclude []string) error {
 		text += fmt.Sprintf(" and %d more", more)
 	}
 	return fmt.Errorf("%s could not read %s; correct it, or leave it out with exclude_paths", tool, text)
+}
+
+// skippedPath returns the file or the folder in such a line. Some names have quotes
+// around them there.
+func skippedPath(line []string) string {
+	name, err := strconv.Unquote(line[1])
+	if err != nil {
+		name = line[1]
+	}
+	return inside(name)
 }

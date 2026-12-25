@@ -42,6 +42,9 @@ type Result struct {
 	// Workflows says that this is about the workflows of the repository, and not
 	// about a package.
 	Workflows bool
+	// Secrets says that this is about revoked secrets in the code, and not about a
+	// package. In a public repository, Change then says what to write.
+	Secrets bool
 	// Closed says that nobody has to review the last pull request any more: a
 	// person closed it, or it is merged and there is a newer fix.
 	Closed bool

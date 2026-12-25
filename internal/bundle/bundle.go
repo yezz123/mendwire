@@ -72,6 +72,7 @@ type Repository struct {
 	// Judged is what the agent says about mistakes in the code.
 	Judged    triage.Judged `json:"judged,omitzero"`
 	Workflows Workflows     `json:"workflows,omitzero"`
+	Secrets   Secrets       `json:"secrets,omitzero"`
 	Fixes     []Fix         `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
@@ -258,7 +259,7 @@ func (r Repository) check(dir string) error {
 	for _, item := range r.Fixes {
 		problems = append(problems, item.check(dir))
 	}
-	return errors.Join(append(problems, r.Workflows.check())...)
+	return errors.Join(append(problems, r.Workflows.check(), r.Secrets.check())...)
 }
 
 func (f Fix) check(dir string) error {

@@ -31,7 +31,7 @@ type gitleaks struct {
 	read    int    // how many commits it read in the last run, or -1
 }
 
-type leak struct {
+type leaked struct {
 	RuleID, File, Commit string
 	StartLine            int
 }
@@ -41,7 +41,7 @@ func (*gitleaks) Available(string) bool { return true }
 func (g *gitleaks) Run(_ context.Context, command execx.Command) (string, error) {
 	mount := command.Args[slices.Index(command.Args, "--mount")+1]
 	dir := strings.TrimSuffix(strings.TrimPrefix(mount, `type=bind,"source=`), `",target=/src,readonly`)
-	found := []leak{}
+	found := []leaked{}
 	index := slices.IndexFunc(command.Args, func(arg string) bool { return strings.HasPrefix(arg, "--log-opts=") })
 	if index < 0 {
 		found = g.files(dir)
@@ -52,8 +52,8 @@ func (g *gitleaks) Run(_ context.Context, command execx.Command) (string, error)
 	return "", json.NewEncoder(command.Stdout).Encode(found)
 }
 
-func (g *gitleaks) files(dir string) []leak {
-	found := []leak{}
+func (g *gitleaks) files(dir string) []leaked {
+	found := []leaked{}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			if entry != nil && entry.Name() == ".git" {
@@ -65,7 +65,7 @@ func (g *gitleaks) files(dir string) []leak {
 		name, _ := filepath.Rel(dir, path)
 		for i, line := range strings.Split(string(text), "\n") {
 			if strings.Contains(line, "secret") {
-				found = append(found, leak{RuleID: "key", File: "/src/" + filepath.ToSlash(name), StartLine: i + 1})
+				found = append(found, leaked{RuleID: "key", File: "/src/" + filepath.ToSlash(name), StartLine: i + 1})
 			}
 		}
 		return err
@@ -78,9 +78,9 @@ func (g *gitleaks) files(dir string) []leak {
 
 var hunk = regexp.MustCompile(`^@@ -\S+ \+(\d+)`)
 
-func (g *gitleaks) commits(dir string, options []string) []leak {
-	var found []leak
-	at := leak{RuleID: "key"}
+func (g *gitleaks) commits(dir string, options []string) []leaked {
+	var found []leaked
+	at := leaked{RuleID: "key"}
 	g.read = 0
 	for line := range strings.Lines(gittest.Git(g.t, dir, append([]string{"log", "-p", "-U0"}, options...)...)) {
 		line = strings.TrimSuffix(line, "\n")

@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history`, `scanners.opengrep`, `scanners.trivy_config`, `triage.max_question_usd` and `triage.second_look` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `revoked`, `scanners.gitleaks_history`, `scanners.opengrep`, `scanners.trivy_config`, `triage.max_question_usd` and `triage.second_look` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -54,6 +54,10 @@ ignore:
   - id: zizmor/artipacked # a rule of Gitleaks, Opengrep, zizmor or Trivy
     path: .github/workflows/docs.yml # optional, only for such rules
     reason: This workflow has no secrets.
+
+# Leaked secrets that no longer work, so that Mendwire may prepare the code for new
+# ones. "Revoked secrets" below shows an entry.
+revoked: []
 
 repositories:
   - name: acme/web
@@ -304,7 +308,7 @@ An issue that a person closes opens again only for something new: another projec
 | --- | --- | --- | --- |
 | `trivy` | [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
 | `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
-| `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
+| `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project, and [a change of the code](#revoked-secrets) for those that you revoked |
 | `gitleaks_history` | Gitleaks | [passwords and keys that are only in older commits](./what-it-checks.md#secrets-in-older-commits) | one more issue for each project |
 | `opengrep` | [Opengrep](https://www.opengrep.dev) | [mistakes in the project's own code](./what-it-checks.md#mistakes-in-your-own-code) | one issue for each project |
 | `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
@@ -346,6 +350,62 @@ Fixed rules make these changes, not a model. Mendwire leaves a problem to you, a
 Only problems that [count](#what-counts) get a repair. All others stay in the issue. There is one pull request for each repository, and it does not count for `limits`. If you close it, Mendwire does not propose the same repairs again.
 
 GitHub wants [one more permission](./setup.md#repairs-of-workflows) for this. [Safety and privacy](./safety.md#the-exception-for-workflows) says what that permission allows. Only your central `mendwire.yml` can turn the option on. One in a project that Mendwire checks does nothing.
+
+### Revoked secrets
+
+<Note>
+
+`revoked` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+A leaked secret works until somebody revokes it, and nobody but you can do that. Taking it out of the code does not help, because Git keeps the old version. So Mendwire changes nothing until you say that the secret is revoked:
+
+1. **Revoke it** where it was made, and create a new one.
+2. **Copy the entry** from the issue about leaked secrets into your central `mendwire.yml`. It has the place and the commit. Choose a name for `variable`:
+
+   ```yaml
+   revoked:
+     - repository: acme/web
+       path: src/pay.js
+       line: 12
+       commit: 3f2a9c51d07be4486a1f0c9d25e7b8a4613cd90e
+       variable: STRIPE_KEY # what the code reads instead
+   ```
+
+3. **Read the draft pull request** that the next run opens. In it, the code reads the new secret from the environment:
+
+```diff
+-const stripe = require("stripe")("the old secret");
++const stripe = require("stripe")(process.env.STRIPE_KEY);
+```
+
+This needs `gitleaks: true` and `mode: pull-request`. Fixed rules make the change, not a model.
+
+| Language | The code then reads | When the variable is missing |
+| --- | --- | --- |
+| JavaScript, TypeScript | `process.env.STRIPE_KEY` | goes on without a value |
+| Python | `os.environ["STRIPE_KEY"]` | stops with an error |
+| Go | `os.Getenv("STRIPE_KEY")` | goes on with an empty text |
+| Java | `System.getenv("STRIPE_KEY")` | goes on without a value |
+| Ruby | `ENV.fetch("STRIPE_KEY")` | stops with an error |
+
+**Before you merge it,** give the variable its value everywhere the code runs. The variable stands for everything between the quotes. If that was an address with a password in it, the value is the whole address. Mendwire does not run the changed code. A browser has no such variables, so code for a browser needs another way, such as your own server.
+
+**In a public repository** there is no pull request, because it would show attackers where to look. The issue then lists what to write in which line.
+
+Mendwire leaves a secret to you, and the issue says why, when
+
+- the file is in another language, or in another format such as `.env`, YAML or JSON
+- it is not in a simple text between quotes, but for example in a comment or in a text over several lines
+- the language wants a fixed value there, such as in `const` in Go or in an annotation in Java
+- the same text is in the file once more, in a place that Mendwire cannot change
+- the name that reads the environment can mean something else in the file, such as a parameter with the name `os` or `process`
+- the file is [protected](./safety.md#files-that-it-never-changes).
+
+An entry is only about the secret that is in this line of this commit. If somebody puts a new one there, Mendwire asks you to revoke that one too. You can delete an entry when its pull request is merged. The old secret stays in the history, so [`gitleaks_history`](./what-it-checks.md#secrets-in-older-commits) still names it until you accept it.
+
+There is one pull request for each repository, and it does not count for `limits`. If you close it, Mendwire does not propose the same change again, but it does so for another secret. An entry in the `mendwire.yml` of a project that Mendwire checks does nothing.
 
 ## Environment variables
 

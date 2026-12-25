@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -57,6 +58,7 @@ func (c Config) Validate() error {
 	c.checkWatch(&found)
 	c.checkExcludePaths(&found)
 	c.checkIgnore(&found)
+	c.checkRevoked(&found)
 	c.checkRepositories(&found)
 	c.checkRegions(&found)
 	c.checkLimits(&found)
@@ -97,6 +99,31 @@ func (c Config) checkIgnore(p *problems) {
 		}
 		p.check(ignore.Package == "" || !rule, "ignore[%d]: package only works for a vulnerability; use path for the rule of a scanner", i)
 		p.check(ignore.Repository == "" || ValidRepository(ignore.Repository), "ignore[%d]: repository must look like owner/name, not %q", i, ignore.Repository)
+	}
+}
+
+var (
+	commitPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	variablePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
+)
+
+// checkRevoked quotes nothing of an entry, because somebody could write the secret
+// there.
+func (c Config) checkRevoked(p *problems) {
+	p.check(len(c.Revoked) == 0 || c.Scanners.Gitleaks, "revoked needs scanners.gitleaks, which finds the secrets")
+	seen := map[Revoked]bool{}
+	for i, revoked := range c.Revoked {
+		_, known := c.Repository(revoked.Repository)
+		p.check(known, "revoked[%d]: repository must be one of repositories", i)
+		isFile := fs.ValidPath(revoked.Path) && revoked.Path != "." && !strings.ContainsFunc(revoked.Path, unicode.IsControl)
+		p.check(isFile, "revoked[%d]: path must be a file such as src/pay.js, without ./ at the start", i)
+		p.check(revoked.Line > 0, "revoked[%d]: line is required", i)
+		p.check(commitPattern.MatchString(revoked.Commit), "revoked[%d]: commit must be the whole hash that the issue names", i)
+		p.check(variablePattern.MatchString(revoked.Variable), "revoked[%d]: variable must be a name such as STRIPE_KEY, with letters, digits and _", i)
+		place := revoked
+		place.Repository, place.Variable = strings.ToLower(revoked.Repository), ""
+		p.check(!seen[place], "revoked[%d]: this place is listed twice", i)
+		seen[place] = true
 	}
 }
 

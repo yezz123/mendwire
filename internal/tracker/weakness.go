@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/bundle"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
@@ -36,6 +37,8 @@ type weaknessRecord struct {
 	judged triage.Judged
 	// Pull is the address of the open pull request that repairs some of them.
 	Pull string `json:"pull,omitempty"`
+	// revoked is about the secrets that a person revoked. It is not saved either.
+	revoked revoked
 	// Project names no component and no path, because the issue is about all of
 	// the project's own files.
 	Project place `json:"project"`
@@ -124,8 +127,19 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 			if tool == scanner.Opengrep && t.Config.Triage.Mode.Shows() {
 				next.judged = repository.Judged
 			}
-			if tool == scanner.Zizmor {
-				next.Pull = repairOf(repository.Name, published)
+			switch tool {
+			case scanner.Zizmor:
+				if made := madeFor(repository.Name, published, func(r publish.Result) bool { return r.Workflows }); made != nil && !made.Closed {
+					next.Pull = made.URL
+				}
+			case scanner.Gitleaks:
+				next.revoked = revoked{canAsk: t.Config.Mode == config.ModePullRequest, changes: repository.Secrets.Changes, left: repository.Secrets.Left}
+				if made := madeFor(repository.Name, published, func(r publish.Result) bool { return r.Secrets }); made != nil {
+					next.revoked.change = made.Change
+					if !made.Closed {
+						next.Pull = made.URL
+					}
+				}
 			}
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
@@ -154,15 +168,13 @@ func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessR
 	return next
 }
 
-// repairOf returns the open pull request with repairs of the workflows of a
-// repository.
-func repairOf(repository string, published []publish.Result) string {
-	for _, made := range published {
-		if made.Workflows && made.Repository == repository && !made.Closed {
-			return made.URL
-		}
+// madeFor returns what the publisher made of one kind for a repository.
+func madeFor(repository string, published []publish.Result, is func(publish.Result) bool) *publish.Result {
+	index := slices.IndexFunc(published, func(made publish.Result) bool { return made.Repository == repository && is(made) })
+	if index < 0 {
+		return nil
 	}
-	return ""
+	return &published[index]
 }
 
 // syncWeakness brings one issue in line with a new record. The earlier one is
@@ -255,11 +267,15 @@ const (
 )
 
 // textAfter writes the text of an issue. A new run alone changes nothing, and
-// neither does a new commit, because the links to the earlier one still work.
+// neither does a new commit, because the links to the earlier one still work. But
+// an entry to copy needs the new one: the line can have another secret by now.
 func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
 	if earlier != nil {
 		same := r
-		same.Commit, same.Project.Run = earlier.state.Commit, earlier.state.Project.Run
+		same.Project.Run = earlier.state.Project.Run
+		if !r.asks() {
+			same.Commit = earlier.state.Commit
+		}
 		if text, err := same.write(); err != nil || unchanged(earlier.issue, text) {
 			return text, err
 		}
@@ -309,7 +325,11 @@ func (r weaknessRecord) text() string {
 	} else {
 		fmt.Fprintf(&out, " Resolved on %s.\n", r.Project.ResolvedAt.Format(time.DateOnly))
 	}
-	if r.Project.open() && r.Pull != "" {
+	switch {
+	case !r.Project.open() || r.Pull == "":
+	case r.Tool == scanner.Gitleaks:
+		fmt.Fprintf(&out, "\n%s reads some of them from the environment. That does not end the leak: only revoking them does.\n", report.Link("A pull request", r.Pull))
+	default:
 		fmt.Fprintf(&out, "\n%s repairs some of them. Read it before you merge it.\n", report.Link("A pull request", r.Pull))
 	}
 	if len(r.Found) > 0 {
@@ -319,9 +339,10 @@ func (r weaknessRecord) text() string {
 		out.WriteString("\nAn agent read the code around these places. It can be wrong, so it only helps you to start with the right ones:\n\n" + answers)
 	}
 	if r.Project.open() {
+		out.WriteString(r.revokedText())
 		first := r.Found[0]
 		fmt.Fprintf(&out, "\nIf one of them is fine, add this to `mendwire.yml` in a pull request:\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
-			quote(first.ID()), quote(first.File), quote(r.Project.Repository))
+			quote(first.ID()), quoteFile(first.File), quote(r.Project.Repository))
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", words.tool)
 	return out.String()

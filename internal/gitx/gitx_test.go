@@ -621,3 +621,45 @@ func TestCloneAtRefusesAFolderThatHoldsFiles(t *testing.T) {
 		t.Errorf("the folder holds %v, %v, want only mine.txt", entries, err)
 	}
 }
+
+func TestFileAtAnOlderCommit(t *testing.T) {
+	t.Parallel()
+	source := origin(t, map[string]string{"a.txt": "first\n", "dir/b.txt": "x\n"})
+	first := gittest.Git(t, source, "rev-parse", "HEAD")
+	gittest.Write(t, source, "a.txt", "second\n")
+	gittest.Commit(t, source)
+	url := "file://" + filepath.ToSlash(source) // so that Git does not copy everything
+	repo, err := Clone(context.Background(), execx.System{}, url, "", "", filepath.Join(t.TempDir(), "clone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := repo.Head(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for commit, want := range map[string]string{first: "first\n", head: "second\n"} {
+		if got, err := repo.FileAt(context.Background(), url, "", commit, "a.txt", 100); err != nil || string(got) != want {
+			t.Errorf("a.txt in %s = %q, %v", commit, got, err)
+		}
+	}
+	for name, tt := range map[string]struct {
+		commit, file string
+		limit        int
+		problem      string
+	}{
+		"another file":   {first, "c.txt", 100, "does not have a file c.txt"},
+		"a large file":   {first, "a.txt", 3, "larger than"},
+		"two names":      {first, "a.txt\n" + first + ":a.txt", 100, "is not the name of a file"},
+		"no such commit": {strings.Repeat("ab", 20), "a.txt", 100, "git fetch"},
+		"a name of one":  {"HEAD~1", "a.txt", 100, "is not a full commit hash"},
+		"an option":      {"--upload-pack=x", "a.txt", 100, "is not a full commit hash"},
+	} {
+		if got, err := repo.FileAt(context.Background(), url, "", tt.commit, tt.file, tt.limit); err == nil || !strings.Contains(err.Error(), tt.problem) {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	// It is only for reading, so the project stays as it is.
+	if now, err := repo.Head(context.Background()); err != nil || now != head {
+		t.Errorf("head = %s, %v", now, err)
+	}
+}

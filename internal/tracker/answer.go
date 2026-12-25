@@ -73,3 +73,13 @@ func quote(text string) string {
 	}
 	return string(data)
 }
+
+// quoteFile is like quote, but keeps every character, because a name has to stay
+// exactly the same.
+func quoteFile(name string) string {
+	data, err := json.Marshal(name)
+	if err != nil { // plain strings always encode
+		panic(err)
+	}
+	return strings.ReplaceAll(string(data), "`", `\u0060`)
+}

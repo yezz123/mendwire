@@ -75,47 +75,55 @@ ignore:
 
 func TestParseRejectsMistakes(t *testing.T) {
 	t.Parallel()
+	const revoked = "version: 1\nmode: pull-request\nscanners: {gitleaks: true}\nrepositories: [{name: acme/web}]\nrevoked:\n"
 	tests := map[string]struct{ text, want string }{
-		"unknown key":        {"version: 1\nfail_onn: low\n", "fail_onn"},
-		"unknown mode":       {"version: 1\nmode: merge\n", "mode must be"},
-		"bad threshold":      {"version: 1\nfail_on: urgent\n", "fail_on must be"},
-		"bad repository":     {"version: 1\nrepositories: [{name: shop}]\n", "owner/name"},
-		"path in repository": {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
-		"two short codes":    {"version: 1\nrepositories: [{name: sam_acme_eu/tool}]\n", "owner/name"},
-		"no short code":      {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
-		"duplicate":          {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
-		"same for GitHub":    {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
-		"ignore reason":      {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
-		"blank reason":       {"version: 1\nignore: [{id: CVE-2026-1, reason: ' '}]\n", "reason is required"},
-		"blank id":           {"version: 1\nignore: [{id: ' ', reason: x}]\n", "id is required"},
-		"package of a rule":  {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
-		"repairs alone":      {"version: 1\nscanners: {fix_workflows: true}\n", "scanners.fix_workflows needs zizmor: true"},
-		"path of a rule":     {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
-		"excluded path":      {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
-		"excluded root":      {"version: 1\nexclude_paths: [./]\n", `exclude_paths[0] must look like docs/a.yml`},
-		"Windows path":       {"version: 1\nexclude_paths: ['docs\\a.yml']\n", `exclude_paths[0] must look like docs/a.yml, without ./ at the start, not "docs\\a.yml"`},
-		"excluded elsewhere": {"version: 1\nrepositories: [{name: a/b, exclude_paths: [/examples]}]\n", `repositories[0].exclude_paths[0] must look like docs/a.yml`},
-		"bad date":           {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
-		"wrong version":      {"version: 2\n", "version must be 1"},
-		"no version":         {"fail_on: critical\n", `mendwire.yml: version is required: add "version: 1"`},
-		"empty file":         {"", `mendwire.yml is empty: add at least "version: 1"`},
-		"only a comment":     {"---\n# version: 1\n", `mendwire.yml is empty: add at least "version: 1"`},
-		"second document":    {"version: 1\n---\nfail_on: low\n", "more than one YAML document, and only the first is read; remove the --- or ... in the middle"},
-		"after an empty one": {"version: 1\n---\n# nothing here\n--- {fail_on: low}\n", "more than one YAML document"},
-		"after the end":      {"version: 1\n...\nfail_on: low\n", "more than one YAML document"},
-		"first one is empty": {"---\n---\nversion: 1\nfail_on: low\n", "more than one YAML document"},
-		"watch repository":   {"version: 1\nwatch: [{repository: sdk, ecosystem: npm, packages: [ui]}]\n", "watch[0]: repository must look like owner/name"},
-		"watch ecosystem":    {"version: 1\nwatch: [{repository: a/b, ecosystem: pypi, packages: [ui]}]\n", `watch[0]: ecosystem must be one of npm, PyPI, Go, crates.io, RubyGems, Packagist, not "pypi"`},
-		"watch packages":     {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages is required"},
-		"watch package name": {"version: 1\nwatch: [{repository: a/b, ecosystem: npm, packages: [ui, ' ']}]\n", "watch[0]: packages has an empty name"},
-		"agent model":        {"version: 1\nagent: {enabled: true, model: acme/m}\n", `agent.model: "acme/m" has the unknown provider`},
-		"agent attempts":     {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
-		"agent budget":       {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
-		"agent timeout":      {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
-		"triage model":       {"version: 1\ntriage: {mode: 'off', model: acme/m}\n", `triage.model: "acme/m" has the unknown provider`},
-		"empty test":         {"version: 1\nrepositories: [{name: a/b, test: [npm ci, ' ']}]\n", "repositories[0].test[1] runs nothing"},
-		"forgotten test":     {"version: 1\nrepositories: [{name: a/b, test: [~]}]\n", "repositories[0].test[0] runs nothing"},
-		"test is a comment":  {"version: 1\nrepositories: [{name: a/b, test: [\"# npm test\\n\\n  # later\"]}]\n", "repositories[0].test[0] runs nothing"},
+		"unknown key":          {"version: 1\nfail_onn: low\n", "fail_onn"},
+		"unknown mode":         {"version: 1\nmode: merge\n", "mode must be"},
+		"bad threshold":        {"version: 1\nfail_on: urgent\n", "fail_on must be"},
+		"bad repository":       {"version: 1\nrepositories: [{name: shop}]\n", "owner/name"},
+		"path in repository":   {"version: 1\nrepositories: [{name: ../etc/passwd}]\n", "owner/name"},
+		"two short codes":      {"version: 1\nrepositories: [{name: sam_acme_eu/tool}]\n", "owner/name"},
+		"no short code":        {"version: 1\nrepositories: [{name: sam_/tool}]\n", "owner/name"},
+		"duplicate":            {"version: 1\nrepositories: [{name: a/b}, {name: a/b}]\n", "listed twice"},
+		"same for GitHub":      {"version: 1\nrepositories: [{name: acme/web}, {name: Acme/Web}]\n", "repositories[1]: Acme/Web is listed twice"},
+		"ignore reason":        {"version: 1\nignore: [{id: CVE-2026-1}]\n", "reason is required"},
+		"blank reason":         {"version: 1\nignore: [{id: CVE-2026-1, reason: ' '}]\n", "reason is required"},
+		"blank id":             {"version: 1\nignore: [{id: ' ', reason: x}]\n", "id is required"},
+		"package of a rule":    {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
+		"repairs alone":        {"version: 1\nscanners: {fix_workflows: true}\n", "scanners.fix_workflows needs zizmor: true"},
+		"revoked elsewhere":    {revoked + "  - {repository: acme/api, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: repository must be one of repositories"},
+		"revoked anywhere":     {revoked + "  - {repository: acme/web, path: ./src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
+		"revoked folder":       {revoked + "  - {repository: acme/web, path: src/, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
+		"revoked over lines":   {revoked + "  - {repository: acme/web, path: \"a\\nb.js\", line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
+		"revoked without line": {revoked + "  - {repository: acme/web, path: src/pay.js, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: line is required"},
+		"revoked sometime":     {revoked + "  - {repository: acme/web, path: src/pay.js, line: 3, commit: main, variable: PAY_KEY}\n", "revoked[0]: commit must be the whole hash"},
+		"revoked twice":        {revoked + "  - {repository: acme/web, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n  - {repository: Acme/Web, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY_2}\n", "revoked[1]: this place is listed twice"},
+		"path of a rule":       {"version: 1\nignore: [{id: zizmor/artipacked, path: ./docs/a.yml, reason: x}]\n", `ignore[0]: path must look like docs/a.yml, without ./ at the start, not "./docs/a.yml"`},
+		"excluded path":        {"version: 1\nexclude_paths: [docs, ./examples]\n", `exclude_paths[1] must look like docs/a.yml, without ./ at the start, not "./examples"`},
+		"excluded root":        {"version: 1\nexclude_paths: [./]\n", `exclude_paths[0] must look like docs/a.yml`},
+		"Windows path":         {"version: 1\nexclude_paths: ['docs\\a.yml']\n", `exclude_paths[0] must look like docs/a.yml, without ./ at the start, not "docs\\a.yml"`},
+		"excluded elsewhere":   {"version: 1\nrepositories: [{name: a/b, exclude_paths: [/examples]}]\n", `repositories[0].exclude_paths[0] must look like docs/a.yml`},
+		"bad date":             {"version: 1\nignore: [{id: CVE-2026-1, reason: x, until: soon}]\n", "not a date"},
+		"wrong version":        {"version: 2\n", "version must be 1"},
+		"no version":           {"fail_on: critical\n", `mendwire.yml: version is required: add "version: 1"`},
+		"empty file":           {"", `mendwire.yml is empty: add at least "version: 1"`},
+		"only a comment":       {"---\n# version: 1\n", `mendwire.yml is empty: add at least "version: 1"`},
+		"second document":      {"version: 1\n---\nfail_on: low\n", "more than one YAML document, and only the first is read; remove the --- or ... in the middle"},
+		"after an empty one":   {"version: 1\n---\n# nothing here\n--- {fail_on: low}\n", "more than one YAML document"},
+		"after the end":        {"version: 1\n...\nfail_on: low\n", "more than one YAML document"},
+		"first one is empty":   {"---\n---\nversion: 1\nfail_on: low\n", "more than one YAML document"},
+		"watch repository":     {"version: 1\nwatch: [{repository: sdk, ecosystem: npm, packages: [ui]}]\n", "watch[0]: repository must look like owner/name"},
+		"watch ecosystem":      {"version: 1\nwatch: [{repository: a/b, ecosystem: pypi, packages: [ui]}]\n", `watch[0]: ecosystem must be one of npm, PyPI, Go, crates.io, RubyGems, Packagist, not "pypi"`},
+		"watch packages":       {"version: 1\nwatch: [{repository: a/b, ecosystem: npm}]\n", "watch[0]: packages is required"},
+		"watch package name":   {"version: 1\nwatch: [{repository: a/b, ecosystem: npm, packages: [ui, ' ']}]\n", "watch[0]: packages has an empty name"},
+		"agent model":          {"version: 1\nagent: {enabled: true, model: acme/m}\n", `agent.model: "acme/m" has the unknown provider`},
+		"agent attempts":       {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
+		"agent budget":         {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
+		"agent timeout":        {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
+		"triage model":         {"version: 1\ntriage: {mode: 'off', model: acme/m}\n", `triage.model: "acme/m" has the unknown provider`},
+		"empty test":           {"version: 1\nrepositories: [{name: a/b, test: [npm ci, ' ']}]\n", "repositories[0].test[1] runs nothing"},
+		"forgotten test":       {"version: 1\nrepositories: [{name: a/b, test: [~]}]\n", "repositories[0].test[0] runs nothing"},
+		"test is a comment":    {"version: 1\nrepositories: [{name: a/b, test: [\"# npm test\\n\\n  # later\"]}]\n", "repositories[0].test[0] runs nothing"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -241,4 +249,52 @@ func FuzzSecondDocument(f *testing.F) {
 			t.Errorf("a second document goes unnoticed after %q", text)
 		}
 	})
+}
+
+// Somebody could write the secret itself into any field, and the log of a run keeps
+// what an error says.
+func TestAnErrorDoesNotQuoteARevokedSecret(t *testing.T) {
+	t.Parallel()
+	const secret = "Zx81-not-a-real-secret" // gitleaks:allow
+	entry := map[string]string{"repository": "acme/web", "path": "src/pay.js", "line": "3", "commit": strings.Repeat("c", 40), "variable": "PAY_KEY"}
+	for name := range entry {
+		var text strings.Builder
+		text.WriteString("version: 1\nmode: pull-request\nscanners: {gitleaks: true}\nrepositories: [{name: acme/web}]\nrevoked:\n  - {")
+		for other, value := range entry {
+			if other == name {
+				value = secret
+				if name == "path" {
+					value = "/" + secret
+				}
+			}
+			text.WriteString(other + ": " + value + ", ")
+		}
+		if _, err := Parse("mendwire.yml", []byte(text.String()+"}\n")); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+}
+
+func TestRevokedSecretsNeedPullRequestsAndGitleaks(t *testing.T) {
+	t.Parallel()
+	const text = "version: 1\nmode: pull-request\nscanners: {gitleaks: true}\nrepositories: [{name: acme/web}, {name: acme/api}]\nrevoked:\n" +
+		"  - {repository: acme/web, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n"
+	cfg, err := Parse("mendwire.yml", []byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Revoked{Repository: "acme/web", Path: "src/pay.js", Line: 3, Commit: strings.Repeat("c", 40), Variable: "PAY_KEY"}
+	if got := cfg.RevokedIn("Acme/Web"); len(got) != 1 || got[0] != want || len(cfg.RevokedIn("acme/api")) != 0 {
+		t.Errorf("revoked = %+v", got)
+	}
+	if cfg.Mode = ModeReport; cfg.RevokedIn("acme/web") != nil {
+		t.Error("a report changes code")
+	}
+	if _, err := Parse("mendwire.yml", []byte(strings.Replace(text, "gitleaks: true", "zizmor: true", 1))); err == nil || !strings.Contains(err.Error(), "revoked needs scanners.gitleaks") {
+		t.Errorf("error = %v", err)
+	}
+	// Somebody could put the secret itself there.
+	if _, err := Parse("mendwire.yml", []byte(strings.Replace(text, "PAY_KEY", "sk-not-a-real-one", 1))); err == nil || !strings.Contains(err.Error(), "variable must be a name") || strings.Contains(err.Error(), "sk-not") {
+		t.Errorf("error = %v", err)
+	}
 }

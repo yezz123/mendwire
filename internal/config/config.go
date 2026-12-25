@@ -46,6 +46,8 @@ type Config struct {
 	// production all the same.
 	ProductionGroups []string `yaml:"production_groups"`
 	Ignore           []Ignore `yaml:"ignore"`
+	// Revoked names leaked secrets that no longer work.
+	Revoked []Revoked `yaml:"revoked"`
 
 	// Organization and Regions hold what people know, for the agent.
 	Organization Organization `yaml:"organization"`
@@ -86,6 +88,28 @@ type Scanners struct {
 // RepairsWorkflows reports whether pull requests may change workflows.
 func (c Config) RepairsWorkflows() bool {
 	return c.Mode == ModePullRequest && c.Scanners.Zizmor && c.Scanners.FixWorkflows
+}
+
+// Revoked is a person's word that a leaked secret no longer works. Mendwire may
+// then propose to read a new one from the environment.
+type Revoked struct {
+	Repository string `yaml:"repository"`
+	Path       string `yaml:"path"`
+	Line       int    `yaml:"line"`
+	// Commit has the secret in this line. A new secret in the same place is another
+	// one, which nobody has revoked.
+	Commit string `yaml:"commit"`
+	// Variable gets the new secret.
+	Variable string `yaml:"variable"`
+}
+
+// RevokedIn returns the revoked secrets of a repository, if pull requests may be
+// about them.
+func (c Config) RevokedIn(repository string) []Revoked {
+	if c.Mode != ModePullRequest || !c.Scanners.Gitleaks {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(c.Revoked), func(r Revoked) bool { return !strings.EqualFold(r.Repository, repository) })
 }
 
 // Sources switches advisory feeds on and off.

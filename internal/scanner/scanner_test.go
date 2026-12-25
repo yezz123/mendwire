@@ -352,3 +352,31 @@ func TestImagesArePinned(t *testing.T) {
 		t.Errorf("images = %v", images)
 	}
 }
+
+func TestLeaksHaveTheirColumns(t *testing.T) {
+	t.Parallel()
+	const report = `[{"RuleID":"a","File":"/src/x.js","StartLine":2,"EndLine":2,"StartColumn":5,"EndColumn":9,"Secret":"` + secret + `"},{"RuleID":"a","File":"/src/y.js","StartLine":1,"EndLine":1}]`
+	const skipped = `1:00AM ERR skipping %s: permission denied error="open: permission denied" path=/src/%s` + "\n"
+	for name, tt := range map[string]struct{ message, problem string }{
+		"all read":              {"", ""},
+		"another file":          {fmt.Sprintf(skipped, "file", "z.js"), ""},
+		"one of these":          {fmt.Sprintf(skipped, "file", "x.js"), "gitleaks could not read x.js"},
+		"its folder":            {`1:00AM ERR skipping directory: permission denied error="x" path="/src/my data"` + "\n", "gitleaks could not read my data"},
+		"a message of its kind": {"ERR " + secret + "\n", "gitleaks could not read all files; run it by hand to see why"},
+	} {
+		tools := &docker{reports: map[string]string{Gitleaks: report}, messages: map[string]string{Gitleaks: tt.message}}
+		got, err := (&Scanner{Runner: tools}).Leaks(t.Context(), t.TempDir(), []string{"x.js", "my data/x.js"})
+		if tt.problem != "" {
+			if err == nil || err.Error() != tt.problem {
+				t.Errorf("%s: error = %v", name, err)
+			}
+			continue
+		}
+		if err != nil || !slices.Equal(got, []Leak{{Rule: "a", File: "x.js", Line: 2, End: 2, From: 5, To: 9}}) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+		if !strings.Contains(tools.ran[0], " --redact=100 ") {
+			t.Errorf("the report would show the secrets: %s", tools.ran[0])
+		}
+	}
+}
