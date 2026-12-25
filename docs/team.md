@@ -18,7 +18,7 @@ A release has the program for a team when it is newer than version 0.2.0. Until 
 
 | You use | Do this |
 | --- | --- |
-| Homebrew | `brew install yezz123/tap/mendwire-team` |
+| Homebrew | `brew install yezz123/tap/mendwire yezz123/tap/mendwire-team` |
 | `install.sh` or `install.ps1` | set `MENDWIRE_TEAM` to `1`, [as here](./install.md#with-a-team-of-agents) |
 | a workflow on GitHub | give [`yezz123/mendwire/setup`](./action.md#run-other-commands) the input `team: "true"` |
 | something else, also Chocolatey | download the file that starts with `mendwire-team` from [the release](https://github.com/yezz123/mendwire/releases) of your Mendwire, and put the program in it on your `PATH` |

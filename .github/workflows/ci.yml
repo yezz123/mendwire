@@ -208,7 +208,9 @@ jobs:
           brew tap-new --no-git mendwire/test
           sed -i '' 's|"yezz123/tap/|"mendwire/test/|' packages/homebrew/mendwire-team.rb
           cp packages/homebrew/*.rb "$(brew --repository mendwire/test)/Formula/"
-          brew install mendwire/test/mendwire-team # and mendwire, which it needs
+          # Homebrew does not load mendwire-team when only that one is named: it needs
+          # mendwire, and Homebrew trusts nothing in a tap that nobody named.
+          brew install mendwire/test/mendwire mendwire/test/mendwire-team
           for name in mendwire mendwire-team; do
             brew test "mendwire/test/$name"
             brew style "mendwire/test/$name"

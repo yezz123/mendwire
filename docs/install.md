@@ -74,10 +74,10 @@ You can also [download the files](https://github.com/yezz123/mendwire/releases) 
 
 ### With a team of agents
 
-[A team of agents](./team.md) needs a second program, `mendwire-team`. With Homebrew:
+[A team of agents](./team.md) needs a second program, `mendwire-team`. With Homebrew, name both, also when you already have Mendwire. Homebrew only trusts what you name:
 
 ```bash
-brew install yezz123/tap/mendwire-team
+brew install yezz123/tap/mendwire yezz123/tap/mendwire-team
 ```
 
 With the scripts, on macOS and Linux, and in PowerShell:
@@ -97,7 +97,7 @@ After that, the scripts always update both. This works with releases newer than 
 
 | You installed with | Run this |
 | --- | --- |
-| Homebrew | `brew upgrade mendwire` |
+| Homebrew | `brew upgrade mendwire`, and with a team `brew upgrade mendwire mendwire-team` |
 | Chocolatey | `choco upgrade mendwire` |
 | Docker | `docker pull ghcr.io/yezz123/mendwire` |
 | Go, or a script | the same command as before |
