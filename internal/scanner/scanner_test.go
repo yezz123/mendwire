@@ -101,6 +101,38 @@ func TestWeaknesses(t *testing.T) {
 	}
 }
 
+func TestSecretsInHistory(t *testing.T) {
+	t.Parallel()
+	const commit = "a8c18f051c765123b82db44302dcd3f739df7208"
+	const report = `[{"RuleID":"private-key","Description":"` + secret + `","File":"old/key.pem","StartLine":3,"Commit":"` + commit + `","Secret":"` + secret + `","Author":"Sam","Message":"` + secret + `"}]`
+	for name, tt := range map[string]struct{ report, message, problem string }{
+		"all read":           {report, "", ""},
+		"Git fails":          {"[]", "ERR [git] fatal: bad object " + secret, "gitleaks could not read all commits; run it by hand to see why"},
+		"an unusable report": {secret, "", "the report of gitleaks could not be read"},
+	} {
+		tools := &docker{reports: map[string]string{Gitleaks: tt.report}, messages: map[string]string{Gitleaks: tt.message}}
+		got, err := (&Scanner{Runner: tools}).SecretsInHistory(t.Context(), t.TempDir(), "refs/read/")
+		if tt.problem != "" {
+			if err == nil || err.Error() != tt.problem || got != nil {
+				t.Errorf("%s: found %+v, error %v", name, got, err)
+			}
+			continue
+		}
+		want := model.Weakness{Tool: Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "old/key.pem", Line: 3, Commit: commit, Severity: model.SeverityCritical}
+		if err != nil || !slices.Equal(got, []model.Weakness{want}) || CheckOf(got[0]) != GitleaksHistory {
+			t.Errorf("%s: found %+v, error %v", name, got, err)
+		}
+		if files := (&Weaknesses{Found: got}).Secrets(); files != nil {
+			t.Errorf("the agent could not read %q, which has no secret today", files)
+		}
+		for _, wanted := range []string{" --network none ", ":/src:ro ", " --redact=100 ", " --log-opts=--full-history --all --diff-filter=tuxdb --not --glob=refs/read/* "} {
+			if !strings.Contains(tools.ran[0], wanted) {
+				t.Errorf("no %q in: %s", wanted, tools.ran[0])
+			}
+		}
+	}
+}
+
 const badSettings = `{"SchemaVersion":2,"Results":[
 	{"Target":"cloud","Class":"config","Type":"terraform","MisconfSummary":{"Successes":52,"Failures":0}},
 	{"Target":"cloud/main.tf","Class":"config","Type":"terraform","Misconfigurations":[

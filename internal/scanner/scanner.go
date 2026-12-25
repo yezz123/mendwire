@@ -31,12 +31,23 @@ const (
 	Trivy    = "trivy"
 	Gitleaks = "gitleaks"
 	Zizmor   = "zizmor"
+	// GitleaksHistory is Gitleaks again, on the older commits. It has a name of its
+	// own because it can fail alone, and because its results need another answer.
+	GitleaksHistory = "gitleaks-history"
 )
 
-// OwnFiles lists the tools that find problems in a project's own files. Each of
+// OwnFiles lists the checks that find problems in a project's own files. Each of
 // them has its own issue. Trivy also knows about vulnerable packages, and that
 // goes to the other findings.
-var OwnFiles = []string{Gitleaks, Zizmor, Trivy}
+var OwnFiles = []string{Gitleaks, GitleaksHistory, Zizmor, Trivy}
+
+// CheckOf returns the name in OwnFiles of the check that found a weakness.
+func CheckOf(found model.Weakness) string {
+	if found.Tool == Gitleaks && found.Commit != "" {
+		return GitleaksHistory
+	}
+	return found.Tool
+}
 
 const (
 	// timeout covers downloading an image the first time.
@@ -58,6 +69,9 @@ var images = func() map[string]string {
 	}
 	return pinned
 }()
+
+// Image returns the image of a tool. Another image can find other things.
+func Image(tool string) string { return images[tool] }
 
 // Scanner runs the tools that the configuration turns on.
 type Scanner struct {

@@ -45,11 +45,12 @@ func (w *Weaknesses) Exclude(patterns []string) {
 	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool { return glob.MatchAny(patterns, found.File) })
 }
 
-// Secrets lists the files in which Gitleaks found a secret.
+// Secrets lists the files in which Gitleaks found a secret, but not those that
+// only had one in an older commit.
 func (w *Weaknesses) Secrets() []string {
 	var files []string
 	for _, found := range w.Found {
-		if found.Tool == Gitleaks && !slices.Contains(files, found.File) {
+		if CheckOf(found) == Gitleaks && !slices.Contains(files, found.File) {
 			files = append(files, found.File)
 		}
 	}
@@ -64,10 +65,36 @@ func (s *Scanner) secrets(ctx context.Context, dir string, _ []string) ([]model.
 	if err != nil {
 		return nil, err
 	}
+	return readLeaks(report)
+}
+
+// GitleaksSettings are the files in which a project tells Gitleaks what is fine.
+var GitleaksSettings = []string{".gitleaks.toml", ".gitleaksignore"}
+
+// SecretsInHistory runs Gitleaks on the commits of a clone, except for those that
+// can be reached from a reference below read. What it finds has a commit, also
+// when the current files still have the secret.
+func (s *Scanner) SecretsInHistory(ctx context.Context, clone, read string) ([]model.Weakness, error) {
+	messages := &limited{}
+	report, err := s.offline(ctx, Gitleaks, clone, messages, nil,
+		"git", checkout, "--log-opts=--full-history --all --diff-filter=tuxdb --not --glob="+read+"*",
+		"--redact=100", "--no-banner", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
+	if err != nil {
+		return nil, err
+	}
+	// It ends well when Git fails, and only says so.
+	if messages.full || messages.buffer.Len() > 0 {
+		return nil, fmt.Errorf("%s could not read all commits; run it by hand to see why", Gitleaks)
+	}
+	return readLeaks(report)
+}
+
+func readLeaks(report []byte) ([]model.Weakness, error) {
 	var leaks []struct {
-		Rule string `json:"RuleID"`
-		File string `json:"File"`
-		Line int    `json:"StartLine"`
+		Rule   string `json:"RuleID"`
+		File   string `json:"File"`
+		Line   int    `json:"StartLine"`
+		Commit string `json:"Commit"`
 	}
 	if json.Unmarshal(report, &leaks) != nil { // its error could quote the report
 		return nil, fmt.Errorf("the report of %s could not be read", Gitleaks)
@@ -76,7 +103,7 @@ func (s *Scanner) secrets(ctx context.Context, dir string, _ []string) ([]model.
 	for _, leak := range leaks {
 		found = append(found, model.Weakness{
 			Tool: Gitleaks, Rule: leak.Rule, Title: "looks like a secret: " + strings.ReplaceAll(leak.Rule, "-", " "),
-			File: inside(leak.File), Line: leak.Line, Severity: model.SeverityCritical,
+			File: inside(leak.File), Line: leak.Line, Commit: leak.Commit, Severity: model.SeverityCritical,
 		})
 	}
 	return found, nil
