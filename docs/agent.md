@@ -84,9 +84,10 @@ Whoever runs the model receives the code that the agent reads.
 - the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](./eval.md) you can turn on [Gitleaks](./configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - for a mistake in your own code, the rule, and up to 12 lines before and after the place
-- your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs and workarounds, it only gets them in a private repository
+- your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs, workarounds and reviews, it only gets them in a private repository
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
+- for [a review](./how-it-works.md#when-you-want-something-else), what people who may push have asked for, without their names, and what the pull request changes
 
 ## What it may cost
 
@@ -142,6 +143,7 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
+| [answer-review](https://github.com/yezz123/mendwire/blob/main/skills/answer-review/SKILL.md) | people [want something else](./how-it-works.md#when-you-want-something-else) in a pull request |
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
@@ -157,8 +159,8 @@ Some questions need more knowledge than these files have room for. So the agent 
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
 | [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code | trying to prove an answer wrong before handing it in |
-| [find-every-case](https://github.com/yezz123/mendwire/blob/main/skills/guides/find-every-case/SKILL.md) | repairs, workarounds | finding all places with the same cause |
-| [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds | looking for gaps in a finished change |
+| [find-every-case](https://github.com/yezz123/mendwire/blob/main/skills/guides/find-every-case/SKILL.md) | repairs, workarounds, reviews | finding all places with the same cause |
+| [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews | looking for gaps in a finished change |
 
 - **They work with every model**, for one agent, for [a team](./team.md) and in Claude Code.
 - **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage and 120 to 140 to one of a change. A guide has 370 to 500 tokens. These numbers count four characters for a token.
