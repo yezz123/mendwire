@@ -29,6 +29,7 @@ var names = map[string]string{
 	skills.Triage: "Triage", skills.SecondLook: "Second look", skills.Judge: "Code", skills.DoubtCode: "Second look at code",
 	skills.Repair: "Repair", skills.Workaround: "Workaround", skills.Review: "Review", Eval: "Eval",
 	skills.ShowMistake: "Test for a mistake", skills.RepairCode: "Repair of code",
+	skills.ListEntries: "List of places", skills.CheckAccess: "Access checks", skills.DoubtAccess: "Second look at access checks",
 }
 
 // KindName returns the name of a kind of job for people.
@@ -36,7 +37,7 @@ func KindName(kind string) string { return cmp.Or(names[kind], kind) }
 
 // Reads reports whether jobs of a kind answer questions, and change nothing.
 func Reads(kind string) bool {
-	return slices.Contains([]string{skills.Triage, skills.SecondLook, skills.Judge, skills.DoubtCode}, kind)
+	return skills.Doubts(kind) || slices.Contains([]string{skills.Triage, skills.Judge, skills.ListEntries, skills.CheckAccess}, kind)
 }
 
 const (

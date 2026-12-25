@@ -136,7 +136,8 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 	}
 	update.Notes, update.Organization = "notes", "organization"
 	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
-	for _, asked := range []any{question, code} {
+	entries := triage.EntryQuestion{Repository: "acme/web", Models: who, Files: []string{"shop.py"}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
+	for _, asked := range []any{question, code, entries} {
 		for field, value := range reflect.ValueOf(asked).Fields() {
 			if value.IsZero() {
 				t.Errorf("this test leaves out %s", field.Name)
@@ -164,6 +165,18 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			_, err := (&Reader{h}).DoubtCode(t.Context(), update.Dir, doubtedCode, 1)
 			return err
 		},
+		skills.ListEntries: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).ListEntries(t.Context(), update.Dir, entries, 1)
+			return err
+		},
+		skills.CheckAccess: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).AskAboutCode(t.Context(), update.Dir, code, 1)
+			return err
+		},
+		skills.DoubtAccess: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).DoubtCode(t.Context(), update.Dir, doubtedCode, 1)
+			return err
+		},
 		skills.Repair: func(h Host) error {
 			_, err := (&Agent{h}).Run(t.Context(), update)
 			return err
@@ -188,7 +201,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 	} {
-		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[]}}`}
+		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"entries":[]}}`}
 		if err := start(host(runner, "k")); err != nil {
 			t.Fatal(err)
 		}

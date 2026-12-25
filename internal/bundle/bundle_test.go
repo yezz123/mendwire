@@ -52,7 +52,7 @@ func TestReadChecksTheBundle(t *testing.T) {
 		{"two repositories", []Repository{{Name: "acme/web"}, {Name: "acme/api"}}, ""},
 		{"repository twice", []Repository{{Name: "acme/web"}, {Name: "acme/api"}, {Name: "acme/web"}}, `"acme/web" is in the bundle twice`},
 		{"the same for GitHub", []Repository{{Name: "acme/web"}, {Name: "Acme/Web"}}, `"Acme/Web" is in the bundle twice`},
-		{"all tools", checked(scanner.OwnFiles...), ""},
+		{"all tools", checked(slices.DeleteFunc(slices.Clone(scanner.OwnFiles), func(tool string) bool { return tool == scanner.Access })...), ""},
 		{"tool twice", checked(scanner.Gitleaks, scanner.Zizmor, scanner.Gitleaks), `unexpected tool "gitleaks"`},
 		{"tool that does not exist", checked("invented"), `unexpected tool "invented"`},
 		{"secret in an older commit", older(strings.Repeat("a", 40)), ""},
@@ -203,6 +203,49 @@ func TestProtected(t *testing.T) {
 	for _, pattern := range protected {
 		if !slices.ContainsFunc(bad, func(name string) bool { return glob.Match(pattern, glob.FoldCase(name)) }) {
 			t.Errorf("no example shows what %s protects", pattern)
+		}
+	}
+}
+
+// The job that writes a bundle runs the code of strangers. They must not be able to report
+// a mistake that nobody proved, or to say that all is well when nobody has looked.
+func TestAForgedAccessCheckIsRefused(t *testing.T) {
+	t.Parallel()
+	entry := triage.Entry{File: "orders.js", Line: 3, Text: "router.get(show)", Name: "GET /orders", Who: "the customer"}
+	judgement := triage.Judgement{
+		Rule: triage.MissingCheck, File: entry.File, Line: entry.Line, Verdict: triage.Real, Reason: "Everybody can read it.",
+		Proof:  []triage.Proof{{File: "orders.js", Line: 4, Text: "find(id)"}, {File: "store.js", Line: 2, Text: "SELECT"}},
+		Second: &triage.Second{Verdict: triage.Verdict(triage.Real)},
+	}
+	good := func() Repository {
+		access := &triage.Explored{Entries: []triage.Entry{entry}, Judgements: []triage.Judgement{judgement}}
+		return Repository{Name: "acme/web", Access: access, Weaknesses: scanner.Weaknesses{Checked: []string{scanner.Access}, Found: access.Mistakes()}}
+	}
+	for name, tt := range map[string]struct {
+		change  func(*Repository)
+		problem string
+	}{
+		"a real one":         {func(*Repository) {}, ""},
+		"no answers":         {func(r *Repository) { r.Access, r.Weaknesses.Checked = nil, nil }, "nobody has proved that a check is missing in orders.js:3"},
+		"no second look":     {func(r *Repository) { r.Access.Judgements[0].Second = nil }, "nobody has proved"},
+		"another line":       {func(r *Repository) { r.Weaknesses.Found[0].Line = 5 }, "nobody has proved that a check is missing in orders.js:5"},
+		"other words":        {func(r *Repository) { r.Weaknesses.Found[0].Title = "Click here" }, "nobody has proved"},
+		"another address":    {func(r *Repository) { r.Weaknesses.Found[0].URL = "https://example.com" }, "nobody has proved"},
+		"a higher severity":  {func(r *Repository) { r.Weaknesses.Found[0].Severity = model.SeverityCritical }, "nobody has proved"},
+		"one line as proof":  {func(r *Repository) { r.Access.Judgements[0].Proof = judgement.Proof[:1] }, "needs the whole way as its proof"},
+		"done without a run": {func(r *Repository) { r.Access, r.Weaknesses.Found = nil, nil }, "nobody has looked at everything"},
+		"done, but not read": {func(r *Repository) { r.Access.Unread = []string{"src"} }, "nobody has looked at everything"},
+		"done, but waiting": {func(r *Repository) {
+			r.Access.Entries = append(r.Access.Entries, triage.Entry{File: "a.js", Line: 1, Text: "abc", Name: "GET /", Who: "all"})
+		}, "nobody has looked at everything"},
+	} {
+		repository, dir := good(), t.TempDir()
+		tt.change(&repository)
+		if err := Write(dir, Bundle{Repositories: []Repository{repository}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(dir); tt.problem == "" && err != nil || tt.problem != "" && (err == nil || !strings.Contains(err.Error(), tt.problem)) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

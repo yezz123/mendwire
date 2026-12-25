@@ -40,3 +40,5 @@ agent:
   enabled: false
 triage:
   mode: "off" # then watch, suggest, lead
+# access_checks: agents look for pages that show strangers the data of others. See the
+# link at the top first, because this asks many questions.

@@ -149,7 +149,8 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 
 	runs := journals(t, app)
 	first, last := runs[0], runs[len(runs)-2]
-	if got := first.Repositories[0]; !slices.Equal(slices.Sorted(slices.Values(got.Looked)), slices.Sorted(slices.Values(scanner.OwnFiles))) || got.Weaknesses != 6 || len(first.Weaknesses) != 6 || first.Weaknesses[0].Repository != "acme/web" {
+	started := slices.DeleteFunc(slices.Sorted(slices.Values(scanner.OwnFiles)), func(tool string) bool { return tool == scanner.Access })
+	if got := first.Repositories[0]; !slices.Equal(slices.Sorted(slices.Values(got.Looked)), started) || got.Weaknesses != 6 || len(first.Weaknesses) != 6 || first.Weaknesses[0].Repository != "acme/web" {
 		t.Errorf("the journal has %+v, %+v", got, first.Weaknesses)
 	}
 	if got := last.Repositories[0]; !slices.Contains(got.Looked, scanner.Zizmor) || slices.Contains(got.Looked, scanner.Gitleaks) || slices.Contains(got.Looked, scanner.GitleaksHistory) {
