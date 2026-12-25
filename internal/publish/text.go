@@ -87,10 +87,11 @@ func advisoryIDs(findings []model.Finding) []string {
 	return ids
 }
 
-// describe writes the text of a pull request, with its record. In a very long one,
-// the record goes without the effect on each file.
-func describe(item bundle.Fix, answers []triage.Answer, record *proposal.Record) (string, error) {
-	visible := body(item, answers)
+// describe writes the text of a pull request, with its record. More comes after what
+// it says about the update. In a very long one, the record goes without the effect on
+// each file.
+func describe(item bundle.Fix, answers []triage.Answer, more string, record *proposal.Record) (string, error) {
+	visible := body(item, answers) + more
 	text, err := marker.Append(visible, record)
 	if err == nil && len(text) > maxText {
 		record.Files = nil

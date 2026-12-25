@@ -346,11 +346,11 @@ func (r *Repo) Ignored(ctx context.Context) ([]string, error) {
 	return strings.FieldsFunc(output, func(char rune) bool { return char == 0 }), err
 }
 
-// SavePatch writes what the commit at the tip of a branch changes. It fails when
-// the branch is at another commit. It uses a clone of its own, because it needs
-// the token: project code can change the settings of a checkout it ran in, and
-// make git start any program.
-func SavePatch(ctx context.Context, runner execx.Runner, url, branch, commit, token, path string) error {
+// SavePatch writes what a branch changes since a commit under it, or what its last
+// commit changes when base is empty. It fails when the branch is at another commit. It
+// uses a clone of its own, because it needs the token: project code can change the
+// settings of a checkout it ran in, and make git start any program.
+func SavePatch(ctx context.Context, runner execx.Runner, url, branch, base, commit, token, path string) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -371,7 +371,15 @@ func SavePatch(ctx context.Context, runner execx.Runner, url, branch, commit, to
 	if tip != commit {
 		return fmt.Errorf("%s is at %s, not at %s", branch, tip, commit)
 	}
-	_, err = repo.git(ctx, slices.Concat([]string{"diff"}, patchOptions, []string{"--output=" + absolute, "HEAD^", "HEAD"})...)
+	if base == "" {
+		base = "HEAD^"
+	} else if output, err := runner.Run(ctx, execx.Command{ // the branch can have more commits than one
+		Dir: dir, Name: "git", Env: environment(token), Timeout: networkTimeout,
+		Args: []string{"fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, base},
+	}); err != nil {
+		return fmt.Errorf("fetch %s at %s: %w%s", url, base, err, detail(output))
+	}
+	_, err = repo.git(ctx, slices.Concat([]string{"diff"}, patchOptions, []string{"--output=" + absolute, base, "HEAD"})...)
 	return err
 }
 
