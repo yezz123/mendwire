@@ -134,7 +134,7 @@ func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (ll
 }
 
 // journaled are the tools that used can name.
-var journaled = []string{listTool, searchTool, readTool, editTool, writeTool, outlineTool, callersTool}
+var journaled = []string{listTool, searchTool, readTool, editTool, writeTool, outlineTool, callersTool, guideTool}
 
 // inventedTool stands for a tool that does not exist.
 const inventedTool = "unknown tool"

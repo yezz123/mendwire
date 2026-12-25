@@ -59,6 +59,19 @@ func TestOneAgentReadsAGuide(t *testing.T) {
 	}
 }
 
+func TestJournalNamesTheGuide(t *testing.T) {
+	t.Parallel()
+	host, _ := provider(t, calls(readTool, in{"path": "a.py"}), calls(guideTool, in{"name": "check-injection"}), calls(submitTool, in{"answers": []in{}}))
+	run, _ := written(t, host, func(host Host) {
+		if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5); err != nil {
+			t.Error(err)
+		}
+	})
+	if agent := run.Works[0].Agents[0]; agent.Tools != 2 || agent.Last != "read_guide check-injection" {
+		t.Errorf("%+v", agent)
+	}
+}
+
 func TestEachJobGetsItsOwnGuides(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
