@@ -1943,6 +1943,7 @@ func TestAFileWithASecretStaysClosedInEveryArm(t *testing.T) {
 			alpha := labelled(question("shop-1", "alpha-lib", triage.NotSure), "north", grade.ExposureReachable)
 			c.repository("acme/shop", files, "Frozen notes.", alpha, question("shop-2", "beta-lib", triage.NotSure), madeFrom(alpha, "shop-3", "patches/weak-call.patch"))
 			c.knows("Every service is behind a login.", regions()...)
+			c.corrects(grade.Correction{Vulnerability: "CVE-2026-9", Package: "alpha-lib", Verdict: triage.Affected, Reason: "Visitors reach it."})
 			c.writePatches()
 			runner := c.runner(Monthly)
 			runner.Secrets = func(_ context.Context, repository config.Repository, dir string) ([]string, error) {

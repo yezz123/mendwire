@@ -132,10 +132,10 @@ team:                   # several agents for one question or change; see "A team
   helpers_model: ""     # another model for every agent but the first; empty: the same one
 
 eval:                   # only for repositories that have `answers`
-  max_budget_usd:       # dollars; with `answers`, set all three above 0
-    weekly: 0           # the run every week
-    monthly: 0          # the larger run every month
-    change: 0           # the run for a pull request that changes the agent
+  max_budget_usd:       # dollars that one run may spend
+    weekly: 20          # the run every week
+    monthly: 20         # the larger run every month
+    change: 20          # the run for a pull request that changes the agent
   models: []            # empty: what triage uses; or names, and "mix" for all its models together
   arms: []              # empty: the usual ones; see "The eval"
   plan: false           # also compare the plan of a run with the usual order
@@ -299,9 +299,13 @@ An issue shows the `id` or the sentence. The agent can also repeat any of these 
 
 The [eval](./eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
-With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
+`eval.max_budget_usd` is what a `weekly`, a `monthly` and a `change` run may spend. It is $20 for each one that you leave out. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
 
-`models` lists what to measure. `mix` stands for all models that triage uses, each in its own [job](./agent.md#a-model-for-each-job). Without the list, the eval measures what triage uses: `triage.model`, or the mix when you named others. Each model must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+To allow more than $20, name the file: `mendwire eval --config mendwire.yml`. Without `--config`, Mendwire also reads the `mendwire.yml` in the current folder, but that file can only lower the limit, because somebody else may have written it. `--max-cost` sets the limit of one run, whatever the file says. The projects that the eval clones have no say in it.
+
+In version 0.3.0 and before, all three limits are needed, and there is no `--max-cost`.
+
+`models` lists what to measure. `mix` stands for all models that triage uses, each in its own [job](./agent.md#a-model-for-each-job). Without the list, the eval measures what triage uses: `triage.model`, or the mix when you named others. Each model must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, [only some of them run](./eval.md#the-arms), because the others cost more or need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
 `plan` also [compares the plan of a lead with the usual order](./eval.md#compare-the-plan-with-the-usual-order). It needs the arm `single`, and does nothing in a `change` run.
 

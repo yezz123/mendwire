@@ -24,6 +24,14 @@ type record struct {
 	Published time.Time      `json:"published,omitzero"`
 	Places    []place        `json:"projects"`
 	Answers   []answer       `json:"answers,omitempty"`
+	// Corrected has an entry for each answer that a person corrected.
+	Corrected []said `json:"corrected,omitempty"`
+
+	// corrections holds the comments of people. They are read from GitHub each time,
+	// because whoever can change the text of an issue is not always who may decide.
+	corrections []Correction
+	// waits says that they could not be read, so the issue stays as it is.
+	waits bool
 }
 
 // place is one component in one file of a repository.

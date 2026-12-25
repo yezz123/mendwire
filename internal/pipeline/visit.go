@@ -83,7 +83,7 @@ func (v *visit) look(ctx context.Context, text string, covers func(model.Finding
 	if err != nil {
 		return err
 	}
-	request := question(p.Config, v.repository, v.dir, v.found.Scan, closed)
+	request := p.question(v.repository, v.dir, v.found.Scan, closed)
 	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
 	request.Asked, request.Report = true, text
 	v.found.Triage, err = p.Triager.Run(ctx, request)
@@ -121,7 +121,7 @@ func (v *visit) ask(ctx context.Context, budget *triage.Budget, only func(model.
 	}
 	triager := *v.pipeline.Triager
 	triager.Budget = cmp.Or(budget, triager.Budget)
-	request := question(v.pipeline.Config, v.repository, v.dir, v.found.Scan, v.closed)
+	request := v.pipeline.question(v.repository, v.dir, v.found.Scan, v.closed)
 	request.Only = only
 	result, err := triager.Run(ctx, request)
 	if err != nil { // the findings are still good without answers

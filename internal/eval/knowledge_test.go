@@ -23,7 +23,22 @@ import (
 // made it. What they know today is another text, which the eval must not read.
 func (c *central) knows(organization string, regions ...grade.RegionNotes) {
 	c.t.Helper()
-	repository := &c.cfg.Repositories[len(c.cfg.Repositories)-1]
+	c.edit(func(file *grade.File) { file.Organization, file.RegionNotes = organization, regions })
+	c.cfg.Organization.Facts = "Live text about the organization."
+	c.cfg.Regions = []config.Region{{Name: "north", Facts: "Live text about the north."}}
+	c.cfg.Repositories[len(c.cfg.Repositories)-1].Regions = []string{"north"}
+}
+
+// corrects adds what people wrote about other answers.
+func (c *central) corrects(corrections ...grade.Correction) {
+	c.t.Helper()
+	c.edit(func(file *grade.File) { file.Corrections = corrections })
+}
+
+// edit changes the answer file of the last repository.
+func (c *central) edit(change func(*grade.File)) {
+	c.t.Helper()
+	repository := c.cfg.Repositories[len(c.cfg.Repositories)-1]
 	data, err := os.ReadFile(filepath.Join(c.dir, repository.Answers))
 	if err != nil {
 		c.t.Fatal(err)
@@ -32,14 +47,11 @@ func (c *central) knows(organization string, regions ...grade.RegionNotes) {
 	if err := json.Unmarshal(data, &file); err != nil {
 		c.t.Fatal(err)
 	}
-	file.Organization, file.RegionNotes = organization, regions
+	change(&file)
 	if data, err = json.Marshal(file); err != nil {
 		c.t.Fatal(err)
 	}
 	gittest.Write(c.t, c.dir, repository.Answers, string(data))
-	c.cfg.Organization.Facts = "Live text about the organization."
-	c.cfg.Regions = []config.Region{{Name: "north", Facts: "Live text about the north."}}
-	repository.Regions = []string{"north"}
 }
 
 // regions returns the texts about two made-up regions. What runs in the north is

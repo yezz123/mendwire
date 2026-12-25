@@ -14,8 +14,8 @@ import (
 const acceptedFor = 6
 
 // describe explains one answer, with links to its proofs. In a long issue, only
-// the verdict is left.
-func describe(found answer) string {
+// the verdict is left. A person can have overruled it.
+func describe(found answer, overruled bool) string {
 	if found.Reason == "" {
 		return fmt.Sprintf("%s: %s.\n", report.Escape(found.Repository), found.Verdict)
 	}
@@ -41,7 +41,10 @@ func describe(found answer) string {
 		by = " with the model " + report.Code(found.Model)
 	}
 	fmt.Fprintf(&out, "\nAn agent answered this on %s%s, and Mendwire looked up the proof.", found.Asked.Format(time.DateOnly), by)
-	if found.Verdict != triage.NotAffected {
+	if overruled {
+		out.WriteString(" A person says that it does affect the project, so this answer does not lower the priority.")
+	}
+	if found.Verdict != triage.NotAffected || overruled {
 		out.WriteString("\n")
 		return out.String()
 	}

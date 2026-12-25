@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/steer"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // defaultResults is the folder that run and publish use when none is named.
@@ -28,7 +29,9 @@ type runOptions struct {
 	summary    string
 	memory     string
 	approved   []string // jobs of agents that need no yes any more
-	allowance  string
+	// corrections is the file of `mendwire corrections`.
+	corrections string
+	allowance   string
 }
 
 func (a *App) runCommand() *cobra.Command {
@@ -68,6 +71,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&options.summary, "summary", "", "also write a Markdown summary to this file")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, which commits Gitleaks has read, and the work of a run that was stopped")
+	flags.StringVar(&options.corrections, "corrections", "", "file of mendwire corrections, with what people wrote about wrong answers of the agent")
 	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp)
 	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
 	flags.StringSliceVar(&options.approved, "approve", nil, "allow a job that waits for a yes because of ask_first, such as repair, repair:acme/shop, repair:acme/shop:next or all (repeatable)")
@@ -135,6 +139,15 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 			if cfg.Plan.Model != "" { // the others are the models of triage
 				a.warnUntested(cfg, forPlan(cfg))
 			}
+		}
+		switch {
+		case options.corrections != "": // before any code of a project runs, which could change the file
+			runner.Corrections = triage.LoadCorrections(options.corrections)
+		case cfg.Tracker.Repository != "" && cfg.Triage.Mode.Shows():
+			a.logger().Warn("the agent does not know what people corrected in the issues: `mendwire corrections --output FILE` reads it in a job of its own, and --corrections FILE hands it over")
+		}
+		if problem := runner.Corrections.Problem; problem != "" {
+			a.logger().Warn(problem)
 		}
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {

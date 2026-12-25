@@ -45,6 +45,8 @@ type Pipeline struct {
 	// Planner decides about the order of the work on all repositories. It may be
 	// nil, and does nothing without a Triager.
 	Planner Planner
+	// Corrections is what people wrote about earlier answers.
+	Corrections triage.Corrections
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
 	// ReadToken returns the token for the repositories of an owner, or "" when
@@ -196,11 +198,11 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 }
 
 // question asks about everything that a scan of the checkout in dir found.
-func question(cfg config.Config, repository config.Repository, dir string, found scan.Result, closed []string) triage.Request {
+func (p *Pipeline) question(repository config.Repository, dir string, found scan.Result, closed []string) triage.Request {
 	return triage.Request{
 		Repository: repository.Name, Dir: dir, Findings: found.Findings,
-		Notes: repository.Facts, Organization: cfg.Organization.Facts, Regions: triage.RegionsOf(cfg, repository),
-		Accepted: found.Ignored, Closed: closed,
+		Notes: repository.Facts, Organization: p.Config.Organization.Facts, Regions: triage.RegionsOf(p.Config, repository),
+		Accepted: found.Ignored, Corrections: p.Corrections, Closed: closed,
 	}
 }
 
