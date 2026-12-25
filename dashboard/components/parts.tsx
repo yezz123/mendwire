@@ -5,7 +5,8 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 
 import { ago, date } from "@/lib/format";
-import { useNow } from "@/lib/live";
+import { useLive, useNow } from "@/lib/live";
+import type { Place } from "@/lib/types";
 
 export function Panel({ title, about, action, children, className, flush }: {
   title: string;
@@ -115,6 +116,34 @@ export function Out({ href, children, className }: { href?: string; children: Re
       <ExternalLink className="ml-1 inline size-3.5 align-[-0.1em] text-muted-foreground" aria-hidden="true" />
       <span className="sr-only"> (opens {href.startsWith("https://github.com/") ? "GitHub" : "an explanation"})</span>
     </a>
+  );
+}
+
+/** Says where something ran. A workflow has a page on GitHub. */
+export function Where({ place, className }: { place?: Place; className?: string }) {
+  if (!place) return <span className={className}>This computer</span>;
+  return (
+    <Out href={place.url} className={className}>
+      GitHub
+      <span className="sr-only">, in a workflow of {place.repository}</span>
+    </Out>
+  );
+}
+
+/** Says which runs on GitHub the page does not have, so that no sum looks complete. */
+export function Missing() {
+  const { data } = useLive("/api/activity");
+  if (!data?.missing?.length) return null;
+  return (
+    <Panel title="Runs on GitHub are missing" flush>
+      <ul className="divide-y text-sm">
+        {data.missing.map((text) => (
+          <li key={text} className="px-4 py-3 break-words sm:px-5">
+            {text}
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

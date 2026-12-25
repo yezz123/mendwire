@@ -2,36 +2,42 @@
 
 import { useState } from "react";
 
-import { cell, Choice, Empty, Loading, numberCell, Panel, Table } from "@/components/parts";
+import { cell, Choice, Empty, Loading, Missing, numberCell, Panel, Table } from "@/components/parts";
 import { SpendChart } from "@/components/spend-chart";
 import { compact, cost, count, dayName, kindName, modelName, money } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
 import type { Total } from "@/lib/types";
-import { between, groupBy, lastDays, type Measure, measured, sum, tokens, works } from "@/lib/usage";
+import { between, groupBy, lastDays, type Measure, measured, ranAt, sum, tokens, type Where, works } from "@/lib/usage";
 
 export default function UsagePage() {
   const now = useNow();
   const { data } = useLive("/api/activity");
   const [range, setRange] = useState<"7" | "30" | "90">("30");
   const [by, setBy] = useState<Measure>("cost");
+  const [chosen, setWhere] = useState<Where>("all");
   if (!data || !now) return <Loading lines={4} />;
 
   const days = lastDays(Number(range), now);
-  const rows = between(data.usage, days);
+  const both = data.usage.some((row) => row.github) && data.usage.some((row) => !row.github);
+  const where = both ? chosen : "all";
+  const usage = ranAt(data.usage, where);
+  const rows = between(usage, days);
   const total = sum(rows);
   const maps = works(data)
-    .filter((work) => work.maps.answers > 0)
+    .filter((work) => work.maps.answers > 0 && (where === "all" || Boolean(work.run.place) === (where === "github")))
     .reduce((all, work) => ({ jobs: all.jobs + 1, answers: all.answers + work.maps.answers, characters: all.characters + work.maps.characters }), { jobs: 0, answers: 0, characters: 0 });
 
   return (
     <>
+      <Missing />
       <div className="flex flex-wrap gap-3">
         <Choice label="Days" value={range} onChange={setRange} options={[{ value: "7", name: "7 days" }, { value: "30", name: "30 days" }, { value: "90", name: "90 days" }]} />
         <Choice label="Measure" value={by} onChange={setBy} options={[{ value: "cost", name: "Cost" }, { value: "tokens", name: "Tokens" }]} />
+        {both && <Choice label="Where" value={where} onChange={setWhere} options={[{ value: "all", name: "Everywhere" }, { value: "here", name: "This computer" }, { value: "github", name: "GitHub" }]} />}
       </div>
 
       <Panel title={by === "cost" ? `${cost(total)} in ${range} days` : `${compact(tokens(total))} tokens in ${range} days`} about={total.unknown ? "By day and model. A model without a price cost more than this. Add its price to mendwire.yml, under providers." : "By day and model"}>
-        {rows.length ? <SpendChart usage={data.usage} days={days} by={by} /> : <Empty title="No agent has worked in these days">Commands without agents cost nothing, and count here as nothing.</Empty>}
+        {rows.length ? <SpendChart usage={usage} days={days} by={by} /> : <Empty title="No agent has worked in these days">Commands without agents cost nothing, and count here as nothing.</Empty>}
       </Panel>
 
       {rows.length > 0 && (
@@ -60,16 +66,17 @@ export default function UsagePage() {
               )}
             </Panel>
           </div>
-          <Panel title="Numbers" about="The same as in the chart, for each day, model and kind of work" flush>
+          <Panel title="Numbers" about="The same as in the chart, for each day, model, kind of work and place" flush>
             <Table
               label="Usage by day, model and work"
-              head={["Day", "Model", "Work", { name: "Jobs", right: true }, { name: "Requests", right: true }, { name: "Read", right: true }, { name: "Of that again", right: true }, { name: "Written", right: true }, { name: "Cost", right: true }]}
+              head={["Day", "Model", "Work", "Where", { name: "Jobs", right: true }, { name: "Requests", right: true }, { name: "Read", right: true }, { name: "Of that again", right: true }, { name: "Written", right: true }, { name: "Cost", right: true }]}
             >
               {[...rows].reverse().map((row) => (
-                <tr key={[row.day, row.model, row.kind].join("|")}>
+                <tr key={[row.day, row.model, row.kind, row.github].join("|")}>
                   <td className={`${cell} whitespace-nowrap`}>{dayName(row.day)}</td>
                   <td className={cell}>{modelName(row.model)}</td>
                   <td className={cell}>{kindName(row.kind)}</td>
+                  <td className={`${cell} whitespace-nowrap`}>{row.github ? "GitHub" : "This computer"}</td>
                   <td className={numberCell}>{count(row.works)}</td>
                   <Totals total={row.total} />
                 </tr>

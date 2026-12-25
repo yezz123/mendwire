@@ -20,6 +20,10 @@ const (
 	silence = 4 * beat
 	maxLine = 256 << 10 // bytes, far more than an entry has
 	maxLogs = 2000      // messages of one command
+	most    = 5000      // entries of each other kind, of one command
+	// maxAgents is how many agents one piece of work names.
+	maxAgents = 100
+	others    = "others"
 )
 
 // State says how a command is doing.
@@ -51,6 +55,12 @@ type Run struct {
 	Updates      []Update     `json:"updates"`
 	Pulls        []Pull       `json:"pulls"`
 	Logs         []LogLine    `json:"logs"`
+	// Cut says that the journal has more than this, or that a part of it cannot be
+	// true.
+	Cut bool `json:"cut,omitempty"`
+	// Place is where it ran, and nil for this computer. No journal can say that
+	// itself.
+	Place *Place `json:"place,omitempty"`
 }
 
 // Total sums up requests to models.
@@ -182,7 +192,7 @@ func (r *Reader) page(name string) (page, error) {
 		return page{}, err
 	}
 	defer file.Close()
-	now.run, err = read(io.LimitReader(file, 2*maxFile))
+	now.run, err = read(io.LimitReader(file, 2*maxFile), func(Entry) bool { return true })
 	now.run.ID = strings.TrimSuffix(name, suffix)
 	return now, err
 }
@@ -193,19 +203,24 @@ func (p page) at(now time.Time) Run {
 	if run.State != Running || now.Sub(p.modified) < silence {
 		return run
 	}
-	run.State, run.Ended = Stopped, p.modified.UTC()
 	run.Works = slices.Clone(run.Works)
-	for i := range run.Works {
-		if work := &run.Works[i]; work.State == Running {
-			work.State, work.Ended = Stopped, run.Ended
-		}
-	}
+	run.stop(p.modified.UTC())
 	return run
 }
 
+// stop says that the command ended without a word.
+func (r *Run) stop(at time.Time) {
+	r.State, r.Ended = Stopped, at
+	for i := range r.Works {
+		if work := &r.Works[i]; work.State == Running {
+			work.State, work.Ended = Stopped, at
+		}
+	}
+}
+
 // read puts the entries of one journal together. It skips what it does not
-// understand, such as a line that is only half there.
-func read(from io.Reader) (Run, error) {
+// understand, such as a line that is only half there, and what cannot be true.
+func read(from io.Reader, possible func(Entry) bool) (Run, error) {
 	run := Run{
 		State: Running, Works: []WorkState{}, Repositories: []Repository{}, Weaknesses: []Weakness{}, Answers: []Answer{},
 		Updates: []Update{}, Pulls: []Pull{}, Logs: []LogLine{},
@@ -214,7 +229,11 @@ func read(from io.Reader) (Run, error) {
 	lines.Buffer(nil, maxLine)
 	for lines.Scan() {
 		var entry Entry
-		if json.Unmarshal(lines.Bytes(), &entry) == nil {
+		switch {
+		case json.Unmarshal(lines.Bytes(), &entry) != nil:
+		case !possible(entry):
+			run.Cut = true
+		default:
 			entry.clean()
 			run.take(entry)
 		}
@@ -222,7 +241,17 @@ func read(from io.Reader) (Run, error) {
 	if run.Started.IsZero() {
 		return run, errors.New("this is no journal")
 	}
-	return run, nil // a line that is too long ends the journal early
+	run.Cut = run.Cut || lines.Err() != nil // a line that is too long ends the journal early
+	return run, nil
+}
+
+// put adds an entry to a list, as long as there is room.
+func put[T any](run *Run, list *[]T, entry T, room int) {
+	if len(*list) >= room {
+		run.Cut = true
+		return
+	}
+	*list = append(*list, entry)
 }
 
 func (r *Run) take(entry Entry) {
@@ -234,18 +263,18 @@ func (r *Run) take(entry Entry) {
 		if entry.End.Exit > 1 {
 			r.State = Failed
 		}
-	case entry.Log != nil && len(r.Logs) < maxLogs:
-		r.Logs = append(r.Logs, LogLine{entry.Time, *entry.Log})
+	case entry.Log != nil:
+		put(r, &r.Logs, LogLine{entry.Time, *entry.Log}, maxLogs)
 	case entry.Repository != nil:
-		r.Repositories = append(r.Repositories, *entry.Repository)
+		put(r, &r.Repositories, *entry.Repository, most)
 	case entry.Weakness != nil:
-		r.Weaknesses = append(r.Weaknesses, *entry.Weakness)
+		put(r, &r.Weaknesses, *entry.Weakness, most)
 	case entry.Answer != nil:
-		r.Answers = append(r.Answers, *entry.Answer)
+		put(r, &r.Answers, *entry.Answer, most)
 	case entry.Update != nil:
-		r.Updates = append(r.Updates, *entry.Update)
+		put(r, &r.Updates, *entry.Update, most)
 	case entry.Pull != nil:
-		r.Pulls = append(r.Pulls, *entry.Pull)
+		put(r, &r.Pulls, *entry.Pull, most)
 	default:
 		r.takeWork(entry)
 	}
@@ -254,7 +283,7 @@ func (r *Run) take(entry Entry) {
 func (r *Run) takeWork(entry Entry) {
 	switch {
 	case entry.Job != nil:
-		r.Works = append(r.Works, WorkState{Job: *entry.Job, State: Running, Started: entry.Time, Agents: []AgentState{}})
+		put(r, &r.Works, WorkState{Job: *entry.Job, State: Running, Started: entry.Time, Agents: []AgentState{}}, most)
 	case entry.Turn != nil:
 		if work := r.work(entry.Turn.Work); work != nil {
 			agent := work.agent(entry.Turn.Agent, entry.Time)
@@ -301,6 +330,10 @@ func (r *Run) work(number int) *WorkState {
 
 func (w *WorkState) agent(name string, seen time.Time) *AgentState {
 	index := slices.IndexFunc(w.Agents, func(a AgentState) bool { return a.Name == name })
+	if index < 0 && len(w.Agents) >= maxAgents {
+		name = others
+		index = slices.IndexFunc(w.Agents, func(a AgentState) bool { return a.Name == name })
+	}
 	if index < 0 {
 		index = len(w.Agents)
 		w.Agents = append(w.Agents, AgentState{Name: name})

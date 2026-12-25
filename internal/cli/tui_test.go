@@ -73,7 +73,7 @@ func TestStartable(t *testing.T) {
 func TestScreen(t *testing.T) {
 	t.Parallel()
 	app := newApp(t)
-	page := project(t, map[string]string{"mendwire.json": `{"protocol":1}`, "index.html": "the page"})
+	page := project(t, map[string]string{"mendwire.json": `{"protocol":2}`, "index.html": "the page"})
 	folder := filepath.Join(t.TempDir(), "journal")
 	app.Journal = folder
 	screen := app.screen(config.Default(), "", dashboardOptions{app: page, port: -1})

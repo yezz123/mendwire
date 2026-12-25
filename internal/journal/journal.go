@@ -1,8 +1,9 @@
-// Package journal writes down what Mendwire does on this computer, so that the
-// dashboard can show it: the commands, the turns and tokens of the agents, their
-// answers, the updates, the pull requests and the log.
+// Package journal writes down what Mendwire does, so that the dashboard can show
+// it: the commands, the turns and tokens of the agents, their answers, the
+// updates, the pull requests and the log.
 //
-// It is off until a person turns it on, and stays on the computer. An entry
+// It is off until a person turns it on, and stays on the computer. A workflow on
+// GitHub can keep its own for the dashboard, which trusts it less. An entry
 // holds names and numbers, never a prompt, a line of a project's code or a key.
 // A journal can be nil. Then nothing is written, so nobody has to check.
 package journal
@@ -296,9 +297,27 @@ func (e *Entry) hide() {
 	e.Repository, e.Weakness, e.Answer, e.Update, e.Pull = nil, nil, nil, nil, nil // an eval writes none
 }
 
-// clean makes the texts of an entry short and safe to keep. They can come from
-// a project, a model or a provider, which may repeat a key.
+// The highest numbers that anybody believes. Without them, a broken journal could
+// make a sum that no answer can hold.
+const (
+	maxNumber = 1_000_000_000_000
+	maxAmount = 1_000_000_000.0 // dollars, or seconds
+)
+
+// clean makes the texts of an entry short and safe to keep, and its numbers
+// possible. They can come from a project, a model or a provider, which may repeat
+// a key.
 func (e *Entry) clean() {
+	number := func(numbers ...*int) {
+		for _, n := range numbers {
+			*n = min(max(*n, 0), maxNumber)
+		}
+	}
+	amount := func(amounts ...*float64) {
+		for _, a := range amounts {
+			*a = min(max(*a, 0), maxAmount)
+		}
+	}
 	name := func(texts ...*string) {
 		for _, text := range texts {
 			*text = tidyText(*text, maxName)
@@ -328,26 +347,34 @@ func (e *Entry) clean() {
 	}
 	if e.Job != nil {
 		name(&e.Job.Kind, &e.Job.Repository, &e.Job.Subject, &e.Job.Model, &e.Job.Runs)
+		amount(&e.Job.BudgetUSD)
 	}
 	if e.Turn != nil {
 		name(&e.Turn.Agent, &e.Turn.Model)
 		long(&e.Turn.Error)
+		number(&e.Turn.Turns, &e.Turn.Usage.Input, &e.Turn.Usage.Cached, &e.Turn.Usage.Output)
+		amount(&e.Turn.CostUSD, &e.Turn.Seconds)
 	}
 	if e.Tool != nil {
 		name(&e.Tool.Agent, &e.Tool.Name, &e.Tool.Target)
+		number(&e.Tool.Characters)
 	}
 	if e.Done != nil {
 		long(&e.Done.Error)
+		amount(&e.Done.CostUSD)
 	}
 	if e.Repository != nil {
 		name(&e.Repository.Name, &e.Repository.Commit, &e.Repository.Folder)
 		long(&e.Repository.Error)
 		list(&e.Repository.Problems)
 		list(&e.Repository.Looked)
+		number(&e.Repository.Findings, &e.Repository.Urgent, &e.Repository.Updates, &e.Repository.Waiting, &e.Repository.Later, &e.Repository.Weaknesses)
+		amount(&e.Repository.Seconds)
 	}
 	if e.Weakness != nil {
 		name(&e.Weakness.Repository, &e.Weakness.Tool, &e.Weakness.Rule, &e.Weakness.File, &e.Weakness.URL, &e.Weakness.Commit)
 		long(&e.Weakness.Title)
+		number(&e.Weakness.Line)
 	}
 	if e.Answer != nil {
 		name(&e.Answer.Repository, &e.Answer.Vulnerability, &e.Answer.Package, &e.Answer.Ecosystem, &e.Answer.Verdict, &e.Answer.Reach, &e.Answer.Priority)

@@ -38,12 +38,12 @@ const (
 )
 
 var pages = []page{
-	{sign: "◆", name: "Overview", about: "What Mendwire does on this computer", hub: true},
+	{sign: "◆", name: "Overview", about: "What Mendwire does, and what waits for you", hub: true},
 	{sign: "❯", name: "Commands", about: "Start something", table: true},
 	{sign: "▲", name: "Blockers", about: "What waits for you", table: true, links: true, hub: true},
 	{sign: "◎", name: "Triage", about: "What is wrong in your projects, and what matters", table: true, links: true},
 	{sign: "⇄", name: "Pull requests", about: "What is open on GitHub", table: true, links: true, hub: true},
-	{sign: "↻", name: "Runs", about: "The commands on this computer", table: true},
+	{sign: "↻", name: "Runs", about: "The commands, here and in workflows", table: true},
 	{sign: "✦", name: "Agents", about: "Who works on what, and how far it is", table: true},
 	{sign: "$", name: "Usage", about: "Tokens and what they cost"},
 	{sign: "≡", name: "Logs", about: "The messages of the commands", table: true},
@@ -65,7 +65,7 @@ func (m *model) columns() []column {
 	case agentsPage:
 		return []column{{name: "State", most: 13}, {name: "Job", rest: true}, {name: "Repository", most: 26, drop: 2}, {name: "Cost", most: 12, right: true, drop: 1}, {name: "Started", most: 16, drop: 3}}
 	case logsPage:
-		return []column{{name: "Time", most: 12}, {name: "Level", most: 9}, {name: "Message", rest: true}, {name: "Command", most: 12, drop: 1}}
+		return []column{{name: "Time", most: 12}, {name: "Level", most: 9}, {name: "Message", rest: true}, {name: "Command", most: 20, drop: 1}}
 	case accessPage:
 		return []column{{name: "State", most: 15}, {name: "What", most: 34}, {name: "About", rest: true, drop: 1}}
 	}
@@ -203,23 +203,25 @@ func name(run journal.Run) string {
 // answer is the last word about a vulnerability.
 type answer struct {
 	journal.Answer
-	at time.Time
+	at    time.Time
+	place *journal.Place
 }
 
 var priorities = []string{"critical", "high", "medium", "low", "unknown"}
 
 // answers returns the last answer about each vulnerability of each project, the
-// most urgent first. The runs are the newest first.
+// most urgent first. The runs are the newest first. An answer from a workflow does
+// not replace one of this computer.
 func answers(runs []dashboard.Run) []answer {
 	var found []answer
 	seen := map[string]bool{}
 	for _, run := range runs {
 		for _, one := range run.Answers {
 			one.Repository = cmp.Or(one.Repository, run.Start.Project)
-			key := strings.Join([]string{one.Repository, one.Package, one.Vulnerability, strings.Join(one.Versions, ",")}, "|")
+			key := strings.Join([]string{away(run.Place), one.Repository, one.Package, one.Vulnerability, strings.Join(one.Versions, ",")}, "|")
 			if !seen[key] {
 				seen[key] = true
-				found = append(found, answer{one, run.Started})
+				found = append(found, answer{one, run.Started, run.Place})
 			}
 		}
 	}
@@ -238,8 +240,8 @@ func (m *model) triageRows() []row {
 	for _, one := range answers(m.activity.Runs) {
 		versions := strings.Join(one.Versions, ", ")
 		rows = append(rows, row{
-			id: "answer|" + one.Repository + "|" + one.Package + "|" + one.Vulnerability + "|" + versions, group: "Answers of the agents", more: one.Reason,
-			cells: []span{badge(one.Priority), say(plain, one.Package+" "+versions), badge(one.Verdict), say(quiet, one.Vulnerability), say(quiet, cmp.Or(one.Repository, "this folder")), say(quiet, ago(one.at, m.now))},
+			id: "answer|" + away(one.place) + "|" + one.Repository + "|" + one.Package + "|" + one.Vulnerability + "|" + versions, group: "Answers of the agents", more: one.Reason,
+			cells: []span{badge(one.Priority), say(plain, one.Package+" "+versions), badge(one.Verdict), say(quiet, one.Vulnerability), say(quiet, cmp.Or(one.Repository, "this folder")+away(one.place)), say(quiet, ago(one.at, m.now))},
 			detail: func(width int) []line {
 				t := text{width: width}
 				t.say(plain, cmp.Or(one.Reason, "The agent gave no reason."))
@@ -254,6 +256,7 @@ func (m *model) triageRows() []row {
 				t.fact("Priority", badge(one.Priority))
 				t.fact("Vulnerability", say(plain, one.Vulnerability))
 				t.fact("Repository", say(plain, one.Repository))
+				t.ran(one.place)
 				return t.lines
 			},
 		})
@@ -293,8 +296,8 @@ func (m *model) weaknessRow(one dashboard.Weakness) row {
 		where += fmt.Sprintf(":%d", one.Line)
 	}
 	return row{
-		id: strings.Join([]string{"weakness", one.Repository, one.ID(), one.Commit, where}, "|"), name: one.ID(), group: groupWeaknesses, link: one.URL, more: one.Commit,
-		cells: []span{badge(one.Severity.String()), say(plain, where+"  "+one.Title), say(plain, ""), say(quiet, one.ID()), say(quiet, one.Repository), say(quiet, ago(one.Seen, m.now))},
+		id: strings.Join([]string{"weakness", away(one.Place), one.Repository, one.ID(), one.Commit, where}, "|"), name: one.ID(), group: groupWeaknesses, link: one.URL, more: one.Commit,
+		cells: []span{badge(one.Severity.String()), say(plain, where+"  "+one.Title), say(plain, ""), say(quiet, one.ID()), say(quiet, one.Repository+away(one.Place)), say(quiet, ago(one.Seen, m.now))},
 		detail: func(width int) []line {
 			t := text{width: width}
 			t.say(plain, sentence(one.Title))
@@ -402,6 +405,32 @@ func (m *model) updateRow(update journal.Update, at time.Time) row {
 	}
 }
 
+// away ends a text about something that did not happen on this computer.
+func away(place *journal.Place) string {
+	if place == nil {
+		return ""
+	}
+	return " on GitHub"
+}
+
+// workflow is the address of the run on GitHub, if it was one.
+func workflow(place *journal.Place) string {
+	if place == nil {
+		return ""
+	}
+	return place.URL
+}
+
+func (t *text) ran(place *journal.Place) {
+	if place != nil {
+		t.fact("On GitHub", say(plain, "in a workflow of "+place.Repository+": "+place.URL))
+	}
+}
+
+func command(run dashboard.Run) string {
+	return strings.TrimSpace(run.Start.Command+" "+run.Start.Project) + away(run.Place)
+}
+
 // outcome sums up what a command did.
 func outcome(run dashboard.Run) string {
 	var parts []string
@@ -433,9 +462,9 @@ func (m *model) runRows() []row {
 			cost = say(plain, paid(run.Total))
 		}
 		rows = append(rows, row{
-			id: run.ID, more: run.Error,
+			id: run.ID, more: run.Error, link: workflow(run.Place),
 			cells: []span{
-				m.badge(string(run.State)), say(plain, strings.TrimSpace(run.Start.Command+" "+run.Start.Project)), say(quiet, outcome(run)),
+				m.badge(string(run.State)), say(plain, command(run)), say(quiet, outcome(run)),
 				cost, say(plain, lasted(run.Started, run.Ended, m.now)), say(quiet, ago(run.Started, m.now)),
 			},
 			detail: func(width int) []line { return m.runDetail(run, width) },
@@ -450,6 +479,10 @@ func (m *model) runDetail(run dashboard.Run, width int) []line {
 	if run.Error != "" {
 		t.item(say(bad, "✗"), bad, run.Error)
 	}
+	if run.Cut {
+		t.item(say(warn, "!"), warn, "A part of its journal is missing here, because it was too long or cannot be true.")
+	}
+	t.ran(run.Place)
 	if len(run.Repositories) > 0 {
 		t.title("Repositories")
 	}
@@ -515,7 +548,8 @@ func values(log journal.Log) string {
 // work is a job of the agents, and the command that it belongs to.
 type work struct {
 	journal.WorkState
-	run string
+	run   string
+	place *journal.Place
 }
 
 // works returns all jobs, what runs now first and then the newest.
@@ -523,7 +557,7 @@ func works(runs []dashboard.Run) []work {
 	var found []work
 	for _, run := range runs {
 		for _, one := range run.Works {
-			found = append(found, work{one, run.ID})
+			found = append(found, work{one, run.ID, run.Place})
 		}
 	}
 	slices.SortStableFunc(found, func(a, b work) int {
@@ -567,8 +601,8 @@ func (m *model) agentRows() []row {
 			state = m.jobBadge(*job)
 		}
 		known = append(known, row{
-			id: fmt.Sprintf("%s/%d", one.run, one.Work), more: one.Model + " " + one.Error, job: job,
-			cells:  []span{state, say(plain, one.title()), say(quiet, one.Repository), say(plain, paid(one.Total)), say(quiet, ago(one.Started, m.now))},
+			id: fmt.Sprintf("%s/%d", one.run, one.Work), more: one.Model + " " + one.Error, link: workflow(one.place), job: job,
+			cells:  []span{state, say(plain, one.title()), say(quiet, one.Repository+away(one.place)), say(plain, paid(one.Total)), say(quiet, ago(one.Started, m.now))},
 			detail: func(width int) []line { return m.workDetail(one, width) },
 		})
 	}
@@ -581,7 +615,7 @@ func (m *model) agentRows() []row {
 
 func (m *model) workDetail(one work, width int) []line {
 	t := text{width: width}
-	t.add(line{loud(plain, one.title()), say(quiet, "  "+one.Repository)})
+	t.add(line{loud(plain, one.title()), say(quiet, "  "+one.Repository+away(one.place))})
 	t.say(quiet, "By "+one.runner()+" with "+modelName(one.Model))
 	if one.Error != "" {
 		t.item(say(bad, "✗"), bad, one.Error)
@@ -594,6 +628,7 @@ func (m *model) workDetail(one work, width int) []line {
 	if one.Maps.Answers > 0 {
 		t.fact("Map answers", say(plain, compact(one.Maps.Answers)))
 	}
+	t.ran(one.place)
 	if len(one.Agents) == 0 {
 		return t.lines
 	}
@@ -629,9 +664,9 @@ func (m *model) logRows() []row {
 			clock = at.Format("Jan 2 15:04")
 		}
 		rows = append(rows, row{
-			id: message.Run + "|" + message.Time.String() + "|" + message.Message, name: "Message",
+			id: message.Run + "|" + message.Time.String() + "|" + message.Message, name: "Message", link: workflow(message.Place),
 			cells: []span{
-				say(quiet, clock), badge(level), say(choose(level == "error", bad, plain), message.Message+values(message.Log)), say(quiet, message.Command),
+				say(quiet, clock), badge(level), say(choose(level == "error", bad, plain), message.Message+values(message.Log)), say(quiet, message.Command+away(message.Place)),
 			},
 			detail: func(width int) []line {
 				t := text{width: width}
@@ -641,6 +676,7 @@ func (m *model) logRows() []row {
 					t.fact(value.Name, say(plain, value.Text))
 				}
 				t.fact("Command", say(plain, "mendwire "+message.Command))
+				t.ran(message.Place)
 				t.fact("Time", say(plain, at.Format("Jan 2, 15:04:05")))
 				return t.lines
 			},

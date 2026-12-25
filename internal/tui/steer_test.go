@@ -200,3 +200,20 @@ func TestEachCommandHasItsOwnControl(t *testing.T) {
 	press(m, "7", "a", "s", "t") // nothing works any more
 	contains(t, m, "There is no lead to tell something")
 }
+
+// A workflow can work on the same job, but nobody can stop that from here.
+func TestAnAgentOfAWorkflowCannotBeSteered(t *testing.T) {
+	t.Parallel()
+	here := []steer.Seen{{Job: repairsNext, Work: 1}}
+	one := work{
+		Work: 1, State: journal.Running, Repository: repairsNext.Repository, Subject: repairsNext.Subject,
+		place: &journal.Place{Repository: "acme/security"},
+	}
+	if take(&here, one) != nil || len(here) != 1 {
+		t.Error("it was taken for the job that works here")
+	}
+	one.place = nil
+	if take(&here, one) == nil || len(here) != 0 {
+		t.Error("the job that works here was not found")
+	}
+}

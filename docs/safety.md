@@ -100,7 +100,7 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 | Service | Receives |
 | --- | --- |
 | OSV.dev | names and versions of packages and runtimes, except `private_packages` |
-| GitHub | which advisories, repositories and pull requests are read |
+| GitHub | which advisories, repositories and pull requests are read. In a private repository, also [the journal of a workflow](./dashboard.md#runs-on-github), if you turn that on |
 | Cloudflare Radar, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | cveawg.mitre.org | which CVE records are read: those of urgent threats to the runtimes you use |
 | Docker Hub | the image tags that an update would use |

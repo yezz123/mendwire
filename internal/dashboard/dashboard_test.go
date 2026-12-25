@@ -33,6 +33,7 @@ import (
 type site struct {
 	t       *testing.T
 	hub     *githubtest.Server
+	source  *Source
 	server  *httptest.Server
 	first   string
 	browser *http.Client
@@ -44,7 +45,7 @@ func newSite(t *testing.T) *site {
 	t.Helper()
 	app := t.TempDir()
 	for name, text := range map[string]string{
-		"mendwire.json": `{"protocol":1}`, "index.html": `<p>Hello</p><script src="/a.js"></script><script>start()</script>`,
+		"mendwire.json": `{"protocol":2}`, "index.html": `<p>Hello</p><script src="/a.js"></script><script>start()</script>`,
 		"usage/index.html": "usage", "404.html": "nothing here", "_next/static/a.js": "start",
 	} {
 		path := filepath.Join(app, name)
@@ -86,7 +87,7 @@ func serve(t *testing.T, app string) *site {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.first, s.server.Config.Handler = first, handler
+	s.first, s.source, s.server.Config.Handler = first, dashboard.Source, handler
 	s.server.Start()
 	t.Cleanup(s.server.Close)
 	jar, _ := cookiejar.New(nil)
@@ -260,8 +261,8 @@ func TestHelpersCountForTheirOwnModel(t *testing.T) {
 		Agents: []journal.AgentState{{Name: "agent", Total: total(2, 0.5)}, {Name: "helper-1", Model: "test/small", Total: total(3, 0.125)}, {Name: "helper-2", Model: "test/small", Total: total(1, 0.125)}},
 	}
 	var activity Activity
-	activity.add(work, time.UTC)
-	activity.add(work, time.UTC)
+	activity.add(work, false, time.UTC)
+	activity.add(work, false, time.UTC)
 	want := []Usage{{Model: "test/small", Works: 0, Total: total(8, 0.5)}, {Model: "test/large", Works: 2, Total: total(4, 1.3)}}
 	for i, usage := range activity.Usage {
 		if i >= len(want) || usage.Model != want[i].Model || usage.Works != want[i].Works || usage.Total.Usage != want[i].Total.Usage || math.Abs(usage.Total.CostUSD-want[i].Total.CostUSD) > 1e-9 {

@@ -283,6 +283,8 @@ func (m *model) content(width, height int) []line {
 	head := line{loud(brand, page.sign), loud(plain, " "+page.name), say(quiet, "  "+page.about)}
 	if m.problem != "" {
 		head = append(head[:2:2], say(bad, "  ✗ The journal cannot be read: "+m.problem))
+	} else if len(m.activity.Missing) > 0 && slices.Contains([]int{runsPage, agentsPage, usagePage, logsPage}, m.page) {
+		head = append(head[:2:2], say(warn, "  ! "+strings.Join(m.activity.Missing, " ")))
 	}
 	height -= 2
 	if !page.table {
@@ -530,7 +532,7 @@ func (m *model) lastRuns(width int) []line {
 	t := text{width: width - 4}
 	for _, run := range m.activity.Runs[:min(len(m.activity.Runs), 6)] {
 		start := line{m.badge(string(run.State))}
-		start = append(fit(start, 11), say(plain, strings.TrimSpace(run.Start.Command+" "+run.Start.Project)))
+		start = append(fit(start, 11), say(plain, command(run)))
 		t.add(ends(start, line{say(quiet, ago(run.Started, m.now))}, t.width))
 	}
 	if len(t.lines) == 0 {

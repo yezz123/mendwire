@@ -268,6 +268,40 @@ func TestLists(t *testing.T) {
 	}
 }
 
+// What ran in a workflow says so on each page, and has a link to it.
+func TestRunsInWorkflows(t *testing.T) {
+	t.Parallel()
+	m := sample(t, 170, 40)
+	place := &journal.Place{Repository: "acme/security", URL: "https://github.com/acme/security/actions/runs/7"}
+	runs := sampleRuns()
+	there := runs[2]
+	there.ID, there.Place, there.Cut = "github-1-1", place, true
+	runs = append([]journal.Run{there}, runs...)
+	m.hasRead(hasRead{runs: runs, missing: []string{"Only the newest journals are here."}})
+	var opened string
+	m.Open = func(_ context.Context, address string) { opened = address }
+	for key, wanted := range map[string][]string{
+		"4": {"acme/shop on GitHub"},
+		"6": {"run on GitHub", "Only the newest journals are here.", "in a workflow of acme/security", "A part of its journal is missing"},
+		"7": {"acme/billing on GitHub", "Only the newest journals are here."},
+		"8": {"By place", "Workflows on GitHub", "This computer", "Only the newest journals are here."},
+		"9": {"run on GitHub", "Only the newest journals are here."},
+	} {
+		press(m, key)
+		contains(t, m, wanted...)
+	}
+	if press(m, "6", "o"); opened != place.URL {
+		t.Errorf("opened %q", opened)
+	}
+	// The same answer from here is still there.
+	press(m, "4")
+	contains(t, m, "of 16") // 4 answers and 4 more, 4 problems and 3 more, 1 issue
+
+	m.hasRead(hasRead{runs: sampleRuns()})
+	press(m, "8")
+	lacks(t, m, "By place", "GitHub")
+}
+
 func TestProblemsInOwnFiles(t *testing.T) {
 	t.Parallel()
 	m := sample(t, 140, 40)

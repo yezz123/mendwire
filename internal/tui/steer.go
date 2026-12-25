@@ -52,10 +52,11 @@ func jobTitle(one steer.Seen) string {
 	return title
 }
 
-// take removes the job of an agent in the journal from those that are left.
+// take removes the job of an agent in the journal from those that are left. An agent
+// that worked in a workflow is never one of them.
 func take(left *[]steer.Seen, one work) *steer.Seen {
 	at := slices.IndexFunc(*left, func(seen steer.Seen) bool {
-		return one.State == journal.Running && seen.Work == one.Work && seen.Repository == one.Repository && seen.Subject == one.Subject
+		return one.State == journal.Running && one.place == nil && seen.Work == one.Work && seen.Repository == one.Repository && seen.Subject == one.Subject
 	})
 	if at < 0 {
 		return nil
