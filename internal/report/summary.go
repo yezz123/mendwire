@@ -7,18 +7,28 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-// Verdict says in a sentence or two what was found, and how much of it counts. It
+// Verdict says in a few sentences what was found, and how much of it counts. It
 // holds no text from outside.
 func Verdict(report Report) string {
-	if len(report.Findings) == 0 {
-		return summary(report)
+	return joinNonEmpty(" ", append([]string{summary(report)}, results(report)...)...)
+}
+
+// results says how much of what was found counts, and what is in the project's own
+// files.
+func results(report Report) []string {
+	var lines []string
+	for _, line := range []string{counting(report), ownSummary(report.OwnFiles), ownCounting(report)} {
+		if line != "" {
+			lines = append(lines, line)
+		}
 	}
-	return summary(report) + " " + counting(report)
+	return lines
 }
 
 // summary describes the result in one sentence.
 func summary(report Report) string {
 	files := Count(len(report.Files), "file")
+	own := report.OwnFiles != nil && len(report.OwnFiles.Checked)+len(report.OwnFiles.Found) > 0
 	where := "" // when only another tool found something
 	if report.Components > 0 {
 		where = " in " + Count(report.Components, "component") + " in " + files
@@ -29,7 +39,9 @@ func summary(report Report) string {
 		if report.Known > 0 {
 			noun = "new vulnerability"
 		}
-		return fmt.Sprintf("Found %s%s: %s.", Count(len(report.Findings), noun), where, severities(report))
+		return fmt.Sprintf("Found %s%s: %s.", Count(len(report.Findings), noun), where, severities(report.Severities()))
+	case !report.Complete() && report.Components == 0 && own:
+		return "The check is incomplete."
 	case !report.Complete() && report.Components == 0:
 		return "The check is incomplete. Nothing could be checked."
 	case !report.Complete():
@@ -42,14 +54,15 @@ func summary(report Report) string {
 		return "No known vulnerabilities in the report of the other tool. Mendwire itself found nothing to check."
 	case len(report.Files) > 0:
 		return fmt.Sprintf("Nothing was checked in %s.", files)
+	case own:
+		return "No supported dependency files or packages were found."
 	default:
 		return "Nothing to check: no supported dependency files or packages were found."
 	}
 }
 
 // severities counts the findings of each severity, the worst first.
-func severities(report Report) string {
-	counts := report.Severities()
+func severities(counts map[model.Severity]int) string {
 	var parts []string
 	for _, severity := range []model.Severity{
 		model.SeverityCritical, model.SeverityHigh, model.SeverityMedium, model.SeverityLow, model.SeverityUnknown,
@@ -61,23 +74,32 @@ func severities(report Report) string {
 	return strings.Join(parts, ", ")
 }
 
+// counting says how many of the vulnerabilities fail the check, and why.
 func counting(report Report) string {
-	count := "count"
-	if report.Failing == 1 {
-		count = "counts"
+	if len(report.Findings) == 0 {
+		return ""
+	}
+	failing := report.Failing
+	if report.OwnFiles != nil {
+		failing -= report.OwnFiles.Failing
 	}
 	rule := fmt.Sprintf("%s or worse, unrated, or urgent", report.Threshold)
 	if report.IgnoreUnfixed {
 		rule += "; only with a fix"
 	}
-	return fmt.Sprintf("%d of them %s against this check (%s).", report.Failing, count, rule)
+	return countingLine(failing, rule)
+}
+
+func countingLine(failing int, rule string) string {
+	count := "count"
+	if failing == 1 {
+		count = "counts"
+	}
+	return fmt.Sprintf("%d of them %s against this check (%s).", failing, count, rule)
 }
 
 func footnotes(report Report) []string {
-	var lines []string
-	if len(report.Findings) > 0 {
-		lines = append(lines, counting(report))
-	}
+	lines := results(report)
 	if line := scopes(report.Findings); line != "" {
 		lines = append(lines, line)
 	}
@@ -86,6 +108,12 @@ func footnotes(report Report) []string {
 	}
 	if len(report.Ignored) > 0 {
 		lines = append(lines, fmt.Sprintf("%s accepted in the configuration.", Count(len(report.Ignored), "finding")))
+	}
+	if own := report.OwnFiles; own != nil && own.Known > 0 {
+		lines = append(lines, fmt.Sprintf("%s in the project's own files in the baseline too, and not listed here.", Count(own.Known, "problem")))
+	}
+	if own := report.OwnFiles; own != nil && len(own.Accepted) > 0 {
+		lines = append(lines, fmt.Sprintf("%s in the project's own files accepted in the configuration.", Count(len(own.Accepted), "problem")))
 	}
 	if report.Private > 0 {
 		lines = append(lines, fmt.Sprintf("%s skipped as private.", Count(report.Private, "package")))
