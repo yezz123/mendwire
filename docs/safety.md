@@ -60,7 +60,7 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 
 ## What the agent may do
 
-For triage, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
+For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
 
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
 

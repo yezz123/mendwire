@@ -167,6 +167,8 @@ mendwire check --baseline ../before
 | `suggest` | They are also in the tracking issues, and in pull requests of private repositories. |
 | `lead` | They also decide what is fixed first. With `agent.enabled`, `mode: pull-request` and `test`, the agent may prepare a [workaround](./how-it-works.md#workarounds). |
 
+With [`opengrep`](#other-tools), the agent also says which [mistakes in your own code](./what-it-checks.md#let-an-agent-look-at-them) are real. With `watch`, these answers are only in the summary of the run, and with `suggest` and `lead` also in the issue about them. They decide nothing, also with `lead`.
+
 An answer never hides a vulnerability: one that is "not affected" still gets its update, only later. To accept it, add it to `ignore`. The tracking issue has the text to copy.
 
 The label `triage` on an issue works in every mode, also `off`, as soon as the key of a model is there. Each use has its own limit of `max_budget_usd`.

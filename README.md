@@ -84,6 +84,8 @@ An AI agent reads your code, and says for each vulnerability whether it affects 
 mendwire triage
 ```
 
+With `--code`, it also says [which mistakes in your own code are real](docs/what-it-checks.md#let-an-agent-look-at-them). That is newer than version 0.2.0, and needs Docker.
+
 ### 4. Look for secrets and unsafe workflows
 
 This needs [Docker](https://docs.docker.com/get-started/get-docker/). In a project, or in [a pull request](docs/action.md#look-for-secrets-and-unsafe-settings):

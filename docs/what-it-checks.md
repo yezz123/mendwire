@@ -23,7 +23,7 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | --- | --- | --- |
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in [`mendwire check --also`](./check.md#look-for-secrets-and-unsafe-settings), [the GitHub Action](./action.md#look-for-secrets-and-unsafe-settings), and `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
 | <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | only in `mendwire run` |
-| <Icon icon="bug" /> Mistakes in your code | [Opengrep](https://www.opengrep.dev) looks for [places that strangers can attack](#mistakes-in-your-own-code), such as an SQL injection | like secrets |
+| <Icon icon="bug" /> Mistakes in your code | [Opengrep](https://www.opengrep.dev) looks for [places that strangers can attack](#mistakes-in-your-own-code), such as an SQL injection. [An agent](#let-an-agent-look-at-them) can say which of them are real | like secrets |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | like secrets |
 | <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | like secrets |
 | <Icon icon="file-code" /> Your code and its packages | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
@@ -37,7 +37,7 @@ Trivy can also give a second opinion about vulnerable packages.
 Use another tool for this, because Mendwire does not find it:
 
 - <Icon icon="lock-open" /> **A missing access check in your own code,** such as a page that shows strangers the orders of others. No rule can know who may see what.
-- <Icon icon="bug" /> **Mistakes in your own code that no rule describes.** [Mistakes in your own code](#mistakes-in-your-own-code) says what the rules find. The agent does not look for more: it only looks for ways to vulnerabilities that are already known.
+- <Icon icon="bug" /> **Mistakes in your own code that no rule describes.** [Mistakes in your own code](#mistakes-in-your-own-code) says what the rules find. The agent does not look for more: it only judges what the rules found, and looks for ways to vulnerabilities that are already known.
 
 ## Secrets in older commits
 
@@ -97,6 +97,29 @@ ignore:
     reason: The name of the table comes from a fixed list.
 ```
 
+### Let an agent look at them
+
+An [AI model](./agent.md) can read the code around each place, and say whether the mistake is real:
+
+```bash
+mendwire triage --code
+```
+
+`mendwire run` does the same when [`opengrep` is on](./configuration.md#other-tools) and [`triage.mode`](./configuration.md#triage) is not `off`. There are three answers:
+
+| Answer | What it means |
+| --- | --- |
+| `real` | a stranger can reach this place with a value that does harm |
+| `harmless` | something stops that, and the answer names the line that does |
+| `not sure` | everything else |
+
+- **Each answer needs a proof.** `real` and `harmless` have to quote lines of your code, and Mendwire looks them up. For `harmless`, the line that the rule found is not enough. Without a good proof, the answer becomes `not sure`.
+- **An answer hides nothing.** The place stays in the report and in the issue, and keeps its rating, because the agent can be wrong. If you agree with `harmless`, accept the place with `ignore`.
+- **It costs what the model costs,** within the same [limit](./agent.md#what-it-may-cost) as the other questions, and after them. Places in one file are one question, with up to six of them. An answer is kept for 30 days, or 7 days for `not sure`, unless the code around the place changes.
+- **A file with a secret stays closed.** `mendwire run` then says that nobody looked at it.
+
+We have tested this with a made-up model, and not yet measured how often a real one is right.
+
 ### What stays unchecked
 
 - **Tests, examples of tests and foreign code:** folders such as `test`, `spec`, `node_modules` and `vendor`, files such as `shop_test.go` and `cart.spec.ts`, and `*.min.js`.
@@ -109,7 +132,7 @@ A project cannot switch anything off by itself. A comment such as `nosemgrep`, o
 
 <Note>
 
-`opengrep` and `--also code` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`opengrep`, `--also code` and `triage --code` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
