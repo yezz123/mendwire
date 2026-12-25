@@ -1,0 +1,46 @@
+name: ♿ An accessibility problem
+description: Something in the dashboard, the command line or the documentation is hard or impossible to use.
+labels: [accessibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. You know best what does not work for you, and you do not need to tell us anything about yourself. [Our accessibility page](https://github.com/yezz123/mendwire/blob/main/ACCESSIBILITY.md) lists what we know already.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is it?
+      options:
+        - the dashboard
+        - the command line
+        - the documentation
+        - an issue or a pull request that Mendwire wrote
+        - somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What did you want to do, and what got in the way?
+    validations:
+      required: true
+  - type: dropdown
+    id: effect
+    attributes:
+      label: How much does it get in the way?
+      options:
+        - I cannot do it at all
+        - I can do it, but it is hard
+        - It is a small annoyance
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: What do you use?
+      description: If you like, name your system, browser or terminal, and tools such as a screen reader or a magnifier, with their versions.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: A picture, a recording, or an idea how to solve it. Leave out secrets and the names of private projects.

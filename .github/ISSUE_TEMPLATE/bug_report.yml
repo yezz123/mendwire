@@ -1,0 +1,70 @@
+name: 🐛 Something does not work
+description: A command fails, stops, or does something it should not.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. This page is public, so leave out secrets, private code, and the names of private projects.
+
+        Did you find a vulnerability in Mendwire itself? Please [report it in private](https://github.com/yezz123/mendwire/security/advisories/new) instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Say also what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The command, and the smallest project or `mendwire.yml` that shows it.
+      placeholder: |
+        1. Save this as package-lock.json: …
+        2. Run mendwire check
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What did it print?
+      description: Copy the text of the terminal or of the workflow. It is shown as code, so you need no backticks.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `mendwire --version` prints, or the version in your workflow.
+      placeholder: mendwire 0.2.0 (go1.27.5, darwin/arm64)
+    validations:
+      required: true
+  - type: dropdown
+    id: runs
+    attributes:
+      label: Where does it run?
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - GitHub Actions
+        - Docker
+        - Somewhere else
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part is it?
+      options:
+        - check
+        - fix
+        - triage, or a model
+        - run, publish or digest
+        - the GitHub Action
+        - the dashboard
+        - the installation
+        - something else, or I am not sure
+    validations:
+      required: true
