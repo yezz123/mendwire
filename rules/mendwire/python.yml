@@ -1,0 +1,468 @@
+# Python: Flask, Django, FastAPI, Starlette, aiohttp and Tornado.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - patterns:
+        - pattern-either:
+            - pattern: flask.request.$FIELD
+            - pattern: request.$FIELD
+            - pattern: self.request.$FIELD
+        - metavariable-regex:
+            metavariable: $FIELD
+            regex: ^(GET|POST|COOKIES|FILES|META|args|form|values|cookies|files|json|data|headers|body|query_string|view_args|query_params|path_params|match_info|query)$
+    - pattern: request.get_json(...)
+    - pattern: request.get_data(...)
+    - pattern: self.get_argument(...)
+    - pattern: self.get_body_argument(...)
+    - pattern: self.get_query_argument(...)
+    - patterns:
+        - pattern: await request.$READ()
+        - metavariable-regex:
+            metavariable: $READ
+            regex: ^(json|form|post|body|text|read)$
+    - patterns: # what Flask takes out of the address, such as /files/<name>
+        - pattern-inside: |
+            @$APP.$ROUTE("$ADDRESS", ...)
+            def $VIEW(..., $NAME, ...):
+                ...
+        - metavariable-regex:
+            metavariable: $ROUTE
+            regex: ^(route|get|post|put|patch|delete)$
+        - metavariable-regex:
+            metavariable: $ADDRESS
+            regex: .*<((string|path):)?\w+>
+        - focus-metavariable: $NAME
+    - patterns: # what FastAPI takes out of the address
+        - pattern-either:
+            - pattern-inside: |
+                @$APP.$ROUTE("...", ...)
+                def $VIEW(..., $NAME: $TYPE, ...):
+                    ...
+            - pattern-inside: |
+                @$APP.$ROUTE("...", ...)
+                def $VIEW(..., $NAME: $TYPE = $DEFAULT, ...):
+                    ...
+        - metavariable-regex:
+            metavariable: $ROUTE
+            regex: ^(get|post|put|patch|delete)$
+        - metavariable-regex:
+            metavariable: $TYPE
+            regex: ^(str|Optional\[str\]|str \| None|Annotated\[str\b.*)$
+        - focus-metavariable: $NAME
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: f"..."
+    - pattern: $LEFT + $RIGHT
+    - pattern: $TEXT % $VALUES
+    - pattern: $TEXT.format(...)
+    - pattern: $TEXT.join(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+    - pattern: uuid.UUID(...)
+    - pattern: $HASH.hexdigest()
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: python-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      # The query builder of SQLAlchemy keeps commands and values apart.
+      - pattern: select(...)
+      - pattern: $QUERY.where(...)
+      - pattern: $QUERY.filter(...)
+      - pattern: $QUERY.values(...)
+      - pattern: $COLUMN.like(...)
+      - pattern: $COLUMN.ilike(...)
+      - pattern: $COLUMN.in_(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.executemany($SQL, ...)
+              - pattern: $DB.executescript($SQL, ...)
+              - pattern: $DB.exec_driver_sql($SQL, ...)
+              - pattern: $DB.fetchrow($SQL, ...)
+              - pattern: $DB.fetchval($SQL, ...)
+              - pattern: $MODEL.objects.raw($SQL, ...)
+              - pattern: $QUERY.extra(..., where=$SQL, ...)
+              - pattern: django.db.models.expressions.RawSQL($SQL, ...)
+              - pattern: sqlalchemy.text($SQL, ...)
+              - pattern: sqlalchemy.sql.text($SQL, ...)
+              - pattern: pandas.read_sql($SQL, ...)
+              - pattern: pandas.read_sql_query($SQL, ...)
+          - focus-metavariable: $SQL
+
+  - id: python-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: shlex.quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.system($COMMAND)
+              - pattern: os.popen($COMMAND, ...)
+              - pattern: subprocess.getoutput($COMMAND, ...)
+              - pattern: subprocess.getstatusoutput($COMMAND, ...)
+              - pattern: asyncio.create_subprocess_shell($COMMAND, ...)
+              - pattern: subprocess.$RUN($COMMAND, ..., shell=True, ...)
+              - pattern: subprocess.$RUN([$SHELL, "-c", $COMMAND, ...], ...)
+              - pattern: subprocess.$RUN([$COMMAND, ...], ...)
+          - focus-metavariable: $COMMAND
+
+  - id: python-code-injection
+    message: Input from a request is run as Python code.
+    metadata: { cwe: CWE-95 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: exec($CODE, ...)
+              - pattern: compile($CODE, ...)
+              - pattern: importlib.import_module($CODE, ...)
+              - pattern: __import__($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: python-template-injection
+    message: Input from a request becomes part of a template, and a template can run code.
+    metadata: { cwe: CWE-1336 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.render_template_string($TEMPLATE, ...)
+              - pattern: jinja2.Template($TEMPLATE, ...)
+              - pattern: jinja2.Environment(...).from_string($TEMPLATE, ...)
+              - pattern: $ENVIRONMENT.from_string($TEMPLATE, ...)
+              - pattern: mako.template.Template($TEMPLATE, ...)
+          - focus-metavariable: $TEMPLATE
+
+  - id: python-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: pickle.loads($DATA, ...)
+              - pattern: pickle.load($DATA, ...)
+              - pattern: cPickle.loads($DATA, ...)
+              - pattern: _pickle.loads($DATA, ...)
+              - pattern: dill.loads($DATA, ...)
+              - pattern: cloudpickle.loads($DATA, ...)
+              - pattern: joblib.load($DATA, ...)
+              - pattern: marshal.loads($DATA, ...)
+              - pattern: jsonpickle.decode($DATA, ...)
+              - pattern: yaml.unsafe_load($DATA)
+              - pattern: yaml.unsafe_load_all($DATA)
+              - patterns:
+                  - pattern: yaml.$LOAD($DATA, ..., Loader=$LOADER, ...)
+                  - metavariable-regex: { metavariable: $LOADER, regex: '.*(UnsafeLoader|yaml\.Loader|\bLoader|CLoader)$' }
+                  - metavariable-regex: { metavariable: $LOADER, regex: '^(?!.*(Safe|Base|Full))' }
+              - patterns:
+                  - pattern: yaml.$LOAD($DATA, $LOADER)
+                  - metavariable-regex: { metavariable: $LOADER, regex: '.*(UnsafeLoader|\bLoader|CLoader)$' }
+                  - metavariable-regex: { metavariable: $LOADER, regex: '^(?!.*(Safe|Base|Full))' }
+          - focus-metavariable: $DATA
+
+  - id: python-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: secure_filename(...)
+      - pattern: os.path.basename(...)
+      - pattern: $PATH.name
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($FILE, ...)
+              - pattern: io.open($FILE, ...)
+              - pattern: codecs.open($FILE, ...)
+              - pattern: os.open($FILE, ...)
+              - pattern: aiofiles.open($FILE, ...)
+              - pattern: os.remove($FILE, ...)
+              - pattern: os.unlink($FILE, ...)
+              - pattern: os.listdir($FILE)
+              - pattern: shutil.rmtree($FILE, ...)
+              - pattern: shutil.copy($FILE, ...)
+              - pattern: shutil.copyfile($FILE, ...)
+              - pattern: shutil.move($FILE, ...)
+              - pattern: $FILE.read_text(...)
+              - pattern: $FILE.read_bytes(...)
+              - pattern: $FILE.write_text(...)
+              - pattern: $FILE.write_bytes(...)
+              - pattern: flask.send_file($FILE, ...)
+              - pattern: fastapi.responses.FileResponse($FILE, ...)
+              - pattern: starlette.responses.FileResponse($FILE, ...)
+          - focus-metavariable: $FILE
+
+  - id: python-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern: $ADDRESS
+          - metavariable-regex:
+              metavariable: $ADDRESS
+              regex: ^[a-z]{0,2}["']+https?://[^/{"'%]+[/?].*
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: requests.$ASK($ADDRESS, ...)
+                      - pattern: requests.Session().$ASK($ADDRESS, ...)
+                      - pattern: httpx.$ASK($ADDRESS, ...)
+                  - metavariable-regex: { metavariable: $ASK, regex: '^(get|post|put|patch|delete|head|options|stream)$' }
+              - pattern: requests.request($METHOD, $ADDRESS, ...)
+              - pattern: httpx.request($METHOD, $ADDRESS, ...)
+              - pattern: urllib.request.urlopen($ADDRESS, ...)
+              - pattern: urllib.request.Request($ADDRESS, ...)
+              - pattern: urllib2.urlopen($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: python-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - pattern: html.escape(...)
+      - pattern: cgi.escape(...)
+      - pattern: flask.escape(...)
+      - pattern: markupsafe.escape(...)
+      - pattern: escape(...)
+      - pattern: conditional_escape(...)
+      - pattern: format_html(...)
+      - pattern: bleach.clean(...)
+      - pattern: nh3.clean(...)
+      - pattern: strip_tags(...)
+      - pattern: json.dumps(...)
+      - pattern: urllib.parse.urlencode(...)
+      - pattern: urllib.parse.quote(...)
+      - patterns: # what a project calls its own
+          - pattern: $CLEAN(...)
+          - metavariable-regex: { metavariable: $CLEAN, regex: '(?i).*(escape|sanitize|bleach|clean_html|purify)' }
+      - pattern: jsonify(...)
+      - pattern: flask.render_template(...)
+      - pattern: render(...)
+      - patterns: # answers of a database, which are not the input itself
+          - pattern: $DB.$RUN(...)
+          - metavariable-regex: { metavariable: $RUN, regex: '^(execute|query|search|search_s|select|filter|find|findall|fetchone|fetchall|xpath)$' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: markupsafe.Markup($HTML)
+              - pattern: flask.Markup($HTML)
+              - pattern: django.utils.safestring.mark_safe($HTML)
+              - patterns:
+                  - pattern: django.http.HttpResponse($HTML, ...)
+                  - pattern-not: django.http.HttpResponse(..., content_type=$TYPE, ...)
+              - pattern: fastapi.responses.HTMLResponse($HTML, ...)
+              - pattern: starlette.responses.HTMLResponse($HTML, ...)
+              - pattern: fastapi.responses.HTMLResponse(..., content=$HTML, ...)
+          - focus-metavariable: $HTML
+        requires: INPUT
+      - requires: BUILT # a Flask route that returns a text returns HTML
+        patterns:
+          - pattern-inside: |
+              @$APP.route(...)
+              def $VIEW(...):
+                  ...
+          - pattern-either:
+              - pattern: return $HTML
+              - pattern: return $HTML, $STATUS
+              - pattern: flask.make_response($HTML, ...)
+          - focus-metavariable: $HTML
+
+  - id: python-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *fixed-host
+      - pattern: url_for(...)
+      - pattern: reverse(...)
+      - pattern: urllib.parse.quote(...)
+      - pattern: urllib.parse.urlencode(...)
+      - patterns: # an address on the same site
+          - pattern: $ADDRESS
+          - metavariable-regex: { metavariable: $ADDRESS, regex: "^[a-z]{0,2}[\"']+/[^/{\"'].*" }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.redirect($ADDRESS, ...)
+              - pattern: django.shortcuts.redirect($ADDRESS, ...)
+              - pattern: django.http.HttpResponseRedirect($ADDRESS, ...)
+              - pattern: fastapi.responses.RedirectResponse($ADDRESS, ...)
+              - pattern: starlette.responses.RedirectResponse($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: python-ldap-injection
+    message: Input from a request becomes part of an LDAP search.
+    metadata: { cwe: CWE-90 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: ldap.filter.escape_filter_chars(...)
+      - pattern: ldap3.utils.conv.escape_filter_chars(...)
+      - pattern: escape_filter_chars(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $LDAP.search_s($BASE, $SCOPE, $FILTER, ...)
+              - pattern: $LDAP.search_ext_s($BASE, $SCOPE, $FILTER, ...)
+              - patterns:
+                  - pattern-inside: |
+                      import ldap3
+                      ...
+                  - pattern: $LDAP.search($BASE, $FILTER, ...)
+          - focus-metavariable: $FILTER
+
+  - id: python-xpath-injection
+    message: Input from a request becomes part of an XPath search.
+    metadata: { cwe: CWE-643 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $TREE.xpath($SEARCH, ...)
+              - pattern: lxml.etree.XPath($SEARCH, ...)
+              - pattern: elementpath.select($TREE, $SEARCH, ...)
+          - focus-metavariable: $SEARCH
+
+  - id: python-xml-external-entities
+    message: This XML reader loads what a document points to, such as files of the server.
+    metadata: { cwe: CWE-611 }
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: $PARSER.setFeature(xml.sax.handler.feature_external_ges, True)
+      - pattern: lxml.etree.XMLParser(..., resolve_entities=True, ..., no_network=False, ...)
+
+  - id: python-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: requests.$ASK(..., verify=False, ...)
+      - pattern: httpx.$ASK(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
+      - pattern: $CLIENT.set_missing_host_key_policy(paramiko.AutoAddPolicy)
+      - pattern: $CLIENT.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+  - id: python-token-not-checked
+    message: The signature of this token is not checked, so a stranger can write one.
+    metadata: { cwe: CWE-347 }
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: |
+          jwt.decode(..., options={..., "verify_signature": False, ...}, ...)
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: jwt.decode(..., algorithms=[..., "none", ...], ...)
+
+  - id: python-weak-password-hash
+    message: This hash is too fast for passwords. Use scrypt, bcrypt or Argon2.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.$HASH($PASSWORD, ...)
+          - pattern: hashlib.$HASH($PASSWORD.encode(...), ...)
+      - metavariable-regex: { metavariable: $HASH, regex: '^(md5|sha1|sha224|sha256|sha512)$' }
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i)^[\w.\[\]"'']*(password|passwd|passphrase)["''\]]*$' }
+
+  - id: python-flask-debug
+    message: The debugger of Flask is on, and it lets a visitor run code.
+    metadata: { cwe: CWE-489 }
+    severity: WARNING
+    languages: [python]
+    patterns:
+      - pattern-inside: |
+          import flask
+          ...
+      - pattern: $APP.run(..., debug=True, ...)

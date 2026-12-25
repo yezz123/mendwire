@@ -1,0 +1,338 @@
+# Ruby: Rails, Sinatra and Hanami.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - pattern: params
+    - pattern: cookies
+    - pattern: request.params
+    - pattern: request.body
+    - pattern: request.headers
+    - pattern: request.env
+    - pattern: request.query_string
+    - pattern: request.url
+    - pattern: request.original_url
+    - pattern: request.fullpath
+    - pattern: request.referer
+    - pattern: request.user_agent
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: '"...#{$PART}..."'
+    - pattern: $LEFT + $RIGHT
+    - pattern: $LEFT % $RIGHT
+    - pattern: $LEFT << $RIGHT
+    - pattern: $LIST.join(...)
+    - pattern: format(...)
+    - pattern: sprintf(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: $TEXT.to_i
+    - pattern: $TEXT.to_f
+    - pattern: Integer(...)
+    - pattern: Float(...)
+    - pattern: $LIST.size
+    - pattern: $LIST.length
+    - pattern: $LIST.count
+    - pattern: $LIST.include?(...)
+    - pattern: $TEXT.present?
+    - pattern: $TEXT.blank?
+    - pattern: $TEXT.nil?
+
+# What a database answers is not the input itself.
+answer: &answer
+  exact: true
+  pattern-either:
+    - pattern: $MODEL.find(...)
+    - pattern: $MODEL.find_by(...)
+    - pattern: $MODEL.find_by!(...)
+    - pattern: $MODEL.where(...)
+    - pattern: $MODEL.first
+    - pattern: $MODEL.first!
+    - pattern: $MODEL.new(...)
+    - pattern: $MODEL.create(...)
+    - pattern: $MODEL.create!(...)
+    - pattern: $LIST.pluck(...)
+    - pattern: $RECORD.id
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: ruby-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *answer
+      - pattern: $DB.quote(...)
+      - pattern: $DB.escape(...)
+      - pattern: $DB.quote_column_name(...)
+      - pattern: $MODEL.sanitize_sql(...)
+      - pattern: $MODEL.sanitize_sql_array(...)
+      - pattern: $MODEL.sanitize_sql_like(...)
+      - pattern: sanitize_sql_like(...)
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern: $DB.$RUN($SQL, ...)
+          - metavariable-regex: { metavariable: $RUN, regex: '^(where|find_by_sql|find_by|exists\?|order|reorder|group|having|joins|select|pluck|from|lock|delete_all|update_all|destroy_by|delete_by|count_by_sql|execute|exec_query|select_all|select_one|select_value|select_values|select_rows)$' }
+          - focus-metavariable: $SQL
+      - requires: INPUT
+        patterns:
+          - pattern-either:
+              - pattern: Arel.sql($SQL)
+              - pattern: $MODEL.find_by_sql($SQL, ...)
+              - pattern: $MODEL.connection.execute($SQL, ...)
+          - focus-metavariable: $SQL
+
+  - id: ruby-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: Shellwords.escape(...)
+      - pattern: Shellwords.shellescape(...)
+      - pattern: $TEXT.shellescape
+      - pattern: Shellwords.join(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: system($COMMAND)
+              - pattern: exec($COMMAND)
+              - pattern: spawn($COMMAND)
+              - pattern: Kernel.system($COMMAND)
+              - pattern: Kernel.exec($COMMAND)
+              - pattern: IO.popen($COMMAND, ...)
+              - pattern: Open3.capture2($COMMAND)
+              - pattern: Open3.capture2e($COMMAND)
+              - pattern: Open3.capture3($COMMAND)
+              - pattern: Open3.popen3($COMMAND)
+              - pattern: open($COMMAND)
+              - pattern: "`...#{$COMMAND}...`"
+          - focus-metavariable: $COMMAND
+
+  - id: ruby-code-injection
+    message: Input from a request is run as Ruby, or chooses which class or method runs.
+    metadata: { cwe: CWE-95 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: $OBJECT.instance_eval($CODE, ...)
+              - pattern: $OBJECT.class_eval($CODE, ...)
+              - pattern: $OBJECT.send($CODE, ...)
+              - pattern: $OBJECT.public_send($CODE, ...)
+              - pattern: $OBJECT.try($CODE, ...)
+              - pattern: $CODE.constantize
+              - pattern: $CODE.safe_constantize
+              - pattern: Object.const_get($CODE, ...)
+              - pattern: Kernel.const_get($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: ruby-template-injection
+    message: Input from a request becomes part of a template, and a template can run code.
+    metadata: { cwe: CWE-1336 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ERB.new($TEMPLATE, ...)
+              - pattern: "render inline: $TEMPLATE"
+              - pattern: Slim::Template.new($TEMPLATE, ...)
+              - pattern: Haml::Engine.new($TEMPLATE, ...)
+          - focus-metavariable: $TEMPLATE
+
+  - id: ruby-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Marshal.load($DATA, ...)
+              - pattern: Marshal.restore($DATA, ...)
+              - pattern: YAML.load($DATA, ...)
+              - pattern: YAML.unsafe_load($DATA, ...)
+              - pattern: Psych.load($DATA, ...)
+              - pattern: Oj.object_load($DATA, ...)
+          - focus-metavariable: $DATA
+
+  - id: ruby-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: File.basename(...)
+      - pattern: ActiveStorage::Filename.new(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: File.$DO($FILE, ...)
+                  - metavariable-regex: { metavariable: $DO, regex: '^(open|read|binread|readlines|write|binwrite|new|delete|unlink|foreach)$' }
+              - pattern: IO.read($FILE, ...)
+              - pattern: FileUtils.rm($FILE, ...)
+              - pattern: FileUtils.rm_rf($FILE, ...)
+              - pattern: Dir.children($FILE)
+              - pattern: Dir.entries($FILE)
+              - pattern: send_file($FILE, ...)
+              - pattern: "render file: $FILE"
+          - focus-metavariable: $FILE
+
+  - id: ruby-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: CGI.escape(...)
+      - pattern: ERB::Util.url_encode(...)
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern: $ADDRESS
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '^["''](https?://[^/#"'']+[/?]|/[^/]).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Net::HTTP.get($ADDRESS, ...)
+              - pattern: Net::HTTP.get_response($ADDRESS, ...)
+              - pattern: Net::HTTP.post($ADDRESS, ...)
+              - pattern: Net::HTTP.post_form($ADDRESS, ...)
+              - pattern: Net::HTTP.start($ADDRESS, ...)
+              - pattern: URI.open($ADDRESS, ...)
+              - pattern: URI($ADDRESS).open
+              - pattern: HTTParty.get($ADDRESS, ...)
+              - pattern: HTTParty.post($ADDRESS, ...)
+              - pattern: Faraday.get($ADDRESS, ...)
+              - pattern: Faraday.post($ADDRESS, ...)
+              - pattern: RestClient.get($ADDRESS, ...)
+              - pattern: RestClient.post($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: ruby-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - pattern: CGI.escapeHTML(...)
+      - pattern: CGI.escape_html(...)
+      - pattern: ERB::Util.html_escape(...)
+      - pattern: h(...)
+      - pattern: html_escape(...)
+      - pattern: sanitize(...)
+      - pattern: strip_tags(...)
+      - pattern: $DATA.to_json
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: raw($HTML)
+              - pattern: $HTML.html_safe
+              - pattern: "render html: $HTML"
+              - pattern: ActiveSupport::SafeBuffer.new($HTML)
+          - focus-metavariable: $HTML
+
+  - id: ruby-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [ruby]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *fixed-host
+      - pattern: CGI.escape(...)
+      - pattern: url_from(...)
+      - pattern: request.fullpath
+      - patterns: # such as post_path(...)
+          - pattern: $ROUTE(...)
+          - metavariable-regex: { metavariable: $ROUTE, regex: '.*_(path|url)$' }
+      - *answer
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: redirect_to($ADDRESS, ...)
+              - pattern: redirect($ADDRESS, ...)
+          - pattern-not: redirect_to(action => ..., ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: ruby-all-fields-allowed
+    message: Every field of the request can be stored, also the ones that a visitor should not change, such as the role.
+    metadata: { cwe: CWE-915 }
+    severity: WARNING
+    languages: [ruby]
+    patterns:
+      - pattern: $PARAMS.permit!
+      - metavariable-regex: { metavariable: $PARAMS, regex: '^params' }
+
+  - id: ruby-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [ruby]
+    pattern: OpenSSL::SSL::VERIFY_NONE
+
+  - id: ruby-weak-password-hash
+    message: This hash is too fast for passwords. Use bcrypt, scrypt or Argon2.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [ruby]
+    patterns:
+      - pattern-either:
+          - pattern: Digest::MD5.$DIGEST($PASSWORD)
+          - pattern: Digest::SHA1.$DIGEST($PASSWORD)
+          - pattern: Digest::SHA256.$DIGEST($PASSWORD)
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase)$' }
