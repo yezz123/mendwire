@@ -35,6 +35,9 @@ func (f *fakeAsker) Ask(_ context.Context, _ string, question Question, budget f
 	defer f.mu.Unlock()
 	f.asked, f.budget = append(f.asked, question), append(f.budget, budget)
 	reply := Reply{CostUSD: min(f.cost, budget)}
+	if len(question.Models) > 0 {
+		reply.Model = question.Models[0]
+	}
 	if f.err != nil {
 		return reply, f.err
 	}
@@ -111,7 +114,7 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	step("a report", 5)
 	request.Report = ""
 	step("after the report", 5)
-	target.Model = "llmgateway/other"
+	target.Models = []string{"llmgateway/other"}
 	step("another model", 6)
 	step("the same model", 6)
 
@@ -395,6 +398,13 @@ func (f askerFunc) Ask(_ context.Context, _ string, question Question, budget fl
 	return f(question, budget)
 }
 
+// stoppable is an asker that hears when its run is stopped.
+type stoppable func(ctx context.Context, question Question) (Reply, error)
+
+func (f stoppable) Ask(ctx context.Context, _ string, question Question, _ float64) (Reply, error) {
+	return f(ctx, question)
+}
+
 func TestAHopelessQuestionIsNotPaidForEveryDay(t *testing.T) {
 	t.Parallel()
 	const key = "ghp_abcdefghijklmnopqrstuvwxyz"
@@ -510,7 +520,8 @@ func TestAStoppedRunReturnsWhatWasAnswered(t *testing.T) {
 	var early sync.WaitGroup
 	early.Add(4)
 	budget := NewBudget(10)
-	target := triager(askerFunc(func(question Question, _ float64) (Reply, error) {
+	// Each one waits for its own context. That of the test ends a moment before.
+	target := triager(stoppable(func(ctx context.Context, question Question) (Reply, error) {
 		switch question.Package {
 		case "last":
 			early.Wait()

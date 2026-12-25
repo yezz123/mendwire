@@ -45,6 +45,9 @@ type Result struct {
 	// Secrets says that this is about revoked secrets in the code, and not about a
 	// package. In a public repository, Change then says what to write.
 	Secrets bool
+	// Code is set for a repair of the project's own code, which is not about a package
+	// either. In a public repository, Change then holds the repair.
+	Code *bundle.CodeRepair
 	// Closed says that nobody has to review the last pull request any more: a
 	// person closed it, or it is merged and there is a newer fix.
 	Closed bool
@@ -54,7 +57,7 @@ type Result struct {
 	// Workaround is the vulnerability that a temporary change is for. An update
 	// has none.
 	Workaround string
-	// Change is the text of a workaround that got no pull request.
+	// Change is the text of a workaround or a repair that got no pull request.
 	Change string
 	// ChecksFail says that the project's own CI fails on the pull request.
 	ChecksFail bool
@@ -143,7 +146,7 @@ func (p *Publisher) updates(ctx context.Context, from origin, configured config.
 		case ready > p.Config.Limits.PullRequests && item.Patch != "":
 			result.Status, result.Reason = StatusSkipped, "over the limit for one run"
 		case item.Plan.Workaround && item.Patch != "" && !mayExplain:
-			err = p.hide(from.dir, item.Patch, &result)
+			err = p.hide(from.dir, item.Patch, "workaround", &result)
 		default:
 			err = p.publish(ctx, from, configured, item, answers, &result)
 		}
@@ -175,9 +178,9 @@ func (p *Publisher) mayExplain(ctx context.Context, repository bundle.Repository
 	return found.Private
 }
 
-// hide keeps a workaround out of a public repository, and says where it is. The
-// tracking issue shows it, if there is one and it has room.
-func (p *Publisher) hide(dir, name string, result *Result) error {
+// hide keeps a change out of a public repository, such as a workaround, and says
+// where it is. The tracking issue shows it, if there is one and it has room.
+func (p *Publisher) hide(dir, name, what string, result *Result) error {
 	const maxChange = 10_000
 	path, err := bundle.PatchPath(dir, name)
 	if err != nil {
@@ -190,11 +193,11 @@ func (p *Publisher) hide(dir, name string, result *Result) error {
 	result.Status = StatusSkipped
 	switch {
 	case p.Config.Tracker.Repository == "":
-		result.Reason = "the repository is public, so the workaround is only in the results of the run"
+		result.Reason = "the repository is public, so the " + what + " is only in the results of the run"
 	case len(patch) > maxChange:
-		result.Reason = "the repository is public, and the workaround is too long for the tracking issue, so it is only in the results of the run"
+		result.Reason = "the repository is public, and the " + what + " is too long for the tracking issue, so it is only in the results of the run"
 	default:
-		result.Reason = "the repository is public, so the workaround is only in the tracking issue"
+		result.Reason = "the repository is public, so the " + what + " is only in the tracking issue"
 		result.Change = strings.ToValidUTF8(string(patch), "")
 	}
 	return nil

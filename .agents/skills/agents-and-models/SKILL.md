@@ -17,6 +17,7 @@ description: How the agents of Mendwire work, and how to change them so that the
 
 - `internal/llm` speaks the chat format of OpenAI, with tools. Use only what nearly every server understands. If you need more, it must also work without it.
 - Do not check for the name of a model or a vendor. When it matters what a model can do, ask the provider or try it.
+- A job can have several models. `internal/agent/agent.go` hands it to the next one when a provider fails, and `internal/triage` when an answer stays open. Every answer keeps the name of its model, and all of them share the money of the job.
 - Prices come from the provider or from `prices` in the configuration. No price is an error and not zero.
 
 ## The rules are in the code

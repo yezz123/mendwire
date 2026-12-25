@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -231,6 +232,29 @@ func TestAnotherVersionOfThePage(t *testing.T) {
 		if _, _, err := server.Start(httptest.NewUnstartedServer(nil).Listener.Addr()); err == nil || !strings.Contains(err.Error(), "another version") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestHelpersCountForTheirOwnModel(t *testing.T) {
+	t.Parallel()
+	total := func(turns int, cost float64) journal.Total {
+		return journal.Total{Turns: turns, Usage: llm.Usage{Input: 100 * turns, Cached: 10 * turns, Output: turns}, CostUSD: cost}
+	}
+	work := journal.WorkState{
+		Kind: "triage", Model: "test/large", Total: total(6, 0.9), // the last requests have no known cost
+		Agents: []journal.AgentState{{Name: "agent", Total: total(2, 0.5)}, {Name: "helper-1", Model: "test/small", Total: total(3, 0.125)}, {Name: "helper-2", Model: "test/small", Total: total(1, 0.125)}},
+	}
+	var activity Activity
+	activity.add(work, time.UTC)
+	activity.add(work, time.UTC)
+	want := []Usage{{Model: "test/small", Works: 0, Total: total(8, 0.5)}, {Model: "test/large", Works: 2, Total: total(4, 1.3)}}
+	for i, usage := range activity.Usage {
+		if i >= len(want) || usage.Model != want[i].Model || usage.Works != want[i].Works || usage.Total.Usage != want[i].Total.Usage || math.Abs(usage.Total.CostUSD-want[i].Total.CostUSD) > 1e-9 {
+			t.Errorf("usage %d: %+v", i, usage)
+		}
+	}
+	if len(activity.Usage) != len(want) {
+		t.Errorf("usage %+v", activity.Usage)
 	}
 }
 

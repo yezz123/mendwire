@@ -53,9 +53,15 @@ type Triager struct {
 	// Doubter lets a second agent try to prove each new answer wrong. Without it,
 	// nobody looks twice.
 	Doubter Doubter
-	// Model names who answers. The answers of another model are not reused.
-	Model  string
-	Budget *Budget
+	// Models names who answers: the first one, and in this order those that take over
+	// when a model cannot be used. The answers of any other model are not reused.
+	// Without any, the asker decides, and every answer counts.
+	Models []string
+	// BackupWhenNotSure also asks the next model when an answer stays "not sure", when
+	// it does not pass the checks, or when the agent does not finish. All of them
+	// share the money of the question.
+	BackupWhenNotSure bool
+	Budget            *Budget
 	// Details returns the full text of an advisory. It may be nil.
 	Details func(ctx context.Context, advisory model.Advisory) (string, error)
 	// Memory may be nil.
@@ -103,6 +109,8 @@ type Result struct {
 	Waiting int `json:"waiting,omitempty"`
 	// Problems says why, when it is not only the cost limit.
 	Problems []string `json:"problems,omitempty"`
+	// Notes says which models could not be used, although others took over.
+	Notes []string `json:"notes,omitempty"`
 	// Outcomes says how each question ended, in the order of the topics. They
 	// are for callers in the same process, such as the eval, and stay out of
 	// saved results.
@@ -134,6 +142,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 	if request.Corrections.Problem != "" && len(topics) > 0 {
 		result.Problems = append(result.Problems, request.Corrections.Problem)
 	}
+	result.Notes = notesOf(topics)
 	for _, item := range topics {
 		result.Outcomes = append(result.Outcomes, item.outcome())
 		if item.answer == nil {
@@ -183,11 +192,28 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 		return nil // what goes wrong is in the problems
 	})
-	for problem, packages := range failed {
-		problems = append(problems, few(packages)+": "+problem)
+	return costUSD, byPackage(failed)
+}
+
+// notesOf says which models could not be used, although every question went on.
+func notesOf(topics []*topic) []string {
+	notes := map[string][]string{}
+	for _, item := range topics {
+		for _, note := range item.notes {
+			notes[note] = append(notes[note], item.finding.Component.Name)
+		}
 	}
-	slices.Sort(problems)
-	return costUSD, problems
+	return byPackage(notes)
+}
+
+// byPackage writes each text once, after the packages or the files that it is about.
+func byPackage(texts map[string][]string) []string {
+	var all []string
+	for text, packages := range texts {
+		all = append(all, few(packages)+": "+text)
+	}
+	slices.Sort(all)
+	return all
 }
 
 // few names up to three packages and counts the rest.
@@ -209,7 +235,7 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 		return nil, ""
 	}
 	saved, known := t.Memory.Answer(item.key(request.Repository))
-	if !known || saved.Model != t.Model || !saved.Matches(item.finding) {
+	if !known || !oneOf(t.Models, saved.Model) || !saved.Matches(item.finding) {
 		return nil, ""
 	}
 	same := saved.Basis == item.basis
@@ -262,43 +288,124 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 	return cost, err
 }
 
-// answer lets the agent answer a question, and tells it once what did not pass the
-// checks.
+// answer lets the agent answer a question. When it stays unsure, the next model can
+// try, with what is left of the money.
 func (t *Triager) answer(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64, span *traces.Span) (cost float64, err error) {
 	most := budget >= t.Budget.most()
+	question.Models = t.Models
+	for {
+		spent, by, err := t.askOne(ctx, project, request, question, open, budget-cost, most, span)
+		cost += spent
+		unsure := slices.DeleteFunc(slices.Clone(open), func(item *topic) bool { return item.answer != nil && item.answer.Verdict != NotSure })
+		next := after(question.Models, by)
+		if !t.BackupWhenNotSure || len(unsure) == 0 || len(next) == 0 || !undecided(err) || budget-cost < LeastBudget || ctx.Err() != nil {
+			return cost, t.conclude(ctx, project, request, open, by, most, err)
+		}
+		for _, item := range unsure {
+			item.refused = "" // the next model has not said anything yet
+		}
+		question, open = question.again(unsure), unsure
+		question.Models = next
+	}
+}
+
+// undecided reports whether a model came to its end without an answer, so that
+// another one could do better. When something broke, it could not.
+func undecided(err error) bool {
+	return err == nil || errors.Is(err, ErrUnfinished) && !errors.Is(err, ErrBroken)
+}
+
+// after returns the models that can still take over from one.
+func after(models []string, by string) []string {
+	index := slices.Index(models, by)
+	if index < 0 {
+		return nil
+	}
+	return models[index+1:]
+}
+
+// from returns a model and those that can take over from it.
+func from(models []string, by string) []string {
+	if by == "" {
+		return models
+	}
+	return append([]string{by}, after(models, by)...)
+}
+
+// oneOf reports whether the answers of a model still count.
+func oneOf(models []string, by string) bool { return len(models) == 0 || slices.Contains(models, by) }
+
+// askOne asks a question, and once more about what did not pass the checks. It
+// returns who answered.
+func (t *Triager) askOne(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64, most bool, span *traces.Span) (cost float64, by string, err error) {
 	for attempt := 1; ; attempt++ {
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
-		if err != nil {
-			broken := errors.Is(err, ErrBroken)
-			full := most && ctx.Err() == nil // whoever was stopped could not use all the money
-			if full && errors.Is(err, ErrUnfinished) {
-				t.pause(project, request, open)
-			}
-			state := Failed
-			switch {
-			case errors.Is(err, ErrUnfinished) && !broken && full:
-				state = Unfinished
-			case errors.Is(err, ErrUnfinished) && !broken:
-				state = NotAsked
-			}
-			for _, item := range open {
-				item.state, item.problem = state, redact.Text(err.Error()) // a provider may repeat the key that it refuses
-			}
-			return cost, err
+		by = reply.Model
+		for _, item := range open {
+			item.notes = append(item.notes, reply.Notes...)
 		}
-		open = t.checkAll(project, request, open, reply.Answers, span)
+		if err != nil {
+			return cost, by, err
+		}
+		open = t.checkAll(project, request, open, reply.Answers, by, span)
 		broke := budget-cost < LeastBudget
 		switch {
 		case len(open) == 0:
-			return cost, nil
+			return cost, by, nil
 		case attempt == attempts, broke && most:
-			return cost, t.giveUp(project, request, open)
+			for _, item := range open {
+				item.rejected, item.by = item.refused, by
+			}
+			return cost, by, nil
 		case broke:
-			return cost, nil // the rest waits for a run with more money for it
+			return cost, by, nil // the rest waits for a run with more money for it
 		}
+		models := from(question.Models, by) // the same one hears what was wrong
 		question = question.again(open)
+		question.Models = models
 	}
+}
+
+// conclude ends the topics that have no answer when nobody else is asked. The error
+// is that of the last model.
+func (t *Triager) conclude(ctx context.Context, project *Project, request Request, topics []*topic, by string, most bool, problem error) error {
+	var rejected, open []*topic
+	for _, item := range topics {
+		switch {
+		case item.answer != nil:
+		case item.rejected != "":
+			rejected = append(rejected, item)
+		default:
+			open = append(open, item)
+		}
+	}
+	err := t.giveUp(project, request, rejected)
+	if problem == nil {
+		return err
+	}
+	if len(open) == 0 { // the model before had an answer, or none that holds
+		for _, item := range topics {
+			item.notes = append(item.notes, noBackup(problem))
+		}
+		return err
+	}
+	broken := errors.Is(problem, ErrBroken)
+	full := most && ctx.Err() == nil // whoever was stopped could not use all the money
+	if full && errors.Is(problem, ErrUnfinished) {
+		t.pause(project, request, open, by)
+	}
+	state := Failed
+	switch {
+	case errors.Is(problem, ErrUnfinished) && !broken && full:
+		state = Unfinished
+	case errors.Is(problem, ErrUnfinished) && !broken:
+		state = NotAsked
+	}
+	for _, item := range open {
+		item.state, item.problem = state, redact.Text(problem.Error()) // a provider may repeat the key that it refuses
+	}
+	return problem
 }
 
 // answersOf returns the answers that there are.
@@ -314,10 +421,10 @@ func answersOf(topics []*topic) []Answer {
 
 // checkAll takes over the answers that hold, and returns the topics that still
 // have none.
-func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer, span *traces.Span) []*topic {
+func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer, by string, span *traces.Span) []*topic {
 	var left []*topic
 	for _, item := range open {
-		answer, err := t.checked(project, request, item, replies, span)
+		answer, err := t.checked(project, request, item, replies, by, span)
 		if err != nil {
 			item.refused = err.Error()
 			left = append(left, item)
@@ -328,6 +435,11 @@ func (t *Triager) checkAll(project *Project, request Request, open []*topic, rep
 	return left
 }
 
+// noBackup says that another model had to look at an open answer, and could not.
+func noBackup(problem error) string {
+	return "another model should have looked too, but could not: " + redact.Text(problem.Error())
+}
+
 // giveUp is not sure about what the agent could not prove. It returns an error
 // when an earlier answer stays instead.
 func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err error) {
@@ -336,9 +448,9 @@ func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err 
 			err = errors.New("the agent could not prove its new answer, so what was known before stays")
 			continue
 		}
-		reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
+		reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.rejected)) // it may quote the agent
 		answer := Answer{Verdict: NotSure, Reach: ReachUnknown, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)}
-		t.complete(&answer, request, item)
+		t.complete(&answer, request, item, item.by)
 		item.answer = &answer
 		t.save(request.Repository, item, answer)
 	}
@@ -346,13 +458,13 @@ func (t *Triager) giveUp(project *Project, request Request, open []*topic) (err 
 }
 
 // pause remembers that the agent did not finish.
-func (t *Triager) pause(project *Project, request Request, open []*topic) {
+func (t *Triager) pause(project *Project, request Request, open []*topic, by string) {
 	for _, item := range open {
 		if t.stays(project, request, item) {
 			continue
 		}
 		entry := Answer{Verdict: NotSure}
-		t.complete(&entry, request, item)
+		t.complete(&entry, request, item, by)
 		entry.Unfinished = true
 		t.save(request.Repository, item, entry)
 	}
@@ -366,12 +478,12 @@ func (t *Triager) stays(project *Project, request Request, item *topic) bool {
 }
 
 // checked is check, as a step in the span that a person can see.
-func (t *Triager) checked(project *Project, request Request, item *topic, replies []Answer, span *traces.Span) (Answer, error) {
+func (t *Triager) checked(project *Project, request Request, item *topic, replies []Answer, by string, span *traces.Span) (Answer, error) {
 	step := span.Child(traces.Work, checks+item.finding.Advisory.ID)
 	if index := item.among(replies); index >= 0 {
 		step.Set(traces.Given, replies[index])
 	}
-	answer, err := t.check(project, request, item, replies)
+	answer, err := t.check(project, request, item, replies, by)
 	if err == nil {
 		step.Set(traces.CameOut, answer)
 	}
@@ -379,7 +491,7 @@ func (t *Triager) checked(project *Project, request Request, item *topic, replie
 	return answer, err
 }
 
-func (t *Triager) check(project *Project, request Request, item *topic, replies []Answer) (Answer, error) {
+func (t *Triager) check(project *Project, request Request, item *topic, replies []Answer, by string) (Answer, error) {
 	index := item.among(replies)
 	if index < 0 {
 		return Answer{}, fmt.Errorf("there is no answer about %s", item.finding.Advisory.ID)
@@ -387,7 +499,7 @@ func (t *Triager) check(project *Project, request Request, item *topic, replies 
 	answer := replies[index]
 	answer.Reason = tidy(answer.Reason)
 	answer.Reach = cmp.Or(answer.Reach, ReachUnknown)
-	t.complete(&answer, request, item)
+	t.complete(&answer, request, item, by)
 	if t.Unchecked {
 		return answer, nil
 	}
@@ -402,13 +514,13 @@ func (i *topic) among(replies []Answer) int {
 	return slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == i.finding.Advisory.ID })
 }
 
-// complete fills in what the agent does not decide, and what it left out about
-// the regions.
-func (t *Triager) complete(answer *Answer, request Request, item *topic) {
+// complete fills in what the agent does not decide, such as who it is, and what it
+// left out about the regions.
+func (t *Triager) complete(answer *Answer, request Request, item *topic, by string) {
 	answer.Exposure = answer.CheckedExposure(request.Regions)
 	component := item.finding.Component
 	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
-	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, t.Model, t.Now().UTC().Truncate(time.Second)
+	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, by, t.Now().UTC().Truncate(time.Second)
 	answer.Unfinished, answer.Second = false, nil
 }
 

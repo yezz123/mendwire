@@ -21,11 +21,12 @@ type fakeDoubter struct {
 	answer func(claim Claim) Answer
 	cost   float64
 	err    error
+	model  string
 }
 
 func (f *fakeDoubter) Doubt(_ context.Context, _ string, question SecondQuestion, budget float64) (Reply, error) {
 	f.asked, f.budget = append(f.asked, question), append(f.budget, budget)
-	reply := Reply{CostUSD: f.cost}
+	reply := Reply{CostUSD: f.cost, Model: f.model}
 	if f.err != nil {
 		return reply, f.err
 	}

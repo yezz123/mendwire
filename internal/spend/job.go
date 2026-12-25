@@ -28,6 +28,7 @@ const Eval = "eval"
 var names = map[string]string{
 	skills.Triage: "Triage", skills.SecondLook: "Second look", skills.Judge: "Code", skills.DoubtCode: "Second look at code",
 	skills.Repair: "Repair", skills.Workaround: "Workaround", Eval: "Eval",
+	skills.ShowMistake: "Test for a mistake", skills.RepairCode: "Repair of code",
 }
 
 // KindName returns the name of a kind of job for people.
@@ -62,6 +63,9 @@ type Job struct {
 	Tokens  llm.Usage `json:"tokens"`
 	// Failed says that it ended without a result.
 	Failed bool `json:"failed,omitempty"`
+	// Helpers says that this is a part of the job before it, and not one more: what
+	// helpers of a team did whose model is not the lead's.
+	Helpers bool `json:"helpers,omitempty"`
 }
 
 // Validate checks a job that another process wrote down.
