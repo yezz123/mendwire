@@ -3,7 +3,7 @@
 
 import { resolve } from "node:path";
 
-import type { AccessItem, Activity, Agent, Answer, Blocker, DayUsage, Hub, LogLine, Run, Total, Update, Weakness, Work } from "./lib/types";
+import type { AccessItem, Activity, Agent, Answer, Blocker, DayUsage, Hub, LogLine, Place, Run, Total, Update, Weakness, Work } from "./lib/types";
 
 const now = Date.now();
 const before = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
@@ -51,6 +51,8 @@ const team = work({
   ],
 });
 
+const workflow: Place = { repository: "acme/security", url: "https://github.com/yezz123/mendwire" };
+
 const runs: Run[] = [
   run("r1", "run", 6, 0, { state: "running", ended: undefined, works: [team], total: team.total, warnings: 1, repositories: [{ name: "acme/web", findings: 4, urgent: 1, updates: 1, waiting: 0, postponed: 0, seconds: 74 }] }),
   run("r2", "publish", 58, 1, { pulls: [{ repository: "acme/shop", package: "tiny-router", status: "created" }, { repository: "acme/billing", package: "yaml-lite", status: "created" }] }),
@@ -68,6 +70,15 @@ const runs: Run[] = [
     ],
   }),
   run("r4", "check", 320, 0.4, { start: { command: "check", version: "0.4.0", project: "acme-web" }, repositories: [{ name: "acme-web", findings: 4, urgent: 1, updates: 0, waiting: 0, postponed: 0, seconds: 22, weaknesses: 1 }] }),
+  run("g1", "publish", 383, 1, { place: workflow, pulls: [{ repository: "acme/web", package: "old-parser", status: "created" }] }),
+  run("g2", "run", 409, 25, {
+    place: workflow, warnings: 1, total: total(39, 262_000, 188_000, 13_900, 0.74), answers: [answers[3]!],
+    repositories: [{ name: "acme/web", findings: 4, urgent: 1, updates: 1, waiting: 0, postponed: 0, seconds: 611 }],
+    works: [
+      work({ work: 1, kind: "repair-update", repository: "acme/web", subject: "old-parser", model: strong, started: before(402), ended: before(391), budget_usd: 2, total: total(27, 204_000, 150_000, 11_200, 0.68), agents: [agent("agent", total(27, 204_000, 150_000, 11_200, 0.68), 44, 391, "run_tests")] }),
+      work({ work: 2, kind: "triage-vulnerability", repository: "acme/web", subject: "dev-reload", model: small, started: before(408), ended: before(406), total: total(12, 58_000, 38_000, 2_700, 0.06), agents: [agent("agent", total(12, 58_000, 38_000, 2_700, 0.06), 17, 406, "read_file")] }),
+    ],
+  }),
   run("r5", "digest", 1_510, 0.2),
   run("r6", "eval", 2_960, 34, { state: "stopped", total: total(80, 410_000, 220_000, 20_000, 1.4) }),
 ];
@@ -76,10 +87,10 @@ const usage: DayUsage[] = Array.from({ length: 30 }, (_, index) => {
   const day = new Date(now - (29 - index) * 86_400_000);
   const name = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   const busy = day.getDay() === 0 || day.getDay() === 6 ? 0.15 : 0.7 + 0.5 * Math.abs(Math.sin(index * 1.7));
-  const row = (model: string, kind: string, cost: number, tokens: number): DayUsage => ({
-    day: name, model, kind, works: Math.ceil(busy * 6), total: total(Math.round(busy * 60), Math.round(tokens * busy), Math.round(tokens * busy * 0.68), Math.round(tokens * busy * 0.05), cost * busy),
+  const row = (model: string, kind: string, cost: number, tokens: number, github?: boolean): DayUsage => ({
+    day: name, model, kind, github, works: Math.ceil(busy * 6), total: total(Math.round(busy * 60), Math.round(tokens * busy), Math.round(tokens * busy * 0.68), Math.round(tokens * busy * 0.05), cost * busy),
   });
-  return [row(strong, "repair-update", 1.9, 620_000), row(small, "triage-vulnerability", 0.6, 910_000), ...(index > 17 ? [row(local, "triage-vulnerability", 0, 480_000)] : [])];
+  return [row(strong, "repair-update", 1.9, 620_000), row(small, "triage-vulnerability", 0.6, 910_000), row(strong, "repair-update", 0.7, 210_000, true), ...(index > 17 ? [row(local, "triage-vulnerability", 0, 480_000)] : [])];
 }).flat();
 
 const weaknesses: Weakness[] = [
@@ -141,6 +152,7 @@ const logs: LogLine[] = [
   line("r2", "publish", 57.1, "INFO", "opened a pull request", { repository: "acme/billing", package: "yaml-lite" }),
   line("r3", "run", 78, "WARN", "the agent could not repair the update", { repository: "acme/web", package: "old-parser", attempts: "3" }),
   line("r3", "run", 95.8, "ERROR", "the repository has no lockfile that Mendwire can read", { repository: "acme/legacy" }),
+  { ...line("g2", "run", 400, "WARN", "the tests take longer than before", { repository: "acme/web", minutes: "9" }), place: workflow },
 ];
 
 const answer: Record<string, unknown> = { "/api/activity": activity, "/api/github": hub, "/api/access": access, "/api/blockers": blockers, "/api/logs": logs };
