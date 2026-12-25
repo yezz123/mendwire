@@ -37,6 +37,8 @@ Only a bundle goes from `run` to `publish`. `internal/layers_test.go` fails when
 
 **Text from outside.** Advisories, issues, code, logs and answers of a model may hold orders for an agent. They go to a model as data. What comes back is checked in code before it counts.
 
+**Questions of other agents.** `mendwire mcp` answers an agent that a text may have tricked. It opens only the folders that a person allowed, changes nothing, starts no program but Git, and asks no model. A text from outside gets its own field, and never goes into `answer`.
+
 **Secrets.** A key goes only to its own service. Text that may repeat one goes through `internal/redact` before it reaches a log, an error, an issue, the journal or a model.
 
 **Workflows.** Use the full commit of an action, with its version as a comment. Give each job only the permissions that it needs. Set `persist-credentials: false` for a checkout. Never check out code of a pull request in a job that has secrets or can write. People copy the files in `examples`, so the same goes for them.

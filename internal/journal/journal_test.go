@@ -288,7 +288,7 @@ func TestReadOfAnotherComputer(t *testing.T) {
 	at := func(minutes int, rest string) string {
 		return `{"time":"` + now.Add(time.Duration(minutes)*time.Minute).Format(time.RFC3339) + `",` + rest + "}\n"
 	}
-	lines := []string{at(-90, `"start":{"command":"early"}`) + at(0, `"start":{"command":"run"},"id":"mine","place":{"url":"https://evil.test"}`) +
+	lines := []string{at(-90, `"start":{"command":"early"}`) + at(0, `"start":{"command":"run","folder":"~/web"},"id":"mine","place":{"url":"https://evil.test"}`) +
 		at(1, `"repository":{"name":"acme/web","folder":"/etc","findings":-5,"seconds":1e300}`) +
 		at(1, `"weakness":{"repository":"acme/web","tool":"zizmor","url":"https://evil.test"}`) +
 		at(1, `"pull":{"repository":"acme/web","url":"https://evil.test"}`) +
@@ -305,7 +305,7 @@ func TestReadOfAnotherComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.ID != "github-1" || *run.Place != place || run.Start.Command != "run" || !run.Cut {
+	if run.ID != "github-1" || *run.Place != place || run.Start.Command != "run" || run.Start.Folder != "" || !run.Cut {
 		t.Errorf("%s %+v %+v, cut %t", run.ID, run.Place, run.Start, run.Cut)
 	}
 	if run.State != Stopped || !run.Ended.Equal(now.Add(6*time.Minute)) || run.Works[0].State != Stopped {

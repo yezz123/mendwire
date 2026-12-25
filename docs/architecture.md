@@ -44,6 +44,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |
 | | `journal` | writes down what the commands do, if a person wants that, and reads it again, also what a workflow wrote |
 | | `spend` | counts what models cost, and holds what one command may spend of [the month's money](agent.md#a-limit-for-each-month) |
+| | `mcp` | lets [other coding agents](other-agents.md) ask questions; it knows the protocol, and nothing about vulnerabilities |
 | | `traces` | sends [the steps of the agents](traces.md) to a service, if a person wants that |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |

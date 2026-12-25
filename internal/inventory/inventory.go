@@ -120,7 +120,11 @@ func Project(dir string, options Options) (Result, error) {
 		return Result{}, fmt.Errorf("open project: %w", err)
 	}
 	defer root.Close()
+	return ProjectIn(root, options)
+}
 
+// ProjectIn is Project for a folder that is already open.
+func ProjectIn(root *os.Root, options Options) (Result, error) {
 	found := project{root: root, options: options, present: map[string]bool{}}
 	if err := fs.WalkDir(root.FS(), ".", found.visit); err != nil {
 		return Result{}, fmt.Errorf("walk project: %w", err)
@@ -243,8 +247,11 @@ func ReadFile(folder, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
-	return readFile(root, name)
+	return ReadFileIn(root, name)
 }
+
+// ReadFileIn is ReadFile for a folder that is already open.
+func ReadFileIn(root *os.Root, name string) ([]byte, error) { return readFile(root, name) }
 
 func readFile(root *os.Root, name string) ([]byte, error) {
 	file, err := root.Open(name)

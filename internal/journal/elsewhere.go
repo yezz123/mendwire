@@ -33,7 +33,7 @@ func Read(from io.Reader, id string, place Place, first, last time.Time) (Run, e
 	if err != nil {
 		return Run{}, err
 	}
-	run.ID, run.Place = id, &place
+	run.ID, run.Place, run.Start.Folder = id, &place, ""
 	if run.State == Running {
 		run.stop(seen)
 	}

@@ -41,6 +41,7 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 - **It does the work, and tests it.** Your own package manager makes the update. When Mendwire looks after your repositories, your tests run before and after it.
 - **It reminds the right person.** When you turn on the issues, each serious problem gets one in a private repository, with an owner and a deadline.
 - **It is careful itself.** The job that installs and tests your projects cannot write to GitHub. The other tools look at your files in containers without network. Mendwire never merges anything.
+- **Your coding agent can ask it.** Claude Code, Codex, Cursor and others can [ask whether a package has known vulnerabilities](docs/other-agents.md) before they add it.
 - **AI is optional.** The agent is off until you turn it on, and works with [models from many providers](docs/agent.md).
 
 ## Quick start
@@ -215,6 +216,7 @@ This page only reads, never gets a key, and only your computer can open it. [The
 | `mendwire check [DIR]` | Finds known vulnerabilities in a project, or with `--rootfs /` in a container |
 | `mendwire fix [DIR]` | Updates what counts against the check, or everything vulnerable with `--all` |
 | `mendwire triage [DIR]` | Lets an agent find out which vulnerabilities affect the project |
+| `mendwire mcp [DIR]` | Answers the questions of [another coding agent](docs/other-agents.md) |
 | `mendwire models [SEARCH]` | Lists AI models for the agent, with prices, and tests them |
 | `mendwire eval` | Measures how well the agent answers, on questions that people labelled |
 | `mendwire run`, `publish`, `digest` | Look after many repositories, also for secrets and unsafe workflows. Usually in a workflow |

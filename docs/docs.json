@@ -34,7 +34,7 @@
       {
         "group": "Use Mendwire",
         "icon": "shield-check",
-        "pages": ["check", "fix", "action", "docker", "setup", "terminal", "dashboard"]
+        "pages": ["check", "fix", "action", "docker", "setup", "terminal", "dashboard", "other-agents"]
       },
       {
         "group": "Add an AI agent",

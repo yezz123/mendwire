@@ -11,6 +11,7 @@ icon: "terminal"
 | <Icon icon="shield-check" /> [`check`](#check) | checks a project, or the software in a container |
 | <Icon icon="wrench" /> [`fix`](#fix) | updates what is vulnerable |
 | <Icon icon="bot" /> [`triage`](#triage) | asks an agent which vulnerabilities affect the project |
+| <Icon icon="plug" /> [`mcp`](#mcp) | answers the questions of another coding agent |
 | <Icon icon="sparkles" /> [`models`](#models) | lists and tests AI models |
 | <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
 | <Icon icon="message-square" /> [`corrections`](#corrections) | lists the answers of the agent that people corrected |
@@ -25,7 +26,7 @@ icon: "terminal"
 
 <Note>
 
-`corrections`, `costs`, and the options `--corrections` and `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`mcp`, `corrections`, `costs`, and the options `--corrections` and `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
@@ -90,6 +91,14 @@ An AI model reads the code, and says which vulnerabilities affect the project. T
 | `-o`, `--output DIR` | with `--issue`: the folder for the results |
 | `--memory FILE` | with `--issue`: the file that remembers the answers |
 | `--allowance TEXT` | with `--issue`: what it may spend of [the month's money](#costs-reserve-settle) |
+
+## mcp
+
+```bash
+mendwire mcp [DIR]...
+```
+
+Lets [another coding agent](./other-agents.md) on this computer ask about packages and projects. That agent starts the command. It only opens the folders that you name, or the current one, and what is below them. It only reads, and costs nothing.
 
 ## models
 
