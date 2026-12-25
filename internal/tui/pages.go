@@ -63,7 +63,7 @@ func (m *model) columns() []column {
 	case runsPage:
 		return []column{{name: "State", most: 10}, {name: "Command", most: 30}, {name: "What came out", rest: true, drop: 1}, {name: "Cost", most: 10, right: true, drop: 3}, {name: "Time", most: 12, right: true, drop: 4}, {name: "Started", most: 14, drop: 2}}
 	case agentsPage:
-		return []column{{name: "State", most: 13}, {name: "Job", rest: true}, {name: "Repository", most: 26, drop: 2}, {name: "Cost", most: 12, right: true, drop: 1}, {name: "Started", most: 14, drop: 3}}
+		return []column{{name: "State", most: 13}, {name: "Job", rest: true}, {name: "Repository", most: 26, drop: 2}, {name: "Cost", most: 12, right: true, drop: 1}, {name: "Started", most: 16, drop: 3}}
 	case logsPage:
 		return []column{{name: "Time", most: 12}, {name: "Level", most: 9}, {name: "Message", rest: true}, {name: "Command", most: 12, drop: 1}}
 	case accessPage:
