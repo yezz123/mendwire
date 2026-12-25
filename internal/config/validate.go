@@ -65,6 +65,7 @@ func (c Config) Validate() error {
 	c.checkTriage(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
+	found.check(c.Scanners.Zizmor || !c.Scanners.FixWorkflows, "scanners.fix_workflows needs zizmor: true, because zizmor finds what there is to fix")
 	c.checkEval(&found)
 	return errors.Join(found...)
 }

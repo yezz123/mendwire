@@ -129,6 +129,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   trivy: false          # a second opinion about vulnerable packages
   gitleaks: false       # passwords and keys in the files
   zizmor: false         # unsafe GitHub Actions workflows
+  fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
 
 ### What counts
