@@ -361,10 +361,11 @@ func TestLeaksHaveTheirColumns(t *testing.T) {
 		"all read":              {"", ""},
 		"another file":          {fmt.Sprintf(skipped, "file", "z.js"), ""},
 		"one of these":          {fmt.Sprintf(skipped, "file", "x.js"), "gitleaks could not read x.js"},
+		"its folder":            {`1:00AM ERR skipping directory: permission denied error="x" path="/src/my data"` + "\n", "gitleaks could not read my data"},
 		"a message of its kind": {"ERR " + secret + "\n", "gitleaks could not read all files; run it by hand to see why"},
 	} {
 		tools := &docker{reports: map[string]string{Gitleaks: report}, messages: map[string]string{Gitleaks: tt.message}}
-		got, err := (&Scanner{Runner: tools}).Leaks(t.Context(), t.TempDir(), []string{"x.js"})
+		got, err := (&Scanner{Runner: tools}).Leaks(t.Context(), t.TempDir(), []string{"x.js", "my data/x.js"})
 		if tt.problem != "" {
 			if err == nil || err.Error() != tt.problem {
 				t.Errorf("%s: error = %v", name, err)

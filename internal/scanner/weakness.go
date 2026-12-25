@@ -96,7 +96,7 @@ func (s *Scanner) Leaks(ctx context.Context, dir string, files []string) ([]Leak
 		return nil, err
 	}
 	for _, line := range skipped {
-		name := inside(line[1])
+		name := skippedPath(line)
 		if slices.ContainsFunc(files, func(file string) bool { return file == name || strings.HasPrefix(file, name+"/") }) {
 			return nil, fmt.Errorf("%s could not read %s", Gitleaks, name)
 		}
