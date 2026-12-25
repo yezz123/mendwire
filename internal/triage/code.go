@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/traces"
 )
 
 // CodeVerdict says whether a place in the project's own code is a mistake.
@@ -295,6 +296,19 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		return 0, nil // it waits for a later run
 	}
 	defer func() { j.Budget.settle(budget, cost) }()
+	ctx, span := traces.Begin(ctx, request.Repository, "question: "+open[0].found.File)
+	span.Set(traces.Given, request.question(open))
+	all := open
+	defer func() {
+		judgements := []Judgement{}
+		for _, item := range all {
+			if item.judgement != nil {
+				judgements = append(judgements, *item.judgement)
+			}
+		}
+		span.Set(traces.CameOut, judgements)
+		span.End(err)
+	}()
 	most := budget >= j.Budget.most()
 	for attempt := 1; ; attempt++ {
 		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(open), budget-cost)
@@ -309,11 +323,14 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		}
 		var left []*place
 		for i, item := range open {
+			check := span.Child(traces.Work, fmt.Sprintf("%splace %d", checks, i+1))
 			judgement, known := reply.Judgements[i+1]
+			check.Set(traces.Given, judgement)
 			err := fmt.Errorf("there is no answer about place %d", i+1)
 			if known {
 				judgement, err = project.judge(Judgement{Verdict: judgement.Verdict, Reason: tidy(judgement.Reason), Proof: judgement.Proof}, item.found)
 			}
+			check.End(err)
 			if err != nil {
 				item.refused = err.Error()
 				left = append(left, item)

@@ -2,7 +2,7 @@ import { Agent, type AgentInputItem, Runner } from "@openai/agents";
 import { z } from "zod";
 import { Talk } from "./model.ts";
 import type { Recall } from "./memory.ts";
-import { allKinds, type Fact, kinds, type Link, type Start } from "./protocol.ts";
+import { allKinds, type Fact, kinds, type Link, type Origin, type Start } from "./protocol.ts";
 import { patterns, type Role, rolesFor, texts } from "./roles.ts";
 import { type AgentTool, failed, own, passing, reason } from "./tools.ts";
 
@@ -11,7 +11,7 @@ const createTool = "create_agent";
 const askTool = "ask_agent";
 
 /** Hands a text of this program to Mendwire, which returns what the agent may see. */
-export type Say = (text: string, tool?: string) => Promise<string>;
+export type Say = (text: string, tool: string, call: string) => Promise<string>;
 
 /** What a team can have on top of the tools for files. */
 export interface Extras {
@@ -24,6 +24,7 @@ export interface Extras {
 /** An agent that another one created. It lives until the work is done. */
 interface Member {
   agent: Agent;
+  talk: Talk;
   /** The task and who it is, until its first report. After that, they are in the history. */
   brief: string;
   /** Everything that it heard and said. */
@@ -43,6 +44,7 @@ interface Rights {
 /** What an agent says about one that it wants. */
 interface Wish {
   name: string;
+  why: string;
   instructions: string;
   request: string;
   start_from?: Role;
@@ -76,7 +78,7 @@ export class Team {
     const talk = new Talk(this.#link, leadName);
     const tools = this.#tools(leadName, { depth: 0, mayChange: true });
     if (submit) {
-      tools.push(passing(submit, (input) => this.#submit(input, talk)));
+      tools.push(passing(submit, (input, call) => this.#submit(input, call, talk)));
     }
     // What a job that changes code sees may never be merged.
     if (this.#start.facts && this.#start.changes.length === 0) tools.push(this.#remember());
@@ -99,11 +101,11 @@ export class Team {
     }
   }
 
-  async #submit(input: string, talk: Talk): Promise<string> {
+  async #submit(input: string, call: string, talk: Talk): Promise<string> {
     if (talk.calls.some((name) => name === createTool || name === askTool)) {
       return `${failed}wait for the reports of your agents first, and hand in the answer in a later turn`;
     }
-    const reply = await this.#link.ask({ type: "finish", arguments: input });
+    const reply = await this.#link.ask({ type: "finish", arguments: input, call });
     if (reply.error !== undefined) return reply.error;
     this.#done = true;
     return "accepted";
@@ -120,19 +122,21 @@ export class Team {
     if (wish.knows_rules || pattern?.rules || rights.mayChange) {
       parts.push(`## The rules of the lead's job\n\nThe lead hands in the answer, not you.\n\n${this.#start.skill}`);
     }
+    const talk = new Talk(this.#link, name);
     const agent = new Agent({
       name,
       instructions: this.#instructions(parts),
-      model: new Talk(this.#link, name),
+      model: talk,
       tools: this.#tools(name, rights),
     });
     const brief = `${this.#start.task}\n# Who you are\n\n${wish.instructions}\n${await this.#notes(wish.request)}\n`;
-    return { agent, brief, history: [], busy: Promise.resolve() };
+    return { agent, talk, brief, history: [], busy: Promise.resolve() };
   }
 
   /** Lets an agent work on a request, after those that it already has, and returns its report. */
-  #request(member: Member, request: string): Promise<string> {
+  #request(member: Member, request: string, from: Origin): Promise<string> {
     const report = member.busy.then(async () => {
+      member.talk.from = from;
       // One message, because some models refuse two of the same side in a row.
       const input = [...member.history, user(`${member.brief}# What you are asked to do\n\n${request}\n`)];
       const result = await this.#run(member.agent, input);
@@ -167,24 +171,24 @@ export class Team {
   /** The tools of one agent: for files, for the graph, and for agents of its own. */
   #tools(agent: string, rights: Rights): AgentTool[] {
     const { changes, tools, depth } = this.#start;
-    const say: Say = async (text, tool) => (await this.#link.ask({ type: "output", agent, text, ...(tool && { tool }) })).output ?? "";
+    const say: Say = async (text, tool, call) => (await this.#link.ask({ type: "output", agent, text, tool, call })).output ?? "";
     const list = tools
       .filter(({ name }) => rights.mayChange || !changes.includes(name))
       .map((spec) =>
-        passing(spec, async (input) => (await this.#link.ask({ type: "tool", agent, name: spec.name, arguments: input })).output ?? ""),
+        passing(spec, async (input, call) => (await this.#link.ask({ type: "tool", agent, name: spec.name, arguments: input, call })).output ?? ""),
       );
     list.push(...(this.#extras.graph?.(say) ?? []));
-    if (depth === 0 || rights.depth < depth) list.push(...this.#staff(rights, say));
+    if (depth === 0 || rights.depth < depth) list.push(...this.#staff(agent, rights, say));
     return list;
   }
 
   /** The tools with which an agent creates others, and asks them again. */
-  #staff(rights: Rights, say: Say): AgentTool[] {
+  #staff(agent: string, rights: Rights, say: Say): AgentTool[] {
     const { changes, helpers } = this.#start;
     const members = new Map<string, Member>(); // only its own, so nobody waits for somebody who waits for them
-    const report = async (tool: string, name: string, work: () => Promise<string>) => {
+    const report = async (tool: string, call: string, name: string, work: () => Promise<string>) => {
       try {
-        const heard = await say(`${name} reports:\n\n${await work()}`, tool);
+        const heard = await say(`${name} reports:\n\n${await work()}`, tool, call);
         if (!heard.startsWith(failed)) return heard;
         return `${failed}${name} is done, but there is no room left for its report in this turn; ask it again with ${askTool}, for less`;
       } catch (error) {
@@ -196,6 +200,7 @@ export class Team {
     const uses = roles.map((role) => `"${role}" ${patterns[role].use}`).join("; ");
     const reader = z.object({
       name: z.string().trim().min(1).describe("A short name for what it does, such as upload-reader."),
+      why: z.string().trim().min(1).describe("Why this needs an agent of its own, in one sentence. A person may read it."),
       instructions: z.string().trim().min(1).describe("Who this agent is, what it is good at, and how it should work. You write this."),
       request: z.string().trim().min(1).describe("What to do, what you already know, and where to look. The agent also gets the task."),
       start_from: z.enum(roles).optional().describe(`Leave it out, or add instructions that are there: ${uses}.`),
@@ -207,14 +212,14 @@ export class Team {
       createTool,
       "Create an agent that works for you, and get its report. You decide who it is and what it does, and you can create as many as the work needs. Several in one turn work at the same time.",
       wish,
-      async (wanted) => {
+      async (wanted, call) => {
         if (helpers > 0 && this.#created >= helpers) return `${failed}the team can have no more agents; ask one that you have, or do it yourself`;
         const name = `${plainName(wanted.name)}-${++this.#created}`;
-        return report(createTool, name, async () => {
+        return report(createTool, call, name, async () => {
           const mayChange = rights.mayChange && (wanted.may_change === true || wanted.start_from === "fix");
           const member = await this.#create(name, wanted, { depth: rights.depth + 1, mayChange });
           members.set(name, member);
-          return this.#request(member, wanted.request);
+          return this.#request(member, wanted.request, { agent, call });
         });
       },
     );
@@ -222,10 +227,10 @@ export class Team {
       name: z.string().trim().min(1).describe("The name with which the agent reported."),
       request: z.string().trim().min(1).describe("What you still want to know, or what it should do next."),
     });
-    const ask = own(askTool, "Ask an agent that you created again, and get its new report. It still knows everything that it read and wrote.", again, async ({ name, request }) => {
+    const ask = own(askTool, "Ask an agent that you created again, and get its new report. It still knows everything that it read and wrote.", again, async ({ name, request }, call) => {
       const member = members.get(name);
       if (!member) return `${failed}you created no agent with this name${members.size > 0 ? `, only ${[...members.keys()].join(", ")}` : ""}`;
-      return report(askTool, name, () => this.#request(member, request));
+      return report(askTool, call, name, () => this.#request(member, request, { agent, call }));
     });
     return [create, ask];
   }
@@ -247,8 +252,8 @@ export class Team {
       "Note a fact about this project that will help with its next vulnerabilities, such as where it takes in data from outside. " +
       "One line of the code has to show it, and Mendwire looks that line up. " +
       "So nothing about what the project does not do. No answers to the current task, and no secrets.";
-    return own("remember", description, form, async (fact) => {
-      const reply = await this.#link.ask({ type: "remember", ...fact });
+    return own("remember", description, form, async (fact, call) => {
+      const reply = await this.#link.ask({ type: "remember", ...fact, call });
       return reply.error ?? reply.output ?? "";
     });
   }

@@ -17,7 +17,7 @@ test("a simple job needs no other agent", async () => {
   const mendwire = new Mendwire({ lead: [uses(["read_file", { path: "a.py" }]), uses(submits)] });
   await new Team(start(), mendwire, {}).work();
   expect(mendwire.requests.map((request) => request.type)).toEqual(["model", "tool", "model", "finish"]);
-  expect(mendwire.requests.at(-1)).toEqual({ type: "finish", arguments: '{"answers":[]}' });
+  expect(mendwire.requests.at(-1)).toEqual({ type: "finish", arguments: '{"answers":[]}', call: "1.0" });
   const [system, user] = mendwire.last("lead");
   expect(system!.content).toStartWith("# The skill\n");
   expect(system!.content).toContain("hand in your answer with submit_answer");
@@ -77,6 +77,22 @@ test("an agent can be asked again, and still knows what it read", async () => {
     "[checked] reader-1 reports:\n\nYes.",
     "error: you created no agent with this name, only reader-1",
   ]);
+});
+
+test("Mendwire hears who gave the work, and which use of a tool a request is for", async () => {
+  const mendwire = new Mendwire({
+    lead: [uses(["read_file", { path: "a.py" }], creates("reader", "1")), uses(asks("reader-1", "2")), uses(submits)],
+    "reader-1": [uses(["read_file", { path: "b.py" }]), says("ok"), says("still ok")],
+  });
+  await new Team(start(), mendwire, {}).work();
+  expect(mendwire.of("lead").map(({ from }) => from)).toEqual([undefined, undefined, undefined]);
+  expect(mendwire.of("reader-1").map(({ from }) => from)).toEqual([
+    { agent: "lead", call: "0.1" },
+    { agent: "lead", call: "0.1" },
+    { agent: "lead", call: "1.0" },
+  ]);
+  const others = mendwire.requests.flatMap((request) => (request.type === "tool" || request.type === "output" ? [[request.agent, request.call]] : []));
+  expect(others).toEqual([["lead", "0.0"], ["reader-1", "0.0"], ["lead", "0.1"], ["lead", "1.0"]]);
 });
 
 test("no agent can give another one more than it has", async () => {
@@ -210,8 +226,8 @@ test("only the lead remembers, and hears at once whether Mendwire keeps the fact
   await new Team(start({ facts: [] }), mendwire, {}).work();
   const sent: unknown[] = mendwire.requests.filter((request) => request.type === "remember");
   expect(sent).toEqual([
-    { type: "remember", ...note },
-    { type: "remember", ...note, quote: "gone()" },
+    { type: "remember", ...note, call: "0.0" },
+    { type: "remember", ...note, quote: "gone()", call: "0.1" },
   ]);
   const [kept, refused, unknown, half, decided] = mendwire.last("lead").filter((message) => message.role === "tool");
   expect(kept!.content).toBe("noted, with line 3");

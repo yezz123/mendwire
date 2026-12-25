@@ -13,8 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/traces"
+	"github.com/yezz123/mendwire/internal/traces/tracestest"
 )
 
 type fakeAsker struct {
@@ -712,5 +715,45 @@ func TestUncheckedAnswersAreTakenAsGiven(t *testing.T) {
 		if kept := got.Verdict == Affected && len(got.Proof) == 0; kept != unchecked {
 			t.Errorf("unchecked %v: answer = %+v", unchecked, got)
 		}
+	}
+}
+
+func TestAPersonSeesWhatMendwireRefused(t *testing.T) {
+	t.Parallel()
+	service := tracestest.Start(t)
+	sender, err := traces.Open(service.Getenv("acme/web"), httpx.New("test"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	asker := &fakeAsker{cost: 0.1, answer: func(question Question, id string) Answer {
+		if len(question.Refused) == 0 && id == "CVE-2" {
+			return Answer{Verdict: Affected, Reason: "The project serves files with it.", Proof: []Proof{{File: "gone.py", Line: 1, Text: "x"}}}
+		}
+		return good(question, id)
+	}}
+	request := Request{Repository: "acme/web", Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1"), finding("starlette", "CVE-2")}}
+	if _, err := triager(asker, nil, &now).Run(traces.With(t.Context(), sender), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sender.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"question: starlette", "  Mendwire checks CVE-1", "  Mendwire checks CVE-2 ! ", "  Mendwire checks CVE-2", ""}
+	lines := strings.Split(service.Tree(), "\n")
+	if len(lines) != len(want) || lines[0] != want[0] || lines[1] != want[1] || !strings.HasPrefix(lines[2], want[2]) || !strings.Contains(lines[2], "gone.py") || lines[3] != want[3] {
+		t.Errorf("the service shows\n%s", service.Tree())
+	}
+	for _, span := range service.Spans()[1:] { // a check shows only its own answer
+		if given, _ := span.Values[traces.Given].(string); !strings.Contains(given, `"vulnerability":"`+strings.Fields(span.Name)[2]) || strings.Count(given, `"vulnerability"`) != 1 {
+			t.Errorf("%s looks at %s", span.Name, given)
+		}
+	}
+	root := service.Spans()[0]
+	if given, _ := root.Values[traces.Given].(string); !strings.Contains(given, `"Package":"starlette"`) {
+		t.Errorf("%v", root.Values)
+	}
+	if came, _ := root.Values[traces.CameOut].(string); strings.Count(came, `"not affected"`) != 2 {
+		t.Errorf("%v", root.Values)
 	}
 }

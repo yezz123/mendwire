@@ -53,8 +53,18 @@ func New(userAgent string) *Client {
 
 // WithTimeout returns a copy that waits longer or shorter for each response.
 func (c *Client) WithTimeout(timeout time.Duration) *Client {
-	changed := *c
-	changed.http = &http.Client{Transport: c.http.Transport, Timeout: timeout}
+	changed, inner := *c, *c.http
+	inner.Timeout = timeout
+	changed.http = &inner
+	return &changed
+}
+
+// WithoutRedirects returns a copy that takes a redirect for a failure. On the way to
+// another host, Go only leaves out the usual headers with a key, and not X-Api-Key.
+func (c *Client) WithoutRedirects() *Client {
+	changed, inner := *c, *c.http
+	inner.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	changed.http = &inner
 	return &changed
 }
 
@@ -65,6 +75,10 @@ type Request struct {
 	Header http.Header
 	// Body is encoded as JSON when it is not nil.
 	Body any
+	// Content is sent as it is by Bytes. The header says what it is.
+	Content []byte
+	// Secrets are hidden when the server repeats them, like the Authorization.
+	Secrets []string
 	// Repeatable marks a request that is safe to send twice, such as a query, or
 	// a change that sets a value. GET and HEAD requests always are.
 	Repeatable bool
@@ -115,9 +129,9 @@ func (c *Client) JSON(ctx context.Context, request Request, out any) (http.Heade
 }
 
 // Bytes sends the request and returns the body of a successful response, for
-// downloads that are not JSON.
+// what is not JSON.
 func (c *Client) Bytes(ctx context.Context, request Request) ([]byte, error) {
-	_, body, err := c.do(ctx, request, nil)
+	_, body, err := c.do(ctx, request, request.Content)
 	return body, err
 }
 
@@ -155,7 +169,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 	if message.Header.Get("Accept") == "" {
 		message.Header.Set("Accept", "application/json")
 	}
-	if payload != nil {
+	if payload != nil && message.Header.Get("Content-Type") == "" {
 		message.Header.Set("Content-Type", "application/json")
 	}
 
@@ -180,7 +194,7 @@ func (c *Client) send(ctx context.Context, request Request, payload []byte) (htt
 			Method:  request.Method,
 			URL:     publicURL(request.URL),
 			Code:    response.StatusCode,
-			Message: errorMessage(body, credential(request.Header)),
+			Message: errorMessage(body, slices.Concat(request.Secrets, []string{credential(request.Header)})...),
 		}
 	}
 	return response.Header, body, nil
@@ -223,7 +237,7 @@ func credential(header http.Header) string {
 // "error" that model providers use. GitHub lists in "errors" what is wrong with
 // a request. Some repeat the key that they refuse. The text is shortened so that
 // an HTML error page cannot flood a log.
-func errorMessage(body []byte, key string) string {
+func errorMessage(body []byte, keys ...string) string {
 	var decoded struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
@@ -236,7 +250,9 @@ func errorMessage(body []byte, key string) string {
 	if list, _ := decoded.Errors.([]any); len(list) > 0 {
 		message = strings.Trim(message+": "+errorText(list[0]), ": ")
 	}
-	message = redact.Key(message, key) // before cutting, which could split it
+	for _, key := range keys { // before cutting, which could split one
+		message = redact.Key(message, key)
+	}
 	if len(message) > maxErrorMessage {
 		return strings.ToValidUTF8(message[:maxErrorMessage], "") + "…"
 	}

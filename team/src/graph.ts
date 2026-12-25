@@ -37,20 +37,20 @@ export class Graph {
   }
 
   tools(say: Say): AgentTool[] {
-    const ask = async (name: string, tool: string, input: Record<string, unknown>) => say(await this.#ask(tool, input), name);
+    const ask = async (call: string, name: string, tool: string, input: Record<string, unknown>) => say(await this.#ask(tool, input), name, call);
     const warning = "Find the use of a vulnerable package with search_files first: an empty answer here proves nothing.";
     return [
       own(
         "graph_callers",
         `Show the code that leads to a function, class or file, directly or through other code. ${warning}`,
         z.object({ name: symbol, depth: z.int().min(1).max(5).default(2).describe("How many steps back.") }),
-        ({ name, depth }) => ask("graph_callers", "affected", { target: name, depth }),
+        ({ name, depth }, call) => ask(call, "graph_callers", "affected", { target: name, depth }),
       ),
-      own("graph_neighbors", `Show what a function, class or file uses, and what uses it. ${warning}`, z.object({ name: symbol }), ({ name }) =>
-        ask("graph_neighbors", "get_neighbors", { label: name }),
+      own("graph_neighbors", `Show what a function, class or file uses, and what uses it. ${warning}`, z.object({ name: symbol }), ({ name }, call) =>
+        ask(call, "graph_neighbors", "get_neighbors", { label: name }),
       ),
-      own("graph_path", `Show how one part of the code leads to another. ${warning}`, z.object({ from: symbol, to: symbol }), ({ from, to }) =>
-        ask("graph_path", "shortest_path", { source: from, target: to }),
+      own("graph_path", `Show how one part of the code leads to another. ${warning}`, z.object({ from: symbol, to: symbol }), ({ from, to }, call) =>
+        ask(call, "graph_path", "shortest_path", { source: from, target: to }),
       ),
     ];
   }

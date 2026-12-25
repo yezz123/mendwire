@@ -69,6 +69,10 @@ type teamRequest struct {
 	// a fact that the lead wants to keep, and "finish" when the lead is done.
 	Type  string `json:"type"`
 	Agent string `json:"agent"`
+	// From says who gave the agent its work, and Call which use of a tool the request
+	// is for. Both are only for a person who looks on.
+	From origin `json:"from"`
+	Call string `json:"call"`
 	// Messages are the whole conversation. Tools come with its first request.
 	Messages []llm.Message `json:"messages"`
 	Tools    []llm.Tool    `json:"tools"`

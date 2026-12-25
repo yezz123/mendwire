@@ -36,7 +36,7 @@ export function uses(...tools: [string, unknown][]): Message {
 /** Creates an agent. The number after its name counts all agents of the team. */
 export const creates = (name: string, request: string, more: Record<string, unknown> = {}): [string, unknown] => [
   "create_agent",
-  { name, instructions: `You are ${name}.`, request, ...more },
+  { name, why: `The lead needs ${name}.`, instructions: `You are ${name}.`, request, ...more },
 ];
 export const asks = (name: string, request: string): [string, unknown] => ["ask_agent", { name, request }];
 export const submits: [string, unknown] = ["submit_answer", { answers: [] }];

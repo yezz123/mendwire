@@ -360,6 +360,8 @@ GitHub wants [one more permission](./setup.md#repairs-of-workflows) for this. [S
 | `MENDWIRE_MEMORY_WRITE_URL` | `memory push` | the same, for a user who can write |
 | `MENDWIRE_MEMORY_CA` | `memory pull`, `memory push` | a file with the certificate of the database's own authority, if it has one |
 | `MENDWIRE_JOURNAL` | all commands that do work, except `memory` | the folder of [the journal](./dashboard.md#the-journal), or `off` |
+| `MENDWIRE_TRACES` | `run`, `triage` | the repositories whose [steps](./traces.md) are sent to a service; without it, nothing is |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | the same | the address of that service, and the headers with its key |
 | `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](./dashboard.md#open-it) |
 
 [Setup](./setup.md) explains how to create the tokens.
