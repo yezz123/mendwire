@@ -27,6 +27,7 @@ import (
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -111,6 +112,7 @@ type job struct {
 	schema string
 	accept func(answer json.RawMessage) error
 	notes  *journal.Work // may be nil
+	steps  *steps        // may be nil
 }
 
 // Result is what came out. The cost is set also when the work fails.
@@ -135,13 +137,32 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 
 type way func(ctx context.Context, model config.Model, work job) (Result, error)
 
-// record does the work in one of the ways, and writes that down in the journal.
+// record does the work in one of the ways, and writes that down in the journal. A
+// person who wants it can also see each step.
 func (h Host) record(ctx context.Context, name string, model config.Model, work job, do way) (Result, error) {
 	work.notes = h.Journal.Begin(journal.Job{
 		Kind: work.skill, Repository: work.repository, Subject: work.subject, Model: model.String(), Runs: name, BudgetUSD: work.budgetUSD,
 	})
+	_, span := traces.Begin(ctx, work.repository, work.skill+": "+work.subject)
+	var taken json.RawMessage
+	if work.steps = newSteps(span); work.steps != nil {
+		span.Set(traces.Given, work.data)
+		span.Note("runs", name)
+		span.Note("model", model.String())
+		span.Note("budget_usd", work.budgetUSD)
+		if accept := work.accept; accept != nil {
+			work.accept = func(answer json.RawMessage) error {
+				err := accept(answer)
+				if err == nil {
+					taken = answer
+				}
+				return err
+			}
+		}
+	}
 	result, err := do(ctx, model, work)
 	work.notes.End(result.CostUSD, err)
+	work.steps.end(result, taken, err)
 	return result, err
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -122,14 +123,20 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 	if work.edit {
 		tools, permissions = "Read,Edit,Write,Glob,Grep", "acceptEdits"
 	}
-	args := []string{
-		"--print", "--output-format", "json",
+	args := []string{"--print", "--output-format", "json"}
+	if work.steps != nil {
+		args = []string{
+			"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+			"--settings", `{"showThinkingSummaries":true}`,
+		}
+	}
+	args = append(args,
 		"--model", model.ID,
 		"--max-budget-usd", strconv.FormatFloat(work.budgetUSD, 'f', 2, 64),
 		"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
 		"--tools", tools,
 		"--permission-mode", permissions, "--permission-prompts", "none",
-	}
+	)
 	args = append(append(args, "--disallowedTools"), closedRules()...)
 	if work.schema != "" {
 		args = append(args, "--json-schema", work.schema)
@@ -148,13 +155,22 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 		env = append(env, KeyVariable+"="+key)
 	}
 	var printed bytes.Buffer
+	var stdout io.Writer = &printed
+	var lines *claudeLines
+	if work.steps != nil {
+		lines = newClaudeLines(work.steps, model.ID, instructions, work.task())
+		stdout = lines
+	}
 	started := time.Now()
 	messages, err := h.Runner.Run(ctx, execx.Command{
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
-		Stdin: instructions + "\n" + work.task(), Stdout: &printed,
+		Stdin: instructions + "\n" + work.task(), Stdout: stdout,
 	})
 	if errors.Is(err, execx.ErrTimeout) || killed(err) {
 		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
+	}
+	if lines != nil {
+		printed.Write(lines.end())
 	}
 	var reply claudeReply
 	if json.Unmarshal(printed.Bytes(), &reply) != nil || reply.Subtype == "" {

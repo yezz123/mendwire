@@ -5,9 +5,9 @@ import { Connection, lines, version } from "../src/protocol.ts";
 test("replies find their requests, in any order", async () => {
   const sent: string[] = [];
   const connection = new Connection((line) => sent.push(line));
-  const first = connection.ask({ type: "output", agent: "lead", text: "a\nb" });
+  const first = connection.ask({ type: "output", agent: "lead", text: "a\nb", call: "0.0" });
   const second = connection.ask({ type: "finish", text: "done" });
-  expect(sent).toEqual(['{"id":1,"type":"output","agent":"lead","text":"a\\nb"}\n', '{"id":2,"type":"finish","text":"done"}\n']);
+  expect(sent).toEqual(['{"id":1,"type":"output","agent":"lead","text":"a\\nb","call":"0.0"}\n', '{"id":2,"type":"finish","text":"done"}\n']);
   connection.receive('{"id":2,"error":"no"}');
   connection.receive('{"id":7}');
   connection.receive('{"id":1,"output":"ok"}');

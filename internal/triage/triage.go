@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/traces"
 )
 
 const (
@@ -30,6 +31,9 @@ const (
 	// attempts is how often the agent may answer. The second time it sees why
 	// Mendwire refused the first answer.
 	attempts = 2
+
+	// checks starts the name of the step in which Mendwire looks at an answer.
+	checks = "Mendwire checks "
 
 	// MaxAge is how long an answer holds at most.
 	MaxAge        = 30 * 24 * time.Hour
@@ -231,6 +235,13 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		return 0, nil // it waits for a later run
 	}
 	defer func() { t.Budget.settle(budget, cost) }()
+	ctx, span := traces.Begin(ctx, question.Repository, "question: "+question.Package)
+	span.Set(traces.Given, question)
+	all := open
+	defer func() {
+		span.Set(traces.CameOut, answersOf(all))
+		span.End(err)
+	}()
 	most := budget >= t.Budget.most()
 	for attempt := 1; ; attempt++ {
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
@@ -253,7 +264,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			}
 			return cost, err
 		}
-		open = t.checkAll(project, request, open, reply.Answers)
+		open = t.checkAll(project, request, open, reply.Answers, span)
 		broke := budget-cost < LeastBudget
 		switch {
 		case len(open) == 0:
@@ -267,12 +278,31 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 	}
 }
 
+// answersOf returns the answers that there are.
+func answersOf(topics []*topic) []Answer {
+	answers := []Answer{}
+	for _, item := range topics {
+		if item.answer != nil {
+			answers = append(answers, *item.answer)
+		}
+	}
+	return answers
+}
+
 // checkAll takes over the answers that hold, and returns the topics that still
-// have none.
-func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer) []*topic {
+// have none. The span shows that to a person.
+func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer, span *traces.Span) []*topic {
 	var left []*topic
 	for _, item := range open {
+		check := span.Child(traces.Work, checks+item.finding.Advisory.ID)
+		if index := item.among(replies); index >= 0 {
+			check.Set(traces.Given, replies[index])
+		}
 		answer, err := t.check(project, request, item, replies)
+		if err == nil {
+			check.Set(traces.CameOut, answer)
+		}
+		check.End(err)
 		if err != nil {
 			item.refused = err.Error()
 			left = append(left, item)
@@ -322,7 +352,7 @@ func (t *Triager) stays(project *Project, request Request, item *topic) bool {
 }
 
 func (t *Triager) check(project *Project, request Request, item *topic, replies []Answer) (Answer, error) {
-	index := slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == item.finding.Advisory.ID })
+	index := item.among(replies)
 	if index < 0 {
 		return Answer{}, fmt.Errorf("there is no answer about %s", item.finding.Advisory.ID)
 	}
@@ -334,6 +364,11 @@ func (t *Triager) check(project *Project, request Request, item *topic, replies 
 		return answer, nil
 	}
 	return project.verify(answer, item.text(), item.files())
+}
+
+// among returns the place of the answer about a topic, or -1.
+func (i *topic) among(replies []Answer) int {
+	return slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == i.finding.Advisory.ID })
 }
 
 // complete fills in what the agent does not decide, and what it left out about

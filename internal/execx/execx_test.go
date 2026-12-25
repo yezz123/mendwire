@@ -128,7 +128,7 @@ func TestSafeEnvironIsAnAllowList(t *testing.T) {
 		"PATH=/bin", "HOME=/root",
 		"GOPROXY=https://proxy.test", "GOPRIVATE=git.test/*", "GONOPROXY=git.test/*", "GONOSUMDB=git.test/*", "GOSUMDB=off",
 	}
-	got := SafeEnviron(append([]string{"AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x"}, settings...))
+	got := SafeEnviron(append([]string{"AWS_SECRET_ACCESS_KEY=x", "NPM_TOKEN=x", "MENDWIRE_TRACES=x", "OTEL_EXPORTER_OTLP_ENDPOINT=x", "OTEL_EXPORTER_OTLP_HEADERS=x"}, settings...))
 	if !slices.Equal(got, settings) {
 		t.Errorf("SafeEnviron = %v, want %v", got, settings)
 	}

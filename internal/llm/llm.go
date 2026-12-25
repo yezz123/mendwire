@@ -92,6 +92,9 @@ type Usage struct {
 	Input  int `json:"input"`
 	Cached int `json:"cached"`
 	Output int `json:"output"`
+	// Saved is the part of Input that the provider keeps for the next turns, which costs
+	// more. Few of them tell.
+	Saved int `json:"-"`
 }
 
 // Add counts more tokens.
@@ -119,6 +122,9 @@ func (c *Client) Start(model config.Model, tools []Tool, messages ...Message) *C
 	header.Set("X-Session-Id", rand.Text())
 	return &Conversation{client: c, model: model, tools: tools, header: header, Messages: messages}
 }
+
+// Model returns the name of the model, without its provider.
+func (c *Conversation) Model() string { return c.model.ID }
 
 func (c *Client) header() http.Header {
 	header := http.Header{}

@@ -59,11 +59,14 @@ its answer has the same one, so many can be open at once.
 
 | `type` | What the program sends | What Mendwire answers |
 | --- | --- | --- |
-| `model` | `agent`, `messages`, and `tools` with the agent's first request | `message`, the model's answer as it came, or `error` |
-| `tool` | `agent`, `name`, `arguments` | `output` |
-| `output` | `agent`, the `text` and the name of the `tool` that made it, from one of the program's own tools | `output`, which the agent may see |
-| `remember` | a fact: `kind`, `text`, and the `file`, `line` and `quote` that show it | `output`, or `error` with why the fact is not kept |
-| `finish` | `arguments` of the answer or the last `text` | nothing, or `error` with what is missing |
+| `model` | `agent`, `messages`, `tools` with the agent's first request, and `from`: the `agent` and the `call` that gave it this work | `message`, the model's answer as it came, or `error` |
+| `tool` | `agent`, `name`, `arguments`, `call` | `output` |
+| `output` | `agent`, the `text` and the name of the `tool` that made it, from one of the program's own tools, and its `call` | `output`, which the agent may see |
+| `remember` | a fact: `kind`, `text`, and the `file`, `line` and `quote` that show it; also `call` | `output`, or `error` with why the fact is not kept |
+| `finish` | `arguments` of the answer and its `call`, or the last `text` | nothing, or `error` with what is missing |
+
+A `call` names one use of a tool: the agent's turn and the place in it, as in `2.0`.
+With it, a person can see [who created whom](../docs/traces.md).
 
 The agent that has the job is called `lead`. When a request of the lead to the
 model fails, Mendwire ends the program.

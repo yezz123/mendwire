@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/traces"
 )
 
 // Exit codes. A script can tell a vulnerable project from a command that could
@@ -53,8 +54,9 @@ type App struct {
 	// test acts as the person who runs it.
 	UseLogin bool
 
-	notes *journal.Journal // of the command that runs; it may be nil
-	found *access.Keys
+	notes  *journal.Journal // of the command that runs; it may be nil
+	traces *traces.Sender   // the same
+	found  *access.Keys
 }
 
 // Endpoints overrides the addresses of outside services. Empty fields mean the
@@ -92,6 +94,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.PersistentPreRunE = func(command *cobra.Command, args []string) error {
 		a.writeDown(command, args)
+		a.openTraces(command)
 		return refuseEmpty(command.Flags())
 	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
@@ -99,6 +102,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	root.AddCommand(a.tuiCommand(), a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	code, err := a.exit(root.ExecuteContext(ctx))
+	a.closeTraces()
 	if err := a.notes.Close(code, err); err != nil {
 		fmt.Fprintf(a.Stderr, "mendwire: the journal is not complete: %v\n", err)
 	}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -96,12 +97,16 @@ func (t *team) answer(ctx context.Context, request teamRequest) teamReply {
 	default:
 		reply.Error = fmt.Sprintf("there is no request of the type %q", request.Type)
 	}
+	if request.Type != "model" {
+		t.work.steps.output(cmp.Or(request.Agent, lead), request.Call, cmp.Or(reply.Output, reply.Error, accepted))
+	}
 	reply.ID = request.ID
 	return reply
 }
 
 // think asks the model for an agent's next turn.
 func (t *team) think(ctx context.Context, request teamRequest) teamReply {
+	t.work.steps.begin(request.Agent, request.From, request.Messages)
 	m, err := t.admit(ctx, request)
 	if err == nil {
 		t.count(request)
@@ -111,6 +116,7 @@ func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 		}
 		err = meaning(err, answer, m.turns == 1)
 	}
+	t.work.steps.stopped(request.Agent, err)
 	if request.Agent == lead {
 		t.stop(err) // nobody else can finish the work
 	}

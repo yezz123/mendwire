@@ -90,7 +90,7 @@ const (
 
 // creates is the use of the tool that makes an agent, here from a text that is there.
 func creates(pattern, request string) string {
-	return calls("create_agent", in{"name": pattern, "instructions": "You are careful.", "start_from": pattern, "request": request})
+	return calls("create_agent", in{"name": pattern, "why": "It is a piece of its own.", "instructions": "You are careful.", "start_from": pattern, "request": request})
 }
 
 // remembers is the lead's use of the tool that notes a fact.
@@ -200,7 +200,7 @@ func TestTheProgramEndsWithItsMoney(t *testing.T) {
 	t.Parallel()
 	host, actors := programHost(t)
 	host.Trace = &Trace{}
-	more := calls("create_agent", in{"name": "more", "instructions": "You need help.", "request": "Create another agent."})
+	more := calls("create_agent", in{"name": "more", "why": "It is too much.", "instructions": "You need help.", "request": "Create another agent."})
 	actors.scripts = map[string][]string{
 		asLead:   {calls(listTool, in{}), more, calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "not sure", "reason": "Nobody found it out."}}})},
 		asMember: slices.Repeat([]string{more}, 200),
@@ -223,7 +223,7 @@ func TestTheProgramAsksAnAgentAgain(t *testing.T) {
 	again := calls("ask_agent", in{"name": "reader-1", "request": "Is that the only place?"})
 	actors.scripts = map[string][]string{
 		asLead: {
-			calls("create_agent", in{"name": "Reader", "instructions": "You know Python.", "request": "Who calls old()?"}), again,
+			calls("create_agent", in{"name": "Reader", "why": "I do not know Python.", "instructions": "You know Python.", "request": "Who calls old()?"}), again,
 			calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "affected", "reason": "It is used."}}}),
 		},
 		asMember: {calls(searchTool, in{"text": "old"}), says("a.py:1 calls it."), says("Yes, only a.py.")},
