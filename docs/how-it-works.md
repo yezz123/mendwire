@@ -49,7 +49,7 @@ Mendwire reads the result of GitHub Actions on its open pull requests, and leave
 
 ## Other tools
 
-Trivy, Gitleaks and zizmor run in containers before any code of the project, without network, tokens or write access. Each image is fixed by its checksum in [one file](https://github.com/yezz123/mendwire/blob/main/internal/scanner/Dockerfile), because attackers published a malicious Trivy release in March 2026. If Trivy fails, no update is made and no issue is closed.
+Trivy, Gitleaks, zizmor and Opengrep run in containers before any code of the project, without network, tokens or write access. Each image is fixed by its checksum in [one file](https://github.com/yezz123/mendwire/blob/main/internal/scanner/Dockerfile), because attackers published a malicious Trivy release in March 2026. Opengrep has no image of its own, so Docker makes one from [its program](https://github.com/yezz123/mendwire/blob/main/internal/scanner/opengrep.Dockerfile), which is fixed by its checksum too. If Trivy fails, no update is made and no issue is closed.
 
 Mendwire reads only the rule, the file and the line from Gitleaks, never the secret. It does not read the parts of your files that the other reports quote either. The agent cannot open a file with a secret, and does not start when Gitleaks fails. But Gitleaks can miss one, and the output of a failed test goes to the agent and into the pull request, where only common kinds of keys are hidden.
 
@@ -69,7 +69,7 @@ It becomes a draft pull request, and the issue stays open until the real update.
 - When an advisory does not say clearly whether your version is affected, you get a note to check it by hand. A note never fails a check.
 - Base images outside [the list](./what-it-checks.md#official-images) are not matched by their tag. Check the built image with `--rootfs`.
 - Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, an address or a local file, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
-- Mendwire does not look for new mistakes in your own code. [Not yet](./what-it-checks.md#not-yet) lists what else is missing.
+- For your own code, Mendwire only finds [the mistakes that its rules describe](./what-it-checks.md#mistakes-in-your-own-code). [Not yet](./what-it-checks.md#not-yet) lists what is missing.
 - Gitleaks looks at the current files. It only reads [older commits](./what-it-checks.md#secrets-in-older-commits) if you ask for it.
 - Only GitHub Actions is read, no other CI service.
 - An update that changes more than 32 MB is not proposed.

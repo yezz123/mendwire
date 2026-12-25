@@ -23,17 +23,19 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | --- | --- | --- |
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in [`mendwire check --also`](./check.md#look-for-secrets-and-unsafe-settings), [the GitHub Action](./action.md#look-for-secrets-and-unsafe-settings), and `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
 | <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | only in `mendwire run` |
+| <Icon icon="bug" /> Mistakes in your code | [Opengrep](https://www.opengrep.dev) looks for [places that strangers can attack](#mistakes-in-your-own-code), such as an SQL injection | like secrets |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | like secrets |
 | <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | like secrets |
-| <Icon icon="file-code" /> Your code | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
+| <Icon icon="file-code" /> Your code and its packages | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these four in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
+You solve secrets, mistakes in your code and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these five in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
 
 ## Not yet
 
 Use another tool for this, because Mendwire does not find it:
 
-- <Icon icon="bug" /> **New mistakes in your own code,** such as an SQL injection or a missing access check. The agent only looks for ways to vulnerabilities that are already known.
+- <Icon icon="lock-open" /> **A missing access check in your own code,** such as a page that shows strangers the orders of others. No rule can know who may see what.
+- <Icon icon="bug" /> **Mistakes in your own code that no rule describes.** [Mistakes in your own code](#mistakes-in-your-own-code) says what the rules find. The agent does not look for more: it only looks for ways to vulnerabilities that are already known.
 
 ## Secrets in older commits
 
@@ -55,6 +57,57 @@ Some secrets are not found:
 <Note>
 
 `gitleaks_history` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+## Mistakes in your own code
+
+With `opengrep` in [`scanners`](./configuration.md#other-tools), or with [`mendwire check --also code`](./check.md#look-for-secrets-and-unsafe-settings), Mendwire looks for places where a stranger could attack your code. It reads Python, JavaScript, TypeScript, Go, Java, PHP, Ruby and C#.
+
+| It finds | For example |
+| --- | --- |
+| Input of a visitor that becomes a command | an SQL injection, a command for the system, or code that runs |
+| Input of a visitor that chooses a place | a file outside the folder, an address in your own network, or a page of somebody else after the login |
+| Input of a visitor that becomes part of a page | a script that runs in the browser of others |
+| Data that is read in an unsafe way | `pickle` in Python, or XML that opens other files |
+| Protection that is switched off or too weak | certificates and tokens that nobody checks, MD5 for passwords, or old ciphers |
+
+It follows the input from file to file, for example from a request to the function that asks the database. Not every language has every rule. [The rules](https://github.com/yezz123/mendwire/tree/main/rules) are part of Mendwire: 90 of its own, and 29 by GitLab. Nothing is downloaded for them, and your code stays on your computer.
+
+### How often it is wrong
+
+A rule only sees how code is written, and not what it is for. So it finds things that are no danger, and misses others. This is what we measured in December 2026:
+
+| Measured with | What it found |
+| --- | --- |
+| ten open source projects that we did not use to write the rules | 67 places in all, between 0 and 21 for each project. We read these lines, but did not try an attack. Most of them seem to be no danger: often somebody switched a protection off on purpose, or only an administrator can choose the value |
+| [OWASP Benchmark](https://owasp.org/projects/benchmark) for Java, a program full of mistakes and of harmless code that looks like one | 954 of 985 mistakes (97%), and 215 of 900 harmless places (24%) |
+| the same for Python | 131 of 240 mistakes (55%), and 98 of 437 harmless places (22%) |
+
+The numbers of the benchmark only count the kinds of mistakes that Mendwire has a rule for. We know of no such measurement for the other languages.
+
+So read each result before you change something. In a summary, the name of the rule links to an explanation of the mistake. If it is no danger, accept it with [`ignore`](./configuration.md) and a reason:
+
+```yaml
+ignore:
+  - id: opengrep/python-sql-injection
+    path: shop/reports.py
+    reason: The name of the table comes from a fixed list.
+```
+
+### What stays unchecked
+
+- **Tests, examples of tests and foreign code:** folders such as `test`, `spec`, `node_modules` and `vendor`, files such as `shop_test.go` and `cart.spec.ts`, and `*.min.js`.
+- **Templates of pages,** such as Blade, ERB or Jinja files.
+- **Long ways.** It stops after a few steps from function to function, and when it cannot tell which file an import means. In a very large project, it may only look at each file on its own. The report then has a note about it.
+- **Checks with a good name.** When a value goes through a function such as `isAllowed`, or is compared with a list or a pattern, Mendwire believes that check. It does not test whether the check is right.
+- **Parts of a file that Opengrep cannot read.** The report then has the result `opengrep/unread` with the name of the file. It is `low`, because this also happens for correct code with a rare or new way of writing. If a program wrote these files, leave them out with [`exclude_paths`](./configuration.md).
+
+A project cannot switch anything off by itself. A comment such as `nosemgrep`, or a file such as `.semgrepignore`, changes nothing here.
+
+<Note>
+
+`opengrep` and `--also code` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
