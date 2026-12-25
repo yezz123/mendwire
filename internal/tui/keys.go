@@ -267,6 +267,7 @@ func (m *model) hints() []hint {
 			hints = slices.Insert(hints, 0, hint{"a", "answer"})
 		case steer.Working:
 			hints = append(hints, hint{"s", "stop this agent"})
+		default: // somebody has stopped it already
 		}
 	}
 	switch m.page {

@@ -70,6 +70,8 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 A lead that [plans a run](./plan.md) opens no file and changes nothing. It chooses from a list of jobs that Mendwire makes, and cannot delay what attackers already use.
 
+You can let expensive or delicate jobs [wait for your yes](./steer.md), and stop a single agent. Only the terminal that started a run can do that. No page in a browser and no text in a project can say yes for you.
+
 The file of [`--memory`](./commands.md#run) can hold changes of the agent from a run that was stopped, with parts of your code. Keep it as private as the code. Mendwire tests each of these changes again, and refuses the same files as always.
 
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.

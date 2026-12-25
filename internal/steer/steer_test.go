@@ -52,7 +52,8 @@ func TestWhatNeedsAYes(t *testing.T) {
 		"approved another one's":  {Rules{Kinds: Kinds, Approved: []string{"repair:acme/shop:nex"}}, repair, true},
 		"a name with colons": {
 			Rules{Kinds: Kinds, Approved: []string{"question:acme/shop:org.example:core"}},
-			Job{Kind: Question, Repository: "acme/shop", Subject: "org.example:core"}, false,
+			Job{Kind: Question, Repository: "acme/shop", Subject: "org.example:core"},
+			false,
 		},
 	} {
 		c := New(false)

@@ -49,6 +49,8 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 5. **Mendwire does the work** in this order, [`limits.parallel`](./configuration.md) jobs at a time, and one at a time in each repository.
 6. **The lead can look again.** It can name jobs whose result may change the plan, and then gets the list once more. It plans at most ten times in a run.
 
+You can [tell the lead something](./steer.md#tell-the-lead-something) while the run works. It then plans again, also when it wanted to look no more.
+
 The [summary](#read-the-summary) shows the plan and what came of it.
 
 ## What the lead cannot do

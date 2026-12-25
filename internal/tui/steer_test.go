@@ -80,7 +80,9 @@ func TestAnAnswerThatComesTooLate(t *testing.T) {
 	done := allow(t, m, repairsNext)
 	press(m, "a")
 	m.job.control.Answer(m.live()[0].ID, false)
-	<-done
+	if err := <-done; !errors.Is(err, steer.ErrNoYes) {
+		t.Error(err)
+	}
 	press(m, "y")
 	contains(t, m, "Too late")
 }
@@ -91,7 +93,7 @@ func TestStoppingOneAgent(t *testing.T) {
 	first, endFirst := m.job.control.Begin(t.Context(), asksNext, 1)
 	second, endSecond := m.job.control.Begin(t.Context(), repairsNext, 2)
 	// The journal knows the second one better.
-	state := journal.WorkState{Job: journal.Job{Kind: "repair-update", Repository: "acme/shop", Subject: "example-large", Model: "test/m", Runs: "agent", Work: 2}, State: journal.Running, Started: m.now}
+	state := journal.WorkState{Kind: "repair-update", Repository: "acme/shop", Subject: "example-large", Model: "test/m", Runs: "agent", Work: 2, State: journal.Running, Started: m.now}
 	m.hasRead(hasRead{runs: []journal.Run{{ID: "now", Start: journal.Start{Command: "run"}, State: journal.Running, Started: m.now, Works: []journal.WorkState{state}}}})
 	contains(t, m, "1 of 2", "Triage: tiny-router", "s stop this agent")
 	press(m, "down", "s")

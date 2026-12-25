@@ -59,7 +59,7 @@ func TestARepairNeedsAYes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := steer.Held{Job: steer.Job{Kind: steer.Repair, Repository: "acme/web", Subject: "ui", MostUSD: 4}, Why: steer.NeedsYes}
+			want := steer.Held{Kind: steer.Repair, Repository: "acme/web", Subject: "ui", MostUSD: 4, Why: steer.NeedsYes}
 			if !tt.works && !slices.Equal(result.Held, []steer.Held{want}) || tt.works && result.Held != nil {
 				t.Errorf("held: %+v", result.Held)
 			}

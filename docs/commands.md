@@ -117,6 +117,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `--summary FILE` | also writes a summary as Markdown |
 | `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read. When a run is stopped, it also keeps the plan and the changes by the agent for the next one |
 | `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
+| `--approve NAME` | allows a job that [waits for a yes](./steer.md#in-a-workflow), such as `repair:acme/shop:next`. You can repeat it |
 
 ## publish
 

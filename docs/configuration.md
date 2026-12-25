@@ -110,6 +110,11 @@ plan:                   # a lead agent decides what a run does first; see "The p
   max_budget_usd: 0.5   # for all plans of a run, as a part of triage.max_budget_usd
   timeout: 5m           # per plan
 
+ask_first:              # which jobs of agents wait for your yes; see "Jobs that wait for a yes"
+  jobs: []              # question, code, repair, workaround, plan
+  above_usd: 0          # also every job that may cost more; 0: no cost needs a yes
+  wait: 10m             # for an answer in the terminal
+
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
@@ -194,6 +199,10 @@ A question is about one package with all its vulnerabilities, or about one file 
 ## The plan of a run
 
 With `plan.enabled`, a lead agent decides in which order a run does its work, and which job gets which part of the money. It needs `triage.mode`, and is newer than version 0.3.0. [The plan of a run](./plan.md) explains what it can decide, and what no plan can change.
+
+## Jobs that wait for a yes
+
+With `ask_first`, a person decides whether an agent may begin a job. Without a yes, the run leaves the job out, and its summary says so. This is newer than version 0.3.0. [Steer the agents](./steer.md#say-yes-before-a-job-begins) explains the kinds of jobs, and how to say yes in the terminal and on GitHub.
 
 ## Notes about a project
 

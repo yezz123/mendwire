@@ -47,6 +47,7 @@ They show the same as [the dashboard](./dashboard.md#what-it-shows), which is a 
 | `r` | asks GitHub again |
 | `d` | starts the dashboard, or shows its address and can stop it |
 | `x` | stops the command that you started |
+| `a` `s` `t` | answers a job that waits for your yes, stops one agent, and tells the lead something, on the page Agents. [Steer the agents](./steer.md) explains it. Newer than version 0.3.0 |
 | `v` | shows the output of the last command, on the page Commands |
 | `w` | shows only warnings, on the page Logs |
 | `t` `p` | changes between cost and tokens, and the period, on the page Usage |

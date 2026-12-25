@@ -101,7 +101,7 @@ func TestThePlanOfARun(t *testing.T) {
 func TestJobsThatDidNotRun(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	held := steer.Held{Job: steer.Job{Kind: steer.Repair, Repository: "acme/web", Subject: "ui", MostUSD: 4}, Why: steer.NeedsYes}
+	held := steer.Held{Kind: steer.Repair, Repository: "acme/web", Subject: "ui", MostUSD: 4, Why: steer.NeedsYes}
 	if err := Write(dir, Bundle{Held: []steer.Held{held}}); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,15 +52,15 @@ func (j Job) name() string {
 	return strings.Join([]string{string(j.Kind), j.Repository, j.Subject}, ":")
 }
 
+var plain = regexp.MustCompile(`^[a-zA-Z0-9._/@:+-]+$`)
+
 // Approval is what a person can write to allow the job in the next run. The subject
 // comes from a project. When it could mean something to a shell, only the kind and
 // the repository are in it.
 func (j Job) Approval() string {
 	parts := []string{string(j.Kind)}
 	for _, part := range []string{j.Repository, j.Subject} {
-		if part == "" || strings.HasPrefix(part, "-") || strings.ContainsFunc(part, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/@:+-", r))
-		}) {
+		if part == "" || strings.HasPrefix(part, "-") || !plain.MatchString(part) {
 			break
 		}
 		parts = append(parts, part)

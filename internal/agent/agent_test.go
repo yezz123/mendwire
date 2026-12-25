@@ -144,7 +144,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 	}
 	month := 3.0
 	offer := plan.Offer{
-		MoneyUSD: 2, MonthUSD: &month, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
+		MoneyUSD: 2, MonthUSD: &month, PersonSays: []string{"the shop first"}, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
 		Jobs: []plan.Offered{{Number: 1}}, Done: []plan.Done{{Repository: "acme/web"}},
 	}
 	doubted := triage.SecondQuestion{Question: question, Answers: []triage.Claim{{Proof: []triage.Proof{{}}}}}
