@@ -17,6 +17,9 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
+// opengrep is the image that the fake docker builds.
+const opengrep = "sha256:0123456789abcdef"
+
 const secret = "sk-live-4eC39HqLyjWDarjtT1zdp7dc"
 
 // docker answers with a report for each tool.
@@ -33,8 +36,12 @@ func (d *docker) Available(string) bool { return !d.missing }
 func (d *docker) Run(_ context.Context, command execx.Command) (string, error) {
 	line := command.String()
 	d.ran = append(d.ran, line)
-	for _, tool := range []string{Trivy, Gitleaks, Zizmor} {
-		if strings.Contains(line, images[tool]) {
+	if strings.HasPrefix(line, "docker build ") {
+		_, _ = io.WriteString(command.Stdout, opengrep+"\n")
+		return d.messages["build"], d.errors["build"]
+	}
+	for tool, image := range map[string]string{Trivy: images[Trivy], Gitleaks: images[Gitleaks], Zizmor: images[Zizmor], Opengrep: opengrep} {
+		if strings.Contains(line, image) {
 			_, _ = io.WriteString(command.Stdout, d.reports[tool])
 			if command.Stderr != nil {
 				_, _ = io.WriteString(command.Stderr, d.messages[tool])
@@ -45,7 +52,7 @@ func (d *docker) Run(_ context.Context, command execx.Command) (string, error) {
 	return "", nil
 }
 
-var all = config.Scanners{Trivy: true, TrivyConfig: true, Gitleaks: true, Zizmor: true}
+var all = config.Scanners{Trivy: true, TrivyConfig: true, Gitleaks: true, Zizmor: true, Opengrep: true}
 
 const (
 	leaks = `[
@@ -196,20 +203,20 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 		want  string
 	}{
 		{"no docker", &docker{missing: true}, "docker is not installed"},
-		{"crash", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Gitleaks: "one\nbad key: ghp_abcdefghijklmnopqrstuvwxyz\n"}}, "could not run: exit status 1"},
-		{"crash with a long message", &docker{errors: map[string]error{Gitleaks: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Zizmor: long, Trivy: long}}, "could not run: exit status 1"},
+		{"crash", &docker{errors: map[string]error{Gitleaks: broken, Opengrep: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Gitleaks: "one\nbad key: ghp_abcdefghijklmnopqrstuvwxyz\n", Opengrep: secret}}, "could not run: exit status 1"},
+		{"crash with a long message", &docker{errors: map[string]error{Gitleaks: broken, Opengrep: broken, Zizmor: broken, Trivy: broken}, messages: map[string]string{Zizmor: long, Trivy: long}}, "could not run: exit status 1"},
 		{"no report", &docker{}, "report"},
-		{"broken report", &docker{reports: map[string]string{Gitleaks: `{"Secret":"` + secret, Zizmor: secret, Trivy: `{"SchemaVersion":9}`}}, "report"},
+		{"broken report", &docker{reports: map[string]string{Gitleaks: `{"Secret":"` + secret, Opengrep: `{"results":[{"extra":"` + secret, Zizmor: secret, Trivy: `{"SchemaVersion":9}`}}, "report"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			scanner := &Scanner{Runner: tt.tools, Config: all}
+			scanner.Prepare(context.Background(), t.TempDir())
 			got := scanner.Weaknesses(context.Background(), t.TempDir(), nil)
-			if len(got.Problems) != 3 || len(got.Checked) != 0 || !strings.Contains(got.Problems[0], tt.want) {
+			if len(got.Problems) != 4 || len(got.Checked) != 0 || !strings.Contains(got.Problems[0], tt.want) {
 				t.Errorf("got %+v", got)
 			}
-			scanner.Prepare(context.Background(), t.TempDir())
 			report, err := scanner.Vulnerabilities(context.Background(), t.TempDir(), nil)
 			if err == nil || report != nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("trivy: %v, %v", report, err)

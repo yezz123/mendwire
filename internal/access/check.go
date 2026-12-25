@@ -285,7 +285,7 @@ func (k *Keys) checkPrograms(cfg config.Config) []Item {
 	var items []Item
 	for _, program := range []program{
 		{"git", "clones the repositories", "Install it", "https://git-scm.com", len(cfg.Repositories) > 0},
-		{"docker", "runs Trivy, Gitleaks and zizmor", "Install it, or turn off scanners in mendwire.yml", "https://docs.docker.com/get-started/get-docker/", scans},
+		{"docker", "runs Trivy, Gitleaks, zizmor and Opengrep", "Install it, or turn off scanners in mendwire.yml", "https://docs.docker.com/get-started/get-docker/", scans},
 		{"mendwire-team", "runs a team of agents", "Install it as docs/team.md says", "https://github.com/yezz123/mendwire/blob/main/docs/team.md", cfg.Team.Enabled && asks},
 		{"graphify", "draws the map of the code, which saves tokens", "Install it as docs/agent.md says", "https://github.com/yezz123/mendwire/blob/main/docs/agent.md#a-map-of-the-code", false},
 	} {
