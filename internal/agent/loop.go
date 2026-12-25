@@ -67,6 +67,7 @@ type session struct {
 	work   job
 	space  *workspace
 	atlas  *atlas // nil without a map of the code
+	guides shelf
 	talk   *llm.Conversation
 	ending string // how the model ends the work
 
@@ -185,7 +186,7 @@ func (h Host) client(model config.Model) *llm.Client {
 
 // start prepares the tools and the first messages.
 func (h Host) start(model config.Model, work job, root *os.Root) *session {
-	s := &session{work: work, space: &workspace{root: root, edit: work.edit}}
+	s := &session{work: work, space: &workspace{root: root, edit: work.edit}, guides: h.shelf(work)}
 	s.ending = "When you are done, write your last message without using a tool."
 	tools := s.space.tools()
 	note := toolNote
@@ -195,6 +196,7 @@ func (h Host) start(model config.Model, work job, root *os.Root) *session {
 	if s.atlas = h.atlas(work, s.space); s.atlas != nil {
 		tools, note = append(tools, s.atlas.tools()...), note+mapNote
 	}
+	tools = append(tools, s.guides.tools()...)
 	if work.schema != "" {
 		s.ending = "When you are done, hand in your answer with " + submitTool + "."
 		tools = append(tools, submission(work.schema))
@@ -244,6 +246,10 @@ func (s *session) take(ctx context.Context, answer llm.Turn) (finished bool, pro
 			output = noRoom
 		case s.atlas.has(call.Name): // a map is not the project, so nothing was looked at
 			output = s.atlas.do(ctx, call)
+			s.work.used(lead, call, output)
+			room -= len(output)
+		case s.guides.has(call.Name): // the same holds for a guide
+			output = s.guides.do(call)
 			s.work.used(lead, call, output)
 			room -= len(output)
 		default:

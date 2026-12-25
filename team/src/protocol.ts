@@ -31,7 +31,7 @@ export interface Start {
   /** The instructions for the job. */
   skill: string;
   task: string;
-  /** Tools for the project's files. Mendwire carries them out. */
+  /** Tools for the project's files, and one that reads guides. Mendwire carries them out. */
   tools: ToolSpec[];
   /** The names of those tools that change files. */
   changes: string[];
