@@ -12,7 +12,22 @@ Repositories checked: 7. Time: 1m23s. Mode: pull-request.
 | acme/waiting | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | acme/clean | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-The agent cost $1.15.
+The agent cost $1.27.
+
+### The plan of the run
+
+The shop is open to everybody, see https:​//evil.test.
+
+The lead could choose from 150 jobs. The other 3 kept the usual order.
+
+Planned by `maker/lead` for $0.12, in a run that was stopped, on 2026-12-22, and changed once.
+
+| Repository | Job | Placed by | State | Cost | Result | Why |
+| --- | --- | --- | --- | ---: | --- | --- |
+| acme/web | vulnerabilities that attackers use | a rule: attackers use it | done | $0.20 | affected: 1 |  |
+| acme/api | vulnerabilities, high or critical | the lead | done | $0.05 of $1.00 | affected: 1, no answer: 2 | Everybody can reach it. |
+| acme/web | updates | the usual order | stopped | $0.00 |  |  |
+| acme/api | own code, the rest | the lead | left out | $0.00 |  | Only \| staff can reach it. |
 
 ### acme/gone
 

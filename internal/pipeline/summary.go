@@ -41,6 +41,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
 	}
 	out.WriteString(deployments(cfg.Regions))
+	out.WriteString(planText(results.Plan))
 	for _, repository := range results.Repositories {
 		out.WriteString(details(cfg, repository))
 	}

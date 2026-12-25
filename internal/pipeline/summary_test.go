@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -105,6 +106,20 @@ func TestSummary(t *testing.T) {
 		{Name: "acme/clean"},
 	}}
 
+	job := func(repository string, kind plan.Kind, part plan.Part) plan.Job {
+		return plan.Job{Repository: repository, Kind: kind, Part: part}
+	}
+	results.Plan = &plan.Record{
+		Model: "maker/lead", CostUSD: 0.12, Changes: 1, Began: start.AddDate(0, 0, -1),
+		Why:  "The shop is open to everybody, see https://evil.test.",
+		Note: "The lead could choose from 150 jobs. The other 3 kept the usual order.",
+		Steps: []plan.Step{
+			{Job: job("acme/web", plan.Questions, plan.Attacked), By: plan.ByRule, State: plan.Finished, CostUSD: 0.2, Result: "affected: 1"},
+			{Job: job("acme/api", plan.Questions, plan.Serious), By: plan.ByLead, State: plan.Finished, CostUSD: 0.05, LimitUSD: 1, Result: "affected: 1, no answer: 2", Why: "Everybody can reach it."},
+			{Job: job("acme/web", plan.Updates, ""), By: plan.ByUsual, State: plan.Stopped},
+			{Job: job("acme/api", plan.Code, plan.Rest), By: plan.ByLead, State: plan.LeftOut, Why: "Only | staff can reach it."},
+		},
+	}
 	cfg := config.Default()
 	cfg.Mode, cfg.Triage.Mode = config.ModePullRequest, config.TriageLead
 	var got bytes.Buffer
