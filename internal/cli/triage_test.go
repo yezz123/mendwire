@@ -175,6 +175,7 @@ func TestTheCostLimit(t *testing.T) {
 		"less than nothing":          {"", []string{"--max-cost", "-1"}, ExitError, "the cost limit of $-1.00 is too low"},
 		"too little for a question":  {"", []string{"--max-cost", "0.29"}, ExitError, "the cost limit of $0.29 is too low"},
 		"too little in the settings": {"0.2", nil, ExitError, "the cost limit of $0.20 is too low"},
+		"no number in the settings":  {".nan", nil, ExitError, "the cost limit of $NaN is too low"},
 		"enough for one question":    {"", []string{"--max-cost", "0.3"}, ExitOK, "Cost: $1.00."},
 	} {
 		t.Run(name, func(t *testing.T) {

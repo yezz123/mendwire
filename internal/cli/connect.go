@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -156,7 +157,7 @@ func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pip
 // triager connects the agent to the advisories and to the answers of earlier
 // runs. It fails when no question could be asked, for example without a key.
 func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memory) (*triage.Triager, error) {
-	if limit := cfg.Triage.MaxBudgetUSD; limit < triage.LeastBudget {
+	if limit := cfg.Triage.MaxBudgetUSD; limit < triage.LeastBudget || math.IsNaN(limit) { // YAML knows .nan, and nothing is more than that
 		return nil, fmt.Errorf("the cost limit of $%.2f is too low: a question needs at least $%.2f", limit, triage.LeastBudget)
 	}
 	reader := &agent.Reader{Host: a.host(cfg)}
