@@ -85,6 +85,8 @@ Mendwire reads only the rule and the place from Gitleaks, never the secret. Only
 
 `check --trivy-report` reads your own report, made with `--format json` on the same directory.
 
+With [`fix_code`](./configuration.md#repairs-of-your-own-code), the agent writes a test and then a repair for a mistake in your own code. This happens after the updates, in the same job. Opengrep then looks at the whole project again. `publish` cannot run a test or Opengrep, so it only checks that the change has [the form of a repair](./safety.md#repairs-of-your-own-code).
+
 ## Workarounds
 
 When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest or [protected file](./safety.md#files-that-it-never-changes), and a comment names the vulnerability.

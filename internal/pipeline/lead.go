@@ -184,6 +184,8 @@ func (l *lead) ended(ctx context.Context, s *step, left outlook, err error) {
 			other.waiting, other.findings = left.updates.waiting, left.updates.findings
 		case plan.Workarounds:
 			other.waiting, other.findings = left.workarounds.waiting, left.workarounds.findings
+		case plan.Repairs:
+			other.waiting, other.findings = left.repairs.waiting, left.repairs.findings
 		default: // the questions of a project change nothing about its other questions
 		}
 	}
@@ -286,7 +288,7 @@ func (l *lead) look(ctx context.Context) {
 			offer.MonthUSD = &month
 		}
 		for i := range offer.Jobs {
-			if job := &offer.Jobs[i]; job.Kind == plan.Questions || job.Kind == plan.Code {
+			if job := &offer.Jobs[i]; !job.Kind.Changes() {
 				job.MostUSD = min(job.MostUSD, offer.MoneyUSD)
 			} else {
 				job.MostUSD = min(job.MostUSD, month)
@@ -335,7 +337,7 @@ func (l *lead) look(ctx context.Context) {
 func (l *lead) needed(choices []*step) bool {
 	questions := 0
 	for _, s := range choices {
-		if s.Kind == plan.Questions || s.Kind == plan.Code {
+		if !s.Kind.Changes() {
 			questions += s.waiting
 		}
 	}
@@ -398,14 +400,18 @@ func (l *lead) offer(choices []*step) (plan.Offer, map[int]*step) {
 // prices returns what one question or repair of a job can cost, and what all of them
 // can cost together.
 func (l *lead) prices(s *step) (each, most float64) {
-	if s.Kind == plan.Questions || s.Kind == plan.Code {
+	if !s.Kind.Changes() {
 		each = l.Triager.Budget.Most()
 		return each, each * float64(s.waiting)
 	}
 	if s.visit.worker.agentReady() {
 		each = l.Config.Agent.MaxBudgetUSD
 	}
-	return each, each * float64(max(0, l.Config.Limits.AgentRuns-l.used[s.visit]))
+	most = each * float64(max(0, l.Config.Limits.AgentRuns-l.used[s.visit]))
+	if s.Kind == plan.Repairs { // the test is no use without the change
+		each *= codeSteps
+	}
+	return each, most
 }
 
 // apply puts the steps in the order that the lead wants. What it does not name keeps
@@ -422,7 +428,7 @@ func (l *lead) apply(reply plan.Reply, offered map[int]*step) {
 		each, most := l.prices(s)
 		s.By, s.State, s.Why, s.asked = plan.ByLead, "", choice.Why, choice.LookAgain
 		s.LimitUSD, s.free, s.unpaid = max(each, min(choice.USD, most)), false, false
-		if s.Kind == plan.Updates || s.Kind == plan.Workarounds { // no repair begins with less than its whole money
+		if s.Kind.Changes() { // no repair begins with less than its whole money
 			s.LimitUSD = wholes(s.LimitUSD, each)
 		}
 		chosen = append(chosen, s)
@@ -433,7 +439,7 @@ func (l *lead) apply(reply plan.Reply, offered map[int]*step) {
 			continue
 		}
 		s.By, s.Why, s.asked, s.LimitUSD, s.free = plan.ByLead, choice.Why, false, 0, false
-		if s.unpaid = s.Kind == plan.Updates || s.Kind == plan.Workarounds; s.unpaid {
+		if s.unpaid = s.Kind.Changes(); s.unpaid {
 			last = append(last, s)
 		} else {
 			s.State = plan.LeftOut

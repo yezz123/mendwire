@@ -67,7 +67,10 @@ func (v *visit) all(ctx context.Context) error {
 	if err := v.update(ctx, nil); err != nil {
 		return err
 	}
-	return v.workaround(ctx, nil)
+	if err := v.workaround(ctx, nil); err != nil {
+		return err
+	}
+	return v.repair(ctx)
 }
 
 // look answers what a person asked, and changes nothing.
@@ -195,6 +198,12 @@ func (v *visit) gaps() []fix.Plan {
 		return nil
 	}
 	return slices.DeleteFunc(workaroundPlans(v.found, v.pipeline.Config.Threshold()), v.worker.seen)
+}
+
+// repair repairs the mistakes in the project's own code that are real.
+func (v *visit) repair(ctx context.Context) (err error) {
+	v.found.CodeRepairs, err = v.worker.repairCode(ctx, v.found)
+	return err
 }
 
 // covered returns the plans that only covers.

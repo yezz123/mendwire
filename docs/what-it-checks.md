@@ -114,6 +114,8 @@ mendwire triage --code
 
 We have tested this with a made-up model, and not yet measured how often a real one is right.
 
+With [`fix_code`](./configuration.md#repairs-of-your-own-code), the agent also writes a repair for a `real` mistake, together with a test that shows it.
+
 ### A second agent doubts harmless
 
 <Note>

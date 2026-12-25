@@ -80,6 +80,8 @@ func jobName(job plan.Job) string {
 		return "vulnerabilities" + map[plan.Part]string{plan.Attacked: " that attackers use", plan.Serious: ", high or critical", plan.Rest: ", the rest"}[job.Part]
 	case plan.Code:
 		return "own code" + map[plan.Part]string{plan.Serious: ", high or critical", plan.Rest: ", the rest"}[job.Part]
+	case plan.Repairs:
+		return "repairs of own code"
 	default:
 		return string(job.Kind)
 	}

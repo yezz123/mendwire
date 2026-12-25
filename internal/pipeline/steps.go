@@ -166,6 +166,10 @@ func (v *visit) steps() []*step {
 		}
 	}
 	changes("")
+	// An answer about the code can call one more mistake real.
+	if repairs := v.repairs(); repairs.waiting > 0 || v.repairsCode() && len(v.found.Judged.Open) > 0 {
+		add(plan.Repairs, "", repairs.waiting, repairs.findings)
+	}
 	return steps
 }
 
@@ -177,8 +181,9 @@ type load struct {
 
 // outlook is what a project still needs after a job.
 type outlook struct {
-	updates, workarounds load
-	runs                 int // how often the agent has started
+	updates, workarounds, repairs load
+
+	runs int // how often the agent has started
 }
 
 func (v *visit) outlook() outlook {
@@ -186,7 +191,21 @@ func (v *visit) outlook() outlook {
 		return outlook{}
 	}
 	updates, workarounds := v.left("")
-	return outlook{updates, workarounds, v.worker.agentRuns}
+	return outlook{updates: updates, workarounds: workarounds, repairs: v.repairs(), runs: v.worker.agentRuns}
+}
+
+func (v *visit) repairsCode() bool { return v.worker != nil && v.worker.repairsCode() }
+
+// repairs returns the mistakes in the project's own code that wait for a repair.
+func (v *visit) repairs() load {
+	if !v.repairsCode() {
+		return load{}
+	}
+	var places []model.Weakness
+	for _, repair := range realMistakes(v.found, v.pipeline.Config.Threshold()) {
+		places = append(places, repair.Weaknesses()[0])
+	}
+	return load{len(places), describePlaces(places)}
 }
 
 // mine returns what belongs to a part of the updates.
@@ -216,7 +235,7 @@ func (v *visit) take(ctx context.Context, s *step) error {
 		}
 		return v.pipeline.Triager.Budget.Share(s.LimitUSD)
 	}
-	if s.Kind == plan.Updates || s.Kind == plan.Workarounds {
+	if s.Kind.Changes() {
 		v.worker.mostRuns = v.runs(s)
 	}
 	var err error
@@ -240,6 +259,9 @@ func (v *visit) take(ctx context.Context, s *step) error {
 		made := v.found.Fixes[len(before.Fixes):]
 		s.CostUSD = bundle.CostOf(made)
 		s.Result = changesOf(made, v.found.Postponed-before.Postponed)
+	case plan.Repairs:
+		err = v.repair(ctx)
+		s.CostUSD, s.Result = repairsOf(v.found.CodeRepairs)
 	}
 	v.broken = err != nil
 	return err
@@ -314,6 +336,24 @@ func changesOf(made []bundle.Fix, postponed int) string {
 		}
 	}
 	return counts([]string{"ready", "with changes by the agent", "known already", "without a result", "for a later run"}, found)
+}
+
+func repairsOf(made []bundle.CodeRepair) (cost float64, result string) {
+	found := map[string]int{}
+	for _, repair := range made {
+		if repair.Agent != nil {
+			cost += repair.Agent.CostUSD
+		}
+		switch {
+		case repair.Patch != "":
+			found["ready"]++
+		case repair.Agent != nil:
+			found["without a result"]++
+		default:
+			found["not tried"]++
+		}
+	}
+	return cost, counts([]string{"ready", "without a result", "not tried"}, found)
 }
 
 func (v *visit) describe(open []triage.Outcome) []plan.Finding {

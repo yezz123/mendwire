@@ -503,7 +503,7 @@ func TestAPlanLosesNoJob(t *testing.T) {
 		l := &lead{Pipeline: &Pipeline{Config: config.Default(), Triager: &triage.Triager{Budget: triage.NewBudget(5)}}, used: map[*visit]int{}}
 		for range 1 + random.IntN(4) {
 			visit := &visit{pipeline: l.Pipeline, worker: &worker{pipeline: l.Pipeline}}
-			for _, kind := range []plan.Kind{plan.Questions, plan.Questions, plan.Code, plan.Updates, plan.Workarounds} {
+			for _, kind := range []plan.Kind{plan.Questions, plan.Questions, plan.Code, plan.Updates, plan.Workarounds, plan.Repairs} {
 				l.steps = append(l.steps, &step{Kind: kind, visit: visit, waiting: 1, free: true, started: random.IntN(5) == 0})
 			}
 		}

@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,15 @@ func (r *Repo) diff(ctx context.Context, options ...string) (string, error) {
 // Changed lists the files that differ from the commit, including new ones.
 func (r *Repo) Changed(ctx context.Context) ([]string, error) {
 	output, err := r.diff(ctx, "--name-only", "-z", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
+}
+
+// Added lists the new files.
+func (r *Repo) Added(ctx context.Context) ([]string, error) {
+	output, err := r.diff(ctx, "--name-only", "-z", "--no-renames", "--diff-filter=A")
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +103,9 @@ func (r *Repo) Contents(ctx context.Context, limit int) (contents map[string][]b
 	return contents, deleted, nil
 }
 
+// errMissing means that git does not have an object.
+var errMissing = errors.New("it is not there")
+
 // read returns what git stores as some objects. It looks at the sizes first,
 // because a small patch can make a huge file.
 func (r *Repo) read(ctx context.Context, objects []string, limit int) ([][]byte, error) {
@@ -104,7 +117,11 @@ func (r *Repo) read(ctx context.Context, objects []string, limit int) ([][]byte,
 		return nil, err
 	}
 	total := 0
-	for line := range strings.FieldsSeq(sizes) {
+	for line := range strings.Lines(sizes) {
+		line = strings.TrimSuffix(line, "\n")
+		if strings.HasSuffix(line, " missing") {
+			return nil, errMissing
+		}
 		size, err := strconv.Atoi(line)
 		if err != nil {
 			return nil, fmt.Errorf("git cat-file: %w", err)
@@ -161,6 +178,9 @@ func (r *Repo) FileAt(ctx context.Context, url, token, commit, name string, limi
 		return nil, fmt.Errorf("%q is not the name of a file", name)
 	}
 	found, err := r.read(ctx, []string{commit + ":" + name}, limit)
+	if errors.Is(err, errMissing) {
+		return nil, fmt.Errorf("commit %s does not have a file %s", commit, name)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("commit %s does not have a file %s that can be read: %w", commit, name, err)
 	}

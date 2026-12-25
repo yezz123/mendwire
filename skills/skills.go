@@ -18,13 +18,15 @@ var files embed.FS
 
 // The skills that Mendwire uses.
 const (
-	Triage     = "triage-vulnerability"
-	Repair     = "repair-update"
-	Workaround = "write-workaround"
-	Judge      = "judge-code"
-	SecondLook = "second-look"
-	DoubtCode  = "doubt-code"
-	Plan       = "plan-run"
+	Triage      = "triage-vulnerability"
+	Repair      = "repair-update"
+	Workaround  = "write-workaround"
+	Judge       = "judge-code"
+	SecondLook  = "second-look"
+	DoubtCode   = "doubt-code"
+	ShowMistake = "show-mistake"
+	RepairCode  = "repair-code"
+	Plan        = "plan-run"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -54,10 +56,12 @@ var guides = map[string][]string{
 		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
 		"doubt-the-answer",
 	},
-	Judge:      {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
-	DoubtCode:  {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
-	Repair:     {"find-every-case"},
-	Workaround: {"find-every-case", "check-the-change"},
+	Judge:       {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
+	Repair:      {"find-every-case"},
+	Workaround:  {"find-every-case", "check-the-change"},
+	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http"},
+	RepairCode:  {"find-every-case", "check-the-change"},
+	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 }
 
 // Guides returns the guides for the work of a skill. They are part of the program,
