@@ -126,7 +126,7 @@ func reason(comments []github.Comment, closer github.User, since time.Time) stri
 		return ""
 	}
 	for _, comment := range slices.Backward(comments) {
-		own := slices.ContainsFunc([]string{checksPass, checksFail, checksFailed}, func(start string) bool { return strings.HasPrefix(comment.Body, start) })
+		own := slices.ContainsFunc([]string{checksPass, checksFail, checksFailed, reviewAnswer}, func(start string) bool { return strings.HasPrefix(comment.Body, start) })
 		if own || !strings.EqualFold(comment.User.Login, closer.Login) || comment.CreatedAt.Before(since) {
 			continue
 		}

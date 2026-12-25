@@ -213,6 +213,9 @@ func (p *Publisher) publish(ctx context.Context, from origin, repository config.
 	}
 	next := proposal.Next(item)
 	existing.Record.Run, next.Run = from.started, from.started
+	if item.Review != nil {
+		return p.answer(ctx, from, repository, item, existing, result)
+	}
 	if reason := leaveAlone(item, existing, next); reason != "" {
 		result.Status, result.Reason = StatusSkipped, reason
 		return nil
