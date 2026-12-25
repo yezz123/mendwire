@@ -270,6 +270,8 @@ type Results struct {
 	Repositories []RepositoryResult `json:"repositories"`
 	// Arms adds up all repositories. Only these arms meet the bar.
 	Arms []ArmSummary `json:"arms"`
+	// Plans compare the plan of a lead agent with the usual order of a run.
+	Plans []PlanResult `json:"plans,omitempty"`
 }
 
 type armKey struct{ model, arm string }
@@ -659,6 +661,11 @@ func (r Results) validate() error {
 	for _, a := range r.Arms {
 		for _, p := range validateArm(a) {
 			report("all repositories, %s/%s: %s", a.Model, a.Arm, p)
+		}
+	}
+	for _, result := range r.Plans {
+		if err := result.check(); err != nil {
+			report("the plan of %s, repeat %d: %w", result.Model, result.Repeat, err)
 		}
 	}
 	return errors.Join(problems...)

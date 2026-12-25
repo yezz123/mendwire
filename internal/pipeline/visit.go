@@ -25,6 +25,8 @@ type visit struct {
 	repository     config.Repository
 	dir, bundleDir string
 
+	scanned bool // whether found has the scan already, so that nothing is cloned
+
 	found bundle.Repository
 	err   error // why it gets no updates, or why it could not be checked
 	took  time.Duration
@@ -87,6 +89,9 @@ func (v *visit) look(ctx context.Context, text string, covers func(model.Finding
 
 // survey reads the project with everything that needs no agent.
 func (v *visit) survey(ctx context.Context) (err error) {
+	if v.scanned {
+		return nil
+	}
 	p := v.pipeline
 	if v.repo, v.found, v.check, err = p.checkout(ctx, v.repository, v.dir); err != nil {
 		return err

@@ -408,6 +408,8 @@ type Eval struct {
 	Models []string `yaml:"models"`
 	// Arms are the ways to answer that are compared. Without any, DefaultEvalArms.
 	Arms []string `yaml:"arms"`
+	// Plan compares the plan of a lead agent with the usual order of a run.
+	Plan bool `yaml:"plan"`
 }
 
 // EvalBudgets is the most in dollars that a run of each kind may cost.

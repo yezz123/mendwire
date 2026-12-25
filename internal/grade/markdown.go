@@ -36,6 +36,7 @@ func Markdown(r Results) string {
 	writeTable(&b, r.Arms, totalsOf(all))
 
 	writeComparisons(&b, r.Arms)
+	writePlans(&b, r.Plans)
 
 	var regions RegionSummary
 	for _, repo := range r.Repositories {

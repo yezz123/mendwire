@@ -152,6 +152,8 @@ type run struct {
 	root      string // a temporary folder for checkouts, copies and memories
 	checkouts map[string]*checkout
 	copies    int
+	// tapes have the answers of the arm single in this repeat, by model.
+	tapes map[string]*tape
 }
 
 // Ready says which model cannot run which arm of this run, or returns nil. Run
@@ -172,6 +174,11 @@ func (r Runner) Ready() error {
 			}
 			if err != nil {
 				return fmt.Errorf("%s cannot run the arm %s: %w", modelName, name, err)
+			}
+		}
+		if r.plans() {
+			if err := r.planner(modelName).Ready(); err != nil {
+				return fmt.Errorf("eval.plan cannot run: %w", err)
 			}
 		}
 	}
@@ -222,12 +229,18 @@ func (r Runner) Run(ctx context.Context) (grade.Results, error) {
 		results.Repositories = append(results.Repositories, grade.RepositoryResult{Name: t.repository.Name, Commit: t.file.Commit})
 	}
 	for repeat := 1; repeat <= r.Kind.repeats(); repeat++ {
+		s.tapes = map[string]*tape{}
 		for i, t := range targets {
 			for _, modelName := range results.Models {
 				for _, armName := range arms {
 					slots := s.slots(ctx, t, modelName, armNamed(armName), repeat)
 					results.Repositories[i].Slots = append(results.Repositories[i].Slots, slots...)
 				}
+			}
+		}
+		for _, modelName := range results.Models {
+			if compared, ok := s.comparePlans(ctx, modelName, repeat); ok {
+				results.Plans = append(results.Plans, compared)
 			}
 		}
 	}

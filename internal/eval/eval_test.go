@@ -233,6 +233,8 @@ type provider struct {
 	refuse string
 	// look is the first call of an agent that can read the files.
 	look llm.Call
+	// plan is what the lead of a whole run hands in, for a cent.
+	plan string
 }
 
 func newProvider(t *testing.T) *provider {
@@ -288,7 +290,7 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	if !files {
 		p.blind++
 	}
-	cost, script, refuse, look := p.cost, p.script, p.refuse, p.look
+	cost, script, refuse, look, plan := p.cost, p.script, p.refuse, p.look, p.plan
 	p.mu.Unlock()
 	if refuse != "" {
 		reason, _ := json.Marshal(refuse)
@@ -298,6 +300,8 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 
 	message := `{"content":"ok"}`
 	switch {
+	case len(texts) > 0 && strings.Contains(texts[0], "# Plan a run"):
+		message, cost = call("submit_answer", plan), 0.01
 	case len(texts) > 0 && strings.Contains(texts[0], lead):
 	case files && seen == "" && offers(request.Tools, "graph_outline"):
 		message = call(look.Name, look.Arguments, "graph_outline", `{"path":"app.py"}`)

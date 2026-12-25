@@ -345,6 +345,10 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 	organization, regions := t.knowledge(a)
 	var result triage.Result
 	var err error
+	var heard *recorder
+	if s.plans() && a.name == armSingle && asked[0].Made == nil {
+		heard = &recorder{calls: map[string][]said{}}
+	}
 	alive := s.survive(t, func() {
 		host := s.Host(s.configFor(modelName, a), folder, plant, trace)
 		reader := &agent.Reader{Host: host}
@@ -354,6 +358,10 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		}
 		if a.secondLook {
 			triager.Doubter = reader
+		}
+		if heard != nil {
+			heard.Asker = triager.Asker
+			triager.Asker = heard
 		}
 		result, err = triager.Run(ctx, triage.Request{
 			Repository: t.repository.Name, Dir: at.dir, Findings: found, Closed: at.closed,
@@ -366,6 +374,9 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 	}
 	s.spent += result.CostUSD
 	p.costUSD = result.CostUSD
+	if heard != nil {
+		s.record(modelName, t, at.dir, asked, found, heard)
+	}
 	if trace != nil {
 		p.runs = trace.Runs()
 	}
