@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -59,6 +60,9 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 		return result, err
 	}
 	for w.needsAgent(result) {
+		if w.allow(ctx, steer.Repair, result.Plan.Name, 1) != nil {
+			return result, ctx.Err()
+		}
 		if result, err = w.askAgent(ctx, result, alone); err != nil {
 			return result, err
 		}
@@ -73,6 +77,15 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 		w.tried(key, result.Agent)
 	}
 	return result, nil
+}
+
+// allow returns nil when the agent may work on something. A person can have to say
+// yes first, which covers all attempts of each step.
+func (w *worker) allow(ctx context.Context, kind steer.Kind, subject string, steps int) error {
+	settings := w.pipeline.Config.Agent
+	return w.pipeline.Steer.Allow(ctx, steer.Job{
+		Kind: kind, Repository: w.repository.Name, Subject: subject, MostUSD: float64(steps*settings.Attempts) * settings.MaxBudgetUSD,
+	})
 }
 
 // keep saves work of the agent at once. It is paid for, and the run can be stopped

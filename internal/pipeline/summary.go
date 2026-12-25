@@ -44,6 +44,7 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle, notes ...str
 	}
 	out.WriteString(deployments(cfg.Regions))
 	out.WriteString(planText(results.Plan))
+	out.WriteString(heldText(results.Held))
 	for _, repository := range results.Repositories {
 		out.WriteString(details(cfg, repository))
 	}

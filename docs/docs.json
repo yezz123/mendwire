@@ -34,12 +34,12 @@
       {
         "group": "Use Mendwire",
         "icon": "shield-check",
-        "pages": ["check", "fix", "action", "docker", "setup", "terminal", "dashboard"]
+        "pages": ["check", "fix", "action", "docker", "setup", "terminal", "dashboard", "other-agents"]
       },
       {
         "group": "Add an AI agent",
         "icon": "bot",
-        "pages": ["agent", "plan", "team", "memory", "memory-database", "traces", "eval", "other-agents"]
+        "pages": ["agent", "plan", "steer", "team", "memory", "memory-database", "traces", "eval"]
       },
       {
         "group": "Look something up",

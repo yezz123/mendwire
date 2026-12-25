@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 const (
@@ -36,6 +37,7 @@ type team struct {
 	lead     voice
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
+	asked    bool                    // whether a person wants to stop it
 	started  time.Time
 	timeout  time.Duration // for the whole work
 	project  string        // its name or its folder, which the facts are kept under
@@ -90,6 +92,23 @@ func (t *team) wake() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.changed.Broadcast()
+}
+
+// stopWhenAsked ends the work when a person wants that. The requests that are on
+// their way may still end, so that it is known what they cost.
+func (t *team) stopWhenAsked(ctx context.Context) {
+	select {
+	case <-steer.Asked(ctx):
+	case <-ctx.Done():
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.asked = true
+	for ctx.Err() == nil && t.running > 0 {
+		t.changed.Wait()
+	}
+	t.stop(steer.ErrStopped)
 }
 
 func (t *team) answer(ctx context.Context, request teamRequest) teamReply {
@@ -184,7 +203,7 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 	full := func() bool {
 		return t.running >= t.parallel || t.result.CostUSD+float64(t.running+1)*t.largest > limit
 	}
-	for ctx.Err() == nil && t.running > 0 && full() {
+	for ctx.Err() == nil && (t.asked || t.running > 0 && full()) {
 		t.changed.Wait()
 	}
 	near := m.turns >= maxTurns-closingTurns || t.result.CostUSD+2*m.last >= limit || size(request.Messages) > maxTalk

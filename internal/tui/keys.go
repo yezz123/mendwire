@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // hint is a key, and what it does here.
@@ -13,6 +15,9 @@ type hint struct{ key, does string }
 // press handles one key.
 func (m *model) press(key tea.Key) tea.Cmd {
 	name := key.String()
+	if m.job.runs() {
+		m.job.control.Here()
+	}
 	switch {
 	case name == "ctrl+c" && (m.dialog != nil || m.leaving): // whoever presses it again means it
 		return tea.Quit
@@ -24,6 +29,9 @@ func (m *model) press(key tea.Key) tea.Cmd {
 		return nil
 	case m.dialog != nil:
 		return m.answer(name)
+	case m.telling:
+		m.typeWords(name, key.Text)
+		return nil
 	case m.typing:
 		m.typeSearch(name, key.Text)
 		return nil
@@ -154,9 +162,20 @@ func (m *model) pressHere(name string) tea.Cmd {
 		if m.page == logsPage {
 			m.onlyWarnings = !m.onlyWarnings
 		}
+	case "a":
+		if m.page == agentsPage {
+			m.answerJob()
+		}
+	case "s":
+		if m.page == agentsPage {
+			m.stopAgent()
+		}
 	case "t":
-		if m.page == usagePage {
+		switch m.page {
+		case usagePage:
 			m.byTokens = !m.byTokens
+		case agentsPage:
+			m.tellLead()
 		}
 	case "p":
 		if m.page == usagePage {
@@ -215,6 +234,8 @@ func (m *model) hints() []hint {
 	v := m.view()
 	var hints []hint
 	switch {
+	case m.telling:
+		return []hint{{"⏎", "send"}, {"esc", "back"}}
 	case m.typing:
 		return []hint{{"⏎", "done"}, {"esc", "clear"}}
 	case m.help != nil:
@@ -240,7 +261,20 @@ func (m *model) hints() []hint {
 			hints = append(hints, hint{"o", choose(strings.HasPrefix(link, "https://github.com/"), "GitHub", "explanation")})
 		}
 	}
+	if one := m.chosenJob(); one != nil {
+		switch one.State {
+		case steer.Waiting:
+			hints = slices.Insert(hints, 0, hint{"a", "answer"})
+		case steer.Working:
+			hints = append(hints, hint{"s", "stop this agent"})
+		default: // somebody has stopped it already
+		}
+	}
 	switch m.page {
+	case agentsPage:
+		if m.job.runs() && m.job.control.Listens() {
+			hints = append(hints, hint{"t", "tell the lead"})
+		}
 	case logsPage:
 		hints = append(hints, hint{"w", choose(m.onlyWarnings, "all", "only warnings")})
 	case usagePage:
@@ -276,6 +310,9 @@ func (m *model) helpText(width int) []line {
 		hint{"d", "turn on the dashboard in your browser, or show its address"}, hint{"x", "stop the command that works"},
 		hint{"v", "the output of the last command, on the page Commands"}, hint{"w", "only warnings, on the page Logs"},
 		hint{"t p", "cost or tokens, and the period, on the page Usage"}, hint{"q", "leave"})
+	part("Steer the agents of a command that you started here, on the page Agents",
+		hint{"a", "say yes or no to a job that waits for you"}, hint{"s", "stop one agent, and let the others go on"},
+		hint{"t", "tell the lead something about the plan of the run"})
 	t.title("Good to know")
 	t.item(say(good, "✓"), plain, "Looking around changes nothing. What changes something or costs money asks you first.")
 	t.item(say(good, "✓"), plain, "Commands that you start here do the same as in a terminal, with the limits of your mendwire.yml.")

@@ -196,12 +196,13 @@ func TestTheFirstQuestionGetsTheMoney(t *testing.T) {
 	t.Parallel()
 	for range 200 {
 		budget := NewBudget(2.2) // enough for two questions of three
-		take := budget.inTurn(3)
+		turns := budget.inTurn(3)
+		take := func(i int) float64 { return turns.take(i, true, false) }
 		var amounts [3]float64
 		var group sync.WaitGroup
 		for i := range amounts {
 			group.Go(func() {
-				if amounts[i] = take(i, false); amounts[i] > 0 {
+				if amounts[i] = take(i); amounts[i] > 0 {
 					budget.settle(amounts[i], amounts[i])
 				}
 			})

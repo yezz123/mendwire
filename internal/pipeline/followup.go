@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // followUp looks after an update that needs no new pull request. When one is
@@ -104,6 +105,9 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 	if err == nil && repaired.Agent == nil {
 		if w.agentRuns >= w.mostRuns || w.pipeline.Memory.gaveUp(key) {
 			return repaired, errors.New("what the agent did in the last run does not work any more")
+		}
+		if err := w.allow(ctx, steer.Repair, plan.Name, 1); err != nil {
+			return repaired, err
 		}
 		if repaired, err = w.askAgent(ctx, earlier, before); err == nil {
 			err = w.keep(key, repaired)

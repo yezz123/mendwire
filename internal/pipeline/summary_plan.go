@@ -23,6 +23,9 @@ func planText(record *plan.Record) string {
 	if record.Note != "" {
 		fmt.Fprintf(&out, "%s\n\n", report.EscapeLinks(record.Note))
 	}
+	for _, hint := range record.Hints {
+		fmt.Fprintf(&out, "A person told the lead: %s\n\n", report.EscapeLinks(hint))
+	}
 	if made := planMade(record); made != "" {
 		fmt.Fprintf(&out, "%s\n\n", made)
 	}

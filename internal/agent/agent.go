@@ -34,6 +34,7 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/spend"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -78,6 +79,8 @@ type Host struct {
 	Trace *Trace
 	// Journal, when set, gets the progress and the tokens of every agent.
 	Journal *journal.Journal
+	// Steer, when set, lets a person stop each job.
+	Steer *steer.Control
 	// Purse, when set, hears what every job cost. Changes take their money from it,
 	// and questions from their own budget, which can have the same purse.
 	Purse *spend.Purse
@@ -175,6 +178,14 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 	})
 }
 
+// kindOf says what a person calls the work with a skill.
+var kindOf = map[string]steer.Kind{
+	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code, skills.DoubtCode: steer.SecondLook,
+	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
+	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode, skills.Review: steer.Review,
+	skills.ListEntries: steer.Access, skills.CheckAccess: steer.Access, skills.DoubtAccess: steer.SecondLook,
+}
+
 // inTurn gives the work to the first of its models, and to the next one when a
 // provider fails. All of them share the money of the job. Each has the whole time,
 // because a provider that fails usually does so at once.
@@ -251,7 +262,12 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 		}
 	}
 	work.tally = &tally{helpers: map[string]*spend.Job{}}
+	ctx, end := h.Steer.Begin(ctx, steer.Job{Kind: kindOf[work.skill], Repository: work.repository, Subject: work.subject, MostUSD: work.budgetUSD}, work.notes.ID())
 	result, err := do(ctx, model, work)
+	if err != nil && steer.WasAsked(ctx) {
+		err = steer.ErrStopped
+	}
+	end(result.CostUSD, err)
 	spent := work.spent(model, result, err)
 	h.Purse.Add(spent...)
 	unknown := slices.ContainsFunc(spent, func(part spend.Job) bool { return part.Unknown })

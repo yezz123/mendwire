@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -99,6 +100,25 @@ func TestThePlanOfARun(t *testing.T) {
 	}
 	if _, err := Read(dir); err == nil || !strings.Contains(err.Error(), "unknown job") {
 		t.Errorf("a plan about no repository is read, %v", err)
+	}
+}
+
+func TestJobsThatDidNotRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	held := steer.Held{Kind: steer.Repair, Repository: "acme/web", Subject: "ui", MostUSD: 4, Why: steer.NeedsYes}
+	if err := Write(dir, Bundle{Held: []steer.Held{held}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(dir); err != nil || !slices.Equal(got.Held, []steer.Held{held}) {
+		t.Errorf("held = %+v, %v", got.Held, err)
+	}
+	held.Why = "because | of <this>"
+	if err := Write(dir, Bundle{Held: []steer.Held{held}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(dir); err == nil || !strings.Contains(err.Error(), "unknown state") {
+		t.Errorf("a reason that nobody knows: %v", err)
 	}
 }
 

@@ -57,6 +57,15 @@ func requireContains(t *testing.T, text string, wanted ...string) {
 	}
 }
 
+func TestCount(t *testing.T) {
+	t.Parallel()
+	for noun, want := range map[string]string{"file": "2 files", "vulnerability": "2 vulnerabilities", "day": "2 days", "key": "2 keys"} {
+		if got := Count(2, noun); got != want {
+			t.Errorf("%s: %q, want %q", noun, got, want)
+		}
+	}
+}
+
 func TestTable(t *testing.T) {
 	t.Parallel()
 	report := sample()

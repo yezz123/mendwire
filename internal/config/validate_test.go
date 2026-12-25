@@ -110,13 +110,18 @@ func TestATeamNeedsAModelWithItsProvider(t *testing.T) {
 func TestAPlanNeedsMoneyToShare(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{
-		"plan: {enabled: true}":                                                                                                    "mendwire.yml: plan.enabled needs triage.mode to be on: without questions, there is no money to share",
-		"triage: {mode: watch}\nplan: {enabled: true}":                                                                             "<nil>",
-		"triage: {mode: watch}\nplan: {enabled: true, model: glm-5.4}":                                                             `mendwire.yml: plan.model: "glm-5.4" does not say who runs it; write provider/model, for example llmgateway/glm-5.4`,
-		"triage: {mode: watch}\nplan: {enabled: true, max_budget_usd: 0}":                                                          "mendwire.yml: plan.max_budget_usd must be positive",
-		"triage: {mode: watch}\nplan: {enabled: true, max_budget_usd: 3}":                                                          "mendwire.yml: plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that",
-		"triage: {mode: watch}\nplan: {enabled: true, timeout: 0s}":                                                                "mendwire.yml: plan.timeout must be positive",
-		"plan: {max_budget_usd: 0, timeout: 0s}":                                                                                   "<nil>", // it is off
+		"plan: {enabled: true}":                                           "mendwire.yml: plan.enabled needs triage.mode to be on: without questions, there is no money to share",
+		"triage: {mode: watch}\nplan: {enabled: true}":                    "<nil>",
+		"triage: {mode: watch}\nplan: {enabled: true, model: glm-5.4}":    `mendwire.yml: plan.model: "glm-5.4" does not say who runs it; write provider/model, for example llmgateway/glm-5.4`,
+		"triage: {mode: watch}\nplan: {enabled: true, max_budget_usd: 0}": "mendwire.yml: plan.max_budget_usd must be positive",
+		"triage: {mode: watch}\nplan: {enabled: true, max_budget_usd: 3}": "mendwire.yml: plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that",
+		"triage: {mode: watch}\nplan: {enabled: true, timeout: 0s}":       "mendwire.yml: plan.timeout must be positive",
+		"ask_first: {jobs: [repair, plan], above_usd: 0.5, wait: 1h}":     "<nil>",
+		"ask_first: {jobs: [repairs]}":                                    `mendwire.yml: ask_first.jobs must be from question, code, access, repair, workaround, repair-code, review, plan, not "repairs"`,
+		"ask_first: {above_usd: -1}":                                      "mendwire.yml: ask_first.above_usd must not be negative",
+		"ask_first: {above_usd: .nan}":                                    "mendwire.yml: ask_first.above_usd must not be negative",
+		"ask_first: {wait: 0s}":                                           "mendwire.yml: ask_first.wait must be positive",
+		"plan: {max_budget_usd: 0, timeout: 0s}":                          "<nil>", // it is off
 		"team: {enabled: true}\ntriage: {mode: watch, model: llmgateway/glm-5.4}\nplan: {enabled: true, model: claude-sonnet-5-6}": "<nil>", // the lead always works alone
 	} {
 		_, err := Parse("mendwire.yml", []byte("version: 1\n"+text+"\n"))

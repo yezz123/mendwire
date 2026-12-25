@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // column is one column of a table.
@@ -26,8 +28,9 @@ type row struct {
 	name  string // over its details, when the second cell is not the name
 	group string // rows with the same one stand under a title
 	cells []span
-	more  string // more text that a search finds
-	link  string // a page on GitHub
+	more  string      // more text that a search finds
+	link  string      // a page on GitHub
+	job   *steer.Seen // of an agent that the person can steer
 	// detail explains the row.
 	detail func(width int) []line
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // span is a piece of text with one look. Only say makes one, so that nothing
@@ -263,7 +264,7 @@ func modelName(model string) string {
 
 func kindName(kind string) string {
 	switch kind {
-	case "triage-vulnerability":
+	case "triage-vulnerability", string(steer.Question):
 		return "Triage"
 	case "second-look", "doubt-code", "doubt-access":
 		return "Second look"

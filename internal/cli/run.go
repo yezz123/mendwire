@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/pipeline"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -27,6 +28,7 @@ type runOptions struct {
 	output     string
 	summary    string
 	memory     string
+	approved   []string // jobs of agents that need no yes any more
 	// corrections is the file of `mendwire corrections`.
 	corrections string
 	allowance   string
@@ -46,6 +48,11 @@ func (a *App) runCommand() *cobra.Command {
 			"Anthropic can use the login of the claude command instead.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			for _, approval := range options.approved {
+				if err := steer.CheckApproval(approval); err != nil {
+					return fmt.Errorf("--approve: %w", err)
+				}
+			}
 			cfg, err := centralConfig(options.configPath, options.only)
 			if err != nil {
 				return err
@@ -67,6 +74,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVar(&options.corrections, "corrections", "", "file of mendwire corrections, with what people wrote about wrong answers of the agent")
 	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp)
 	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
+	flags.StringSliceVar(&options.approved, "approve", nil, "allow a job that waits for a yes because of ask_first, such as repair, repair:acme/shop, repair:acme/shop:next or all (repeatable)")
 	return command
 }
 
@@ -100,6 +108,10 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 	if err := bundle.Prepare(options.output); err != nil {
 		return err
 	}
+	if a.Steer == nil { // nobody watches, but the rules count
+		a.Steer = steer.New(false)
+	}
+	a.Steer.AskFirst(steer.Rules{Kinds: cfg.AskFirst.Jobs, AboveUSD: cfg.AskFirst.AboveUSD, Wait: cfg.AskFirst.Wait, Approved: options.approved})
 	started := time.Now().UTC()
 	results, err := a.checkAll(ctx, cfg, options)
 	if len(results.Repositories) == 0 { // it could not even start

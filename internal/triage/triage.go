@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -62,6 +63,8 @@ type Triager struct {
 	// share the money of the question.
 	BackupWhenNotSure bool
 	Budget            *Budget
+	// Steer, when set, says which questions need the yes of a person.
+	Steer *steer.Control
 	// Details returns the full text of an advisory. It may be nil.
 	Details func(ctx context.Context, advisory model.Advisory) (string, error)
 	// Memory may be nil.
@@ -222,9 +225,21 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 	}
 	var mu sync.Mutex
-	take := t.Budget.inTurn(len(groups))
+	money, asked := t.Budget.inTurn(len(groups)), map[string]int{}
+	for _, question := range questions {
+		asked[question.Package]++
+	}
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i, slices.ContainsFunc(groups[i], (*topic).pressing)))
+		budget, err := money.allowed(ctx, t.Steer, steer.Job{
+			Kind: steer.Question, Repository: request.Repository, Subject: questions[i].Package, MostUSD: float64(asked[questions[i].Package]) * t.Budget.Most(),
+		}, i, slices.ContainsFunc(groups[i], (*topic).pressing))
+		if err != nil { // the overview of the run says so
+			for _, item := range groups[i] {
+				item.state, item.problem = NotAsked, err.Error()
+			}
+			return nil
+		}
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i], budget)
 		mu.Lock()
 		defer mu.Unlock()
 		costUSD += cost
@@ -326,7 +341,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		span.End(err)
 	}()
 	cost, err = t.answer(ctx, project, request, question, open, budget, span)
-	cost += t.lookAgain(ctx, project, request, question, open, budget-cost, span)
+	cost += t.lookAgain(ctx, project, request, question, open, forSecond(budget-cost, err), span)
 	return cost, err
 }
 
@@ -434,11 +449,14 @@ func (t *Triager) conclude(ctx context.Context, project *Project, request Reques
 	}
 	broken := errors.Is(problem, ErrBroken)
 	full := most && ctx.Err() == nil // whoever was stopped could not use all the money
-	if full && errors.Is(problem, ErrUnfinished) {
+	stopped := errors.Is(problem, steer.ErrStopped)
+	if full && errors.Is(problem, ErrUnfinished) || stopped {
 		t.pause(project, request, open, by)
 	}
 	state := Failed
 	switch {
+	case stopped:
+		state = Unfinished
 	case errors.Is(problem, ErrUnfinished) && !broken && full:
 		state = Unfinished
 	case errors.Is(problem, ErrUnfinished) && !broken:

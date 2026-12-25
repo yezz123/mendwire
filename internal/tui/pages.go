@@ -63,7 +63,7 @@ func (m *model) columns() []column {
 	case runsPage:
 		return []column{{name: "State", most: 10}, {name: "Command", most: 30}, {name: "What came out", rest: true, drop: 1}, {name: "Cost", most: 10, right: true, drop: 3}, {name: "Time", most: 12, right: true, drop: 4}, {name: "Started", most: 14, drop: 2}}
 	case agentsPage:
-		return []column{{name: "State", most: 10}, {name: "Job", rest: true}, {name: "Repository", most: 26, drop: 2}, {name: "Cost", most: 10, right: true, drop: 1}, {name: "Started", most: 14, drop: 3}}
+		return []column{{name: "State", most: 13}, {name: "Job", rest: true}, {name: "Repository", most: 26, drop: 2}, {name: "Cost", most: 12, right: true, drop: 1}, {name: "Started", most: 16, drop: 3}}
 	case logsPage:
 		return []column{{name: "Time", most: 12}, {name: "Level", most: 9}, {name: "Message", rest: true}, {name: "Command", most: 20, drop: 1}}
 	case accessPage:
@@ -593,15 +593,24 @@ func meter(part, whole float64, cells int) (gone, left string) {
 }
 
 func (m *model) agentRows() []row {
-	var rows []row
+	left := m.live()
+	var known []row
 	for _, one := range works(m.activity.Runs) {
-		rows = append(rows, row{
-			id: fmt.Sprintf("%s/%d", one.run, one.Work), more: one.Model + " " + one.Error, link: workflow(one.place),
-			cells:  []span{m.badge(string(one.State)), say(plain, one.title()), say(quiet, one.Repository+away(one.place)), say(plain, paid(one.Total)), say(quiet, ago(one.Started, m.now))},
+		job, state := take(&left, one), m.badge(string(one.State))
+		if job != nil {
+			state = m.jobBadge(*job)
+		}
+		known = append(known, row{
+			id: fmt.Sprintf("%s/%d", one.run, one.Work), more: one.Model + " " + one.Error, link: workflow(one.place), job: job,
+			cells:  []span{state, say(plain, one.title()), say(quiet, one.Repository+away(one.place)), say(plain, paid(one.Total)), say(quiet, ago(one.Started, m.now))},
 			detail: func(width int) []line { return m.workDetail(one, width) },
 		})
 	}
-	return rows
+	rows := make([]row, 0, len(left)+len(known))
+	for _, one := range left { // what waits for the person comes first
+		rows = append(rows, m.jobRow(one))
+	}
+	return append(rows, known...)
 }
 
 func (m *model) workDetail(one work, width int) []line {
