@@ -227,8 +227,12 @@ func (p *Publisher) stage(ctx context.Context, commit github.Commit, branch stri
 
 // unstage deletes the temporary branch, also when the run stops.
 func (p *Publisher) unstage(ctx context.Context, repository, branch string) {
-	if err := p.GitHub.DeleteBranch(context.WithoutCancel(ctx), repository, temporary(branch)); err != nil {
-		p.Log.Warn("could not delete a temporary branch", "repository", repository, "branch", temporary(branch), "error", err)
+	p.drop(ctx, repository, temporary(branch))
+}
+
+func (p *Publisher) drop(ctx context.Context, repository, branch string) {
+	if err := p.GitHub.DeleteBranch(context.WithoutCancel(ctx), repository, branch); err != nil {
+		p.Log.Warn("could not delete a branch", "repository", repository, "branch", branch, "error", err)
 	}
 }
 

@@ -51,12 +51,12 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 
 - There are three repairs: fix an action to a commit, keep the key out of the checkout, and take permissions away. None of them adds a step or gives a workflow more rights.
 - A fixed rule makes each repair. No model writes a workflow.
-- `run` makes the repairs before any code of the project runs, and asks zizmor again. If a problem is still there, there is a new one, or zizmor cannot read the file, it is left alone.
-- The results only say which problem is in which line. `publish` makes the repairs again from the project's own files, and stops if anything differs from what `run` has checked.
+- `run` makes the repairs before any code of the project runs, and asks zizmor again. If a problem that it repaired is still there, there is a new one, or zizmor cannot read the file, it is left alone. Other problems of the file can stay, and are in the issue.
+- The results only say which problem is in which line. `publish` makes the repairs again from the project's own files, and stops if anything differs from what `run` has checked. It cannot ask zizmor itself. So if an attacker controlled the `run` job, one of the three repairs could be proposed without that check, but nothing else.
 - The pull request is a draft, and becomes one again when Mendwire changes it. Free private repositories have no drafts, so there it is a normal one. Mendwire never merges it.
 - Only your central configuration can turn this on. A project cannot do it for itself.
 
-**What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. Mendwire's GitHub App only gets a token with this permission for these pull requests. A personal token has it all the time. So give it only if you use the option, and only for the repositories in `mendwire.yml`.
+**What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it only if you use the option, and only for the repositories in `mendwire.yml`.
 
 ## What the agent may do
 

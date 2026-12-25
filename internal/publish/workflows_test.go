@@ -180,6 +180,87 @@ func TestWithoutDraftsThereIsANormalPullRequest(t *testing.T) {
 	w.server.NoDrafts = true
 	w.want(w.repair(w.change(pinIt)), StatusCreated, "")
 	w.want(w.repair(w.change(pinIt, dropIt)), StatusUpdated, "")
+	w.want(w.repair(w.change(pinIt, dropIt, narrow)), StatusUpdated, "") // it still knows
+}
+
+// Where there are drafts, nobody may take a new version for the one they read.
+func TestANewVersionNeedsADraft(t *testing.T) {
+	t.Parallel()
+	w := newWorkshop(t)
+	w.want(w.repair(w.change(pinIt)), StatusCreated, "")
+	pull := w.server.Pulls[0]
+	pull.Draft = false
+	before := *pull
+	w.server.NoDrafts = true // stands for any failure
+	w.want(w.repair(w.change(pinIt, dropIt)), StatusFailed, "a draft again")
+	if pull.Head.SHA != before.Head.SHA || pull.Body != before.Body || pull.Title != before.Title {
+		t.Errorf("pull request = %+v", pull)
+	}
+	w.server.NoDrafts = false
+	w.want(w.repair(w.change(pinIt, dropIt)), StatusUpdated, "")
+	if !pull.Draft {
+		t.Error("the new version is not a draft")
+	}
+}
+
+func TestABranchOfAPersonStays(t *testing.T) {
+	t.Parallel()
+	w := newWorkshop(t)
+	theirs := strings.Repeat("e", 40)
+	w.server.Branches[workflowBranch] = theirs
+	w.want(w.repair(w.change(pinIt)), StatusSkipped, "delete it")
+	if w.server.Branches[workflowBranch] != theirs || w.server.Writes != 0 {
+		t.Errorf("branches = %v", w.server.Branches)
+	}
+	delete(w.server.Branches, workflowBranch)
+
+	// GitHub refuses the pull request, so its branch must not look like theirs.
+	w.server.Refuse = func(r *http.Request) bool {
+		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pulls")
+	}
+	w.want(w.repair(w.change(pinIt)), StatusFailed, "403")
+	w.server.Refuse = nil
+	if len(w.server.Branches) != 0 {
+		t.Errorf("branches = %v", w.server.Branches)
+	}
+	w.want(w.repair(w.change(pinIt)), StatusCreated, "")
+
+	// Somebody closes it, and goes on in its branch.
+	w.server.Pulls[0].State = "closed"
+	w.server.Branches[workflowBranch] = theirs
+	w.want(w.repair(w.change(pinIt, dropIt)), StatusSkipped, "delete it")
+	if w.server.Branches[workflowBranch] != theirs || len(w.server.Pulls) != 1 {
+		t.Errorf("branches = %v", w.server.Branches)
+	}
+}
+
+func TestAClosedPullRequestWithoutARecordStaysClosed(t *testing.T) {
+	t.Parallel()
+	w := newWorkshop(t)
+	w.want(w.repair(w.change(pinIt)), StatusCreated, "")
+	w.server.Pulls[0].State, w.server.Pulls[0].Body = "closed", "No, thanks."
+	w.want(w.repair(w.change(pinIt)), StatusSkipped, "was closed")
+}
+
+// The configuration can change between the run and the publisher.
+func TestTheNewestConfigurationDecidesAboutWorkflows(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*config.Config){
+		"excluded": func(c *config.Config) { c.ExcludePaths = []string{ciFile} },
+		"accepted": func(c *config.Config) {
+			c.Ignore = []config.Ignore{{ID: "zizmor/" + workflow.Unpinned, Repository: "acme/web", Reason: "ours"}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorkshop(t)
+			change(&w.publisher.Config)
+			w.want(w.repair(w.change(pinIt, dropIt)), StatusSkipped, "leaves these problems out")
+			if w.server.Writes != 0 {
+				t.Errorf("%d changes on GitHub", w.server.Writes)
+			}
+		})
+	}
 }
 
 // The run job runs code of strangers, so all of this could come from them.

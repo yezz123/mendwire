@@ -28,7 +28,13 @@ type Tags struct {
 	// "refs/tags/v1".
 	List func(ctx context.Context, repository string) (map[string]string, error)
 
-	known map[string]map[string]string
+	known map[string]listed
+}
+
+// listed is an answer. A repository that does not answer is asked only once.
+type listed struct {
+	references map[string]string
+	err        error
 }
 
 var (
@@ -40,20 +46,21 @@ var (
 // because then only GitHub knows which one a workflow gets.
 func (t *Tags) find(ctx context.Context, repository, tag string) (Pin, error) {
 	name := strings.ToLower(repository)
-	references, known := t.known[name]
+	answer, known := t.known[name]
 	if !known {
 		if len(t.known) >= maxActions {
 			return Pin{}, fmt.Errorf("the workflows use more than %d actions", maxActions)
 		}
-		var err error
-		if references, err = t.List(ctx, repository); err != nil {
-			return Pin{}, err
-		}
+		answer.references, answer.err = t.List(ctx, repository)
 		if t.known == nil {
-			t.known = map[string]map[string]string{}
+			t.known = map[string]listed{}
 		}
-		t.known[name] = references
+		t.known[name] = answer
 	}
+	if answer.err != nil {
+		return Pin{}, answer.err
+	}
+	references := answer.references
 	commit := references["refs/tags/"+tag]
 	switch _, branch := references["refs/heads/"+tag]; {
 	case branch:
@@ -75,7 +82,8 @@ func SameOwner(repository, action string) bool {
 }
 
 // exact returns the longest version of a commit that a tag stands for, so v4.2.2
-// for v4. People and Dependabot can tell from it what is installed.
+// for v4. People and Dependabot can tell from it what is installed. The same tags
+// always give the same answer, because the run and the publisher compare theirs.
 func exact(references map[string]string, tag, commit string) string {
 	best := tag
 	for name, at := range references {
@@ -84,7 +92,8 @@ func exact(references map[string]string, tag, commit string) string {
 			continue
 		}
 		longer, dots := strings.Count(other, "."), strings.Count(best, ".")
-		if longer > dots || longer == dots && version.Compare(other, best) > 0 {
+		newer := version.Compare(other, best)
+		if longer > dots || longer == dots && (newer > 0 || newer == 0 && other > best) { // v1.2 and v1.02 are equal
 			best = other
 		}
 	}

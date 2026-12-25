@@ -90,7 +90,7 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also c
 | `MENDWIRE_WRITE_TOKEN` | [create a new token](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write&workflows=write), or set **Workflows** to **Read and write** in the old one |
 | the login of `gh` | `gh auth refresh --scopes workflow` |
 
-`mendwire access` says whether it worked. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
+`mendwire access` says whether it worked. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
 
 ### On your own computer
 

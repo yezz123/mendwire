@@ -379,3 +379,32 @@ func FuzzFix(f *testing.F) {
 		}
 	})
 }
+
+func TestAnActionThatDoesNotAnswerIsAskedOnce(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	tags := &Tags{List: func(context.Context, string) (map[string]string, error) {
+		asked++
+		return nil, errors.New("no answer")
+	}}
+	for range 3 {
+		if _, err := tags.find(t.Context(), "acme/gone", "v1"); err == nil || err.Error() != "no answer" {
+			t.Errorf("error = %v", err)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("asked %d times", asked)
+	}
+}
+
+// The run and the publisher have to choose the same name.
+func TestEqualVersionsHaveOneName(t *testing.T) {
+	t.Parallel()
+	commit := strings.Repeat("a", 40)
+	references := map[string]string{"refs/tags/v4": commit, "refs/tags/v4.2.2": commit, "refs/tags/v4.02.2": commit, "refs/tags/v4.2.02": commit}
+	for range 50 {
+		if got := exact(references, "v4", commit); got != "v4.2.2" {
+			t.Fatalf("exact = %s", got)
+		}
+	}
+}

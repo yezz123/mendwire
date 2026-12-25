@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,8 +18,11 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/workflow"
 )
 
@@ -37,7 +41,9 @@ type workflowRecord struct {
 	// Repairs counts the repairs of each kind in each file, so that Mendwire asks
 	// only once for the same thing.
 	Repairs map[string]int `json:"repairs"`
-	Run     time.Time      `json:"run,omitzero"`
+	// Plain says that the repository has no drafts.
+	Plain bool      `json:"plain,omitempty"`
+	Run   time.Time `json:"run,omitzero"`
 }
 
 // repaired is a repair and its place.
@@ -85,14 +91,20 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 	}
 	var pull github.PullRequest // the last one, unless it is merged
 	var last workflowRecord
+	readable := false
 	if len(pulls) > 0 && pulls[0].MergedAt == nil {
 		pull = pulls[0]
-		if !marker.Read(pull.Body, &last) {
+		if readable = marker.Read(pull.Body, &last); !readable {
 			last = workflowRecord{}
 		}
 		result.URL, result.Closed = pull.URL, pull.State != "open"
 	}
-	next := workflowRecord{Changes: digest(changes), Run: started}
+	changes = slices.DeleteFunc(slices.Clone(changes), func(change bundle.WorkflowChange) bool { return !p.wants(repository, change) })
+	if len(changes) == 0 {
+		result.Status, result.Reason = StatusSkipped, "the configuration has changed since the run, and now leaves these problems out"
+		return nil
+	}
+	next := workflowRecord{Changes: digest(changes), Run: started, Plain: last.Plain}
 	isOpen := pull.State == "open"
 	switch {
 	case isOpen && !last.made(pull.Head.SHA):
@@ -111,9 +123,19 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 		return err
 	}
 	next.Repairs = countRepairs(done)
-	if result.Closed && !next.hasNew(last) {
+	if result.Closed && (!readable || !next.hasNew(last)) {
 		result.Status, result.Reason = StatusSkipped, "a pull request with these repairs was closed"
 		return nil
+	}
+	var there string // the branch of an earlier pull request
+	if !isOpen {
+		if there, err = p.GitHub.BranchHead(ctx, repository.Name, workflowBranch); err != nil {
+			return err
+		}
+		if merged := len(pulls) > 0 && pulls[0].MergedAt != nil && pulls[0].Head.SHA == there; there != "" && !merged && !last.made(there) {
+			result.Status, result.Reason = StatusSkipped, "the branch "+workflowBranch+" has commits that are not from Mendwire, so delete it to get these repairs"
+			return nil
+		}
 	}
 	head, err := p.stage(ctx, commit, workflowBranch)
 	if err != nil {
@@ -129,10 +151,20 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 		}
 		created, err := p.create(ctx, repository.Name, head, github.NewPullRequest{Title: title, Body: text, Head: workflowBranch, Base: base, Draft: true})
 		if err != nil {
+			if status, ok := errors.AsType[*httpx.StatusError](err); ok && status.Code < http.StatusInternalServerError && there == "" {
+				p.drop(ctx, repository.Name, workflowBranch) // the next run would not know whose it is
+			}
 			return err
 		}
 		result.Status, result.URL, result.Closed = StatusCreated, created.URL, false
-		return nil
+		if created.Draft {
+			return nil
+		}
+		next.Plain = true
+		if text, err = describeRepairs(repository.Name, commit.Parent, done, next); err != nil {
+			return err
+		}
+		return p.GitHub.UpdatePullRequest(ctx, repository.Name, created.Number, title, text)
 	}
 
 	// All this took a while, so look again, as for an update of a package.
@@ -149,8 +181,9 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 	if err != nil {
 		return err
 	}
-	if !current.Draft { // somebody has read the version before, but not this one
-		p.setDraft(ctx, repository.Name, current, true)
+	// Somebody may have read the version before, but not this one.
+	if !current.Draft && !p.setDraft(ctx, repository.Name, current, true) && !last.Plain {
+		return errors.New("GitHub did not make the pull request a draft again, so it keeps the version before")
 	}
 	if err := p.GitHub.UpdatePullRequest(ctx, repository.Name, current.Number, title, text); err != nil {
 		return err
@@ -160,6 +193,18 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 	}
 	result.Status = StatusUpdated
 	return nil
+}
+
+// wants reports whether the configuration still asks for all repairs of a file. It
+// can have changed since the run.
+func (p *Publisher) wants(repository config.Repository, change bundle.WorkflowChange) bool {
+	var found scanner.Weaknesses
+	for _, problem := range change.Problems {
+		found.Found = append(found.Found, model.Weakness{Tool: scanner.Zizmor, Rule: problem.Rule, File: change.File, Line: problem.Line})
+	}
+	found.Exclude(p.Config.Reading(repository).Exclude)
+	found.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
+	return len(found.Found) == len(change.Problems)
 }
 
 // repairs makes the repairs in a fresh checkout. The bundle has to agree with
