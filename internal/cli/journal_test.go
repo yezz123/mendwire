@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/journal"
 )
@@ -59,6 +63,46 @@ func TestJournalOfARunAndItsPullRequest(t *testing.T) {
 		t.Errorf("%+v", refused)
 	}
 	contains(t, refused.Error, "keep the write token in the publish job")
+}
+
+// A workflow keeps its journal in its repository, for everybody who can read that.
+func TestJournalInAWorkflow(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0")})
+	for name, tt := range map[string]struct {
+		public    bool
+		variables map[string]string
+		journals  int
+		says      string
+	}{
+		"private":               {variables: map[string]string{"GITHUB_TOKEN": githubtest.Token}, journals: 1},
+		"only another token":    {variables: map[string]string{"GITHUB_TOKEN": "of another", readTokenVariable: githubtest.Token}, journals: 1},
+		"public":                {public: true, variables: map[string]string{"GITHUB_TOKEN": githubtest.Token}, says: "acme/security is public"},
+		"nobody says it":        {says: "GitHub does not say that acme/security is private. Give this step a GITHUB_TOKEN"},
+		"no journal, no answer": {variables: map[string]string{"off": "yes"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := newApp(t)
+			hub := githubtest.New(t)
+			hub.Private = !tt.public
+			app.Endpoints.GitHub = hub.URL()
+			variables := map[string]string{access.HereVariable: "acme/security"}
+			maps.Copy(variables, tt.variables)
+			app.Getenv = environment(variables)
+			folder := t.TempDir()
+			if variables["off"] == "" {
+				app.Journal = folder
+			}
+			text := app.do(ExitFindings, "check", dir)
+			if strings.Contains(text, "nothing is written into the journal") != (tt.says != "") || !strings.Contains(text, tt.says) {
+				t.Errorf("it says:\n%s", text)
+			}
+			if files, err := os.ReadDir(folder); err != nil || len(files) != tt.journals {
+				t.Errorf("%d journals, %v", len(files), err)
+			}
+		})
+	}
 }
 
 func TestJournalOfACheck(t *testing.T) {
