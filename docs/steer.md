@@ -17,7 +17,7 @@ This is newer than version 0.3.0. Until the next release, [build Mendwire yourse
 | stop one agent, and let the others go on | [`s`](#stop-one-agent) in [the terminal](./terminal.md) |
 | tell the lead what matters today | [`t`](#tell-the-lead-something) in the terminal |
 
-All of this costs nothing and works with every model. Nobody has tried it with a real model yet.
+All of this works with every model. A yes and a stop cost nothing, but the lead plans again for a sentence, and that costs a little. Nobody has tried it with a real model yet.
 
 ## Say yes before a job begins
 
@@ -38,7 +38,7 @@ ask_first:
 | `workaround` | write a temporary change, when no update helps |
 | `plan` | [plan the run](./plan.md) |
 
-One yes covers all attempts of a job, and the second look at a question. What an agent did in an earlier run is paid for, so it needs no yes. A job that waits does not hold up the others.
+One yes covers all attempts of a job, and [the second agent](./how-it-works.md#a-second-agent-doubts-each-answer) that doubts its answers. What an agent did in an earlier run is paid for, so it needs no yes. A job that waits does not hold up the others.
 
 This is only for `mendwire run`. When you start `mendwire triage` or set the label `triage` on an issue, you have said yes already.
 
@@ -112,6 +112,7 @@ On the page Agents, choose the agent, and press `s` and then `y`.
 
 - **The other agents go on,** and can use the money that is left.
 - **It ends after its current request,** so that Mendwire knows what it cost. After two minutes, that request is cut off as well. An agent in Claude Code ends at once, and then its whole limit counts as spent, because nobody knows better.
+- **Nobody goes on with its job.** A second agent does not look at its answers any more, and they say so.
 - **What it has found out so far stays:** answers that passed the checks, and changes that passed the tests. A change that is not finished is thrown away, and the update without it stays.
 - **It rests for a week,** like a job that failed, if you use [`--memory`](./commands.md#run). So the next run does not begin with it again.
 
@@ -127,7 +128,7 @@ The API goes offline tomorrow. Look at the shop first.
 
 The lead plans again as soon as a job ends, and your sentence is marked as the word of the person who watches. It can change the order, the money for each job, and what is left out. It cannot do more than [what a plan can](./plan.md#what-the-lead-cannot-do). The summary shows what you wrote, so do not write a password there.
 
-A run takes up to ten sentences, with 500 characters each. When the lead has planned for the last time, `t` says so.
+A run takes up to ten sentences, with 500 characters each. Each new plan is paid from [the money for plans](./plan.md#the-options), so the limit of the run still holds. When the lead has planned for the last time, `t` says so.
 
 ## Who can steer
 
