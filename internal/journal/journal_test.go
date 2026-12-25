@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 const key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
@@ -48,6 +49,7 @@ func TestJournalTellsWhatHappened(t *testing.T) {
 	work.End(0.75, nil)
 	other.Turn(Turn{Agent: "lead", Turns: 7, CostUSD: 0.25})
 	other.End(2, errors.New("it ran out of time")) // nobody knows what the last request cost
+	j.Weaknesses("acme/web", slices.Repeat([]model.Weakness{{Tool: "zizmor", Rule: "artipacked", Severity: model.SeverityLow}}, maxWeaknesses+5))
 	j.Repository(Repository{Name: "acme/web", Findings: 3})
 	j.Answer(Answer{Vulnerability: "CVE-1", Verdict: "affected", Proof: []string{"a.py:1"}})
 	j.Update(Update{Repository: "acme/web", Package: "next", Status: "fixed"})
@@ -78,6 +80,9 @@ func TestJournalTellsWhatHappened(t *testing.T) {
 	if len(run.Repositories) != 1 || len(run.Answers) != 1 || len(run.Updates) != 1 || len(run.Pulls) != 1 || len(run.Logs) != 1 {
 		t.Errorf("%+v", run)
 	}
+	if len(run.Weaknesses) != maxWeaknesses || run.Weaknesses[0].Repository != "acme/web" || run.Weaknesses[0].ID() != "zizmor/artipacked" || run.Weaknesses[0].Severity != model.SeverityLow {
+		t.Errorf("%d problems in its files", len(run.Weaknesses))
+	}
 	if want := []Value{{"repository", "acme/web"}, {"g.error", "x"}}; !slices.Equal(run.Logs[0].Values, want) || run.Logs[0].Level != "warn" {
 		t.Errorf("%+v", run.Logs[0])
 	}
@@ -91,7 +96,8 @@ func TestJournalKeepsNoKeys(t *testing.T) {
 	work.Turn(Turn{Error: "wrong key " + key})
 	work.Tool(Tool{Target: strings.Repeat("x", maxName-10) + "/" + key}) // half a key would not look like one
 	work.End(0, errors.New(key))
-	j.Repository(Repository{Problems: []string{key}})
+	j.Repository(Repository{Folder: key, Looked: []string{key}, Problems: []string{key}})
+	j.Weaknesses(key, []model.Weakness{{Tool: key, Rule: key, Title: key, File: "a/" + key, URL: key, Commit: key}})
 	j.Answer(Answer{Reason: key})
 	j.Update(Update{Reason: key})
 	j.Pull(Pull{Reason: key})
@@ -127,6 +133,7 @@ func TestJournalOfNumbersDoesNotSayWhatTheWorkIsAbout(t *testing.T) {
 	work.End(0.25, errors.New("refused: "+secret))
 	j.Begin(Job{Kind: "triage", Subject: secret}).End(0, nil)
 	j.Repository(Repository{Name: "acme/web", Problems: []string{secret}})
+	j.Weaknesses("acme/web", []model.Weakness{{File: secret}})
 	j.Answer(Answer{Package: secret})
 	j.Update(Update{Package: secret})
 	j.Pull(Pull{Package: secret})
@@ -141,7 +148,7 @@ func TestJournalOfNumbersDoesNotSayWhatTheWorkIsAbout(t *testing.T) {
 		t.Errorf("%v\n%s", err, written)
 	}
 	run := only(t, folder, time.Now())
-	if run.State != Failed || run.Error != noReason || len(run.Works) != 2 || len(run.Repositories)+len(run.Answers)+len(run.Updates)+len(run.Pulls) != 0 {
+	if run.State != Failed || run.Error != noReason || len(run.Works) != 2 || len(run.Repositories)+len(run.Weaknesses)+len(run.Answers)+len(run.Updates)+len(run.Pulls) != 0 {
 		t.Fatalf("%+v", run)
 	}
 	if want := (Total{Turns: 2, Usage: llm.Usage{Input: 100, Output: 10}, CostUSD: 0.25}); run.Total != want {

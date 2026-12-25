@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scanner"
 )
 
 // page is one of the pages. They have the names of those in the dashboard.
@@ -40,7 +41,7 @@ var pages = []page{
 	{sign: "◆", name: "Overview", about: "What Mendwire does on this computer", hub: true},
 	{sign: "❯", name: "Commands", about: "Start something", table: true},
 	{sign: "▲", name: "Blockers", about: "What waits for you", table: true, links: true, hub: true},
-	{sign: "◎", name: "Triage", about: "Which vulnerabilities affect your projects", table: true, links: true},
+	{sign: "◎", name: "Triage", about: "What is wrong in your projects, and what matters", table: true, links: true},
 	{sign: "⇄", name: "Pull requests", about: "What is open on GitHub", table: true, links: true, hub: true},
 	{sign: "↻", name: "Runs", about: "The commands on this computer", table: true},
 	{sign: "✦", name: "Agents", about: "Who works on what, and how far it is", table: true},
@@ -257,6 +258,16 @@ func (m *model) triageRows() []row {
 			},
 		})
 	}
+	for _, one := range m.activity.Weaknesses {
+		rows = append(rows, m.weaknessRow(one))
+	}
+	if m.activity.More {
+		none := say(plain, "")
+		rows = append(rows, row{
+			id: "more", name: "More problems", group: groupWeaknesses, cells: []span{say(quiet, "–"), say(plain, "There are more of them"), none, none, none, none},
+			detail: func(width int) []line { return wrap(plain, "The report of the command has all of them.", width) },
+		})
+	}
 	for _, issue := range m.hub.Issues {
 		rows = append(rows, row{
 			id: "issue|" + issue.URL + issue.Title, name: fmt.Sprintf("%s#%d", issue.Repository, issue.Number), group: "Open issues", link: issue.URL,
@@ -272,6 +283,35 @@ func (m *model) triageRows() []row {
 		})
 	}
 	return rows
+}
+
+const groupWeaknesses = "Problems in your own files"
+
+func (m *model) weaknessRow(one dashboard.Weakness) row {
+	where := one.File
+	if one.Line > 0 {
+		where += fmt.Sprintf(":%d", one.Line)
+	}
+	return row{
+		id: strings.Join([]string{"weakness", one.Repository, one.ID(), one.Commit, where}, "|"), name: one.ID(), group: groupWeaknesses, link: one.URL, more: one.Commit,
+		cells: []span{badge(one.Severity.String()), say(plain, where+"  "+one.Title), say(plain, ""), say(quiet, one.ID()), say(quiet, one.Repository), say(quiet, ago(one.Seen, m.now))},
+		detail: func(width int) []line {
+			t := text{width: width}
+			t.say(plain, sentence(one.Title))
+			if one.Tool == scanner.Gitleaks {
+				t.item(say(brand, "→"), brand, "Revoke it where it was made. "+choose(one.Commit == "", "Then take it out of the file.", "It stays in this old commit.")+" Mendwire never shows it.")
+			}
+			t.add(nil)
+			t.fact("Where", say(plain, where))
+			t.fact("Commit", say(plain, one.Commit))
+			t.fact("Severity", badge(one.Severity.String()))
+			t.fact("Rule", say(plain, one.ID()))
+			t.fact("Repository", say(plain, one.Repository))
+			t.fact("Folder", say(plain, one.Folder))
+			t.fact("Explained", say(plain, one.URL))
+			return t.lines
+		},
+	}
 }
 
 func (m *model) pullRows() []row {
@@ -370,12 +410,14 @@ func outcome(run dashboard.Run) string {
 			parts = append(parts, report.Count(number, noun))
 		}
 	}
-	findings := 0
+	findings, weaknesses := 0, 0
 	for _, repository := range run.Repositories {
 		findings += repository.Findings
+		weaknesses += repository.Weaknesses
 	}
 	add(len(run.Repositories), "repository")
 	add(findings, "vulnerability")
+	add(weaknesses, "problem")
 	add(len(run.Updates), "update")
 	add(len(run.Pulls), "pull request")
 	add(len(run.Works), "job")
@@ -417,6 +459,9 @@ func (m *model) runDetail(run dashboard.Run, width int) []line {
 			continue
 		}
 		facts := []string{report.Count(repository.Findings, "vulnerability"), fmt.Sprintf("%d urgent", repository.Urgent), report.Count(repository.Updates, "update")}
+		if repository.Weaknesses > 0 {
+			facts = append(facts, report.Count(repository.Weaknesses, "problem")+" in its own files")
+		}
 		if repository.Waiting > 0 {
 			facts = append(facts, report.Count(repository.Waiting, "question")+" without an answer")
 		}
@@ -639,7 +684,7 @@ func (m *model) nothing() (title, text string) {
 	case blockersPage:
 		return "✓ Nothing waits for you", "Problems with access, runs, updates and pull requests show up here."
 	case triagePage:
-		return "No answers yet", "Turn triage on in mendwire.yml, or start it on the page Commands."
+		return "Nothing here yet", "The answers of the agents show up here, and the secrets, unsafe settings and mistakes in your files. Start Triage or a check on the page Commands."
 	case pullsPage:
 		if m.hub.Repositories == 0 {
 			return "No mendwire.yml here", "Start Mendwire in the folder with your mendwire.yml, or name the file with --config. Then this page shows the pull requests of its repositories."

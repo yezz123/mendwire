@@ -35,6 +35,7 @@ const (
 	FromRun        Kind = "run"
 	FromRepository Kind = "repository"
 	FromTriage     Kind = "triage"
+	FromFiles      Kind = "files"
 	FromUpdate     Kind = "update"
 	FromPull       Kind = "pull request"
 	FromWorkflow   Kind = "workflow"
@@ -52,6 +53,7 @@ func Blockers(runs []journal.Run, items []access.Item, hub Hub, now time.Time) [
 			blockers = append(blockers, Blocker{Kind: FromAccess, Stops: true, Title: item.Name, Text: item.Text, Fix: item.Fix, Link: item.Link})
 		}
 	}
+	blockers = append(blockers, fromWeaknesses(runs)...)
 	blockers = append(blockers, fromRuns(runs)...)
 	blockers = append(blockers, fromHub(hub, now)...)
 	slices.SortStableFunc(blockers, func(a, b Blocker) int {

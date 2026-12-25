@@ -113,14 +113,15 @@ export function Out({ href, children, className }: { href?: string; children: Re
     <a href={href} target="_blank" rel="noreferrer" className={cn("group/out rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2", className)}>
       {children}
       <ExternalLink className="ml-1 inline size-3.5 align-[-0.1em] text-muted-foreground" aria-hidden="true" />
-      <span className="sr-only"> (opens GitHub)</span>
+      <span className="sr-only"> (opens {href.startsWith("https://github.com/") ? "GitHub" : "an explanation"})</span>
     </a>
   );
 }
 
 export function Table({ head, children, label }: { head: (string | { name: string; right?: boolean; hide?: boolean })[]; children: ReactNode; label: string }) {
   return (
-    <div className="overflow-x-auto">
+    // Without "relative", the hidden texts in the table would make the whole page wider on a phone.
+    <div className="relative overflow-x-auto">
       <table className="w-full text-left text-sm" aria-label={label}>
         <thead>
           <tr className="border-b text-muted-foreground">

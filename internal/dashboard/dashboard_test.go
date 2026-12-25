@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -23,6 +25,7 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 // site is a dashboard that runs, and a browser for it.
@@ -311,6 +314,72 @@ func TestWhatIsOpenOnGitHub(t *testing.T) {
 	}
 }
 
+func TestWeaknesses(t *testing.T) {
+	t.Parallel()
+	one := func(tool, file string, line int) model.Weakness {
+		return model.Weakness{Tool: tool, Rule: "r", File: file, Line: line, Severity: model.SeverityHigh}
+	}
+	old := one("gitleaks", "old.py", 1)
+	old.Commit = "abc"
+	run := func(folder string, looked []string, found ...model.Weakness) journal.Run {
+		run := journal.Run{ID: rand.Text(), Repositories: []journal.Repository{{Name: "web", Folder: folder, Looked: looked, Weaknesses: len(found)}}}
+		for _, weakness := range found {
+			run.Weaknesses = append(run.Weaknesses, journal.Weakness{Repository: "web", Weakness: weakness})
+		}
+		return run
+	}
+	more := func(run journal.Run, number int) journal.Run {
+		run.Repositories[0].Weaknesses += number
+		return run
+	}
+	many := make([]model.Weakness, maxWeaknesses+1)
+	for i := range many {
+		many[i] = one("zizmor", "a.yml", i+1)
+	}
+	all := []string{"gitleaks", "gitleaks history", "zizmor", "trivy"}
+	tests := []struct {
+		name string
+		runs []journal.Run // the newest first
+		want string
+		cut  bool
+	}{
+		{"nothing", nil, "", false},
+		{"it is repaired", []journal.Run{run("", all), run("", all, one("zizmor", "a.yml", 1))}, "", false},
+		{"it moved", []journal.Run{run("", all, one("zizmor", "a.yml", 9)), run("", all, one("zizmor", "a.yml", 1))}, "a.yml:9", false},
+		{"twice in a file", []journal.Run{run("", all, one("zizmor", "a.yml", 1), one("zizmor", "a.yml", 2))}, "a.yml:1 a.yml:2", false},
+		{"nobody looked again", []journal.Run{run("", nil), run("", all, one("zizmor", "a.yml", 1))}, "a.yml:1", false},
+		{"only another tool looked again", []journal.Run{run("", []string{"zizmor"}), run("", all, one("gitleaks", "a.py", 1), one("zizmor", "a.yml", 1))}, "a.py:1", false},
+		{"only the current files were read again", []journal.Run{run("", []string{"gitleaks"}), run("", all, one("gitleaks", "a.py", 1), old)}, "old.py:1", false},
+		{"the tool could not read all", []journal.Run{run("", nil, one("zizmor", "a.yml", 3)), run("", all, one("zizmor", "a.yml", 1), one("zizmor", "b.yml", 1))}, "a.yml:3 b.yml:1", false},
+		{"the same folder", []journal.Run{run("~/web", all), run("~/web", all, one("zizmor", "a.yml", 1))}, "", false},
+		{"another folder with the same name", []journal.Run{run("~/new/web", all), run("~/old/web", all, one("zizmor", "a.yml", 1))}, "a.yml:1", false},
+		{"more than the journal has", []journal.Run{more(run("", all, one("zizmor", "a.yml", 1)), 1)}, "a.yml:1", true},
+		{"more, and the tool could not read all", []journal.Run{more(run("", nil, one("zizmor", "a.yml", 1)), 1)}, "a.yml:1", true},
+		{"more, but all is repaired", []journal.Run{run("", all), more(run("", all, one("zizmor", "a.yml", 1)), 1)}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			found, cut := weaknesses(tt.runs)
+			var got []string
+			for _, weakness := range found {
+				got = append(got, fmt.Sprintf("%s:%d", weakness.File, weakness.Line))
+			}
+			if strings.Join(got, " ") != tt.want || cut != tt.cut {
+				t.Errorf("got %q, %v, want %q, %v", got, cut, tt.want, tt.cut)
+			}
+		})
+	}
+	if found, cut := weaknesses([]journal.Run{run("", all, many...)}); len(found) != maxWeaknesses || !cut {
+		t.Errorf("%d problems, %v", len(found), cut)
+	}
+	script := one("zizmor", "a.yml", 1)
+	script.URL = "javascript:alert(1)"
+	if found, _ := weaknesses([]journal.Run{run("", all, script)}); found[0].URL != "" {
+		t.Errorf("a link to %s", found[0].URL)
+	}
+}
+
 func TestBlockers(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
@@ -343,6 +412,14 @@ func TestBlockers(t *testing.T) {
 			r.Repositories = []journal.Repository{{Name: "acme/a", Error: "gone"}, {Name: "acme/b", Waiting: 2, Problems: []string{"x"}}, {Name: "acme/c"}}
 			r.Updates = []journal.Update{{Status: "failed"}, {Status: "fixed", TestsBefore: "passed", TestsAfter: "failed"}, {Status: "fixed", TestsBefore: "failed", TestsAfter: "failed"}}
 		})}, Hub{}, []Kind{FromRepository, FromRepository, FromTriage, FromUpdate, FromUpdate}},
+		{"problems in own files", []journal.Run{run("check", journal.Finished, func(r *journal.Run) {
+			r.Weaknesses = []journal.Weakness{
+				{Repository: "acme/a", Tool: "gitleaks", Severity: model.SeverityCritical},
+				{Repository: "acme/a", Tool: "zizmor", Severity: model.SeverityHigh},
+				{Repository: "acme/b", Tool: "trivy"}, // nobody rated it
+				{Repository: "acme/c", Tool: "zizmor", Severity: model.SeverityMedium},
+			}
+		})}, Hub{}, []Kind{FromFiles, FromFiles}},
 		{"on GitHub", nil, Hub{
 			Pulls: []Pull{
 				{Checks: ChecksFailed, Created: now},

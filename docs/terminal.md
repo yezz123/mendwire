@@ -30,7 +30,7 @@ Press the number to open a page, or `tab` for the next one.
 | `1` | <Icon icon="layout-dashboard" /> Overview | the most important parts of the others |
 | `2` | <Icon icon="square-chevron-right" /> Commands | what you can start |
 | `3` | <Icon icon="hourglass" /> Blockers | what waits for you |
-| `4` | <Icon icon="scale" /> Triage | which vulnerabilities affect your projects |
+| `4` | <Icon icon="scale" /> Triage | which vulnerabilities affect your projects, and the secrets, unsafe settings and mistakes in your files |
 | `5` | <Icon icon="git-pull-request" /> Pull requests | what is open on GitHub |
 | `6` | <Icon icon="play" /> Runs | the commands on this computer |
 | `7` | <Icon icon="bot" /> Agents | who works on what, and how far it is |
@@ -49,7 +49,7 @@ They show the same as [the dashboard](./dashboard.md#what-it-shows), which is a 
 | `esc` | goes back |
 | `g` `G` | goes to the first and the last |
 | `/` | searches in a list |
-| `o` | opens it on GitHub |
+| `o` | opens it in your browser: a pull request on GitHub, or the page that explains a problem |
 | `r` | asks GitHub again |
 | `d` | starts the dashboard, or shows its address and can stop it |
 | `x` | stops the command that you started |
@@ -66,6 +66,7 @@ Open the page Commands with `2`, choose one, and press `enter`. Looking around c
 | Command | Asks first |
 | --- | --- |
 | <Icon icon="shield-check" /> [Check](./check.md) | no |
+| <Icon icon="key-round" /> [Check the files too](./check.md#look-for-secrets-and-unsafe-settings), for secrets, unsafe settings and mistakes in the code | no |
 | <Icon icon="list" /> [Show the updates](./fix.md), without making any | no |
 | <Icon icon="wrench" /> [Update](./fix.md) | yes, because it changes files |
 | <Icon icon="bot" /> [Triage](./agent.md) | yes, because it can cost money and sends code to the model |

@@ -37,6 +37,23 @@ export type Repository = {
   seconds: number;
   error?: string;
   problems?: string[];
+  weaknesses?: number;
+};
+
+/** A problem in a project's own files, such as a secret. It never says what the secret is. */
+export type Weakness = {
+  repository: string;
+  folder?: string;
+  tool: string;
+  rule: string;
+  title: string;
+  file: string;
+  line?: number;
+  severity: string;
+  url?: string;
+  commit?: string;
+  run: string;
+  seen: string;
 };
 
 export type Answer = {
@@ -86,7 +103,7 @@ export type Run = {
 };
 
 export type DayUsage = { day: string; model: string; kind: string; works: number; total: Total };
-export type Activity = { version: string; runs: Run[]; usage: DayUsage[] };
+export type Activity = { version: string; runs: Run[]; usage: DayUsage[]; weaknesses: Weakness[]; more_weaknesses: boolean };
 
 export type Checks = "passed" | "failed" | "running" | "none";
 export type Pull = { repository: string; number: number; title: string; url: string; draft: boolean; checks: Checks; created: string };

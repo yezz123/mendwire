@@ -236,7 +236,8 @@ func (m *model) hints() []hint {
 	}
 	if pages[m.page].links {
 		if rows := m.rows(); len(rows) > 0 && rows[v.choose(rows)].link != "" {
-			hints = append(hints, hint{"o", "GitHub"})
+			link := rows[v.choose(rows)].link
+			hints = append(hints, hint{"o", choose(strings.HasPrefix(link, "https://github.com/"), "GitHub", "explanation")})
 		}
 	}
 	switch m.page {
@@ -271,7 +272,7 @@ func (m *model) helpText(width int) []line {
 		hint{"1 to 9, 0", "a page"}, hint{"tab", "the next page"}, hint{"↑ ↓", "move, or read on"},
 		hint{"⏎", "open, or start"}, hint{"esc", "back"}, hint{"g G", "the first and the last"})
 	part("Do something",
-		hint{"/", "search in a list"}, hint{"o", "open it on GitHub"}, hint{"r", "ask GitHub again"},
+		hint{"/", "search in a list"}, hint{"o", "open it in your browser"}, hint{"r", "ask GitHub again"},
 		hint{"d", "turn on the dashboard in your browser, or show its address"}, hint{"x", "stop the command that works"},
 		hint{"v", "the output of the last command, on the page Commands"}, hint{"w", "only warnings, on the page Logs"},
 		hint{"t p", "cost or tokens, and the period, on the page Usage"}, hint{"q", "leave"})
