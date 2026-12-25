@@ -17,8 +17,9 @@ import (
 const retryAfter = 7 * 24 * time.Hour
 
 // Memory remembers, between runs, which updates the agent could not solve, which
-// workarounds it wrote and what it answered about findings. It only saves money:
-// losing it is harmless, and answers are checked again before they count.
+// workarounds it wrote and what it answered about findings, and which commits
+// Gitleaks has read. It only saves money and time: losing it is harmless, and
+// answers are checked again before they count.
 type Memory struct {
 	path  string
 	mu    sync.Mutex
@@ -30,6 +31,7 @@ type memoryState struct {
 	Failed      map[string]time.Time     `json:"failed"`
 	Workarounds map[string]time.Time     `json:"workarounds,omitempty"`
 	Answers     map[string]triage.Answer `json:"answers"`
+	Histories   map[string]history       `json:"histories,omitempty"`
 }
 
 // LoadMemory reads a memory file. A missing or damaged file is an empty memory.
@@ -44,6 +46,9 @@ func LoadMemory(path string) *Memory {
 	}
 	if memory.state.Workarounds == nil {
 		memory.state.Workarounds = map[string]time.Time{}
+	}
+	if memory.state.Histories == nil {
+		memory.state.Histories = map[string]history{}
 	}
 	if memory.state.Answers == nil {
 		memory.state.Answers = map[string]triage.Answer{}
@@ -72,6 +77,11 @@ func (m *Memory) Save() error {
 	for key, answer := range m.state.Answers {
 		if !m.within(answer.Asked, triage.MaxAge) {
 			delete(m.state.Answers, key)
+		}
+	}
+	for key, read := range m.state.Histories {
+		if !m.within(read.Read, historyAge) {
+			delete(m.state.Histories, key)
 		}
 	}
 	if err := m.write(); err != nil {
@@ -133,6 +143,29 @@ func (m *Memory) keepWorkaround(key string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state.Workarounds[key] = m.now().UTC()
+}
+
+// history returns what is known about the commits of a repository. Without a
+// young answer, it is empty.
+func (m *Memory) history(repository string) history {
+	if m == nil {
+		return history{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if known := m.state.Histories[repository]; m.within(known.Read, historyAge) {
+		return known
+	}
+	return history{}
+}
+
+func (m *Memory) keepHistory(repository string, known history) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state.Histories[repository] = known
 }
 
 // Answer implements triage.Memory.

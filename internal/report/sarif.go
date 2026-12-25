@@ -111,7 +111,22 @@ func SARIF(w io.Writer, report Report) error {
 		file := path.Join(report.Folder, finding.Component.Path) // GitHub starts at the root of the repository
 		hash := fingerprint(finding, file)
 		copies[hash]++
-		results = append(results, newResult(finding, file, fmt.Sprintf("%s:%d", hash, copies[hash])))
+		results = append(results, newResult(finding, file, numbered(hash, copies[hash])))
+	}
+	if report.OwnFiles != nil {
+		for _, found := range report.OwnFiles.Found {
+			if id := found.ID(); !known[id] { // the most severe one is the first
+				known[id] = true
+				rules = append(rules, newOwnRule(found))
+			}
+			file := path.Join(report.Folder, found.File)
+			hash := hashed(found.ID(), file)
+			copies[hash]++
+			results = append(results, sarifResult{
+				RuleID: found.ID(), Level: sarifLevels[found.Severity].level, Message: sarifText{Shorten(Plain(found.Title), maxDescription)},
+				Locations: at(file, found.Line), Fingerprints: numbered(hash, copies[hash]),
+			})
+		}
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
@@ -144,6 +159,20 @@ func newRule(advisory model.Advisory) sarifRule {
 	return rule
 }
 
+// newOwnRule describes a rule about the project's own files.
+func newOwnRule(found model.Weakness) sarifRule {
+	title := Shorten(cmp.Or(Plain(found.Title), found.ID()), maxDescription)
+	rule := sarifRule{
+		ID: found.ID(), ShortDescription: sarifText{title}, FullDescription: sarifText{title}, Help: sarifHelp{title, Escape(title)},
+		Properties: sarifProperties{SecuritySeverity: sarifLevels[found.Severity].score, Tags: []string{"security"}},
+	}
+	if plainAddress.MatchString(found.URL) {
+		rule.HelpURI = found.URL
+		rule.Help = sarifHelp{title + "\n" + found.URL, Escape(title) + "\n\n" + Link(found.ID(), found.URL)}
+	}
+	return rule
+}
+
 // help is what GitHub shows on the page of an alert.
 func help(advisory model.Advisory) sarifHelp {
 	summary := cmp.Or(Plain(advisory.Summary), advisory.ID)
@@ -157,9 +186,8 @@ func help(advisory model.Advisory) sarifHelp {
 	return sarifHelp{joinNonEmpty("\n", text...), joinNonEmpty("\n\n", markdown...)}
 }
 
-func newResult(finding model.Finding, file, hash string) sarifResult {
+func newResult(finding model.Finding, file string, fingerprints map[string]string) sarifResult {
 	advisory, component := finding.Advisory, finding.Component
-	address := url.URL{Path: file}
 	message, update := fmt.Sprintf("%s is affected by %s.", component, advisory.ID), ""
 	if scan.HasUpdate(finding) {
 		update = fmt.Sprintf("Update to %s or later.", finding.FixedVersion)
@@ -167,11 +195,18 @@ func newResult(finding model.Finding, file, hash string) sarifResult {
 	message = joinNonEmpty(" ", message, update, attacks(advisory))
 	return sarifResult{
 		RuleID: advisory.ID, Level: sarifLevels[advisory.Severity].level, Message: sarifText{Plain(message)},
-		Locations: []sarifLocation{{sarifPhysical{
-			Artifact: sarifArtifact{address.String()}, Region: sarifRegion{max(component.Line, 1)},
-		}}},
-		Fingerprints: map[string]string{"primaryLocationLineHash": hash}, // GitHub reads no other name
+		Locations: at(file, component.Line), Fingerprints: fingerprints,
 	}
+}
+
+func at(file string, line int) []sarifLocation {
+	address := url.URL{Path: file}
+	return []sarifLocation{{sarifPhysical{Artifact: sarifArtifact{address.String()}, Region: sarifRegion{max(line, 1)}}}}
+}
+
+// numbered tells the results with the same fingerprint apart.
+func numbered(hash string, number int) map[string]string {
+	return map[string]string{"primaryLocationLineHash": fmt.Sprintf("%s:%d", hash, number)} // GitHub reads no other name
 }
 
 // attacks is threat as a sentence.
@@ -186,7 +221,10 @@ func attacks(advisory model.Advisory) string {
 // moves. The version is part of it: otherwise, an alert that somebody closed for
 // one version would hide another version in the same file.
 func fingerprint(finding model.Finding, file string) string {
-	parts := []string{finding.Advisory.ID, finding.Component.Key(), file}
+	return hashed(finding.Advisory.ID, finding.Component.Key(), file)
+}
+
+func hashed(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }

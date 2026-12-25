@@ -23,7 +23,7 @@ icon: "terminal"
 
 <Note>
 
-`access`, `dashboard`, `eval`, `memory` and `tui`, and the option `--memory` of `publish`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`access`, `dashboard`, `eval`, `memory` and `tui`, and the options `--memory` of `publish` and `--also` of `check`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
@@ -43,6 +43,7 @@ Checks the project in `DIR`, or here. [Check a project](./check.md) explains the
 | `--ignore-unfixed` | does not fail for what has no fix yet |
 | `--allow-partial` | does not fail when a file or a source could not be read |
 | `--baseline DIR` | leaves out what an older version of the project has too |
+| `--also NAMES` | also looks for [`secrets`, `workflows` and `infrastructure`](./check.md#look-for-secrets-and-unsafe-settings) in the project's own files. This needs Docker |
 | `--rootfs DIR` | checks the software in this container filesystem, and not a project |
 | `--trivy-report FILE` | adds what Trivy found |
 | `-f`, `--format FORMAT` | what you see: `table`, `json`, `markdown` or `sarif` |
@@ -111,7 +112,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `--repository NAME` | looks only at this repository. You can repeat it |
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
-| `--memory FILE` | remembers what the agent answered, so that you do not pay twice |
+| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read |
 
 ## publish
 

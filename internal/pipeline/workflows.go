@@ -55,7 +55,7 @@ func (p *Pipeline) workflows(ctx context.Context, repository config.Repository, 
 	for _, change := range result.Changes {
 		repaired = append(repaired, change.File)
 	}
-	after, err := p.Scanner.Workflows(ctx, repo.Dir, repaired...)
+	after, err := p.Scanner.Workflows(ctx, repo.Dir, repaired)
 	if failed := repo.Reset(ctx); failed != nil {
 		return bundle.Workflows{}, fmt.Errorf("the repairs of the workflows could not be taken back: %w", failed)
 	}
@@ -86,7 +86,7 @@ func (p *Pipeline) references(ctx context.Context, repository config.Repository,
 			return nil, err
 		}
 	}
-	return gitx.References(ctx, p.Runner, p.CloneURL(action), token)
+	return gitx.RemoteRefs(ctx, p.Runner, p.CloneURL(action), token)
 }
 
 // repair changes one workflow in the checkout, as far as that is possible.

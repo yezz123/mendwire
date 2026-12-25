@@ -187,7 +187,7 @@ func (p *Publisher) repairs(ctx context.Context, repository config.Repository, c
 		if workflow.SameOwner(repository.Name, action) {
 			token = p.Token
 		}
-		return gitx.References(ctx, p.Runner, p.CloneURL(action), token)
+		return gitx.RemoteRefs(ctx, p.Runner, p.CloneURL(action), token)
 	}}
 	var wanted []string
 	for _, change := range changes {

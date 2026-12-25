@@ -396,7 +396,7 @@ func TestBranches(t *testing.T) {
 	}
 }
 
-func TestReferences(t *testing.T) {
+func TestRemoteRefs(t *testing.T) {
 	t.Parallel()
 	source := origin(t, map[string]string{"a.txt": "one\n"})
 	first := gittest.Git(t, source, "rev-parse", "HEAD")
@@ -404,12 +404,12 @@ func TestReferences(t *testing.T) {
 	gittest.Git(t, source, "tag", "--annotate", "--message", "one", "v1.0.0")
 	gittest.Write(t, source, "a.txt", "two\n")
 	second := gittest.Commit(t, source)
-	got, err := References(t.Context(), execx.System{}, source, "")
+	got, err := RemoteRefs(t.Context(), execx.System{}, source, "")
 	want := map[string]string{"refs/heads/trunk": second, "refs/tags/v1": first, "refs/tags/v1.0.0": first}
 	if err != nil || !maps.Equal(got, want) {
-		t.Errorf("References = %v, %v, want %v", got, err, want)
+		t.Errorf("RemoteRefs = %v, %v, want %v", got, err, want)
 	}
-	if got, err := References(t.Context(), execx.System{}, filepath.Join(source, "gone"), ""); err == nil {
+	if got, err := RemoteRefs(t.Context(), execx.System{}, filepath.Join(source, "gone"), ""); err == nil {
 		t.Errorf("a repository that is not there has %v", got)
 	}
 }
@@ -422,6 +422,32 @@ func TestALongListIsCutOff(t *testing.T) {
 	}
 	if _, err := output.Write([]byte("0")); err == nil || output.text.Len() != 10 {
 		t.Errorf("%q, %v", output.text.String(), err)
+	}
+}
+
+func TestIgnored(t *testing.T) {
+	t.Parallel()
+	dir := origin(t, map[string]string{
+		".gitignore": ".env\nbuild/\n*.log\n", "app.py": "x\n", ".env": "x\n", "build/deep/a.py": "x\n", "build/known.py": "x\n", "web/new.log": "x\n", "web/new.py": "x\n",
+	})
+	gittest.Git(t, dir, "add", "--force", "build/known.py")
+	started := filepath.Join(t.TempDir(), "started")
+	gittest.Git(t, dir, "config", "core.fsmonitor", "touch '"+filepath.ToSlash(started)+"'; false")
+	for folder, want := range map[string][]string{
+		"":           {".env", "build/deep/", "web/new.log"},
+		"web":        {"new.log"},
+		"build/deep": nil, // somebody means it
+	} {
+		got, err := Open(execx.System{}, filepath.Join(dir, folder)).Ignored(t.Context())
+		if slices.Sort(got); err != nil || !slices.Equal(got, want) {
+			t.Errorf("in %q: %q, %v, want %q", folder, got, err, want)
+		}
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("the settings of the project started a program")
+	}
+	if got, err := Open(execx.System{}, t.TempDir()).Ignored(t.Context()); err == nil {
+		t.Errorf("without a repository: %q", got)
 	}
 }
 
@@ -441,6 +467,7 @@ func TestNothingAroundUsGetsTheToken(t *testing.T) {
 	for name, ask := range map[string]func() error{
 		"Branches":   func() error { _, err := Branches(t.Context(), execx.System{}, url, token); return err },
 		"References": func() error { _, err := References(t.Context(), execx.System{}, url, token); return err },
+		"RemoteRefs": func() error { _, err := RemoteRefs(t.Context(), execx.System{}, url, token); return err },
 		"Clone":      func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
 		"SavePatch": func() error {
 			return SavePatch(t.Context(), execx.System{}, url, "main", "1", token, filepath.Join(t.TempDir(), "x"))

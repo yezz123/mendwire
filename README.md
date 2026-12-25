@@ -24,13 +24,13 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | ⚙️ **Runtimes and images** | versions of Node.js, Python, nginx, PostgreSQL and others with known vulnerabilities | writes the new version into your files | the same |
 | 🐳 **Containers** | known vulnerabilities in what is installed in an image | tells you, and can stop the build | `check --rootfs` |
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
-| 🔑 **Secrets** | passwords and keys in your files | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
-| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and, after version 0.2.0, [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | `run` and [zizmor](https://docs.zizmor.sh) |
-| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | `run` and [Trivy](https://trivy.dev), newer than version 0.2.0 |
+| 🔑 **Secrets** | passwords and keys in your files, and in older commits (newer than version 0.2.0) | says where, and never shows the secret. It can keep an issue for them | `check --also`, pull requests, `run` and [Gitleaks](https://gitleaks.io) |
+| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and, after version 0.2.0, [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | the same, and [zizmor](https://docs.zizmor.sh) |
+| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Trivy](https://trivy.dev), newer than version 0.2.0 |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 
-**Not yet:** Mendwire does not search your own code for new mistakes, such as an SQL injection that nobody knows about. And only `run` looks for secrets and unsafe settings, not `check` or the GitHub Action.
+**Not yet:** Mendwire does not search your own code for new mistakes, such as an SQL injection that nobody knows about.
 
 ## Why Mendwire
 
@@ -85,7 +85,13 @@ mendwire triage
 
 ### 4. Look for secrets and unsafe workflows
 
-This works for repositories on GitHub, and needs [Docker](https://docs.docker.com/get-started/get-docker/). Write their names into a file `mendwire.yml` in an empty folder:
+This needs [Docker](https://docs.docker.com/get-started/get-docker/). In a project, or in [a pull request](docs/action.md#look-for-secrets-and-unsafe-settings):
+
+```bash
+mendwire check --also secrets,workflows
+```
+
+For many repositories on GitHub, write their names into a file `mendwire.yml` in an empty folder:
 
 ```yaml
 version: 1
@@ -216,7 +222,7 @@ This page only reads, never gets a key, and only your computer can open it. [The
 
 `check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish. [Commands](docs/commands.md) lists every option.
 
-`access`, `dashboard`, `eval`, `memory` and `tui` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](docs/install.md#build-the-newest-version) to use them.
+`access`, `dashboard`, `eval`, `memory`, `tui` and `check --also` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](docs/install.md#build-the-newest-version) to use them.
 
 ## Documentation
 

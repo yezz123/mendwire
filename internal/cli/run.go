@@ -58,7 +58,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&options.summary, "summary", "", "also write a Markdown summary to this file")
-	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice")
+	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, and which commits Gitleaks has read")
 	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
 	return command
 }

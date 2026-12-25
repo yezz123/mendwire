@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 )
 
-const secret = "sk-live-4eC39HqLyjWDarjtT1zdp7dc"
+const secret = "sk-live-4eC39HqLyjWDarjtT1zdp7dc" // made up, so gitleaks:allow
 
 // docker answers with a report for each tool.
 type docker struct {
@@ -80,7 +81,7 @@ func TestWeaknesses(t *testing.T) {
 		t.Error("a secret left the scanner")
 	}
 	for _, line := range tools.ran {
-		for _, wanted := range []string{" --network none ", ":/src:ro ", " --read-only ", " --cap-drop ALL "} {
+		for _, wanted := range []string{" --network none ", ",target=/src,readonly ", " --read-only ", " --cap-drop ALL "} {
 			if !strings.Contains(line, wanted) {
 				t.Errorf("no %q in: %s", wanted, line)
 			}
@@ -98,6 +99,38 @@ func TestWeaknesses(t *testing.T) {
 	}, day)
 	if len(got.Found) != 2 || len(got.Accepted) != 1 || got.Accepted[0].Reason != "ours" {
 		t.Errorf("after accepting: %+v", got)
+	}
+}
+
+func TestSecretsInHistory(t *testing.T) {
+	t.Parallel()
+	const commit = "a8c18f051c765123b82db44302dcd3f739df7208"
+	const report = `[{"RuleID":"private-key","Description":"` + secret + `","File":"old/key.pem","StartLine":3,"Commit":"` + commit + `","Secret":"` + secret + `","Author":"Sam","Message":"` + secret + `"}]`
+	for name, tt := range map[string]struct{ report, message, problem string }{
+		"all read":           {report, "", ""},
+		"Git fails":          {"[]", "ERR [git] fatal: bad object " + secret, "gitleaks could not read all commits; run it by hand to see why"},
+		"an unusable report": {secret, "", "the report of gitleaks could not be read"},
+	} {
+		tools := &docker{reports: map[string]string{Gitleaks: tt.report}, messages: map[string]string{Gitleaks: tt.message}}
+		got, err := (&Scanner{Runner: tools}).SecretsInHistory(t.Context(), t.TempDir(), "refs/read/")
+		if tt.problem != "" {
+			if err == nil || err.Error() != tt.problem || got != nil {
+				t.Errorf("%s: found %+v, error %v", name, got, err)
+			}
+			continue
+		}
+		want := model.Weakness{Tool: Gitleaks, Rule: "private-key", Title: "looks like a secret: private key", File: "old/key.pem", Line: 3, Commit: commit, Severity: model.SeverityCritical}
+		if err != nil || !slices.Equal(got, []model.Weakness{want}) || CheckOf(got[0]) != GitleaksHistory {
+			t.Errorf("%s: found %+v, error %v", name, got, err)
+		}
+		if files := (&Weaknesses{Found: got}).Secrets(); files != nil {
+			t.Errorf("the agent could not read %q, which has no secret today", files)
+		}
+		for _, wanted := range []string{" --network none ", ",target=/src,readonly ", " --redact=100 ", " --log-opts=--full-history --all --diff-filter=tuxdb --not --glob=refs/read/* "} {
+			if !strings.Contains(tools.ran[0], wanted) {
+				t.Errorf("no %q in: %s", wanted, tools.ran[0])
+			}
+		}
 	}
 }
 
@@ -147,10 +180,72 @@ func TestSettingsOfServersAndClouds(t *testing.T) {
 			if strings.Join(got.Problems, "\n") != tt.problem || (len(got.Checked) == 0) != (tt.problem != "") {
 				t.Errorf("checked %q, problems %q", got.Checked, got.Problems)
 			}
-			if len(tools.ran) != 1 || !strings.Contains(tools.ran[0], " --network none ") || !strings.Contains(tools.ran[0], ":/src:ro ") {
+			if len(tools.ran) != 1 || !strings.Contains(tools.ran[0], " --network none ") || !strings.Contains(tools.ran[0], ",target=/src,readonly ") {
 				t.Errorf("ran %q", tools.ran)
 			}
 		})
+	}
+}
+
+func TestFilesThatAToolLeavesOut(t *testing.T) {
+	t.Parallel()
+	const (
+		skipped = "1:48AM ERR skipping file: could not get info error=\"lstat /src/a.py: permission denied\" path=/src/a.py\n"
+		folder  = "1:48AM ERR skipping directory: could not get info error=\"x\" path=\"/src/my \\\"data\\\" path=x\"\n"
+		known   = "DEBUG a:b{path=\"/src\"}: zizmor::registry::input: registering workflow input with key file:///src/.github/workflows/ci.yml\n"
+		broken  = "DEBUG a:b{path=\"/src\"}: zizmor::registry::input: registering action input with key file:///src/my tests/action.yml\n" +
+			" WARN a:b{path=\"/src\"}: zizmor::registry::input: failed to parse input: " + secret + "\n"
+		unnamed = " WARN a:b{path=\"/src\"}: zizmor::registry::input: failed to parse input: " + secret + "\n"
+		advice  = "; correct it, or leave it out with exclude_paths"
+	)
+	none := &failure{message: "no inputs collected"}
+	for name, tt := range map[string]struct {
+		tool, messages string
+		exclude        []string
+		fails          error
+		problem        string
+	}{
+		"a secret file":             {Gitleaks, skipped, nil, nil, "gitleaks could not read a.py" + advice},
+		"a file and a folder":       {Gitleaks, skipped + folder, []string{"a.*"}, nil, `gitleaks could not read my "data" path=x` + advice},
+		"both left out":             {Gitleaks, skipped + folder, []string{"a.py", "my *"}, nil, ""},
+		"another message":           {Gitleaks, skipped + "1:48AM ERR " + secret + "\n", []string{"a.py"}, nil, "gitleaks could not read all files; run it by hand to see why"},
+		"all workflows read":        {Zizmor, known + " WARN zizmor::config: x\n", nil, nil, ""},
+		"a mistake in an action":    {Zizmor, known + broken + known, nil, nil, "zizmor could not read my tests/action.yml" + advice},
+		"the action is left out":    {Zizmor, known + broken, []string{"my tests"}, nil, ""},
+		"a mistake without a name":  {Zizmor, broken + unnamed, []string{"my tests"}, nil, "zizmor could not read all workflows; run it by hand to see which"},
+		"nothing but the mistake":   {Zizmor, broken + "fatal: x\nno inputs collected", nil, none, "zizmor could not read my tests/action.yml" + advice},
+		"no workflow in the folder": {Zizmor, "fatal: x\nno inputs collected", nil, none, ""},
+	} {
+		tools := &docker{reports: map[string]string{Gitleaks: leaks, Zizmor: audits}, messages: map[string]string{tt.tool: tt.messages}, errors: map[string]error{tt.tool: tt.fails}}
+		got := (&Scanner{Runner: tools, Config: config.Scanners{Gitleaks: tt.tool == Gitleaks, Zizmor: tt.tool == Zizmor}}).Weaknesses(t.Context(), t.TempDir(), tt.exclude)
+		if strings.Join(got.Problems, "\n") != tt.problem || (len(got.Checked) == 0) != (tt.problem != "") {
+			t.Errorf("%s: checked %q, problems %q", name, got.Checked, got.Problems)
+		}
+		if (len(got.Found) == 0) != (tt.fails != nil) { // what it could read still counts
+			t.Errorf("%s: found %+v", name, got.Found)
+		}
+		if tt.tool == Zizmor && !strings.Contains(tools.ran[0], " --verbose ") { // otherwise it names no file
+			t.Errorf("%s: ran %q", name, tools.ran)
+		}
+	}
+}
+
+func TestDockerSaysWhyItDoesNotStart(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), `my, "web":1`)
+	for messages, want := range map[string]string{
+		"Unable to find image\ndocker: Error response from daemon: bind source path does not exist: /x\n\nRun 'docker run --help' for more information": "docker: Error response from daemon: bind source path does not exist: /x",
+		"failed to connect to the docker API at unix:///x: no such file":                                                                                "failed to connect to the docker API at unix:///x: no such file",
+		"docker: " + secret: "run it by hand to see why", // Gitleaks quotes a file
+	} {
+		tools := &docker{messages: map[string]string{Gitleaks: messages}, errors: map[string]error{Gitleaks: errors.New("docker: exit status 1")}}
+		got := (&Scanner{Runner: tools, Config: config.Scanners{Gitleaks: true}}).Weaknesses(t.Context(), dir, nil)
+		if want = "gitleaks could not run: docker: exit status 1: " + want; !slices.Equal(got.Problems, []string{want}) {
+			t.Errorf("problems %q, want %q", got.Problems, want)
+		}
+		if mount := `--mount type=bind,"source=` + strings.ReplaceAll(dir, `"`, `""`) + `",target=/src,readonly `; !strings.Contains(tools.ran[0], mount) {
+			t.Errorf("no %q in: %s", mount, tools.ran[0])
+		}
 	}
 }
 
@@ -236,7 +331,7 @@ func TestNothingToDo(t *testing.T) {
 		t.Errorf("a project without workflows: %+v", got)
 	}
 	// Certain files have to be there, and zizmor has to say which it cannot read.
-	if _, err := (&Scanner{Runner: tools}).Workflows(ctx, t.TempDir(), ".github/workflows/ci.yml"); err == nil {
+	if _, err := (&Scanner{Runner: tools}).Workflows(ctx, t.TempDir(), []string{".github/workflows/ci.yml"}); err == nil {
 		t.Error("a file that was not read counts as clean")
 	}
 	if last := tools.ran[len(tools.ran)-2]; !strings.Contains(last, " --strict-collection /src/.github/workflows/ci.yml") {

@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions` and `scanners.trivy_config` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history` and `scanners.trivy_config` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -129,6 +129,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   trivy: false          # a second opinion about vulnerable packages
   trivy_config: false   # unsafe settings of servers, containers and clouds
   gitleaks: false       # passwords and keys in the files
+  gitleaks_history: false # the same in older commits, needs gitleaks
   zizmor: false         # unsafe GitHub Actions workflows
   fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
@@ -142,6 +143,11 @@ In a run, only such findings get an update or an issue. The [agent's answers](#t
 ### Only what a change adds
 
 `--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](./action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
+
+With [`--also`](./check.md#look-for-secrets-and-unsafe-settings), it compares the problems in the project's own files too:
+
+- A secret is known when the older version has the same text anywhere, so you can move it. Another secret in the same place is new.
+- An unsafe setting is known when the older version has the same problem in the same file. One more of them is new, and so are all in a file with a new name.
 
 ```bash
 git worktree add ../before main
@@ -292,6 +298,7 @@ An issue that a person closes opens again only for something new: another projec
 | `trivy` | [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
 | `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
 | `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
+| `gitleaks_history` | Gitleaks | [passwords and keys that are only in older commits](./what-it-checks.md#secrets-in-older-commits) | one more issue for each project |
 | `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
 
 The tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.

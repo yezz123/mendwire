@@ -23,6 +23,7 @@ agent: {enabled: true, model: glm-5.4, attempts: 0, max_budget_usd: 0, timeout: 
 triage: {mode: always, model: "", max_budget_usd: 0, timeout: 0s}
 team: {enabled: true, helpers: 0, depth: 0, parallel: 0}
 tracker: {repository: security, new_issues: -1, deadlines: {high: -1}}
+scanners: {gitleaks_history: true}
 `))
 	want := `mendwire.yml: version must be 1, not 2
 mode must be "report" or "pull-request", not "merge"
@@ -61,7 +62,8 @@ team.depth must be at least 1
 team.parallel must be at least 1
 tracker.repository must look like owner/name, not "security"
 tracker.new_issues cannot be negative
-tracker.deadlines cannot be negative`
+tracker.deadlines cannot be negative
+scanners.gitleaks_history needs scanners.gitleaks, to know which secrets are in the current files`
 	if got := fmt.Sprint(err); got != want {
 		t.Errorf("problems:\n%s\n\nwant:\n%s", got, want)
 	}

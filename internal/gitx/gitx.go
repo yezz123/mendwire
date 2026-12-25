@@ -188,18 +188,12 @@ func cloneWith(ctx context.Context, runner execx.Runner, url, branch, token, dir
 
 // Branches lists the branches of a repository, without a checkout.
 func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]string, error) {
-	var output strings.Builder
-	messages, err := runner.Run(ctx, execx.Command{
-		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--", url}, Timeout: networkTimeout, Stdout: &output,
-		// Otherwise git reads the settings of the repository around the current folder.
-		// Project code can change them, and make git start a program with the token.
-		Env: append(environment(token), "GIT_DIR="+os.DevNull),
-	})
+	output, err := listRemote(ctx, runner, url, token, "--heads")
 	if err != nil {
-		return nil, fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+		return nil, err
 	}
 	var branches []string
-	for line := range strings.Lines(output.String()) {
+	for line := range strings.Lines(output) {
 		if _, name, found := strings.Cut(strings.TrimSpace(line), "\trefs/heads/"); found {
 			branches = append(branches, name)
 		}
@@ -207,26 +201,16 @@ func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]st
 	return branches, nil
 }
 
-// maxReferences is how long the list of a repository's branches and tags may be.
-const maxReferences = 32 << 20
-
-// References returns the commit of each branch and tag of a repository, such as
+// RemoteRefs returns the commit of each branch and tag of a repository, such as
 // "refs/tags/v1". An annotated tag is an object of its own, and this returns the
 // commit behind it.
-func References(ctx context.Context, runner execx.Runner, url, token string) (map[string]string, error) {
-	output := &limited{left: maxReferences}
-	messages, err := runner.Run(ctx, execx.Command{
-		Name: "git", Args: []string{"ls-remote", "--quiet", "--heads", "--tags", "--", url}, Timeout: networkTimeout, Stdout: output,
-		Env: append(environment(token), "GIT_DIR="+os.DevNull), // as in Branches
-	})
-	if output.left < 0 {
-		err = errors.New("there are too many")
-	}
+func RemoteRefs(ctx context.Context, runner execx.Runner, url, token string) (map[string]string, error) {
+	output, err := listRemote(ctx, runner, url, token, "--heads", "--tags")
 	if err != nil {
-		return nil, fmt.Errorf("list the tags of %s: %w%s", url, err, detail(messages))
+		return nil, err
 	}
 	references := map[string]string{}
-	for line := range strings.Lines(output.text.String()) {
+	for line := range strings.Lines(output) {
 		commit, name, found := strings.Cut(strings.TrimSpace(line), "\t")
 		name, behind := strings.CutSuffix(name, "^{}")
 		if _, known := references[name]; found && (behind || !known) {
@@ -234,6 +218,26 @@ func References(ctx context.Context, runner execx.Runner, url, token string) (ma
 		}
 	}
 	return references, nil
+}
+
+// maxReferences is how long the list of a repository's branches and tags may be.
+const maxReferences = 32 << 20
+
+func listRemote(ctx context.Context, runner execx.Runner, url, token string, kinds ...string) (string, error) {
+	output := &limited{left: maxReferences}
+	messages, err := runner.Run(ctx, execx.Command{
+		Name: "git", Args: slices.Concat([]string{"ls-remote", "--quiet"}, kinds, []string{"--", url}), Timeout: networkTimeout, Stdout: output,
+		// Otherwise git reads the settings of the repository around the current folder.
+		// Project code can change them, and make git start a program with the token.
+		Env: append(environment(token), "GIT_DIR="+os.DevNull),
+	})
+	if output.left < 0 {
+		err = errors.New("there are too many")
+	}
+	if err != nil {
+		return "", fmt.Errorf("list the branches and tags of %s: %w%s", url, err, detail(messages))
+	}
+	return output.text.String(), nil
 }
 
 // limited keeps what a program prints, up to a limit.
@@ -254,6 +258,7 @@ func (l *limited) Write(data []byte) (int, error) {
 func environment(token string) []string {
 	settings := [][2]string{
 		{"core.hooksPath", os.DevNull},
+		{"core.fsmonitor", "false"}, // a program that git starts to list files
 		{"protocol.ext.allow", "never"},
 		{"maintenance.auto", "false"},
 		// Git reads these two in the home folder without any setting.
@@ -328,6 +333,17 @@ func (r *Repo) Reset(ctx context.Context) error {
 func (r *Repo) DeleteIgnored(ctx context.Context) error {
 	_, err := r.git(ctx, "clean", "--quiet", "-ffdX")
 	return err
+}
+
+// Ignored lists the files and folders that Git ignores and does not know. It is
+// empty when the checkout is itself in an ignored folder, because then somebody
+// means that folder. Without a repository, there is an error.
+func (r *Repo) Ignored(ctx context.Context) ([]string, error) {
+	if _, err := r.git(ctx, "check-ignore", "--quiet", "."); err == nil {
+		return nil, nil
+	}
+	output, err := r.git(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	return strings.FieldsFunc(output, func(char rune) bool { return char == 0 }), err
 }
 
 // SavePatch writes what the commit at the tip of a branch changes. It fails when

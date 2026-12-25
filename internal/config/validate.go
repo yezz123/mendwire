@@ -67,6 +67,7 @@ func (c Config) Validate() error {
 	c.checkTracker(&found)
 	found.check(c.Scanners.Zizmor || !c.Scanners.FixWorkflows, "scanners.fix_workflows needs zizmor: true, because zizmor finds what there is to fix")
 	c.checkEval(&found)
+	found.check(!c.Scanners.GitleaksHistory || c.Scanners.Gitleaks, "scanners.gitleaks_history needs scanners.gitleaks, to know which secrets are in the current files")
 	return errors.Join(found...)
 }
 

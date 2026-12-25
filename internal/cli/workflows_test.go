@@ -23,7 +23,7 @@ func (auditor) Run(ctx context.Context, command execx.Command) (string, error) {
 	}
 	report := []any{}
 	for _, arg := range command.Args {
-		dir, isProject := strings.CutSuffix(arg, ":/src:ro")
+		dir, isProject := strings.CutSuffix(strings.TrimPrefix(arg, `type=bind,"source=`), `",target=/src,readonly`)
 		if !isProject {
 			continue
 		}

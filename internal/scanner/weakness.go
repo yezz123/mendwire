@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,16 +18,10 @@ import (
 type Weaknesses struct {
 	// Checked lists the tools that finished. Only for these does finding
 	// nothing mean anything.
-	Checked  []string         `json:"checked,omitempty"`
-	Found    []model.Weakness `json:"found,omitempty"`
-	Accepted []Accepted       `json:"accepted,omitempty"`
-	Problems []string         `json:"problems,omitempty"`
-}
-
-// Accepted is a weakness that the configuration ignores.
-type Accepted struct {
-	model.Weakness
-	Reason string `json:"reason"`
+	Checked  []string                 `json:"checked,omitempty"`
+	Found    []model.Weakness         `json:"found,omitempty"`
+	Accepted []model.AcceptedWeakness `json:"accepted,omitempty"`
+	Problems []string                 `json:"problems,omitempty"`
 }
 
 // Accept moves what the ignore entries cover out of the way.
@@ -34,7 +29,7 @@ func (w *Weaknesses) Accept(entries []config.Ignore, now time.Time) {
 	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool {
 		index := slices.IndexFunc(entries, func(entry config.Ignore) bool { return entry.Covers(found, now) })
 		if index >= 0 {
-			w.Accepted = append(w.Accepted, Accepted{found, entries[index].Reason})
+			w.Accepted = append(w.Accepted, model.AcceptedWeakness{Weakness: found, Reason: entries[index].Reason})
 		}
 		return index >= 0
 	})
@@ -45,39 +40,85 @@ func (w *Weaknesses) Exclude(patterns []string) {
 	w.Found = slices.DeleteFunc(w.Found, func(found model.Weakness) bool { return glob.MatchAny(patterns, found.File) })
 }
 
-// Secrets lists the files in which Gitleaks found a secret.
+// Secrets lists the files in which Gitleaks found a secret, but not those that
+// only had one in an older commit.
 func (w *Weaknesses) Secrets() []string {
 	var files []string
 	for _, found := range w.Found {
-		if found.Tool == Gitleaks && !slices.Contains(files, found.File) {
+		if CheckOf(found) == Gitleaks && !slices.Contains(files, found.File) {
 			files = append(files, found.File)
 		}
 	}
 	return files
 }
 
+// skippedLine is what Gitleaks logs about a file or a folder that it may not
+// read.
+var skippedLine = regexp.MustCompile(`(?m) ERR skipping (?:file|directory): [^="]* error="(?:[^"\\]|\\.)*" path=(.+)$`)
+
 // secrets runs Gitleaks. It hides the secrets in its report, and this code does
 // not even read the fields that would hold them.
-func (s *Scanner) secrets(ctx context.Context, dir string, _ []string) ([]model.Weakness, error) {
-	report, err := s.offline(ctx, Gitleaks, dir, nil, nil,
-		"dir", checkout, "--redact=100", "--no-banner", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
+func (s *Scanner) secrets(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+	messages := &limited{}
+	report, err := s.offline(ctx, Gitleaks, dir, messages, nil,
+		"dir", checkout, "--redact=100", "--no-banner", "--no-color", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
 	if err != nil {
 		return nil, err
 	}
+	found, err := readLeaks(report)
+	if err != nil {
+		return nil, err
+	}
+	said := messages.buffer.String()
+	skipped := skippedLine.FindAllStringSubmatch(said, -1)
+	if messages.full || len(skipped) < strings.Count(said, "\n") { // it says something else, which could quote a secret
+		return found, fmt.Errorf("%s could not read all files; run it by hand to see why", Gitleaks)
+	}
+	return found, unread(Gitleaks, skipped, exclude)
+}
+
+// GitleaksSettings are the files in which a project tells Gitleaks what is fine.
+var GitleaksSettings = []string{".gitleaks.toml", ".gitleaksignore"}
+
+// SecretsInHistory runs Gitleaks on the commits of a clone, except for those that
+// can be reached from a reference below read. What it finds has a commit, also
+// when the current files still have the secret.
+func (s *Scanner) SecretsInHistory(ctx context.Context, clone, read string) ([]model.Weakness, error) {
+	messages := &limited{}
+	report, err := s.offline(ctx, Gitleaks, clone, messages, nil,
+		"git", checkout, "--log-opts=--full-history --all --diff-filter=tuxdb --not --glob="+read+"*",
+		"--redact=100", "--no-banner", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
+	if err != nil {
+		return nil, err
+	}
+	// It ends well when Git fails, and only says so.
+	if messages.full || messages.buffer.Len() > 0 {
+		return nil, fmt.Errorf("%s could not read all commits; run it by hand to see why", Gitleaks)
+	}
+	return readLeaks(report)
+}
+
+func readLeaks(report []byte) ([]model.Weakness, error) {
 	var leaks []struct {
-		Rule string `json:"RuleID"`
-		File string `json:"File"`
-		Line int    `json:"StartLine"`
+		Rule   string `json:"RuleID"`
+		File   string `json:"File"`
+		Line   int    `json:"StartLine"`
+		End    int    `json:"EndLine"`
+		Commit string `json:"Commit"`
 	}
 	if json.Unmarshal(report, &leaks) != nil { // its error could quote the report
 		return nil, fmt.Errorf("the report of %s could not be read", Gitleaks)
 	}
 	var found []model.Weakness
 	for _, leak := range leaks {
-		found = append(found, model.Weakness{
+		weakness := model.Weakness{
 			Tool: Gitleaks, Rule: leak.Rule, Title: "looks like a secret: " + strings.ReplaceAll(leak.Rule, "-", " "),
-			File: inside(leak.File), Line: leak.Line, Severity: model.SeverityCritical,
-		})
+			File: inside(leak.File), Line: leak.Line, Commit: leak.Commit, Severity: model.SeverityCritical,
+		}
+		if leak.Commit == "" { // the memory compares those with a commit, and does not save this
+			weakness.End = leak.End
+		}
+		found = append(found, weakness)
 	}
 	return found, nil
 }
@@ -126,30 +167,51 @@ func (a audit) weakness() model.Weakness {
 	return weakness
 }
 
-func (s *Scanner) workflows(ctx context.Context, dir string, _ []string) ([]model.Weakness, error) {
-	return s.Workflows(ctx, dir)
-}
+// refusedLine is what zizmor logs when it leaves out a workflow, because of a
+// mistake in it or a key that zizmor does not know. Only the line before it always
+// has the name.
+var (
+	refusedLine = regexp.MustCompile(`(?m)^ *WARN .*zizmor::registry::input: `)
+	refusedFile = regexp.MustCompile(`(?m) registering \w+ input with key file://(.+)\n *WARN .*zizmor::registry::input: `)
+)
 
-// Workflows runs zizmor on all GitHub Actions workflows, or only on certain files.
-// zizmor leaves out a file that it cannot read, which then looks as if it had no
-// problems. For certain files, that is an error.
-func (s *Scanner) Workflows(ctx context.Context, dir string, files ...string) ([]model.Weakness, error) {
-	args := []string{"--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1"}
-	if len(files) == 0 {
-		args = append(args, checkout)
-	} else {
-		args = append(args, "--strict-collection")
+// workflows runs zizmor on GitHub Actions workflows.
+func (s *Scanner) workflows(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+	messages := &limited{}
+	report, err := s.offline(ctx, Zizmor, dir, messages, nil, "--offline", "--no-exit-codes", "--no-progress", "--color", "never", "--verbose", "--format", "json-v1", checkout)
+	said := messages.buffer.String()
+	refused := unread(Zizmor, refusedFile.FindAllStringSubmatch(said, -1), exclude)
+	if messages.full || len(refusedFile.FindAllString(said, -1)) < len(refusedLine.FindAllString(said, -1)) {
+		refused = fmt.Errorf("%s could not read all workflows; run it by hand to see which", Zizmor)
 	}
-	for _, file := range files {
-		args = append(args, checkout+"/"+file)
-	}
-	report, err := s.offline(ctx, Zizmor, dir, nil, nil, args...)
-	if len(files) == 0 && says(err, "no inputs collected") {
-		return nil, nil // the project has no workflows
+	if says(err, "no inputs collected") {
+		return nil, refused // the project has no workflows, or none that zizmor can read
 	}
 	if err != nil {
 		return nil, err
 	}
+	found, err := readAudits(report)
+	if err != nil {
+		return nil, err
+	}
+	return found, refused
+}
+
+// Workflows runs zizmor on certain workflows, and fails when it cannot read one of
+// them. Without that, a file that it leaves out looks as if it had no problems.
+func (s *Scanner) Workflows(ctx context.Context, dir string, files []string) ([]model.Weakness, error) {
+	args := []string{"--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", "--strict-collection"}
+	for _, file := range files {
+		args = append(args, checkout+"/"+file)
+	}
+	report, err := s.offline(ctx, Zizmor, dir, nil, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return readAudits(report)
+}
+
+func readAudits(report []byte) ([]model.Weakness, error) {
 	var audits []audit
 	if json.Unmarshal(report, &audits) != nil {
 		return nil, fmt.Errorf("the report of %s could not be read", Zizmor)

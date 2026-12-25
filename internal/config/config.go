@@ -73,7 +73,10 @@ type Scanners struct {
 	Trivy       bool `yaml:"trivy"`        // more about known vulnerabilities
 	TrivyConfig bool `yaml:"trivy_config"` // unsafe settings of servers and clouds
 	Gitleaks    bool `yaml:"gitleaks"`     // secrets in the files
-	Zizmor      bool `yaml:"zizmor"`       // unsafe GitHub Actions workflows
+	// GitleaksHistory also looks for secrets in the older commits. It needs Gitleaks,
+	// to know which of them are in the current files too.
+	GitleaksHistory bool `yaml:"gitleaks_history"`
+	Zizmor          bool `yaml:"zizmor"` // unsafe GitHub Actions workflows
 	// FixWorkflows lets Mendwire propose repairs of what zizmor finds. Without it,
 	// no change of Mendwire can touch a workflow.
 	FixWorkflows bool `yaml:"fix_workflows"`

@@ -243,6 +243,11 @@ func (r Repository) check(dir string) error {
 			problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
 		}
 	}
+	for _, found := range r.Weaknesses.Found { // the commit becomes a part of a link
+		if found.Commit != "" && !commitID.MatchString(found.Commit) {
+			problems = append(problems, fmt.Errorf("invalid commit %q", found.Commit))
+		}
+	}
 	for _, item := range r.Fixes {
 		problems = append(problems, item.check(dir))
 	}

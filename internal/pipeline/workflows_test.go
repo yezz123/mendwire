@@ -48,8 +48,9 @@ func (a *auditor) Run(ctx context.Context, command execx.Command) (string, error
 		}
 		return "", json.NewEncoder(command.Stdout).Encode([]any{})
 	}
-	at := slices.IndexFunc(command.Args, func(arg string) bool { return strings.HasSuffix(arg, ":/src:ro") })
-	files, err := filepath.Glob(filepath.Join(strings.TrimSuffix(command.Args[at], ":/src:ro"), ".github/workflows/*"))
+	mount := command.Args[slices.Index(command.Args, "--mount")+1]
+	dir := strings.TrimSuffix(strings.TrimPrefix(mount, `type=bind,"source=`), `",target=/src,readonly`)
+	files, err := filepath.Glob(filepath.Join(dir, ".github/workflows/*"))
 	if err != nil {
 		return "", err
 	}
