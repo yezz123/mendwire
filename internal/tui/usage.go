@@ -82,13 +82,18 @@ func (m *model) usage(width int) []line {
 		t.say(quiet, "A model without a price cost more than this. Add its price to mendwire.yml, under providers.")
 	}
 
-	for _, group := range []struct {
+	type group struct {
 		title string
 		key   func(dashboard.Usage) string
-	}{
+	}
+	groups := []group{
 		{"By model", func(u dashboard.Usage) string { return u.Model }},
 		{"By kind of work", func(u dashboard.Usage) string { return u.Kind }},
-	} {
+	}
+	if slices.ContainsFunc(usage, func(u dashboard.Usage) bool { return u.GitHub }) {
+		groups = append(groups, group{"By place", func(u dashboard.Usage) string { return choose(u.GitHub, "Workflows on GitHub", "This computer") }})
+	}
+	for _, group := range groups {
 		t.title(group.title)
 		t.add(m.shares(usage, group.key, measure, names, group.title == "By model", width)...)
 	}
