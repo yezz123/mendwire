@@ -123,6 +123,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/pulls/{number}", s.changePull)
 
 	// The name of a branch may have slashes.
+	mux.HandleFunc("GET /repos/{owner}/{name}/git/ref/heads/{branch...}", s.branch)
 	mux.HandleFunc("POST /repos/{owner}/{name}/git/refs", s.createBranch)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/git/refs/heads/{branch...}", s.moveBranch)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/git/refs/heads/{branch...}", s.deleteBranch)

@@ -190,6 +190,28 @@ func (s *Scanner) workflows(ctx context.Context, dir string, exclude []string) (
 	if err != nil {
 		return nil, err
 	}
+	found, err := readAudits(report)
+	if err != nil {
+		return nil, err
+	}
+	return found, refused
+}
+
+// Workflows runs zizmor on certain workflows, and fails when it cannot read one of
+// them. Without that, a file that it leaves out looks as if it had no problems.
+func (s *Scanner) Workflows(ctx context.Context, dir string, files []string) ([]model.Weakness, error) {
+	args := []string{"--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", "--strict-collection"}
+	for _, file := range files {
+		args = append(args, checkout+"/"+file)
+	}
+	report, err := s.offline(ctx, Zizmor, dir, nil, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return readAudits(report)
+}
+
+func readAudits(report []byte) ([]model.Weakness, error) {
 	var audits []audit
 	if json.Unmarshal(report, &audits) != nil {
 		return nil, fmt.Errorf("the report of %s could not be read", Zizmor)
@@ -200,7 +222,7 @@ func (s *Scanner) workflows(ctx context.Context, dir string, exclude []string) (
 			found = append(found, entry.weakness())
 		}
 	}
-	return found, refused
+	return found, nil
 }
 
 // inside returns a path as the project knows it.

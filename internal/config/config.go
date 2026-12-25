@@ -77,6 +77,14 @@ type Scanners struct {
 	// to know which of them are in the current files too.
 	GitleaksHistory bool `yaml:"gitleaks_history"`
 	Zizmor          bool `yaml:"zizmor"` // unsafe GitHub Actions workflows
+	// FixWorkflows lets Mendwire propose repairs of what zizmor finds. Without it,
+	// no change of Mendwire can touch a workflow.
+	FixWorkflows bool `yaml:"fix_workflows"`
+}
+
+// RepairsWorkflows reports whether pull requests may change workflows.
+func (c Config) RepairsWorkflows() bool {
+	return c.Mode == ModePullRequest && c.Scanners.Zizmor && c.Scanners.FixWorkflows
 }
 
 // Sources switches advisory feeds on and off.

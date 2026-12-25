@@ -174,6 +174,7 @@ Creates [a GitHub App of your own](./setup.md#a-github-app-instead-of-tokens). Y
 | --- | --- |
 | `--org NAME` | makes the app for an organization |
 | `--name NAME` | the name of the app, up to 34 characters |
+| `--workflows` | also asks for the permission to change workflows, for [`fix_workflows`](./configuration.md#repairs-of-workflows) |
 | `--no-browser` | only prints the address of the page |
 
 ## tui

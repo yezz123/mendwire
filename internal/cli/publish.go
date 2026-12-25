@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/journal"
@@ -117,6 +118,11 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input, folder stri
 	if err != nil {
 		problems = append(problems, err) // the issues are still worth updating
 	}
+	repaired, err := a.repairWorkflows(ctx, cfg, results)
+	if err != nil {
+		problems = append(problems, err)
+	}
+	published = append(published, repaired...)
 	for _, result := range published {
 		a.notes.Pull(journal.Pull{
 			Repository: result.Repository, Package: result.Package, Status: string(result.Status),
@@ -145,38 +151,60 @@ func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input strin
 	if cfg.Mode != config.ModePullRequest {
 		return nil, nil
 	}
-	// Each owner can have another key, such as a GitHub App.
+	return a.eachOwner(ctx, cfg, results, "Pull requests", a.keys().Write, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
+		return publisher.Publish(ctx, input, some)
+	})
+}
+
+// repairWorkflows opens the pull requests with changed workflows. They need a key
+// that may do this, and nothing else gets that key.
+func (a *App) repairWorkflows(ctx context.Context, cfg config.Config, results bundle.Bundle) ([]publish.Result, error) {
+	if !cfg.RepairsWorkflows() {
+		return nil, nil
+	}
+	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(r bundle.Repository) bool { return len(r.Workflows.Changes) == 0 })
+	return a.eachOwner(ctx, cfg, results, "Repairs of workflows", a.keys().Workflows, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
+		return publisher.Repair(ctx, some)
+	})
+}
+
+// eachOwner publishes the results of each owner with the key for them, such as a
+// GitHub App. What names the pull requests for people.
+func (a *App) eachOwner(ctx context.Context, cfg config.Config, results bundle.Bundle, what string,
+	find func(context.Context, string) (access.Key, error), run func(*publish.Publisher, bundle.Bundle) ([]publish.Result, error),
+) ([]publish.Result, error) {
 	owners := map[string][]bundle.Repository{}
 	for _, repository := range results.Repositories {
 		owner, _, _ := strings.Cut(repository.Name, "/")
 		owners[owner] = append(owners[owner], repository)
 	}
+	none := "no " + strings.ToLower(what[:1]) + what[1:]
 	var published []publish.Result
 	var problems []error
 	var closed []string
 	for _, owner := range slices.Sorted(maps.Keys(owners)) {
-		key, err := a.keys().Write(ctx, owner)
+		key, err := find(ctx, owner)
 		switch {
 		case err != nil:
-			problems = append(problems, fmt.Errorf("no pull requests were opened for %s: %w", owner, err))
+			problems = append(problems, fmt.Errorf("%s were opened for %s: %w", none, owner, err))
 			continue
 		case key.Token == "":
 			closed = append(closed, owner)
 			continue
 		case key.From != writeTokenVariable: // nobody has named it, so say what it is
-			fmt.Fprintf(a.Stdout, "Pull requests for %s come from %s.\n", owner, key.From)
+			fmt.Fprintf(a.Stdout, "%s for %s come from %s.\n", what, owner, key.From)
 		}
 		publisher := &publish.Publisher{
 			GitHub: a.github(key.Token), Config: cfg, Runner: a.Runner, CloneURL: a.cloneURL, Token: key.Token, Log: a.logger(),
 		}
 		some := results
 		some.Repositories = owners[owner]
-		made, err := publisher.Publish(ctx, input, some)
+		made, err := run(publisher, some)
 		published = append(published, made...)
 		problems = append(problems, err)
 	}
 	if len(closed) > 0 {
-		problems = append(problems, fmt.Errorf("no pull requests were opened for %s, because %s is not set; docs/setup.md explains how to create it", strings.Join(closed, ", "), writeTokenVariable))
+		problems = append(problems, fmt.Errorf("%s were opened for %s, because %s is not set; docs/setup.md explains how to create it", none, strings.Join(closed, ", "), writeTokenVariable))
 	}
 	return published, errors.Join(problems...)
 }

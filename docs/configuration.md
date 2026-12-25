@@ -131,6 +131,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   gitleaks: false       # passwords and keys in the files
   gitleaks_history: false # the same in older commits, needs gitleaks
   zizmor: false         # unsafe GitHub Actions workflows
+  fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
 
 ### What counts
@@ -298,11 +299,45 @@ An issue that a person closes opens again only for something new: another projec
 | `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
 | `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
 | `gitleaks_history` | Gitleaks | [passwords and keys that are only in older commits](./what-it-checks.md#secrets-in-older-commits) | one more issue for each project |
-| `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project |
+| `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
 
 The tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
 
 If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
+
+### Repairs of workflows
+
+<Note>
+
+`fix_workflows` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+With `fix_workflows: true`, Mendwire opens a draft pull request that repairs some of what zizmor finds. It is off until you turn it on, and needs `zizmor: true` and `mode: pull-request`:
+
+```yaml
+mode: pull-request
+scanners:
+  zizmor: true
+  fix_workflows: true
+```
+
+| zizmor finds | Mendwire writes |
+| --- | --- |
+| `unpinned-uses`: an action has only a tag, such as `v4` | the commit that the tag has now, and the version as a comment |
+| `artipacked`: `actions/checkout` leaves its key in the folder | `persist-credentials: false` |
+| `excessive-permissions`: a token has every permission, or nothing says what it may do | `permissions` with only `contents: read` |
+
+Fixed rules make these changes, not a model. Mendwire leaves a problem to you, and the summary of the run says why, when
+
+- an action names a branch, such as `main`, because nobody knows which version you want
+- a step pushes, publishes or uses the token, or uses an action that Mendwire does not know, and the repair would take the key or a permission away
+- other workflows call this one, and the repair would take permissions away
+- the file uses anchors, or the line is written in an unusual way.
+
+Only problems that [count](#what-counts) get a repair. All others stay in the issue. There is one pull request for each repository, and it does not count for `limits`. If you close it, Mendwire does not propose the same repairs again.
+
+GitHub wants [one more permission](./setup.md#repairs-of-workflows) for this. [Safety and privacy](./safety.md#the-exception-for-workflows) says what that permission allows. Only your central `mendwire.yml` can turn the option on. One in a project that Mendwire checks does nothing.
 
 ## Environment variables
 
