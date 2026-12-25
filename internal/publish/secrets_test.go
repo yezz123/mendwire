@@ -200,6 +200,12 @@ func TestAForgedBundleReplacesNoOtherText(t *testing.T) {
 			v.write(payCode + "// more\n")
 			return change
 		}, StatusFailed, "changed since the run"},
+		"a piece of the line": {func(v *vault) bundle.SecretChange {
+			v.write("const key = process.env.PAY_KEY\nconst two = \"Zx81\"\n")
+			change := v.change(2)
+			change.After = leak.Sum([]byte("const key = process.env.PAY_KEY\nconst two = process.env.PAY_KEY\n"))
+			return change
+		}, StatusFailed, "line 2 has another text than the one"},
 		"no string": {func(v *vault) bundle.SecretChange {
 			change := v.change(1)
 			change.Places[0].Column = 1

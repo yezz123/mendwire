@@ -18,6 +18,8 @@ import (
 type Revoked struct {
 	config.Revoked
 	line string
+	// texts are the strings in it.
+	texts []string
 }
 
 // Left is a revoked secret that a person has to take out of the code.
@@ -60,7 +62,7 @@ func Load(ctx context.Context, runner execx.Runner, url, token string, entries [
 	}
 	for _, entry := range entries {
 		content, err := repo.FileAt(ctx, url, token, entry.Commit, entry.Path, maxSize)
-		read := Revoked{entry, strings.TrimSpace(Line(content, entry.Line))}
+		read := Revoked{entry, strings.TrimSpace(Line(content, entry.Line)), textsIn(entry.Path, content, entry.Line)}
 		switch {
 		case err != nil:
 			left = append(left, Leave([]Revoked{read}, err.Error())...)
@@ -73,10 +75,28 @@ func Load(ctx context.Context, runner execx.Runner, url, token string, entries [
 	return known, left, nil
 }
 
-// Names returns the index of the entry about a text, or -1. The text has to be in
-// the line that a person named. So a new secret in the same place is not covered.
+// textsIn returns the strings in a line, also those that must stay there. There are
+// none in a language that Find does not know either.
+func textsIn(file string, content []byte, line int) []string {
+	all, err := literals(file, content)
+	if err != nil {
+		return nil
+	}
+	start, end := bounds(content, line)
+	var texts []string
+	for _, l := range all {
+		if l.start >= start && l.end <= end && l.start+2 < l.end {
+			texts = append(texts, string(content[l.start+1:l.end-1]))
+		}
+	}
+	return texts
+}
+
+// Names returns the index of the entry about a text, or -1. The text has to be a
+// whole string in the line that a person named. So neither a new secret in the same
+// place is covered, nor a word that is also in the line.
 func Names(known []Revoked, file, text string) int {
-	return slices.IndexFunc(known, func(r Revoked) bool { return r.Path == file && text != "" && strings.Contains(r.line, text) })
+	return slices.IndexFunc(known, func(r Revoked) bool { return r.Path == file && slices.Contains(r.texts, text) })
 }
 
 // Changes names the variable for each place in a file. It fails when a string is not
