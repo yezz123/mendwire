@@ -71,7 +71,7 @@ Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of 
 - Nothing happens before a person says in the central configuration that the secret is revoked. Mendwire cannot check whether that is true. A project cannot say it for itself.
 - A public repository gets no pull request. The same is true when Mendwire cannot find out whether it is public.
 - No title, text, branch, commit message, issue, log or saved result has the secret. But the pull request shows the old line, as every change on GitHub does, and the history of the repository keeps it. This is why the secret has to be revoked first.
-- The results of `run` only name the file, the line and the column. `publish` makes the change again, and only replaces a text that is in the line and the commit that you named. An attacker who controls the `run` job cannot make it replace anything else.
+- The results of `run` only name the file, the line and the column. `publish` makes the change again, and only replaces a text that is in the line and the commit that you named. If that line has more than one text, an attacker who controls the `run` job could choose the wrong one. The pull request then asks you to look.
 - `run` makes the change before any code of the project runs, and asks Gitleaks again. If it still finds the secret or a new one, nothing is proposed. Then `run` takes the change back.
 - No model writes the change, and the agent cannot open a file with a secret.
 - The pull request is a draft, and Mendwire never merges it. Free private repositories have no drafts, so there it is a normal one.

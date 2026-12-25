@@ -396,11 +396,12 @@ Mendwire leaves a secret to you, and the issue says why, when
 - it is not in a simple text between quotes, but for example in a comment or in a text over several lines
 - the language wants a fixed value there, such as in `const` in Go or in an annotation in Java
 - the same text is in the file once more, in a place that Mendwire cannot change
+- the name that reads the environment can mean something else in the file, such as a parameter with the name `os` or `process`
 - the file is [protected](./safety.md#files-that-it-never-changes).
 
 An entry is only about the secret that is in this line of this commit. If somebody puts a new one there, Mendwire asks you to revoke that one too. You can delete an entry when its pull request is merged. The old secret stays in the history, so [`gitleaks_history`](./what-it-checks.md#secrets-in-older-commits) still names it until you accept it.
 
-There is one pull request for each repository, and it does not count for `limits`. If you close it, Mendwire does not propose the same change again. An entry in the `mendwire.yml` of a project that Mendwire checks does nothing.
+There is one pull request for each repository, and it does not count for `limits`. If you close it, Mendwire does not propose the same change again, but it does so for another secret. An entry in the `mendwire.yml` of a project that Mendwire checks does nothing.
 
 ## Environment variables
 
