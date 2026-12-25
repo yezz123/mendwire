@@ -80,7 +80,7 @@ func (w *worker) repairMistake(ctx context.Context, found bundle.Repository, rep
 	if err := deleteFile(path); err != nil { // the folder can hold one of an earlier run
 		return err
 	}
-	open := false
+	var open bool
 	if repair.Skipped, open = w.waitsWithCode(ctx, found, *repair); repair.Skipped != "" {
 		return nil
 	}

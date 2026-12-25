@@ -172,9 +172,11 @@ func TestOnlyARepairGetsAPullRequest(t *testing.T) {
 		"a file that is left out": {files: map[string]string{shopFile: safeShop, shopTest: test, "docs/db.js": unsafeShop}, config: func(c *config.Config) { c.ExcludePaths = []string{"docs"} }, want: "must not touch docs/db.js"},
 		"no test":                 {files: map[string]string{shopFile: safeShop}, want: "not a repair with its test"},
 		"only a test":             {files: map[string]string{shopTest: test}, want: "not a repair with its test"},
-		"accepted since the run":  {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) { c.Ignore = []config.Ignore{{ID: "opengrep/javascript-sql-injection", Reason: "fine"}} }, want: "now leaves this mistake out"},
-		"excluded since the run":  {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) { c.ExcludePaths = []string{"src"} }, want: "now leaves this mistake out"},
-		"over the limit":          {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) { c.Limits.PullRequests = 0 }, want: "over the limit"},
+		"accepted since the run": {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) {
+			c.Ignore = []config.Ignore{{ID: "opengrep/javascript-sql-injection", Reason: "fine"}}
+		}, want: "now leaves this mistake out"},
+		"excluded since the run": {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) { c.ExcludePaths = []string{"src"} }, want: "now leaves this mistake out"},
+		"over the limit":         {files: map[string]string{shopFile: safeShop, shopTest: test}, config: func(c *config.Config) { c.Limits.PullRequests = 0 }, want: "over the limit"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -240,7 +240,7 @@ func (w *Weaknesses) Followed() bool {
 func (s *Scanner) Code(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
 	found, notices, err := s.code(ctx, dir, exclude)
 	if err == nil && len(notices) > 0 {
-		err = errors.New(notFollowed)
+		err = fmt.Errorf("%s could not follow all input from file to file", Opengrep)
 	}
 	return found, err
 }
