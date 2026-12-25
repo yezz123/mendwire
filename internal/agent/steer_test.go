@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -66,6 +68,34 @@ func TestAPersonStopsAnAgent(t *testing.T) {
 			t.Errorf("%s: held %+v", name, held)
 		}
 	}
+}
+
+// A team hears of the stop in the background, and that can take a moment. Until
+// then, no other request may start.
+func TestATeamThatWasStoppedAsksNothingMore(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		control := steer.New(true)
+		ctx, end := control.Begin(t.Context(), steer.Job{Kind: steer.Question, Repository: "acme/shop"}, 1)
+		team := newTeam(voice{client: &llm.Client{}}, job{budgetUSD: 5}, nil, 3, func(error) {})
+		defer context.AfterFunc(ctx, team.wake)()
+		if !control.Stop(control.Jobs()[0].ID) {
+			t.Fatal("the job did not stop")
+		}
+		refused := make(chan error, 1)
+		go func() {
+			_, err := team.admit(ctx, teamRequest{Agent: lead})
+			refused <- err
+		}()
+		synctest.Wait()
+		if team.running != 0 {
+			t.Error("a request started after the stop")
+		}
+		if err := <-refused; !errors.Is(err, steer.ErrStopped) {
+			t.Errorf("admit = %v", err)
+		}
+		end(0, steer.ErrStopped)
+	})
 }
 
 // stubborn is Claude Code, which answers nothing before it is done.
