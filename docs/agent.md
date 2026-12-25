@@ -146,6 +146,7 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | [triage-vulnerability](https://github.com/yezz123/mendwire/blob/main/skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
 | [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
+| [doubt-code](https://github.com/yezz123/mendwire/blob/main/skills/doubt-code/SKILL.md) | is it wrong that a place in your own code is harmless |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
 

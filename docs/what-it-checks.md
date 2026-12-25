@@ -120,6 +120,33 @@ mendwire triage --code
 
 We have tested this with a made-up model, and not yet measured how often a real one is right.
 
+### A second agent doubts harmless
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+A wrong `real` costs you some time, but a wrong `harmless` can hide an attack. So a second agent can try to prove each `harmless` wrong. The same setting as for [vulnerabilities](./how-it-works.md#a-second-agent-doubts-each-answer) turns it on:
+
+```yaml
+triage:
+  second_look: true
+```
+
+| The second agent | What happens |
+| --- | --- |
+| also says `harmless` | the answer stays |
+| has a doubt, but quotes no line that Mendwire can find | the answer stays, and you see the doubt |
+| proves that the mistake is `real` | the first agent sees both sides and answers once more. If it still says `harmless`, the answer becomes `not sure`, and a person looks at both sides |
+| could not look, because the money was used up or it failed | the answer stays for 7 days, and says so |
+
+- **You see it** in the issue, in the summary of the run, in the output of `mendwire triage --code`, and as `second_look` in its JSON.
+- **It costs more:** a second question for each file with a `harmless` place, and a third one after a dispute. All of them share what [one question may cost](./configuration.md#triage). An answer `real` or `not sure` gets no second look.
+- **It is off,** because nobody has measured yet what it costs, or how many mistakes it finds. We have only tried it with a made-up model.
+- With `mendwire triage --code`, it needs `--config`: a file that Mendwire only found in the project cannot turn it on.
+
 ### What stays unchecked
 
 - **Tests, examples of tests and foreign code:** folders such as `test`, `spec`, `node_modules` and `vendor`, files such as `shop_test.go` and `cart.spec.ts`, and `*.min.js`.
