@@ -372,6 +372,7 @@ func Default() Config {
 		Graph:   true,
 		Guides:  true,
 		Team:    Team{Parallel: 3, Memory: true, Graph: true},
+		Eval:    Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
@@ -388,7 +389,8 @@ func (c Config) Threshold() model.Severity {
 // Eval configures the eval, which measures how well the triage agent answers.
 // It runs for repositories that have an answers file.
 type Eval struct {
-	// MaxBudgetUSD is what one run may spend, by the kind of run.
+	// MaxBudgetUSD is what one run may spend, by the kind of run. Without it, each
+	// kind may spend $20.
 	MaxBudgetUSD EvalBudgets `yaml:"max_budget_usd"`
 	// Models are the models to measure. Without any, it is the triage model.
 	Models []string `yaml:"models"`

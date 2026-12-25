@@ -89,9 +89,10 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 	t.Parallel()
 	const base = "version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"
 	for name, test := range map[string]struct{ eval, want string }{
-		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
-		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
-		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
+		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be an amount above 0"},
+		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be an amount above 0"},
+		"a budget without an end": {"eval: {max_budget_usd: {change: .inf}}", "eval.max_budget_usd.change must be an amount above 0"},
+		"a budget of nothing":     {"eval: {max_budget_usd: {weekly: .nan}}", "eval.max_budget_usd.weekly must be an amount above 0"},
 		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-guides, single-second-look, single-knowledge, single-false-region, single-corrections, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
@@ -114,6 +115,19 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 				t.Errorf("err = %v\nwant a problem with %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestAnEvalWithoutABudgetMaySpendTwentyDollars(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]EvalBudgets{
+		"eval: {arms: [single]}":                                {Weekly: 20, Monthly: 20, Change: 20},
+		"eval: {arms: [single], max_budget_usd: {monthly: 60}}": {Weekly: 20, Monthly: 60, Change: 20},
+	} {
+		cfg, err := Parse("mendwire.yml", []byte("version: 1\nrepositories: [{name: a/web, answers: answers/web.yml}]\n"+text+"\n"))
+		if err != nil || cfg.Eval.MaxBudgetUSD != want {
+			t.Errorf("%s: %+v, %v; want %+v", text, cfg.Eval.MaxBudgetUSD, err, want)
+		}
 	}
 }
 
