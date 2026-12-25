@@ -361,14 +361,23 @@ func TestRequestsRunSideBySide(t *testing.T) {
 		"one":                          {1, 100, 1},
 		"only what there is money for": {3, 0.45, 2}, // helpers get $0.36, and the lead spent $0.10
 	} {
-		var running, most atomic.Int32
+		var asked, running, most atomic.Int32
+		// On a busy computer, requests arrive one after the other. So the model waits
+		// for as many as there should be, and only a mistake lets it wait for so long.
+		together, enough := context.WithTimeout(t.Context(), time.Minute)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			now := running.Add(1)
 			for seen := most.Load(); now > seen && !most.CompareAndSwap(seen, now); seen = most.Load() {
 				continue
 			}
-			time.Sleep(50 * time.Millisecond)
+			if now >= tt.want {
+				enough()
+			}
+			if asked.Add(1) > 1 { // the lead begins alone
+				<-together.Done()
+			}
+			time.Sleep(50 * time.Millisecond) // for one too many
 			running.Add(-1)
 			fmt.Fprintf(w, `{"choices":[{"message":%s}],"usage":{"cost":0.1}}`, says("ok"))
 		}))
@@ -389,6 +398,7 @@ func TestRequestsRunSideBySide(t *testing.T) {
 		if err != nil || most.Load() != tt.want || reply.CostUSD > tt.budget+0.1 {
 			t.Errorf("%s: %d at once for $%v, %v", name, most.Load(), reply.CostUSD, err)
 		}
+		enough()
 		server.Close()
 	}
 }
