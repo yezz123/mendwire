@@ -92,6 +92,7 @@ providers:
 agent:
   enabled: false
   model: claude-sonnet-5-6 # or llmgateway/glm-5.4; see "The AI agent"
+  backup: []            # models that take over, in this order, when a provider fails
   attempts: 2           # per update
   max_budget_usd: 2     # per attempt
   timeout: 15m
@@ -99,10 +100,13 @@ agent:
 triage:                 # does a vulnerability affect the project?
   mode: "off"           # or watch, suggest, lead
   model: claude-sonnet-5-6
+  backup: []            # as for the agent
+  backup_when_not_sure: false # let them also try when an answer stays open; costs more
   max_budget_usd: 2     # per run, for all repositories together
   max_question_usd: 1   # per question, with every attempt; at least 0.30
   timeout: 10m          # per question
   second_look: false    # let a second agent try to prove each answer wrong, and each "harmless" about your own code; see docs/how-it-works.md
+  second_look_model: "" # another model for that; empty: the one that answers
 
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
@@ -114,13 +118,14 @@ team:                   # several agents for one question or change; see "A team
   parallel: 3           # requests to the model at the same time
   memory: true          # keep facts about a project for later runs
   graph: true           # ask Graphify what calls what, if it is installed
+  helpers_model: ""     # another model for every agent but the first; empty: the same one
 
 eval:                   # only for repositories that have `answers`
   max_budget_usd:       # dollars that one run may spend
     weekly: 20          # the run every week
     monthly: 20         # the larger run every month
     change: 20          # the run for a pull request that changes the agent
-  models: []            # empty: the triage model; others need provider/model
+  models: []            # empty: what triage uses; or names, and "mix" for all its models together
   arms: []              # empty: the usual ones; see "The eval"
 
 tracker:
@@ -138,6 +143,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   gitleaks: false       # passwords and keys in the files
   gitleaks_history: false # the same in older commits, needs gitleaks
   opengrep: false       # mistakes in the project's own code
+  fix_code: false       # draft pull requests for those that the agent calls real
   zizmor: false         # unsafe GitHub Actions workflows
   fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
@@ -279,7 +285,7 @@ To allow more than $20, name the file: `mendwire eval --config mendwire.yml`. Wi
 
 In version 0.3.0 and before, all three limits are needed, and there is no `--max-cost`.
 
-`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, [only some of them run](./eval.md#the-arms), because the others cost more or need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+`models` lists what to measure. `mix` stands for all models that triage uses, each in its own [job](./agent.md#a-model-for-each-job). Without the list, the eval measures what triage uses: `triage.model`, or the mix when you named others. Each model must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, [only some of them run](./eval.md#the-arms), because the others cost more or need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
 Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
 
@@ -309,6 +315,52 @@ An issue that a person closes opens again only for something new: another projec
 Most of these tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow. Opengrep follows no settings of a project.
 
 If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
+
+### Repairs of your own code
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+With `fix_code: true`, the agent repairs a mistake that Opengrep found in your code, when an agent said before that [the mistake is real](./what-it-checks.md#let-an-agent-look-at-them). It is off until you turn it on, and needs all of this:
+
+```yaml
+mode: pull-request
+scanners:
+  opengrep: true   # finds the mistakes
+  fix_code: true
+triage:
+  mode: suggest    # or lead; an agent says which ones are real
+agent:
+  enabled: true    # writes the repair
+repositories:
+  - name: acme/web
+    install: [npm ci]
+    test: [npm test]
+```
+
+The agent works in two steps:
+
+1. **It writes a test** that fails because of the mistake. It may only add new files with the name of a test.
+2. **It changes the code** until this test passes. It may not touch the test any more.
+
+Mendwire keeps the work only if
+
+- the new test fails without the change, and passes with it
+- all other tests pass before and after it
+- Opengrep no longer finds the mistake, and no new one
+- the change touches no old test, no list of packages, no [protected file](./safety.md#files-that-it-never-changes), and no file that Opengrep does not look at.
+
+You then get one draft pull request for each rule and file. It shows why the mistake is real, what the agent changed, and what the new test said before. **Read it with care:** a test can fail for another reason than the mistake, and there can be another way to the same weak spot. Free private repositories have no drafts, so there it is a normal pull request.
+
+- **A public repository gets no pull request,** because that would show attackers a weak spot that is still open. The change goes into the private issue instead.
+- **If you close the pull request,** Mendwire does not propose the same repair again. When you push to its branch, Mendwire leaves it to you.
+- **Each step costs one of the `agent_runs`,** so a repair needs at least two. Updates and workarounds come first, and what is left waits for a later run. A repair that did not work rests for 7 days.
+- **Some mistakes stay with you,** and the summary of the run says why: when there is no `test` command, when your tests already fail, or when the project is too large for Opengrep to follow the input from file to file.
+
+Only problems that [count](#what-counts) get a repair, and only your central `mendwire.yml` can turn this on. We have tested it with a made-up model. How often a real one writes a good repair, and what that costs, is not measured yet.
 
 ### Repairs of workflows
 

@@ -24,11 +24,14 @@ type topic struct {
 	short    bool // whether the full text of the advisory could not be loaded
 	basis    string
 	answer   *Answer
-	fresh    bool   // whether the answer is from this run and passed the checks
-	waits    string // why nobody asks about it today, although it has no answer
-	refused  string // why the agent's last answer did not count
-	state    State  // how the question ended, when it ended without an answer
-	problem  string // what went wrong
+	fresh    bool     // whether the answer is from this run and passed the checks
+	waits    string   // why nobody asks about it today, although it has no answer
+	refused  string   // why the agent's last answer did not count
+	rejected string   // the same, once a model has used all its tries
+	by       string   // which model that was
+	state    State    // how the question ended, when it ended without an answer
+	problem  string   // what went wrong
+	notes    []string // which models could not be used
 }
 
 func (t *topic) key(repository string) string {

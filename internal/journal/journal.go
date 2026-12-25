@@ -321,7 +321,7 @@ func (e *Entry) clean() {
 		name(&e.Job.Kind, &e.Job.Repository, &e.Job.Subject, &e.Job.Model, &e.Job.Runs)
 	}
 	if e.Turn != nil {
-		name(&e.Turn.Agent)
+		name(&e.Turn.Agent, &e.Turn.Model)
 		long(&e.Turn.Error)
 	}
 	if e.Tool != nil {

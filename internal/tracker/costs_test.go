@@ -294,6 +294,25 @@ func TestTheIssueSaysWhereTheMoneyGoes(t *testing.T) {
 	}
 }
 
+// What helpers with another model did is a part of a job, and not one more.
+func TestHelpersCountForTheJobOfTheirLead(t *testing.T) {
+	t.Parallel()
+	tracker, server, at := limited(t, 10)
+	lead := spend.Job{Repository: "acme/web", Kind: skills.Triage, Subject: "lodash", Model: "other/large", USD: 0.5, Tokens: llm.Usage{Input: 1000, Output: 10}}
+	helper := lead
+	helper.Model, helper.USD, helper.Helpers = "other/small", 0.25, true
+	other := spend.Job{Repository: "acme/web", Kind: skills.Triage, Subject: "flask", Model: "other/large", USD: 0.7}
+	settle(t, tracker, "", spend.Report{At: at.now, USD: 1.45, Jobs: []spend.Job{lead, helper, other}, Answers: 2})
+	body := server.Issues[0].Body
+	requireText(
+		t, body, "| `acme/web` | 2 | $1.45 |", "| `other/large` | 2 | $1.20 | 1000 |", "| `other/small` | 0 | $0.25 | 1000 |",
+		"| Triage | `lodash` | `acme/web` | `other/large` | $0.75 |\n| Triage | `flask` |",
+	)
+	if strings.Contains(body, "| `lodash` | `acme/web` | `other/small` |") {
+		t.Error("the helper is a job of its own")
+	}
+}
+
 func TestTheIssueAboutCostsNeverGetsTooLong(t *testing.T) {
 	t.Parallel()
 	tracker, server, at := limited(t, 10_000)

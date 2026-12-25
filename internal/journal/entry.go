@@ -80,6 +80,8 @@ type Turn struct {
 	CostUSD float64   `json:"cost_usd"`
 	Seconds float64   `json:"seconds"`
 	Error   string    `json:"error,omitempty"`
+	// Model is set for an agent whose model is not that of the job.
+	Model string `json:"model,omitempty"`
 }
 
 // Tool is one use of a tool.

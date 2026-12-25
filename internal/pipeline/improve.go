@@ -25,9 +25,15 @@ func (w *worker) agentReady() bool {
 
 // affords reports whether the agent may work on a plan with what is left of the
 // month's money. When it may not, that shows in the overview of the run.
-func (w *worker) affords(plan fix.Plan) bool {
+func (w *worker) affords(plan fix.Plan) bool { return w.pays(1, pressing(plan)) }
+
+// noMoney is why nothing was tried.
+const noMoney = "too little is left of this month's money for AI, so the agent did not start"
+
+// pays reports whether there is enough for so many runs of the agent.
+func (w *worker) pays(runs int, urgent bool) bool {
 	purse := w.pipeline.Agent.Purse
-	if purse.Has(w.pipeline.Config.Agent.MaxBudgetUSD, pressing(plan)) {
+	if purse.Has(float64(runs)*w.pipeline.Config.Agent.MaxBudgetUSD, urgent) {
 		return true
 	}
 	purse.Refuse()
@@ -91,7 +97,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	if err != nil {
 		return earlier, err
 	}
-	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model}
+	record := bundle.Agent{Model: w.pipeline.Config.Agent.Model} // or the one that takes over
 	if earlier.Agent != nil {
 		record = *earlier.Agent
 	}
@@ -129,6 +135,9 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 func (w *worker) count(record *bundle.Agent, reply agent.Result, err error) {
 	w.agentRuns++
 	record.CostUSD += reply.CostUSD
+	if reply.Model != "" && (err == nil || !record.Changed) { // an earlier change keeps its author
+		record.Model = reply.Model
+	}
 	if !errors.Is(err, agent.ErrUnavailable) {
 		record.Attempts++
 	}

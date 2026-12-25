@@ -60,7 +60,7 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 
 - **You see it** in the issue, in the output of `mendwire triage`, and as `second_look` in its JSON. A pull request and the summary of a run only show a doubt, a changed answer, or that nobody could look. When an answer changed, you see the first one with its reason and proof, so "affected" never goes away unseen.
 - **It costs more.** Every question needs a second job, and a dispute a third one. All of them share what [a question may cost](./configuration.md#triage). When too little is left for the second agent, the answer says that nobody could look, so raise `max_question_usd` if you see that often. Nobody has measured yet how much it adds, or how many mistakes it finds: the arm `single-second-look` of [the eval](./eval.md) does.
-- **It is no guarantee.** Both agents use the same model, and can make the same mistake.
+- **It is no guarantee.** Both agents use the same model, and can make the same mistake. In versions newer than 0.3.0, the second one can have [a model of its own](./agent.md#a-model-for-each-job).
 - An answer from before you turned this on keeps its time, and gets no second look until it ends.
 - For [mistakes in your own code](./what-it-checks.md#a-second-agent-doubts-harmless), it only doubts the answer `harmless`.
 - `mendwire triage DIR` ignores the setting in a file that it only found in the project, because whoever wrote that file does not pay. `mendwire models test` never uses a second agent, because it tests one model alone.
@@ -86,6 +86,8 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), `run` tries the
 Mendwire reads only the rule and the place from Gitleaks, never the secret. Only when you say that one is [revoked](./configuration.md#revoked-secrets), it reads the text in this place to replace it. No report, issue, log or saved result has this text. But the pull request [shows the old line](./safety.md#leaked-secrets), as every change on GitHub does. It does not read the parts of your files that the other reports quote either. The agent cannot open a file with a secret, and does not start when Gitleaks fails. But Gitleaks can miss one, and the output of a failed test goes to the agent and into the pull request, where only common kinds of keys are hidden.
 
 `check --trivy-report` reads your own report, made with `--format json` on the same directory.
+
+With [`fix_code`](./configuration.md#repairs-of-your-own-code), the agent writes a test and then a repair for a mistake in your own code. This happens after the updates, in the same job. Opengrep then looks at the whole project again. `publish` cannot run a test or Opengrep, so it only checks that the change has [the form of a repair](./safety.md#repairs-of-your-own-code).
 
 ## Workarounds
 

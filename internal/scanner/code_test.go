@@ -146,6 +146,11 @@ func TestCodeThatIsTooLargeToFollow(t *testing.T) {
 			if !slices.Equal(found, tt.found) || len(got.Notices) != tt.notices || strings.Join(got.Problems, "") != tt.problem || len(got.Checked) == len(got.Problems) {
 				t.Errorf("got %+v", got)
 			}
+			// After a change, only the thorough look can say that a mistake is gone.
+			again, err := scanner.Code(t.Context(), t.TempDir(), nil)
+			if thorough := tt.notices == 0 && tt.problem == ""; (err == nil) != thorough || got.Followed() != (tt.notices == 0) || thorough && len(again) != len(tt.found) {
+				t.Errorf("the second look: %+v, %v", again, err)
+			}
 		})
 	}
 }
@@ -163,6 +168,32 @@ func TestOurRules(t *testing.T) {
 	}
 	if notice, err := fs.ReadFile(rules.Files(), "gitlab/NOTICE.md"); err != nil || !strings.Contains(string(notice), "Permission is hereby granted") {
 		t.Errorf("the license of GitLab's rules is not in the program: %v", err)
+	}
+}
+
+// Opengrep never looks at these files, so a repair there would prove nothing.
+func TestFilesThatOpengrepLeavesOut(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]struct{ test, leftOut bool }{
+		"src/shop.js": {}, "src/contest.js": {}, "latest/shop.py": {}, "testing.go": {},
+		"tests/shop.js": {true, true}, "src/__tests__/shop.js": {true, true}, "shop/shop_test.go": {true, true}, "src/shop.test.js": {true, true}, "test_shop.py": {true, true},
+		"node_modules/a/index.js": {false, true}, "app/vendor/a.php": {false, true}, "site.min.js": {false, true},
+	} {
+		if IsTest(name) != want.test || LeavesOut(name) != want.leftOut {
+			t.Errorf("%s: test %t, left out %t", name, IsTest(name), LeavesOut(name))
+		}
+	}
+}
+
+func TestCodeRule(t *testing.T) {
+	t.Parallel()
+	if title, severity, known := CodeRule("python-sql-injection"); !known || severity != model.SeverityHigh || !strings.Contains(title, "SQL") {
+		t.Errorf("got %q, %v, %t", title, severity, known)
+	}
+	for _, name := range []string{"", Unread, readingRule, "python-sql-injection "} {
+		if _, _, known := CodeRule(name); known {
+			t.Errorf("%q is a rule about mistakes", name)
+		}
 	}
 }
 

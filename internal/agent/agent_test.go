@@ -126,14 +126,15 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 func TestSkillsDescribeTheTasks(t *testing.T) {
 	t.Parallel()
 	update := task(t)
+	who := []string{config.Default().Triage.Model}
 	question := triage.Question{
-		Repository: "acme/web", // stays out of the task, or the comparison below fails
-		Package:    "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
+		Repository: "acme/web", Models: who, // both stay out of the task, or the comparison below fails
+		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
 		Corrections: []triage.Corrected{{}}, Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
 	update.Notes, update.Organization = "notes", "organization"
-	code := triage.CodeQuestion{Repository: "acme/web", File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
+	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
 	for _, asked := range []any{question, code} {
 		for field, value := range reflect.ValueOf(asked).Fields() {
 			if value.IsZero() {
@@ -170,6 +171,14 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom", Notes: "notes", Organization: "organization"})
 			return err
 		},
+		skills.ShowMistake: func(h Host) error {
+			_, err := (&Agent{h}).ShowMistake(t.Context(), mistakeTask(update.Dir))
+			return err
+		},
+		skills.RepairCode: func(h Host) error {
+			_, err := (&Agent{h}).RepairMistake(t.Context(), mistakeTask(update.Dir))
+			return err
+		},
 	} {
 		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[]}}`}
 		if err := start(host(runner, "k")); err != nil {
@@ -183,6 +192,14 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		if got, want := described(skill), slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
 			t.Errorf("%s describes %q, but the model gets %q", skill, got, want)
 		}
+	}
+}
+
+func mistakeTask(dir string) MistakeTask {
+	return MistakeTask{
+		Repository: "acme/web", Dir: dir, Rule: "python-sql-injection", Problem: "Input becomes part of an SQL command.", File: "shop.py",
+		Places: []MistakePlace{{Line: 3, Reason: "It comes from the address.", Proof: []triage.Proof{{}}}}, TestCommands: []string{"pytest"},
+		Tests: []string{"tests/test_shop.py"}, Failure: "boom", Refused: "refused", Notes: "notes", Organization: "organization",
 	}
 }
 

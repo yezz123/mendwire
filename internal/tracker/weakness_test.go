@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/publish"
+	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -142,7 +143,7 @@ func TestANewSecretOpensAClosedIssue(t *testing.T) {
 			if got := sync(t, tracker, secrets(tt.later)); got != (Summary{Updated: 1}) || issue.State != "open" {
 				t.Errorf("a new secret: %+v, issue %s", got, issue.State)
 			}
-			requireText(t, issue.Body, "/config.py#L40", "Due on 2026-12-10")
+			requireText(t, issue.Body, "/config.py#L40", "Due on 2026-12-10", fmt.Sprintf("have %s that can be", report.Count(len(tt.later), "text")))
 		})
 	}
 }
@@ -167,6 +168,7 @@ func TestEachToolHasItsOwnIssue(t *testing.T) {
 	requireText(t, text, "| [Unsafe workflows in acme/web (high)](https://github.test/issues/1) | 1 | **1 day late** |\n"+
 		"| [Leaked secrets in acme/web (critical)](https://github.test/issues/2) | 1 | 2027-01-08 |\n"+
 		"| [Unsafe server settings in acme/web (high)](https://github.test/issues/3) | 1 | 2027-01-31 |\n")
+	requireText(t, server.Issues[1].Body, "The files of acme/web have 1 text that can be a password, a key or a token. This issue never shows a value.")
 	requireText(t, server.Issues[2].Body, "The files of acme/web that describe servers, containers or clouds have 1 unsafe setting. They can let strangers read data",
 		"[trivy/AWS-0092](https://avd.aquasec.com/misconfig/aws-0092): public", "- id: \"trivy/AWS-0092\"", "Found by Trivy.")
 }
