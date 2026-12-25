@@ -188,12 +188,12 @@ func inProtectedFile(finding model.Finding) bool {
 	return len(bundle.Protected([]string{finding.Component.Path})) > 0
 }
 
-// weaknesses looks for secrets and unsafe workflows. It also returns the files
+// weaknesses looks for problems in the project's own files. It also returns those
 // that hold a secret, which the agent must not see, even when the configuration
 // leaves them out. A person can accept one, and that opens the file. If nobody
 // could look for secrets, waits says why the agent must not start.
 func (p *Pipeline) weaknesses(ctx context.Context, repository config.Repository, dir string) (found scanner.Weaknesses, closed []string, waits error) {
-	found = p.Scanner.Weaknesses(ctx, dir)
+	found = p.Scanner.Weaknesses(ctx, dir, p.Config.Reading(repository).Exclude)
 	found.Accept(p.Config.IgnoredIn(repository.Name), time.Now())
 	closed = found.Secrets()
 	found.Exclude(p.Config.Reading(repository).Exclude)

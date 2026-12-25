@@ -38,11 +38,35 @@ type weaknessRecord struct {
 func (r weaknessRecord) key() string { return r.Project.Repository + "\x00" + r.Tool }
 
 func (r weaknessRecord) title() string {
-	what := "Leaked secrets"
-	if r.Tool == scanner.Zizmor {
-		what = "Unsafe workflows"
+	return fmt.Sprintf("%s in %s (%s)", r.words().title, r.Project.Repository, r.Project.Priority)
+}
+
+// words is what an issue says about the problems of one tool.
+type words struct {
+	tool, title string
+	// found starts the text, and advice says what to do.
+	found, advice string
+}
+
+func (r weaknessRecord) words() words {
+	repository, count := report.Escape(r.Project.Repository), len(r.Found)
+	switch r.Tool {
+	case scanner.Zizmor:
+		return words{
+			"zizmor", "Unsafe workflows",
+			fmt.Sprintf("The GitHub Actions workflows of %s have %s.", repository, report.Count(count, "unsafe setting")), workflowAdvice,
+		}
+	case scanner.Trivy:
+		return words{
+			"Trivy", "Unsafe server settings",
+			fmt.Sprintf("The files of %s that describe servers, containers or clouds have %s.", repository, report.Count(count, "unsafe setting")), settingAdvice,
+		}
+	default:
+		return words{
+			"Gitleaks", "Leaked secrets",
+			fmt.Sprintf("%s in the files of %s look like passwords, keys or tokens.", report.Count(count, "text"), repository), secretAdvice,
+		}
 	}
-	return fmt.Sprintf("%s in %s (%s)", what, r.Project.Repository, r.Project.Priority)
 }
 
 type weaknessIssue struct {
@@ -184,6 +208,7 @@ const (
 		"1. Revoke it where it was made, and create a new one. Deleting the line is not enough, because Git keeps the old version.\n" +
 		"2. Keep the new one out of the code, for example in a secret of the repository.\n"
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
+	settingAdvice  = "They can let strangers read data, or give an attacker more power than needed. Each name links to an explanation, and to how to fix it.\n"
 )
 
 // textAfter writes the text of an issue. A new run alone changes nothing, and
@@ -231,22 +256,15 @@ func (r weaknessRecord) table() string {
 
 func (r weaknessRecord) text() string {
 	var out strings.Builder
-	repository := report.Escape(r.Project.Repository)
-	tool := "Gitleaks"
-	if r.Tool == scanner.Zizmor {
-		tool = "zizmor"
-	}
+	words := r.words()
 	fmt.Fprintf(&out, "**Priority: %s.**", r.Project.Priority)
 	if !r.Project.Due.IsZero() {
 		fmt.Fprintf(&out, " Due on %s.", r.Project.Due.Format(time.DateOnly))
 	}
-	switch {
-	case !r.Project.open():
+	if r.Project.open() {
+		fmt.Fprintf(&out, "\n\n%s %s", words.found, words.advice)
+	} else {
 		fmt.Fprintf(&out, " Resolved on %s.\n", r.Project.ResolvedAt.Format(time.DateOnly))
-	case r.Tool == scanner.Zizmor:
-		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, report.Count(len(r.Found), "unsafe setting"), workflowAdvice)
-	default:
-		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", report.Count(len(r.Found), "text"), repository, secretAdvice)
 	}
 	if len(r.Found) > 0 {
 		out.WriteString("\n" + r.table())
@@ -256,7 +274,7 @@ func (r weaknessRecord) text() string {
 		fmt.Fprintf(&out, "\nIf one of them is fine, add this to `mendwire.yml` in a pull request:\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
 			quote(first.ID()), quote(first.File), quote(r.Project.Repository))
 	}
-	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", tool)
+	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", words.tool)
 	return out.String()
 }
 

@@ -281,7 +281,7 @@ type program struct {
 
 func (k *Keys) checkPrograms(cfg config.Config) []Item {
 	asks := cfg.Triage.Mode.Asks() || cfg.Agent.Enabled
-	scans := cfg.Scanners.Trivy || cfg.Scanners.Gitleaks || cfg.Scanners.Zizmor
+	scans := cfg.Scanners != config.Scanners{}
 	var items []Item
 	for _, program := range []program{
 		{"git", "clones the repositories", "Install it", "https://git-scm.com", len(cfg.Repositories) > 0},

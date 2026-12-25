@@ -36,13 +36,16 @@ func (d *docker) Run(_ context.Context, command execx.Command) (string, error) {
 	for _, tool := range []string{Trivy, Gitleaks, Zizmor} {
 		if strings.Contains(line, images[tool]) {
 			_, _ = io.WriteString(command.Stdout, d.reports[tool])
+			if command.Stderr != nil {
+				_, _ = io.WriteString(command.Stderr, d.messages[tool])
+			}
 			return d.messages[tool], d.errors[tool]
 		}
 	}
 	return "", nil
 }
 
-var all = config.Scanners{Trivy: true, Gitleaks: true, Zizmor: true}
+var all = config.Scanners{Trivy: true, TrivyConfig: true, Gitleaks: true, Zizmor: true}
 
 const (
 	leaks = `[
@@ -60,7 +63,7 @@ const (
 func TestWeaknesses(t *testing.T) {
 	t.Parallel()
 	tools := &docker{reports: map[string]string{Gitleaks: leaks, Zizmor: audits}}
-	got := (&Scanner{Runner: tools, Config: all}).Weaknesses(context.Background(), t.TempDir())
+	got := (&Scanner{Runner: tools, Config: config.Scanners{Gitleaks: true, Zizmor: true}}).Weaknesses(context.Background(), t.TempDir(), nil)
 	if files := got.Secrets(); !slices.Equal(files, []string{"app/settings.py", "tests/fixtures/key.pem"}) {
 		t.Errorf("files with secrets: %q", files)
 	}
@@ -98,6 +101,59 @@ func TestWeaknesses(t *testing.T) {
 	}
 }
 
+const badSettings = `{"SchemaVersion":2,"Results":[
+	{"Target":"cloud","Class":"config","Type":"terraform","MisconfSummary":{"Successes":52,"Failures":0}},
+	{"Target":"cloud/main.tf","Class":"config","Type":"terraform","Misconfigurations":[
+		{"ID":"AWS-0092","Title":"S3 Buckets not publicly accessible through ACL.","Message":"` + secret + `","Severity":"HIGH","PrimaryURL":"https://avd.aquasec.com/misconfig/aws-0092","Status":"FAIL",
+		 "CauseMetadata":{"StartLine":7,"Code":{"Lines":[{"Content":"password = ` + secret + `"}]}}},
+		{"ID":"AWS-0001","Title":"fine","Severity":"HIGH","Status":"PASS"}]},
+	{"Target":"Dockerfile","Class":"config","Type":"dockerfile","Misconfigurations":[
+		{"ID":"DS-0026","Title":"No HEALTHCHECK defined","Severity":"LOW","Status":"FAIL","CauseMetadata":{}}]}]}`
+
+func TestSettingsOfServersAndClouds(t *testing.T) {
+	t.Parallel()
+	const start = "2026-12-25T01:26:15Z\t"
+	const usual = start + "INFO\t[terraform scanner] Scanning root module\tfile_path=\".\"\n" +
+		start + "ERROR\t[misconfig] Falling back to embedded checks\terr=\"no cache\"\n" +
+		start + "ERROR\t[terraform evaluator] Failed to load module. Maybe try 'terraform init'?\tmodule=\"root\" loc=\"main.tf:1-4\"\n"
+	const mistake = start + "ERROR\t[terraform parser] Error parsing file\tmodule=\"root\" file_path=\"old/main.tf\" cause=\"" + secret + " file_path=\\\"x\\\"\" err=\"main.tf:2\"\n"
+	const chart = start + "WARN\t[helm scanner] Skipping chart\tfile_path=\"charts/shop\" err=\"parse chart\"\n"
+	var many strings.Builder
+	for i := range 7 {
+		many.WriteString(strings.Replace(chart, "shop", strconv.Itoa(i), 1))
+	}
+	for name, tt := range map[string]struct {
+		messages string
+		exclude  []string
+		problem  string
+	}{
+		"all read":              {usual, nil, ""},
+		"a mistake in a file":   {usual + mistake + mistake + chart, nil, "trivy could not read old/main.tf, charts/shop; correct it, or leave it out with exclude_paths"},
+		"one of them left out":  {mistake + chart, []string{"old"}, "trivy could not read charts/shop; correct it, or leave it out with exclude_paths"},
+		"both of them left out": {mistake + chart, []string{"old", "charts/*"}, ""},
+		"many of them":          {many.String(), nil, "trivy could not read charts/0, charts/1, charts/2, charts/3, charts/4 and 2 more; correct it, or leave it out with exclude_paths"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tools := &docker{reports: map[string]string{Trivy: badSettings}, messages: map[string]string{Trivy: tt.messages}}
+			got := (&Scanner{Runner: tools, Config: config.Scanners{TrivyConfig: true}}).Weaknesses(t.Context(), t.TempDir(), tt.exclude)
+			want := []model.Weakness{
+				{Tool: Trivy, Rule: "AWS-0092", Title: "S3 Buckets not publicly accessible through ACL.", File: "cloud/main.tf", Line: 7, Severity: model.SeverityHigh, URL: "https://avd.aquasec.com/misconfig/aws-0092"},
+				{Tool: Trivy, Rule: "DS-0026", Title: "No HEALTHCHECK defined", File: "Dockerfile", Severity: model.SeverityLow},
+			}
+			if !slices.Equal(got.Found, want) {
+				t.Errorf("found %+v", got.Found)
+			}
+			if strings.Join(got.Problems, "\n") != tt.problem || (len(got.Checked) == 0) != (tt.problem != "") {
+				t.Errorf("checked %q, problems %q", got.Checked, got.Problems)
+			}
+			if len(tools.ran) != 1 || !strings.Contains(tools.ran[0], " --network none ") || !strings.Contains(tools.ran[0], ":/src:ro ") {
+				t.Errorf("ran %q", tools.ran)
+			}
+		})
+	}
+}
+
 func TestToolsThatFailAreNeverClean(t *testing.T) {
 	t.Parallel()
 	broken := errors.New("exit status 1")
@@ -117,8 +173,8 @@ func TestToolsThatFailAreNeverClean(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			scanner := &Scanner{Runner: tt.tools, Config: all}
-			got := scanner.Weaknesses(context.Background(), t.TempDir())
-			if len(got.Problems) != 2 || len(got.Checked) != 0 || !strings.Contains(got.Problems[0], tt.want) {
+			got := scanner.Weaknesses(context.Background(), t.TempDir(), nil)
+			if len(got.Problems) != 3 || len(got.Checked) != 0 || !strings.Contains(got.Problems[0], tt.want) {
 				t.Errorf("got %+v", got)
 			}
 			scanner.Prepare(context.Background(), t.TempDir())
@@ -148,7 +204,7 @@ func (endless) Run(ctx context.Context, command execx.Command) (string, error) {
 
 func TestAReportHasALimit(t *testing.T) {
 	t.Parallel()
-	got := (&Scanner{Runner: endless{}, Config: config.Scanners{Zizmor: true}}).Weaknesses(t.Context(), t.TempDir())
+	got := (&Scanner{Runner: endless{}, Config: config.Scanners{Zizmor: true}}).Weaknesses(t.Context(), t.TempDir(), nil)
 	if want := "zizmor could not run: its report is larger than 64 MB"; len(got.Checked) != 0 || !slices.Equal(got.Problems, []string{want}) {
 		t.Errorf("got %+v, want %q", got, want)
 	}
@@ -157,7 +213,7 @@ func TestAReportHasALimit(t *testing.T) {
 func TestAContainerIsStopped(t *testing.T) {
 	t.Parallel()
 	tools := &docker{errors: map[string]error{Zizmor: errors.New("docker: timed out after 10m0s")}}
-	(&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(context.Background(), t.TempDir())
+	(&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(context.Background(), t.TempDir(), nil)
 	name := regexp.MustCompile(`--name (mendwire-zizmor-\w+) `).FindStringSubmatch(tools.ran[0])
 	if len(tools.ran) != 2 || name == nil || tools.ran[1] != "docker rm --force "+name[1] {
 		t.Errorf("ran %q", tools.ran)
@@ -170,12 +226,12 @@ func TestNothingToDo(t *testing.T) {
 	for _, scanner := range []*Scanner{nil, {Runner: &docker{missing: true}}} {
 		scanner.Prepare(ctx, t.TempDir())
 		report, err := scanner.Vulnerabilities(ctx, ".", nil)
-		if got := scanner.Weaknesses(ctx, "."); report != nil || err != nil || len(got.Checked)+len(got.Problems) != 0 {
+		if got := scanner.Weaknesses(ctx, ".", nil); report != nil || err != nil || len(got.Checked)+len(got.Problems) != 0 {
 			t.Errorf("got %+v, %v, %v", got, report, err)
 		}
 	}
 	tools := &docker{errors: map[string]error{Zizmor: errors.New("exit status 3")}, messages: map[string]string{Zizmor: "error\n    no inputs collected\n"}}
-	got := (&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(ctx, t.TempDir())
+	got := (&Scanner{Runner: tools, Config: config.Scanners{Zizmor: true}}).Weaknesses(ctx, t.TempDir(), nil)
 	if !slices.Equal(got.Checked, []string{Zizmor}) || len(got.Problems) != 0 {
 		t.Errorf("a project without workflows: %+v", got)
 	}
