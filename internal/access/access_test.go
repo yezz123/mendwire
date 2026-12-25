@@ -64,6 +64,7 @@ func newHub(t *testing.T) *hub {
 	h := &hub{
 		t: t, lasts: time.Hour, reachable: `{"full_name":"acme/web"}`,
 		installations: `[{"id":7,"account":{"login":"Acme"},"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}}]`,
+		registered:    `{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}`,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", h.user)
@@ -73,6 +74,16 @@ func newHub(t *testing.T) *hub {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		fmt.Fprint(w, h.installations)
+	})
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
+		h.signed(r)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.registered == "" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprintf(w, `{"id":42,"slug":"mendwire-acme","name":"mendwire - acme","owner":{"login":"Acme","type":"User"},"permissions":%s}`, h.registered)
 	})
 	mux.HandleFunc("POST /app/installations/7/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		h.signed(r)
@@ -333,20 +344,26 @@ func TestOnlyRepairsOfWorkflowsMayChangeThem(t *testing.T) {
 // Without the permission, only the repairs of workflows stop.
 func TestAnAppWithoutThePermissionForWorkflows(t *testing.T) {
 	t.Parallel()
-	for name, tt := range map[string]struct{ installation, page, accept string }{
+	const without = `{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}`
+	const person = `"account":{"login":"Acme","type":"User"},"html_url":"https://github.com/settings/installations/7"`
+	for name, tt := range map[string]struct{ installation, registered, steps string }{
 		"a person": {
-			`"account":{"login":"Acme","type":"User"},"html_url":"https://github.com/settings/installations/7"`,
-			"https://github.com/settings/apps/mendwire-acme/permissions", "https://github.com/settings/installations/7",
+			person, without,
+			"; add it at https://github.com/settings/apps/mendwire-acme/permissions, and then accept it at https://github.com/settings/installations/7",
 		},
-		"an organization": {
-			`"account":{"login":"Acme","type":"Organization"}`,
-			"https://github.com/organizations/Acme/settings/apps/mendwire-acme/permissions", "https://github.com/apps/mendwire-acme/installations/new",
+		"the first step is done": {
+			person, strings.Replace(without, "}", `,"workflows":"write"}`, 1),
+			"(workflows: write); accept it at https://github.com/settings/installations/7",
+		},
+		"an organization, and GitHub does not describe the app": {
+			`"account":{"login":"Acme","type":"Organization"}`, "",
+			"; add it at https://github.com/organizations/Acme/settings/apps/mendwire-acme/permissions, and then accept it at https://github.com/apps/mendwire-acme/installations/new",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newHub(t)
-			h.installations = `[{"id":7,` + tt.installation + `,"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}}]`
+			h.installations, h.registered = `[{"id":7,`+tt.installation+`,"permissions":`+without+`}]`, tt.registered
 			keys := h.keys(&tools{programs: "gh", token: "strong"}, nil)
 			if err := keys.Save(h.app()); err != nil {
 				t.Fatal(err)
@@ -358,10 +375,13 @@ func TestAnAppWithoutThePermissionForWorkflows(t *testing.T) {
 			if err == nil || key.Token != "" {
 				t.Fatalf("key %+v, %v", key, err)
 			}
-			for _, want := range []string{"(workflows: write)", "add it at " + tt.page + ",", "accept it at " + tt.accept} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("no %q in %v", want, err)
-				}
+			if !strings.Contains(err.Error(), "(workflows: write)") || !strings.HasSuffix(err.Error(), tt.steps) {
+				t.Errorf("no %q in %v", tt.steps, err)
+			}
+			// The updates still work, so this is no reason to stop.
+			item := keys.checkApps(t.Context(), config.Default())[0]
+			if item.State != Ready || !strings.Contains(item.Text, "(workflows: write)") || !strings.Contains(item.Fix, "ccept it at") {
+				t.Errorf("item %+v", item)
 			}
 		})
 	}
@@ -570,7 +590,7 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			"an app for some repositories", &tools{}, nil, true, settings("acme/web", "acme/vault"),
-			map[string]string{"Mendwire acme": "ready installed for Acme", "acme/web": "ready the GitHub App mendwire-acme", "acme/vault": "missing may not open it"},
+			map[string]string{"mendwire - acme": "ready installed for Acme, but lacks", "acme/web": "ready the GitHub App mendwire-acme", "acme/vault": "missing may not open it"},
 		},
 		{
 			"tokens", &tools{},

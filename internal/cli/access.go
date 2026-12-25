@@ -95,7 +95,7 @@ func writeAccess(w io.Writer, items []access.Item) error {
 			fmt.Fprintln(&text, strings.ToUpper(string(group)))
 		}
 		fmt.Fprintf(&text, "  %-*s  %-8s  %s\n", width, report.Plain(item.Name), item.State, report.Plain(item.Text))
-		if item.Blocks() && item.Fix != "" {
+		if item.State != access.Optional && item.Fix != "" {
 			fmt.Fprintf(&text, "  %-*s  %-8s  %s\n", width, "", "", item.Fix)
 		}
 	}

@@ -1,10 +1,13 @@
 package access
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
@@ -108,20 +111,32 @@ func (k *Keys) checkApps(ctx context.Context, cfg config.Config) []Item {
 		if !found && err == nil {
 			continue
 		}
-		item := Item{Group: OnGitHub, Name: "GitHub App for " + owner, State: Ready, Link: InstallPage(app)}
+		item := Item{Group: OnGitHub, Name: "GitHub App for " + owner, State: Ready}
 		if err == nil {
-			item.Name, item.Text = app.Name, "installed for "+app.Owner.Login
-			_, err = k.fromApp(ctx, owner, writing)
+			app, err = k.tryApp(ctx, app)
+			item.Name, item.Text, item.Link = app.Name, "installed for "+app.Owner.Login, InstallPage(app)
 		}
-		if err != nil {
+		problem, lacks := errors.AsType[*lacking](err)
+		switch {
+		case lacks && problem.optional:
+			item.Text += ", but lacks a permission (" + problem.permissions + ") that repairs of workflows need"
+		case err != nil:
 			item.State, item.Text = Broken, reason(err)
+			if lacks {
+				item.Text = "lacks a permission (" + problem.permissions + ")"
+			}
 			if slices.ContainsFunc(cfg.Repositories, func(r config.Repository) bool { return strings.EqualFold(ownerOf(r.Name), owner) }) {
 				item.State = Missing
 			}
+		}
+		switch {
+		case lacks:
+			steps := problem.steps()
+			item.Fix, item.Link = strings.ToUpper(steps[:1])+steps[1:], cmp.Or(problem.add, problem.accept)
+		case item.Link == "":
+			item.Fix = createApp
+		case err != nil:
 			item.Fix = "Choose its repositories on GitHub"
-			if app.Slug == "" {
-				item.Fix, item.Link = createApp, ""
-			}
 		}
 		items = append(items, item)
 	}
@@ -132,6 +147,25 @@ func (k *Keys) checkApps(ctx context.Context, cfg config.Config) []Item {
 		})
 	}
 	return items
+}
+
+// tryApp looks for what an app cannot do yet, and returns it with its name of
+// today.
+func (k *Keys) tryApp(ctx context.Context, app github.App) (github.App, error) {
+	signed, err := app.Sign(time.Now())
+	if err != nil {
+		return app, err
+	}
+	client := k.GitHub(signed)
+	now, _ := current(ctx, client, app)
+	if _, err := k.fromApp(ctx, app.Owner.Login, writing); err != nil {
+		return now, err
+	}
+	_, err = installed(ctx, client, app, repairing)
+	if problem, lacks := errors.AsType[*lacking](err); lacks {
+		problem.optional = true
+	}
+	return now, err
 }
 
 func (k *Keys) checkToken(ctx context.Context, name string) Item {

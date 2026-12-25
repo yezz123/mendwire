@@ -239,6 +239,26 @@ func (k *Keys) fromApp(ctx context.Context, owner string, permissions github.Per
 	return key, nil
 }
 
+// lacking says that an app may not do something. Its owner can change that.
+type lacking struct {
+	app, permissions string
+	// GitHub asks twice: first the owner of the app, on the page add, and then
+	// the owner of the repositories. Without add, the first step is done.
+	add, accept string
+	optional    bool // only repairs of workflows need it
+}
+
+func (l *lacking) Error() string {
+	return fmt.Sprintf("the GitHub App %s lacks a permission (%s); %s", l.app, l.permissions, l.steps())
+}
+
+func (l *lacking) steps() string {
+	if l.add == "" {
+		return "accept it at " + l.accept
+	}
+	return "add it at " + l.add + ", and then accept it at " + l.accept
+}
+
 // installed finds the installation of an app with its owner. Only the owner can
 // have one, because the app is private.
 func installed(ctx context.Context, client *github.Client, app github.App, permissions github.Permissions) (github.Installation, error) {
@@ -247,6 +267,10 @@ func installed(ctx context.Context, client *github.Client, app github.App, permi
 		return github.Installation{}, fmt.Errorf("the GitHub App %s: %w", app.Slug, err)
 	}
 	index := slices.IndexFunc(all, func(i github.Installation) bool { return strings.EqualFold(i.Account.Login, app.Owner.Login) })
+	if index >= 0 && all[index].SuspendedAt == nil && len(all[index].Permissions.Lacking(permissions)) == 0 {
+		return all[index], nil
+	}
+	app, registered := current(ctx, client, app)
 	switch {
 	case index < 0:
 		return github.Installation{}, fmt.Errorf("the GitHub App %s is not installed yet; choose its repositories at %s", app.Slug, InstallPage(app))
@@ -254,21 +278,35 @@ func installed(ctx context.Context, client *github.Client, app github.App, permi
 		return github.Installation{}, fmt.Errorf("the GitHub App %s is suspended; see %s", app.Slug, InstallPage(app))
 	}
 	found := all[index]
-	if lacking := found.Permissions.Lacking(permissions); len(lacking) > 0 {
-		// Two steps, because GitHub also asks the owner of the repositories.
-		return github.Installation{}, fmt.Errorf("the GitHub App %s lacks a permission (%s); add it at %s, and then accept it at %s",
-			app.Slug, strings.Join(lacking, ", "), permissionPage(app, found), cmp.Or(found.URL, InstallPage(app)))
+	problem := &lacking{
+		app: app.Slug, permissions: strings.Join(found.Permissions.Lacking(permissions), ", "), accept: cmp.Or(found.URL, InstallPage(app)),
 	}
-	return found, nil
+	if len(registered.Lacking(permissions)) > 0 {
+		app.Owner.Type = cmp.Or(app.Owner.Type, found.Account.Type) // Mendwire did not always save it
+		problem.add = SettingsPage(app) + "/permissions"
+	}
+	return github.Installation{}, problem
 }
 
-// permissionPage is where the owner of an app changes what it may do.
-func permissionPage(app github.App, installation github.Installation) string {
+// current returns an app as GitHub knows it now, and what it may ask for. Its
+// owner can change both there, also the name. When GitHub does not tell, the app
+// stays as it was saved.
+func current(ctx context.Context, client *github.Client, app github.App) (github.App, github.Permissions) {
+	now, permissions, err := client.App(ctx)
+	if err != nil || now.ID != app.ID || !slugPattern.MatchString(now.Slug) {
+		return app, nil
+	}
+	app.Name, app.Slug, app.Owner.Type = now.Name, now.Slug, now.Owner.Type
+	return app, permissions
+}
+
+// SettingsPage is where the owner of an app changes it.
+func SettingsPage(app github.App) string {
 	account := ""
-	if installation.Account.Type == "Organization" {
+	if app.Owner.Type == "Organization" {
 		account = "organizations/" + app.Owner.Login + "/"
 	}
-	return "https://github.com/" + account + "settings/apps/" + app.Slug + "/permissions"
+	return "https://github.com/" + account + "settings/apps/" + app.Slug
 }
 
 // InstallPage is where a person chooses the repositories of an app.
