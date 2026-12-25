@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/journal"
 )
 
 func TestEvalQuestionsFreezesWhatPeopleKnow(t *testing.T) {
@@ -83,9 +86,8 @@ func TestEvalQuestionsWritesAFileThatLoadsWithTheLongestTexts(t *testing.T) {
 }
 
 // The dashboard shows the journal, and people who tune an agent look at it. So the
-// answer file stays out of there. This is about a model that answers: the journal
-// keeps the message of a provider that refuses, which can repeat the request.
-func TestTheJournalOfAnAnsweredEvalHasNoFrozenTextAndNoLabel(t *testing.T) {
+// answer file stays out of there, and what the agent was asked and looked at.
+func TestTheJournalOfAnEvalHasNothingOfTheAnswerFile(t *testing.T) {
 	t.Parallel()
 	configPath, hosting := evalCentral(t)
 	dir := filepath.Join(hosting, "acme", "one.git")
@@ -116,8 +118,9 @@ func TestTheJournalOfAnAnsweredEvalHasNoFrozenTextAndNoLabel(t *testing.T) {
 	app.Journal, app.Endpoints = t.TempDir(), Endpoints{Clone: hosting}
 	app.do(ExitOK, "eval", "--config", configPath, "--output", filepath.Join(t.TempDir(), "out"))
 
-	if works := journals(t, app)[0].Works; len(works) != 3 || works[0].Subject != "alpha-lib" {
-		t.Fatalf("the journal has %+v, want the three calls", works)
+	run := journals(t, app)[0]
+	if works := run.Works; len(works) != 3 || works[0].Repository != "acme/one" || works[0].Agents[0].Tools == 0 || run.Total.Turns != 6 || run.Total.CostUSD < 0.059 {
+		t.Fatalf("the journal has %+v, want the three calls with their costs", run)
 	}
 	names, err := os.ReadDir(app.Journal)
 	if err != nil || len(names) != 1 {
@@ -126,9 +129,32 @@ func TestTheJournalOfAnAnsweredEvalHasNoFrozenTextAndNoLabel(t *testing.T) {
 	written := read(t, filepath.Join(app.Journal, names[0].Name()))
 	frozen := []string{"Frozen notes.", "behind a login", "open to all visitors", "south-door", "not deployed in this region"}
 	contains(t, sent(), frozen...)
-	for _, absent := range append(frozen, "could not tell", "Seen in the ingress", "reachable", "Nothing in the project shows it") {
+	for _, absent := range append(frozen, "could not tell", "Seen in the ingress", "reachable", "Nothing in the project shows it", "alpha-lib", "ADV-one", "door.py") {
 		if strings.Contains(written, absent) {
 			t.Errorf("the journal has %q:\n%s", absent, written)
 		}
+	}
+}
+
+// The error of a provider can repeat the request, which names the question.
+func TestTheJournalOfAnEvalDoesNotRepeatAProviderThatRefuses(t *testing.T) {
+	t.Parallel()
+	configPath, hosting := evalCentral(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":{"message":"cannot read the question about alpha-lib"}}`, http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	change(t, configPath, "http://127.0.0.1:1", server.URL)
+	change(t, configPath, "arms: [always-not-sure]", "arms: [single]")
+	app := newApp(t)
+	app.Journal, app.Endpoints = t.TempDir(), Endpoints{Clone: hosting}
+	contains(t, app.do(ExitOK, "eval", "--config", configPath, "--output", filepath.Join(t.TempDir(), "out")), "cannot read the question about") // the terminal says it
+
+	run := journals(t, app)[0]
+	if len(run.Works) == 0 || run.Works[0].State != journal.Failed || len(run.Logs) == 0 {
+		t.Fatalf("the journal has %+v, want a call that failed and a message about it", run)
+	}
+	if written := read(t, filepath.Join(app.Journal, run.ID+".jsonl")); strings.Contains(written, "alpha-lib") {
+		t.Errorf("the journal names the package:\n%s", written)
 	}
 }
