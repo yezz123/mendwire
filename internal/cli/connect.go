@@ -164,6 +164,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	if err := reader.Ready(); err != nil {
 		return nil, err
 	}
+	a.warnUntested(cfg, forTriage(cfg))
 	budget := triage.NewBudget(cfg.Triage.MaxBudgetUSD)
 	budget.Purse = a.purse
 	if err := budget.LimitQuestion(cfg.Triage.MaxQuestionUSD); err != nil {

@@ -52,6 +52,8 @@ func (i Item) Blocks() bool { return i.State == Missing || i.State == Broken }
 type Need struct {
 	For, Model string
 	Problem    error
+	// Untested says that the model works here, but never passed the test for that.
+	Untested bool
 }
 
 const (
@@ -72,6 +74,9 @@ func (k *Keys) Check(ctx context.Context, cfg config.Config, needs []Need) []Ite
 		item := Item{Group: Models, Name: need.Model, State: Ready, Text: "ready for " + need.For}
 		if need.Problem != nil {
 			item.State, item.Text, item.Fix, item.Link = Missing, need.Problem.Error(), "Mendwire needs it for "+need.For, setupGuide
+		} else if need.Untested {
+			item.Text += ", but never passed a test on this computer"
+			item.Fix = "Try it with `mendwire models test " + need.Model + "`"
 		}
 		items = append(items, item)
 	}
