@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -12,6 +13,38 @@ type Commit struct {
 	Parent, Message string
 	Files           map[string]string
 	Deleted         []string
+}
+
+// Comparison says how a commit differs from another one.
+type Comparison struct {
+	// Status is "ahead", "behind", "diverged" or "identical".
+	Status string `json:"status"`
+	Files  []File `json:"files"`
+}
+
+// File is a file that a comparison names.
+type File struct {
+	Name   string `json:"filename"`
+	Former string `json:"previous_filename,omitempty"`
+}
+
+// listCommits returns the last commit of a branch. The default one is called main.
+func (s *Server) listCommits(w http.ResponseWriter, r *http.Request) {
+	commit, exists := s.Branches[cmp.Or(r.URL.Query().Get("sha"), "main")]
+	if !exists {
+		refuse(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	reply(w, http.StatusOK, []map[string]string{{"sha": commit}})
+}
+
+func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
+	found, known := s.Compared[r.PathValue("range")]
+	if !known {
+		refuse(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	reply(w, http.StatusOK, found)
 }
 
 func (s *Server) branch(w http.ResponseWriter, r *http.Request) {

@@ -113,6 +113,11 @@ func parserFor(file string, root *os.Root, options Options) parser {
 	return nil
 }
 
+// Declares reports whether a file of a project says what it uses, going by its name.
+func Declares(file string, exclude []string) bool {
+	return !glob.MatchAny(exclude, file) && parserFor(file, nil, Options{}) != nil // nothing is read
+}
+
 // Project reads the dependency files of the repository in dir.
 func Project(dir string, options Options) (Result, error) {
 	root, err := os.OpenRoot(dir) // keeps symlinks from leading outside dir

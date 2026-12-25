@@ -20,6 +20,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | --- | --- | --- |
 | Commands | `cli` | the commands, and the GitHub Action |
 | Jobs | `pipeline` | the `run` job: looks after many repositories, and cannot write to GitHub |
+| | `news` | compares the packages of the last run with what the sources say now |
 | | `publish`, `tracker` | the `publish` job: pull requests, and issues with deadlines and a weekly summary |
 | | `dashboard` | shows a person what happened on this computer, and only reads |
 | | `tui` | shows the same in a terminal, and starts the commands that a person chooses there |
@@ -77,6 +78,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | job, step | a part of a visit that a lead can move, such as its updates |
 | held | a job of an agent that got no yes, or that a person stopped |
 | entry | a place where data from outside comes in, and who should be allowed to use it |
+| list | in `news`, the packages and the vulnerabilities that the last run found in each repository, or the news that was told since then |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |
