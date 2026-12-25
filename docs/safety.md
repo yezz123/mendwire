@@ -64,9 +64,19 @@ Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of 
 - No model writes the change, and the agent cannot open a file with a secret.
 - The pull request is a draft, and Mendwire never merges it. Free private repositories have no drafts, so there it is a normal one.
 
+### Repairs of your own code
+
+With [`fix_code`](./configuration.md#repairs-of-your-own-code), a model writes a change to your code. So Mendwire does not believe what the model says about it:
+
+- `run` tests the change and asks Opengrep again. A comment such as `nosemgrep` does not help, and neither does moving the code to a folder that Opengrep leaves out.
+- `publish` makes the change in a fresh copy of the project. It refuses one that touches a protected file, a list of packages, a test that was there before, or a file that Opengrep leaves out, and one without a new test. It also refuses a repair of a rule that Mendwire does not have, or of a place that no agent called real.
+- It cannot run the tests or Opengrep itself. So if hostile code controlled the `run` job, it could propose another change to your code, as it could with an update. It would still be a draft that nobody has merged.
+- A public repository gets no pull request. The same is true when Mendwire cannot find out whether it is public.
+- The title and the commit message have only names that Mendwire knows or that are one plain word.
+
 ## What the agent may do
 
-For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
+For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them, but not run anything: Mendwire runs the tests. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
 
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
 

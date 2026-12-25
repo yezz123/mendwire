@@ -25,9 +25,15 @@ func (w *worker) agentReady() bool {
 
 // affords reports whether the agent may work on a plan with what is left of the
 // month's money. When it may not, that shows in the overview of the run.
-func (w *worker) affords(plan fix.Plan) bool {
+func (w *worker) affords(plan fix.Plan) bool { return w.pays(1, pressing(plan)) }
+
+// noMoney is why nothing was tried.
+const noMoney = "too little is left of this month's money for AI, so the agent did not start"
+
+// pays reports whether there is enough for so many runs of the agent.
+func (w *worker) pays(runs int, urgent bool) bool {
 	purse := w.pipeline.Agent.Purse
-	if purse.Has(w.pipeline.Config.Agent.MaxBudgetUSD, pressing(plan)) {
+	if purse.Has(float64(runs)*w.pipeline.Config.Agent.MaxBudgetUSD, urgent) {
 		return true
 	}
 	purse.Refuse()

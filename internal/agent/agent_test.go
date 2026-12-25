@@ -170,6 +170,14 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom", Notes: "notes", Organization: "organization"})
 			return err
 		},
+		skills.ShowMistake: func(h Host) error {
+			_, err := (&Agent{h}).ShowMistake(t.Context(), mistakeTask(update.Dir))
+			return err
+		},
+		skills.RepairCode: func(h Host) error {
+			_, err := (&Agent{h}).RepairMistake(t.Context(), mistakeTask(update.Dir))
+			return err
+		},
 	} {
 		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[]}}`}
 		if err := start(host(runner, "k")); err != nil {
@@ -183,6 +191,14 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		if got, want := described(skill), slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
 			t.Errorf("%s describes %q, but the model gets %q", skill, got, want)
 		}
+	}
+}
+
+func mistakeTask(dir string) MistakeTask {
+	return MistakeTask{
+		Repository: "acme/web", Dir: dir, Rule: "python-sql-injection", Problem: "Input becomes part of an SQL command.", File: "shop.py",
+		Places: []MistakePlace{{Line: 3, Reason: "It comes from the address.", Proof: []triage.Proof{{}}}}, TestCommands: []string{"pytest"},
+		Tests: []string{"tests/test_shop.py"}, Failure: "boom", Refused: "refused", Notes: "notes", Organization: "organization",
 	}
 }
 

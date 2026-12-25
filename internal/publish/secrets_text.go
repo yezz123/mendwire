@@ -8,6 +8,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/leak"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/report"
 )
 
@@ -40,7 +41,7 @@ func secretPlaces(repository, commit string, done []replaced) string {
 
 // describeSecrets writes the text of the pull request. The names of files come
 // from outside.
-func describeSecrets(repository, commit string, done []replaced, record batchRecord) (string, error) {
+func describeSecrets(repository, commit string, done []replaced, record proposal.Batch) (string, error) {
 	has := func(is func(string) bool) bool {
 		return slices.ContainsFunc(done, func(r replaced) bool { return is(r.File) })
 	}
