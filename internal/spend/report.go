@@ -15,7 +15,7 @@ type Report struct {
 	USD  float64
 	Jobs []Job
 	// Answers counts the new answers, and Repairs the updates and workarounds that
-	// hold work of the agent.
+	// hold work of the agent, or got an answer of it to a review.
 	Answers, Repairs int
 	// LostRepairs counts the repairs that did not help, and LostUSD is their cost.
 	LostRepairs int

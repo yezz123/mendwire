@@ -414,13 +414,18 @@ func TestAJobThatChangesCodeGetsNoFactsUnlessTheRepositoryIsPrivate(t *testing.T
 		if _, err := (&Agent{host}).Workaround(t.Context(), workaround); err != nil {
 			t.Fatal(err)
 		}
+		asked := review(t)
+		asked.Dir, asked.Repository, asked.PrivateRepository = project(t), "acme/web", private
+		if _, err := (&Agent{host}).Review(t.Context(), asked); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if len(starts) != 4 {
-		t.Fatalf("%d teams ran, want 4", len(starts))
+	if len(starts) != 6 {
+		t.Fatalf("%d teams ran, want 6", len(starts))
 	}
 	for i, start := range starts {
 		want := []string{}
-		if i >= 2 {
+		if i >= 3 {
 			want = []string{closed.Text, called.Text}
 		}
 		if got := textsOf(start.Facts); !slices.Equal(got, want) {

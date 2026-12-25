@@ -96,6 +96,7 @@ agent:
   attempts: 2           # per update
   max_budget_usd: 2     # per attempt
   timeout: 15m
+  review_rounds: 3      # how often it answers reviews of one pull request; 0: never
 
 triage:                 # does a vulnerability affect the project?
   mode: "off"           # or watch, suggest, lead

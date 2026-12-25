@@ -173,6 +173,10 @@ func (c Config) checkLimits(p *problems) {
 	}
 }
 
+// maxReviewRounds keeps the text of a pull request short, which lists every wish that
+// got an answer.
+const maxReviewRounds = 20
+
 func (c Config) checkAgent(p *problems) {
 	if !c.Agent.Enabled {
 		return
@@ -181,6 +185,7 @@ func (c Config) checkAgent(p *problems) {
 	p.check(c.Agent.Attempts > 0, "agent.attempts must be at least 1")
 	p.check(c.Agent.MaxBudgetUSD > 0, "agent.max_budget_usd must be positive")
 	p.check(c.Agent.Timeout > 0, "agent.timeout must be positive")
+	p.check(c.Agent.ReviewRounds >= 0 && c.Agent.ReviewRounds <= maxReviewRounds, "agent.review_rounds must be between 0 and %d", maxReviewRounds)
 }
 
 func (c Config) checkTriage(p *problems) {

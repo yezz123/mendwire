@@ -329,13 +329,15 @@ func changesOf(made []bundle.Fix, postponed int) string {
 			if item.Agent != nil && item.Agent.Changed && !item.Plan.Workaround {
 				found["with changes by the agent"]++
 			}
-		case item.Skipped != "":
+		case item.Review != nil && item.Review.Problem == "":
+			found["answers to reviews"]++
+		case item.Skipped != "" && item.Review == nil:
 			found["known already"]++
 		default:
 			found["without a result"]++
 		}
 	}
-	return counts([]string{"ready", "with changes by the agent", "known already", "without a result", "for a later run"}, found)
+	return counts([]string{"ready", "with changes by the agent", "answers to reviews", "known already", "without a result", "for a later run"}, found)
 }
 
 func repairsOf(made []bundle.CodeRepair) (cost float64, result string) {

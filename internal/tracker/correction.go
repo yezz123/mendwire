@@ -11,7 +11,6 @@ import (
 
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
-	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -172,7 +171,7 @@ func (t *Tracker) judged(ctx context.Context, comments []github.Comment) ([]Corr
 
 // opening splits what a person sees of a comment into its first line and the rest.
 func opening(comment string) (first, rest string) {
-	first, rest, _ = strings.Cut(strings.TrimSpace(publish.Visible(comment)), "\n")
+	first, rest, _ = strings.Cut(strings.TrimSpace(github.Visible(comment)), "\n")
 	return strings.TrimSpace(first), rest
 }
 
