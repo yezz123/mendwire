@@ -31,7 +31,7 @@ func parseCompose(file string, data []byte) ([]model.Component, error) {
 // joins all YAML documents of the file.
 func composeImages(data []byte) ([]composeImage, error) {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) // the YAML package counts a comment before \r\n as two lines
-	file, err := parseYAML(data)
+	file, err := ParseYAML(data)
 	if err != nil {
 		return nil, err
 	}

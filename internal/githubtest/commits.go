@@ -14,6 +14,15 @@ type Commit struct {
 	Deleted         []string
 }
 
+func (s *Server) branch(w http.ResponseWriter, r *http.Request) {
+	commit, exists := s.Branches[r.PathValue("branch")]
+	if !exists {
+		refuse(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"object": map[string]string{"type": "commit", "sha": commit}})
+}
+
 func (s *Server) createBranch(w http.ResponseWriter, r *http.Request) {
 	sent := decode[struct{ Ref, SHA string }](r)
 	branch := strings.TrimPrefix(sent.Ref, "refs/heads/")

@@ -201,18 +201,56 @@ func Branches(ctx context.Context, runner execx.Runner, url, token string) ([]st
 	return branches, nil
 }
 
+// RemoteRefs returns the commit of each branch and tag of a repository, such as
+// "refs/tags/v1". An annotated tag is an object of its own, and this returns the
+// commit behind it.
+func RemoteRefs(ctx context.Context, runner execx.Runner, url, token string) (map[string]string, error) {
+	output, err := listRemote(ctx, runner, url, token, "--heads", "--tags")
+	if err != nil {
+		return nil, err
+	}
+	references := map[string]string{}
+	for line := range strings.Lines(output) {
+		commit, name, found := strings.Cut(strings.TrimSpace(line), "\t")
+		name, behind := strings.CutSuffix(name, "^{}")
+		if _, known := references[name]; found && (behind || !known) {
+			references[name] = commit
+		}
+	}
+	return references, nil
+}
+
+// maxReferences is how long the list of a repository's branches and tags may be.
+const maxReferences = 32 << 20
+
 func listRemote(ctx context.Context, runner execx.Runner, url, token string, kinds ...string) (string, error) {
-	var output strings.Builder
+	output := &limited{left: maxReferences}
 	messages, err := runner.Run(ctx, execx.Command{
-		Name: "git", Args: slices.Concat([]string{"ls-remote", "--quiet"}, kinds, []string{"--", url}), Timeout: networkTimeout, Stdout: &output,
+		Name: "git", Args: slices.Concat([]string{"ls-remote", "--quiet"}, kinds, []string{"--", url}), Timeout: networkTimeout, Stdout: output,
 		// Otherwise git reads the settings of the repository around the current folder.
 		// Project code can change them, and make git start a program with the token.
 		Env: append(environment(token), "GIT_DIR="+os.DevNull),
 	})
-	if err != nil {
-		return "", fmt.Errorf("list the branches of %s: %w%s", url, err, detail(messages))
+	if output.left < 0 {
+		err = errors.New("there are too many")
 	}
-	return output.String(), nil
+	if err != nil {
+		return "", fmt.Errorf("list the branches and tags of %s: %w%s", url, err, detail(messages))
+	}
+	return output.text.String(), nil
+}
+
+// limited keeps what a program prints, up to a limit.
+type limited struct {
+	text strings.Builder
+	left int
+}
+
+func (l *limited) Write(data []byte) (int, error) {
+	if l.left -= len(data); l.left < 0 {
+		return 0, errors.New("the output is too long")
+	}
+	return l.text.Write(data)
 }
 
 // environment keeps git away from prompts, hooks, personal settings and work in

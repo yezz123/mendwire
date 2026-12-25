@@ -192,7 +192,7 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	}
 	if err == nil {
 		var more []task
-		more, err = t.weaknessTasks(ctx, aboutFiles, results, done)
+		more, err = t.weaknessTasks(ctx, aboutFiles, results, published, done)
 		tasks = append(tasks, more...)
 	}
 	err = errors.Join(err, syncAll(tasks))

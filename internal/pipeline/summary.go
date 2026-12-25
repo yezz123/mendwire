@@ -68,6 +68,7 @@ func details(cfg config.Config, repository bundle.Repository) string {
 	parts := []string{
 		problemList(repository),
 		weaknessTable(repository),
+		workflowList(repository),
 		triageTable(repository),
 		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
 		updateTable(repository.Fixes),
@@ -117,6 +118,38 @@ func weaknessTable(repository bundle.Repository) string {
 		return ""
 	}
 	return "In the project's own files:\n\n" + report.Weaknesses(repository.Name, repository.Commit, found)
+}
+
+// workflowList says which workflows can be repaired, and which problems in them a
+// person has to solve.
+func workflowList(repository bundle.Repository) string {
+	const limit = 50
+	var out strings.Builder
+	if changes := repository.Workflows.Changes; len(changes) > 0 {
+		out.WriteString("Ready for a draft pull request:\n\n")
+		for i, change := range changes {
+			if i == limit {
+				fmt.Fprintf(&out, "- and %s\n", report.Count(len(changes)-i, "more workflow"))
+				break
+			}
+			fmt.Fprintf(&out, "- %s: %s\n", report.Link(change.File, report.FileURL(repository.Name, repository.Commit, change.File, 0)), report.Count(len(change.Problems), "unsafe setting"))
+		}
+	}
+	if left := repository.Workflows.Left; len(left) > 0 {
+		if out.Len() > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString("A person has to repair these:\n\n")
+		for i, item := range left {
+			if i == limit {
+				fmt.Fprintf(&out, "- and %s\n", report.Count(len(left)-i, "more unsafe setting"))
+				break
+			}
+			fmt.Fprintf(&out, "- %s, %s: %s\n", report.Link(fmt.Sprintf("%s:%d", item.File, item.Line), report.FileURL(repository.Name, repository.Commit, item.File, item.Line)),
+				report.Escape(item.Rule), report.Escape(item.Reason))
+		}
+	}
+	return out.String()
 }
 
 // triageTable lists the agent's answers, the most urgent first.

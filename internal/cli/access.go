@@ -105,7 +105,7 @@ func writeAccess(w io.Writer, items []access.Item) error {
 
 func (a *App) createAppCommand() *cobra.Command {
 	var organization, name string
-	var stay bool
+	var workflows, stay bool
 	command := &cobra.Command{
 		Use:   "create-app",
 		Short: "Create a GitHub App of your own for Mendwire",
@@ -114,14 +114,16 @@ func (a *App) createAppCommand() *cobra.Command {
 			"issues, and read the logs of checks, in the repositories that you choose afterwards.\n\n" +
 			"Its key is saved in your user's settings folder, and never in a repository. After that,\n" +
 			"`mendwire run` gets tokens from it that can only read, and `mendwire publish` gets some\n" +
-			"that can write. Each lasts an hour.",
+			"that can write. Each lasts an hour.\n\n" +
+			"With --workflows it can also change workflows, which scanners.fix_workflows needs.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			return a.createApp(command.Context(), organization, name, !stay)
+			return a.createApp(command.Context(), &access.Setup{Name: name, Workflows: workflows}, organization, !stay)
 		},
 	}
 	command.Flags().StringVar(&organization, "org", "", "make the app for this organization (default: your own account)")
 	command.Flags().StringVar(&name, "name", "", "name of the app, up to 34 characters (default: Mendwire and the account)")
+	command.Flags().BoolVar(&workflows, "workflows", false, "also ask for the permission to change GitHub Actions workflows")
 	command.Flags().BoolVar(&stay, "no-browser", false, "only print the address of the page")
 	return command
 }
@@ -129,7 +131,7 @@ func (a *App) createAppCommand() *cobra.Command {
 // setupTime is how long create-app waits for a person. GitHub's code lasts as long.
 const setupTime = time.Hour
 
-func (a *App) createApp(ctx context.Context, organization, name string, browser bool) error {
+func (a *App) createApp(ctx context.Context, setup *access.Setup, organization string, browser bool) error {
 	var listen net.ListenConfig
 	listener, err := listen.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -137,7 +139,7 @@ func (a *App) createApp(ctx context.Context, organization, name string, browser 
 	}
 	address := "http://" + listener.Addr().String()
 	created := make(chan github.App, 1)
-	setup := &access.Setup{Keys: a.keys(), Address: address, Name: name, Done: func(app github.App) { created <- app }}
+	setup.Keys, setup.Address, setup.Done = a.keys(), address, func(app github.App) { created <- app }
 	mux := http.NewServeMux()
 	setup.Routes(mux)
 	server := &http.Server{Handler: access.Here(listener.Addr(), mux), ReadHeaderTimeout: 10 * time.Second}

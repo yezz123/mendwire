@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"html/template"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -34,6 +35,9 @@ type Setup struct {
 	// Address is where the browser finds these pages, such as
 	// "http://127.0.0.1:4100".
 	Address string
+	// Workflows asks for the permission to change workflows too, for a person who
+	// wants repairs of them.
+	Workflows bool
 	// Name is a name for the app. Without one, it comes from the owner.
 	Name string
 	// Back is where a person goes when all is done, if there is such a page.
@@ -88,24 +92,31 @@ func (s *Setup) Begin(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.state = state
 	s.mu.Unlock()
+	permissions := []string{
+		"Contents: read and write, for the branches with updates",
+		"Pull requests: read and write",
+		"Issues: read and write, for the tracker",
+		"Actions: read, for the logs of failed checks",
+	}
+	if s.Workflows {
+		permissions = append(permissions, "Workflows: read and write, for repairs of GitHub Actions workflows")
+	}
 	show(w, http.StatusOK, page{
-		Title: "Create a GitHub App", Action: action + "?state=" + state, Manifest: string(manifest),
-		Permissions: []string{
-			"Contents: read and write, for the branches with updates",
-			"Pull requests: read and write",
-			"Issues: read and write, for the tracker",
-			"Actions: read, for the logs of failed checks",
-		},
+		Title: "Create a GitHub App", Action: action + "?state=" + state, Manifest: string(manifest), Permissions: permissions,
 	})
 }
 
 // manifest describes the app to GitHub.
 func (s *Setup) manifest(ctx context.Context, owner string) map[string]any {
+	permissions := maps.Clone(writing)
+	if s.Workflows {
+		maps.Copy(permissions, repairing)
+	}
 	return map[string]any{
 		"name": s.name(ctx, owner), "url": project, "public": false,
 		"description":         "Opens tested pull requests with security updates. It never merges them.",
 		"redirect_url":        s.Address + CreatedPath,
-		"default_permissions": writing, "default_events": []string{},
+		"default_permissions": permissions, "default_events": []string{},
 		// GitHub wants an address for events, even when there are none.
 		"hook_attributes": map[string]any{"url": project, "active": false},
 	}

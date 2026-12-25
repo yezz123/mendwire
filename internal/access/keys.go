@@ -32,10 +32,12 @@ const (
 
 const loginName = "the login of gh"
 
-// What a token of the app may do. The app itself has the second list.
+// What a token of the app may do. The app itself has the second list, and also
+// the third one if its owner wants repairs of workflows.
 var (
-	reading = github.Permissions{"metadata": "read", "contents": "read", "pull_requests": "read", "actions": "read"}
-	writing = github.Permissions{"metadata": "read", "contents": "write", "pull_requests": "write", "issues": "write", "actions": "read"}
+	reading   = github.Permissions{"metadata": "read", "contents": "read", "pull_requests": "read", "actions": "read"}
+	writing   = github.Permissions{"metadata": "read", "contents": "write", "pull_requests": "write", "issues": "write", "actions": "read"}
+	repairing = github.Permissions{"metadata": "read", "contents": "write", "pull_requests": "write", "workflows": "write"}
 )
 
 // Key is a token, and where it comes from.
@@ -105,10 +107,20 @@ func (k *Keys) Read(ctx context.Context, owner string) (Key, error) {
 
 // Write returns the key that opens pull requests in the repositories of an owner.
 func (k *Keys) Write(ctx context.Context, owner string) (Key, error) {
+	return k.write(ctx, owner, writing)
+}
+
+// Workflows returns the key that opens pull requests with changed workflows.
+// GitHub wants another permission for these, which only this key of an app has.
+func (k *Keys) Workflows(ctx context.Context, owner string) (Key, error) {
+	return k.write(ctx, owner, repairing)
+}
+
+func (k *Keys) write(ctx context.Context, owner string, permissions github.Permissions) (Key, error) {
 	if token := k.Getenv(WriteVariable); token != "" {
 		return Key{Token: token, From: WriteVariable}, nil
 	}
-	if key, err := k.fromApp(ctx, owner, writing); err != nil || key.Token != "" {
+	if key, err := k.fromApp(ctx, owner, permissions); err != nil || key.Token != "" {
 		return key, err
 	}
 	return k.Login(ctx), nil
@@ -196,7 +208,7 @@ func (k *Keys) fromApp(ctx context.Context, owner string, permissions github.Per
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	name := strings.ToLower(owner) + " " + permissions["contents"]
+	name := strings.ToLower(owner) + " " + permissions["contents"] + " " + permissions["workflows"]
 	if known := k.lent[name]; time.Until(known.expires) > 15*time.Minute {
 		return known.key, nil
 	}
@@ -234,10 +246,23 @@ func installed(ctx context.Context, client *github.Client, app github.App, permi
 		return github.Installation{}, fmt.Errorf("the GitHub App %s is not installed yet; choose its repositories at %s", app.Slug, InstallPage(app))
 	case all[index].SuspendedAt != nil:
 		return github.Installation{}, fmt.Errorf("the GitHub App %s is suspended; see %s", app.Slug, InstallPage(app))
-	case !all[index].Permissions.Allows(permissions):
-		return github.Installation{}, fmt.Errorf("the GitHub App %s lacks a permission; see %s", app.Slug, InstallPage(app))
 	}
-	return all[index], nil
+	found := all[index]
+	if lacking := found.Permissions.Lacking(permissions); len(lacking) > 0 {
+		// Two steps, because GitHub also asks the owner of the repositories.
+		return github.Installation{}, fmt.Errorf("the GitHub App %s lacks a permission (%s); add it at %s, and then accept it at %s",
+			app.Slug, strings.Join(lacking, ", "), permissionPage(app, found), cmp.Or(found.URL, InstallPage(app)))
+	}
+	return found, nil
+}
+
+// permissionPage is where the owner of an app changes what it may do.
+func permissionPage(app github.App, installation github.Installation) string {
+	account := ""
+	if installation.Account.Type == "Organization" {
+		account = "organizations/" + app.Owner.Login + "/"
+	}
+	return "https://github.com/" + account + "settings/apps/" + app.Slug + "/permissions"
 }
 
 // InstallPage is where a person chooses the repositories of an app.

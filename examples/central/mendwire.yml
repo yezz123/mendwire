@@ -30,6 +30,8 @@ scanners:
   trivy: true    # a second opinion about vulnerable packages
   gitleaks: true # passwords and keys in the files
   zizmor: true   # unsafe GitHub Actions workflows
+  # After version 0.2.0, fix_workflows: true also repairs some of them in a draft
+  # pull request. The key then needs the permission to change workflows.
 
 # Both need an API key, saved as a secret of this repository.
 agent:

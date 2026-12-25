@@ -261,7 +261,7 @@ func FuzzYAMLShape(f *testing.F) {
 		f.Add([]byte(text))
 	}
 	f.Fuzz(func(t *testing.T, text []byte) {
-		file, err := parseYAML(text)
+		file, err := ParseYAML(text)
 		if err != nil {
 			return
 		}
