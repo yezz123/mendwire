@@ -15,8 +15,9 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-// Summary writes an overview of a run in Markdown.
-func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
+// Summary writes an overview of a run in Markdown. The notes are for people, and
+// are in Markdown too.
+func Summary(w io.Writer, cfg config.Config, results bundle.Bundle, notes ...string) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "## Mendwire run\n\nRepositories checked: %d. Time: %s. Mode: %s.\n\n",
 		len(results.Repositories), results.FinishedAt.Sub(results.StartedAt).Round(time.Second), cfg.Mode)
@@ -37,8 +38,9 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 			counts[model.SeverityCritical], counts[model.SeverityHigh], counts[model.SeverityMedium], counts[model.SeverityLow], counts[model.SeverityUnknown],
 			Urgent(cfg, repository), ready)
 	}
-	if cost := results.CostUSD(); cost > 0 {
-		fmt.Fprintf(&out, "\nThe agent cost $%.2f.\n", cost)
+	out.WriteString(costOf(results))
+	for _, note := range notes {
+		out.WriteString("\n" + note + "\n")
 	}
 	out.WriteString(deployments(cfg.Regions))
 	for _, repository := range results.Repositories {
@@ -46,6 +48,26 @@ func Summary(w io.Writer, cfg config.Config, results bundle.Bundle) error {
 	}
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// costOf says what the agent cost. A model without a price is not free.
+func costOf(results bundle.Bundle) string {
+	var unpriced []string
+	for _, job := range results.Jobs {
+		if job.Unknown {
+			unpriced = append(unpriced, report.Code(job.Model))
+		}
+	}
+	slices.Sort(unpriced)
+	unpriced = slices.Compact(unpriced)
+	cost := results.CostUSD()
+	switch {
+	case len(unpriced) > 0:
+		return fmt.Sprintf("\nThe agent cost $%.2f, and nobody knows how much for %s: the configuration has no price for it.\n", cost, report.Some(unpriced, 5))
+	case cost > 0:
+		return fmt.Sprintf("\nThe agent cost $%.2f.\n", cost)
+	}
+	return ""
 }
 
 // deployments says how old the lists of deployments are. They have no end date,

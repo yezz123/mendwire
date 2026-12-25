@@ -89,7 +89,9 @@ func (w *worker) repairMistake(ctx context.Context, found bundle.Repository, rep
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err(), deleteFile(path))
 	}
-	w.tried(key, repair.Agent) // an open pull request is found before this counts
+	if !errors.Is(err, agent.ErrNoMoney) { // with more money, it can go on
+		w.tried(key, repair.Agent) // an open pull request is found before this counts
+	}
 	if err != nil {
 		w.pipeline.Log.Warn("the agent could not repair a mistake in the code", "repository", w.repository.Name, "rule", repair.Rule, "file", repair.File, "error", err)
 		repair.Tests, repair.Output, repair.Skipped = nil, "", redact.Text(err.Error())
@@ -150,6 +152,8 @@ func (w *worker) waitsWithCode(ctx context.Context, found bundle.Repository, rep
 		return "it waits for a later run, because limits.pull_requests is reached", open
 	case w.agentRuns+codeSteps > limits.AgentRuns:
 		return "it waits for a later run, because limits.agent_runs is reached", open
+	case !w.pays(codeSteps, false):
+		return noMoney, open
 	}
 	return "", open
 }

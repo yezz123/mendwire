@@ -23,6 +23,7 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -91,6 +92,11 @@ type turn map[string]string
 // repairing runs Mendwire on a project with a mistake. The agent takes the turns.
 func repairing(t *testing.T, hub *githubtest.Server, memory *Memory, change func(*config.Config), turns ...turn) (bundle.CodeRepair, string, *tools) {
 	t.Helper()
+	return repairingFor(t, nil, hub, memory, change, turns...)
+}
+
+func repairingFor(t *testing.T, purse *spend.Purse, hub *githubtest.Server, memory *Memory, change func(*config.Config), turns ...turn) (bundle.CodeRepair, string, *tools) {
+	t.Helper()
 	var asked atomic.Int32
 	fake := &tools{claude: func(dir string) (string, error) {
 		at := int(asked.Add(1)) - 1
@@ -114,7 +120,7 @@ func repairing(t *testing.T, hub *githubtest.Server, memory *Memory, change func
 		p.Engine = &scan.Engine{}
 		p.Scanner = &scanner.Scanner{Runner: opengrep{"[]"}, Config: settings}
 		p.Judge = &triage.Judge{Asker: &codeJudge{}, Budget: triage.NewBudget(5), Now: time.Now}
-		p.Memory = memory
+		p.Memory, p.Agent.Purse = memory, purse
 		if hub != nil {
 			p.GitHub = hub.Client()
 		}
@@ -288,6 +294,29 @@ func TestARepairIsNotPaidForTwice(t *testing.T) {
 			t.Errorf("repair = %+v", got)
 		}
 	})
+}
+
+// The work is no use without its second step, so it needs money for both.
+func TestARepairNeedsMoneyForBothSteps(t *testing.T) {
+	t.Parallel()
+	step := config.Default().Agent.MaxBudgetUSD
+	for name, tt := range map[string]struct {
+		allowance spend.Allowance
+		turns     []turn
+	}{
+		"enough":            {spend.Allowance{USD: 2 * step, Usual: 2 * step}, []turn{{"tests/new.sh": showsIt}, {"shop.js": safe}}},
+		"for one step":      {spend.Allowance{USD: 1.5 * step, Usual: 1.5 * step}, nil},
+		"kept for critical": {spend.Allowance{USD: 9 * step}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			memory := LoadMemory("")
+			got, _, _ := repairingFor(t, spend.NewPurse(tt.allowance), nil, memory, nil, tt.turns...)
+			if made := got.Patch != ""; made != (len(tt.turns) > 0) || !made && (got.Skipped != noMoney || len(memory.state.Failed) > 0) {
+				t.Errorf("repair = %+v, memory = %+v", got, memory.state)
+			}
+		})
+	}
 }
 
 func TestTheSummaryListsTheRepairs(t *testing.T) {

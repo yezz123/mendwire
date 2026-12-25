@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/agent"
@@ -13,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // agentReady reports whether the agent may change code. The command refuses to
@@ -20,6 +22,27 @@ import (
 func (w *worker) agentReady() bool {
 	return !w.agentWaits && w.pipeline.Agent != nil && w.pipeline.Agent.Ready() == nil
 }
+
+// affords reports whether the agent may work on a plan with what is left of the
+// month's money. When it may not, that shows in the overview of the run.
+func (w *worker) affords(plan fix.Plan) bool { return w.pays(1, pressing(plan)) }
+
+// noMoney is why nothing was tried.
+const noMoney = "too little is left of this month's money for AI, so the agent did not start"
+
+// pays reports whether there is enough for so many runs of the agent.
+func (w *worker) pays(runs int, urgent bool) bool {
+	purse := w.pipeline.Agent.Purse
+	if purse.Has(float64(runs)*w.pipeline.Config.Agent.MaxBudgetUSD, urgent) {
+		return true
+	}
+	purse.Refuse()
+	return false
+}
+
+// pressing reports whether a plan is for something that cannot wait for the next
+// month.
+func pressing(plan fix.Plan) bool { return slices.ContainsFunc(plan.Findings, triage.Pressing) }
 
 // improve asks the agent to work on an update, until that solves it or no attempt
 // is left.
@@ -56,7 +79,7 @@ func (w *worker) needsAgent(result bundle.Fix) bool {
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= settings.Agent.Attempts) {
 		return false
 	}
-	return w.unsolved(result)
+	return w.unsolved(result) && w.affords(result.Plan)
 }
 
 // unsolved reports whether the update broke the tests or left findings behind.
@@ -83,7 +106,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	notes, organization, private := w.facts(ctx)
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
 		Repository: w.repository.Name, Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
-		Notes: notes, Organization: organization, PrivateRepository: private,
+		Notes: notes, Organization: organization, PrivateRepository: private, Urgent: pressing(earlier.Plan),
 	})
 	w.count(&record, answer, err)
 	var improved bundle.Fix

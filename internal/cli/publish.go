@@ -26,7 +26,7 @@ import (
 )
 
 func (a *App) publishCommand() *cobra.Command {
-	var configPath, input, folder string
+	var configPath, input, folder, allowance string
 	var issue int
 	command := &cobra.Command{
 		Use:   "publish",
@@ -46,16 +46,21 @@ func (a *App) publishCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if issue != 0 {
-				return a.reply(command.Context(), cfg, input, issue)
+			setAside, err := idOf(allowance)
+			if err != nil {
+				return err
 			}
-			return a.publish(command.Context(), cfg, input, folder)
+			if issue != 0 {
+				return a.reply(command.Context(), cfg, input, setAside, issue)
+			}
+			return a.publish(command.Context(), cfg, input, setAside, folder)
 		},
 	}
 	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
 	command.Flags().Var((*issueNumber)(&issue), "issue", "only answer this issue in tracker.repository")
 	command.Flags().StringVar(&folder, "memory", "", "also write what people decided about pull requests to this folder")
+	command.Flags().StringVar(&allowance, "allowance", "", "the text that the run got from mendwire costs reserve, to give back what it did not spend")
 	command.MarkFlagsMutuallyExclusive("issue", "memory")
 	return command
 }
@@ -78,12 +83,17 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	for _, repository := range results.Repositories {
 		configured, known := cfg.Repository(repository.Name)
 		if !known {
-			return results, fmt.Errorf("the results contain %s, which is not in the configuration", repository.Name)
+			return results, notConfigured(repository.Name)
 		}
 		regions := triage.RegionsOf(cfg, configured)
 		for i := range repository.Triage.Answers {
 			answer := &repository.Triage.Answers[i]
 			answer.Exposure = answer.CheckedExposure(regions)
+		}
+	}
+	for _, job := range results.Jobs {
+		if _, known := cfg.Repository(job.Repository); !known {
+			return results, notConfigured(job.Repository)
 		}
 	}
 	if now := time.Now().UTC(); results.StartedAt.After(now) {
@@ -92,7 +102,11 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	return results, nil
 }
 
-func (a *App) publish(ctx context.Context, cfg config.Config, input, folder string) error {
+func notConfigured(name string) error {
+	return fmt.Errorf("the results contain %s, which is not in the configuration", name)
+}
+
+func (a *App) publish(ctx context.Context, cfg config.Config, input, setAside, folder string) error {
 	if folder != "" { // the next job takes it, whatever happens here
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			a.logger().Warn("there is no place for what people decided", "error", err)
@@ -142,7 +156,7 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input, folder stri
 		}
 	}
 	if cfg.Tracker.Repository != "" {
-		if err := a.track(ctx, cfg, results, published); err != nil {
+		if err := a.track(ctx, cfg, results, setAside, published); err != nil {
 			problems = append(problems, fmt.Errorf("tracker: %w", err))
 		}
 	}
@@ -299,7 +313,7 @@ func (a *App) writeDecisions(ctx context.Context, cfg config.Config, folder stri
 	fmt.Fprintf(a.Stdout, "Decisions of people about pull requests: %d.\n", found.Load())
 }
 
-func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, published []publish.Result) error {
+func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, setAside string, published []publish.Result) error {
 	issues, err := a.tracker(ctx, cfg)
 	if err != nil {
 		return err
@@ -313,5 +327,5 @@ func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundl
 	if summary.OnlyInTools > 0 {
 		fmt.Fprintf(a.Stdout, "No issue for %s that only development tools have.\n", report.Count(summary.OnlyInTools, "more vulnerability"))
 	}
-	return errors.Join(err, issues.AddCost(ctx, results.StartedAt, results.CostUSD()))
+	return errors.Join(err, issues.Settle(ctx, setAside, results.Spent()))
 }

@@ -59,5 +59,6 @@ func (a *Agent) RepairMistake(ctx context.Context, task MistakeTask) (Result, er
 }
 
 func (a *Agent) mistake(ctx context.Context, skill string, task MistakeTask, data any) (Result, error) {
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.File, skill: skill, data: data, private: task.PrivateRepository}, task.Closed)
+	const urgent = false // no rule about code is critical
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.File, skill: skill, data: data, private: task.PrivateRepository}, task.Closed, urgent)
 }

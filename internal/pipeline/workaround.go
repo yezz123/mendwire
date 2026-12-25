@@ -49,6 +49,9 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	if known.reason == "" {
 		known.reason = w.rests(ctx, plan)
 	}
+	if known.reason == "" && !w.affords(plan) {
+		known.reason = noMoney
+	}
 	if known.reason != "" {
 		return w.followUp(ctx, plan, known)
 	}
@@ -153,7 +156,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		}
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{
 			Repository: w.repository.Name, Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure,
-			Notes: notes, Organization: organization, PrivateRepository: private,
+			Notes: notes, Organization: organization, PrivateRepository: private, Urgent: pressing(plan),
 		})
 		w.count(&record, reply, err)
 		if err != nil {

@@ -239,7 +239,7 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 // is not sure about. What it cannot finish with as much money as any run can
 // give it rests for a while, because every run would pay for that again.
 func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
-	budget := t.Budget.take()
+	budget := t.Budget.take(slices.ContainsFunc(open, func(item *topic) bool { return Pressing(item.finding) }))
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}
