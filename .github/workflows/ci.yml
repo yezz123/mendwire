@@ -250,6 +250,7 @@ jobs:
         with:
           ignore-unfixed: "true"
           only-new: "true"
+          also: secrets, workflows
 
   # Uses both actions on a project with old versions. The check must fail, and
   # its outputs must say why. A job can use it twice, and have its own settings
@@ -308,6 +309,46 @@ jobs:
           [ "$RESULT" = failed ]
           [ -s "$JSON" ]
           [ "$JSON" != "$FIRST" ]
+      # The real tools have to find a key that is made here, and an unsafe
+      # workflow. They run in Docker, so only on Linux.
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir -p own/.github/workflows
+          openssl genrsa -out own/key.pem 2048
+          echo 'on: push
+          jobs: { a: { runs-on: ubuntu-latest, steps: [{ uses: actions/checkout@v7 }] } }' > own/.github/workflows/unsafe.yml
+      - uses: ./
+        if: runner.os == 'Linux'
+        id: own
+        continue-on-error: true
+        with:
+          directory: own
+          also: secrets, workflows, infrastructure
+      - name: Compare the outputs about secrets and workflows
+        if: runner.os == 'Linux'
+        env:
+          RESULT: ${{ steps.own.outputs.result }}
+          OWN: ${{ steps.own.outputs.own-files }}
+          SARIF: ${{ steps.own.outputs.sarif-file }}
+          JSON: ${{ steps.own.outputs.json-file }}
+          MARKDOWN: ${{ steps.own.outputs.markdown-file }}
+        run: |
+          echo "$RESULT, $OWN problems"
+          [ "$RESULT" = failed ]
+          grep -q gitleaks/private-key "$SARIF"
+          grep -q zizmor/unpinned-uses "$SARIF"
+          ! cat "$SARIF" "$JSON" "$MARKDOWN" | grep -F "$(sed -n 2p own/key.pem)" || exit 1
+          # A workflow that zizmor cannot read must not look clean.
+          echo 'on: [' > own/.github/workflows/broken.yml
+      - uses: ./
+        if: runner.os == 'Linux'
+        id: unread
+        continue-on-error: true
+        with:
+          directory: own
+          also: workflows
+      - if: runner.os == 'Linux' && steps.unread.outputs.result != 'error'
+        run: exit 1
       - uses: ./setup
         id: setup
       - env:

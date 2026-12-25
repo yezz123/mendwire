@@ -39,8 +39,8 @@ type leak struct {
 func (*gitleaks) Available(string) bool { return true }
 
 func (g *gitleaks) Run(_ context.Context, command execx.Command) (string, error) {
-	volume := command.Args[slices.Index(command.Args, "--volume")+1]
-	dir := strings.TrimSuffix(volume, ":/src:ro")
+	mount := command.Args[slices.Index(command.Args, "--mount")+1]
+	dir := strings.TrimSuffix(strings.TrimPrefix(mount, `type=bind,"source=`), `",target=/src,readonly`)
 	found := []leak{}
 	index := slices.IndexFunc(command.Args, func(arg string) bool { return strings.HasPrefix(arg, "--log-opts=") })
 	if index < 0 {

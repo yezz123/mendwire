@@ -23,6 +23,7 @@ func Table(w io.Writer, report Report) error {
 		writeAdvisories(&out, row.findings)
 		out.WriteString("\n")
 	}
+	writeOwn(&out, report.OwnFiles)
 	if listed := urgent(report.Findings); len(listed) > 0 {
 		out.WriteString("! Zero Wire lists these as urgent:\n")
 		for _, finding := range listed {

@@ -53,7 +53,7 @@ A project can be attacked in many ways: through a package with a security hole, 
     Let your own package manager make the updates.
   </Card>
   <Card title="Check every pull request" icon="git-pull-request" href="/action">
-    Stop new vulnerabilities before they are merged.
+    Stop new vulnerabilities, secrets and unsafe workflows before they are merged.
   </Card>
   <Card title="Check Docker images" icon="container" href="/docker">
     While you build an image, or later.
@@ -73,7 +73,7 @@ A project can be attacked in many ways: through a package with a security hole, 
 
 <Steps>
   <Step title="It reads" icon="list-checks">
-    Mendwire reads your lockfiles, version files and Dockerfiles. So it knows the exact versions that you use. When it looks after many repositories, it can also search your files for secrets and unsafe workflows.
+    Mendwire reads your lockfiles, version files and Dockerfiles. So it knows the exact versions that you use. It can also search your files for secrets and unsafe workflows.
   </Step>
   <Step title="It compares" icon="radar">
     It asks [OSV.dev](https://osv.dev), the projects' own security pages and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) about these versions.

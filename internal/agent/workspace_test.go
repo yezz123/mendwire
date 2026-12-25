@@ -12,7 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-const token = "ghp_0123456789abcdefghij"
+const token = "ghp_0123456789abcdefghij" // made up, so gitleaks:allow
 
 func space(t *testing.T, edit bool) (*workspace, string) {
 	t.Helper()

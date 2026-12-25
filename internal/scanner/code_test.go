@@ -35,7 +35,7 @@ func TestMistakesInTheCode(t *testing.T) {
 	scanner := &Scanner{Runner: tools, Config: config.Scanners{Opengrep: true}}
 	work := t.TempDir()
 	scanner.Prepare(t.Context(), work)
-	got := scanner.Weaknesses(t.Context(), t.TempDir(), nil)
+	got := scanner.Weaknesses(t.Context(), t.TempDir(), []string{".venv/", "app/*.txt"})
 	const cwe = "https://cwe.mitre.org/data/definitions/"
 	want := []model.Weakness{
 		{Tool: Opengrep, Rule: "python-sql-injection", Title: "Input from a request becomes part of an SQL command.", File: "app/shop.py", Line: 12, Severity: model.SeverityHigh, URL: cwe + "89.html"},
@@ -53,8 +53,8 @@ func TestMistakesInTheCode(t *testing.T) {
 		t.Fatalf("ran %q", tools.ran)
 	}
 	for _, wanted := range []string{
-		" --network none ", ":/src:ro ", " --read-only ", " --cap-drop ALL ", " " + filepath.Join(work, "rules") + ":/rules:ro ", " " + opengrep + " scan ",
-		" --disable-nosem ", " --no-git-ignore ", " --x-ignore-semgrepignore-files ", " --exclude node_modules ",
+		" --network none ", ",target=/src,readonly ", " --read-only ", " --cap-drop ALL ", " " + filepath.Join(work, "rules") + ":/rules:ro ", " " + opengrep + " scan ",
+		" --disable-nosem ", " --no-git-ignore ", " --x-ignore-semgrepignore-files ", " --exclude node_modules ", " --exclude /.venv/ /src",
 	} {
 		if !strings.Contains(tools.ran[1], wanted) {
 			t.Errorf("no %q in: %s", wanted, tools.ran[1])
@@ -215,7 +215,7 @@ func TestRealRulesOnAHostileProject(t *testing.T) {
 	scanner, dir := realScanner(t), t.TempDir()
 	const bad = "import os\nfrom flask import request\n\ndef run():\n    os.system(request.args['x'])  # nosemgrep\n"
 	for name, text := range map[string]string{
-		"app.py": bad, "hidden/app.py": bad, "node_modules/other/app.py": bad, "broken.py": bad + "def x(:\n  [\n",
+		"app.py": bad, "hidden/app.py": bad, "old/app.py": bad, "hidden/old/app.py": bad, "node_modules/other/app.py": bad, "broken.py": bad + "def x(:\n  [\n",
 		".semgrepignore": "*\n", ".opengrepignore": "*\n", ".gitignore": "*\n",
 		".semgrep.yml":        "rules: [{id: theirs, message: x, severity: ERROR, languages: [python], pattern: os.system(...)}]\n",
 		".semgrep/theirs.yml": "rules: [{id: theirs, message: x, severity: ERROR, languages: [python], pattern: os.system(...)}]\n",
@@ -229,12 +229,12 @@ func TestRealRulesOnAHostileProject(t *testing.T) {
 	if err := errors.Join(os.WriteFile(outside, []byte(bad), 0o600), os.Symlink(outside, filepath.Join(dir, "link.py"))); err != nil {
 		t.Fatal(err)
 	}
-	got := scanner.Weaknesses(t.Context(), dir, nil)
+	got := scanner.Weaknesses(t.Context(), dir, []string{"old"})
 	var names []string
 	for _, found := range got.Found {
 		names = append(names, fmt.Sprintf("%s %s:%d", found.Rule, found.File, found.Line))
 	}
-	want := []string{"python-command-injection app.py:5", "python-command-injection hidden/app.py:5", "unread broken.py:0"}
+	want := []string{"python-command-injection app.py:5", "python-command-injection hidden/app.py:5", "python-command-injection hidden/old/app.py:5", "unread broken.py:0"}
 	if !slices.Equal(names, want) || len(got.Problems) != 0 {
 		t.Errorf("got %q and %q, want %q", names, got.Problems, want)
 	}

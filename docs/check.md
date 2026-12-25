@@ -86,6 +86,44 @@ ignore:
 
 After the day in `until`, the finding comes back, so nobody forgets it. Leave `until` out to accept it for good. [Configuration](./configuration.md) has all options.
 
+## Look for secrets and unsafe settings
+
+`--also` starts other tools, which look for problems in your own files:
+
+```bash
+mendwire check --also secrets,workflows,infrastructure
+```
+
+| Name | Finds |
+| --- | --- |
+| <Icon icon="key-round" /> `secrets` | passwords and keys, with [Gitleaks](https://gitleaks.io) |
+| <Icon icon="workflow" /> `workflows` | unsafe GitHub Actions workflows, with [zizmor](https://docs.zizmor.sh) |
+| <Icon icon="cloud" /> `infrastructure` | unsafe settings of [servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds), with [Trivy](https://trivy.dev) |
+
+This needs [Docker](https://docs.docker.com/get-started/get-docker/). The tools have no network there, and cannot change your files. The first time takes longer, because Docker downloads them.
+
+```text
+In the project's own files
+  critical  gitleaks/private-key          deploy.sh:3                 looks like a secret: private key
+  high      zizmor/dangerous-triggers     .github/workflows/ci.yml:4  use of fundamentally insecure workflow trigger
+
+No known vulnerabilities in 212 components in 1 file.
+Found 2 problems in the project's own files: 1 critical, 1 high.
+2 of them count against this check (high or worse, or unrated).
+```
+
+- <Icon icon="eye-off" /> **No report shows a secret,** only its file and its line. Revoke it where it was made, because deleting the line is not enough.
+- <Icon icon="gauge" /> **A problem counts** when it is as bad as `--fail-on` says, or when nobody rated it. Every secret is `critical`.
+- <Icon icon="folder" /> **Files that Git ignores** are left out, such as `.env`. So are the folders in [`exclude_paths`](./configuration.md).
+- <Icon icon="file-warning" /> **A file that a tool cannot read** makes the check incomplete, for example a workflow with a mistake in it. The report names it.
+- <Icon icon="check" /> **To accept a problem,** write its name into `ignore`, such as `gitleaks/private-key`, and the file as `path`.
+
+<Note>
+
+`--also` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
 ## More ways to check
 
 - <Icon icon="git-pull-request" /> **Only what a change adds:** [compare with an older version](./configuration.md#only-what-a-change-adds).

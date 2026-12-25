@@ -31,6 +31,9 @@ const Unread = "unread"
 
 const (
 	ruleFolder = "/rules" // inside the container
+	// maxExclude keeps the command short enough for every system. What is over it
+	// is still left out of the result.
+	maxExclude = 500
 	// readingRule never finds anything. See rules/mendwire/reading.yml.
 	readingRule = "reading"
 )
@@ -144,7 +147,7 @@ func (s *Scanner) prepareCode(ctx context.Context, dir string) error {
 }
 
 // code runs Opengrep on the project's code.
-func (s *Scanner) code(ctx context.Context, dir string, _ []string) ([]model.Weakness, error) {
+func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
 	if s.noCode != nil {
 		return nil, fmt.Errorf("%s could not run: %w", Opengrep, s.noCode)
 	}
@@ -164,6 +167,13 @@ func (s *Scanner) code(ctx context.Context, dir string, _ []string) ([]model.Wea
 	}
 	for _, name := range notChecked {
 		args = append(args, "--exclude", name)
+	}
+	// Installed packages in a folder with another name would take minutes. The
+	// slash says that the name starts at the top, as it does for Mendwire.
+	for _, name := range exclude[:min(len(exclude), maxExclude)] {
+		if !strings.ContainsAny(name, `*?[]!\`) {
+			args = append(args, "--exclude", "/"+name)
+		}
 	}
 	report, err := s.offline(ctx, Opengrep, dir, nil, []string{"--volume", s.ruleDir + ":" + ruleFolder + ":ro"}, append(args, checkout)...)
 	if err != nil {

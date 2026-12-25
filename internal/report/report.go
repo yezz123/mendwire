@@ -28,7 +28,10 @@ type Report struct {
 	Threshold model.Severity `json:"fail_on"`
 	// IgnoreUnfixed is true when findings without a fix do not count.
 	IgnoreUnfixed bool `json:"ignore_unfixed"`
-	// Failing counts the findings that fail the check.
+	// OwnFiles is what other tools found in the project's own files, or nil when
+	// nobody asked for it.
+	OwnFiles *OwnFiles `json:"own_files,omitempty"`
+	// Failing counts what fails the check, also in the project's own files.
 	Failing int `json:"failing"`
 	// Outcome says how the check ended: "passed", "failed", or "error" when nobody
 	// can tell, and then Failing can be too low.
@@ -66,6 +69,11 @@ func JSON(w io.Writer, report Report) error {
 	}
 	if report.Findings == nil {
 		report.Findings = []model.Finding{}
+	}
+	if report.OwnFiles != nil {
+		own := *report.OwnFiles
+		own.Checked, own.Found = append([]string{}, own.Checked...), append([]model.Weakness{}, own.Found...)
+		report.OwnFiles = &own
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")

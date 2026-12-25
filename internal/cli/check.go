@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
 )
 
@@ -32,6 +33,7 @@ type checkOptions struct {
 	trivyReport string
 	baseline    string
 	failOn      string
+	also        []string // names of scanner.Kinds
 	// ignoreUnfixed is nil when the configuration decides.
 	ignoreUnfixed *bool
 	allowPartial  bool
@@ -47,11 +49,14 @@ func (a *App) checkCommand() *cobra.Command {
 		Short: "Check a project or a container filesystem for known vulnerabilities",
 		Long: "Check reads lockfiles, Dockerfiles and runtime version files in DIR, or with --rootfs\n" +
 			"what is installed in a container filesystem.\n\n" +
+			"With --also, other tools look for problems in the project's own files. They run in\n" +
+			"Docker, without network, and cannot change the project.\n\n" +
 			"Exit codes: 0 when nothing at or above --fail-on was found, 1 when something was,\n" +
 			"and 2 when the check could not finish. That includes a check that could not read\n" +
 			"the list of vulnerabilities that attackers use, because a finding on it always counts.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
+			"  mendwire check --also secrets,workflows\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
 			"  mendwire check --baseline ../before   # only what a change adds\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
@@ -82,7 +87,8 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.BoolVar(&ignoreUnfixed, "ignore-unfixed", false, "do not fail on vulnerabilities that have no fix yet")
 	flags.BoolVar(&options.allowPartial, "allow-partial", false, "do not fail when a file, a source or the list of exploited vulnerabilities could not be read")
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
-	flags.StringVar(&options.baseline, "baseline", "", "folder with an older version of the project: leave out the vulnerabilities it has too")
+	flags.StringVar(&options.baseline, "baseline", "", "folder with an older version of the project: leave out what it has too")
+	flags.StringSliceVar(&options.also, "also", nil, "also look for problems in the project's own files: "+scanner.Names()+" (needs Docker)")
 	return command
 }
 
@@ -102,8 +108,12 @@ func (a *App) check(ctx context.Context, options checkOptions, format string, ou
 	if err != nil {
 		return err
 	}
+	urgent := checked.Failing
+	if checked.OwnFiles != nil {
+		urgent -= checked.OwnFiles.Failing
+	}
 	a.notes.Repository(journal.Repository{
-		Name: checked.Target, Findings: len(checked.Findings), Urgent: checked.Failing, Problems: checked.Problems, Seconds: time.Since(started).Seconds(),
+		Name: checked.Target, Findings: len(checked.Findings), Urgent: urgent, Problems: checked.Problems, Seconds: time.Since(started).Seconds(),
 	})
 	var problems []error
 	for _, file := range files {
@@ -165,6 +175,14 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if err != nil {
 		return report.Report{}, err
 	}
+	// The configuration does not decide this: it can come with a project, and a
+	// check would then start other programs without being asked.
+	if cfg.Scanners, err = scanner.Looking(options.also); err != nil {
+		return report.Report{}, fmt.Errorf("--also: %w", err)
+	}
+	if len(options.also) > 0 && options.rootFS != "" {
+		return report.Report{}, errors.New("--also is about the files of a project, so it does not work with --rootfs")
+	}
 	target, folder, err := subject(options, a.Getenv("GITHUB_WORKSPACE"))
 	if err != nil {
 		return report.Report{}, err
@@ -178,6 +196,15 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	checked := report.Report{
 		Result: result, Target: target, Folder: folder, Tool: Version(),
 		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
+	}
+	if len(options.also) > 0 {
+		own, problems := a.ownFiles(ctx, options, cfg)
+		checked.OwnFiles = &own
+		checked.Problems = slices.Concat(checked.Problems, problems)
+		checked.Failing += own.Failing
+		if err := ctx.Err(); err != nil {
+			return report.Report{}, err
+		}
 	}
 	checked.Outcome = outcome(verdict(checked, options.allowPartial))
 	return checked, nil
@@ -212,6 +239,60 @@ func (a *App) scan(ctx context.Context, options checkOptions, cfg config.Config)
 		engine.Reports = []source.Source{trivy.About(older.Components)}
 	}
 	return result.Without(engine.Scan(ctx, older)), ctx.Err()
+}
+
+// ownFiles looks for problems in the project's own files, and says what went
+// wrong. With a baseline, it leaves out what the older version has too.
+func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, []string) {
+	tools := &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners}
+	var own report.OwnFiles
+	work, err := os.MkdirTemp("", "mendwire-")
+	if err != nil {
+		return own, []string{err.Error()}
+	}
+	defer os.RemoveAll(work)
+	tools.Prepare(ctx, work)
+	found := a.weaknesses(ctx, tools, options.dir, cfg)
+	for _, kind := range scanner.Kinds {
+		if slices.Contains(found.Checked, kind.Check) {
+			own.Checked = append(own.Checked, kind.Problems)
+		}
+	}
+	if options.baseline != "" && len(found.Found) > 0 {
+		older := a.weaknesses(ctx, tools, options.baseline, cfg)
+		if own.Known = found.Without(options.dir, older, options.baseline); len(found.Found) > 0 {
+			for _, problem := range older.Problems { // what is left could be known
+				found.Problems = append(found.Problems, "baseline: "+problem)
+			}
+		}
+	}
+	own.Found, own.Accepted = found.Found, found.Accepted
+	for _, weakness := range own.Found {
+		if weakness.Severity >= cfg.Threshold() || weakness.Severity == model.SeverityUnknown {
+			own.Failing++
+		}
+	}
+	return own, found.Problems
+}
+
+// weaknesses runs the tools on a folder. Unlike a clone, a folder on somebody's
+// computer has files that Git ignores, such as .env and installed packages. These
+// are not a part of the project.
+func (a *App) weaknesses(ctx context.Context, tools *scanner.Scanner, dir string, cfg config.Config) scanner.Weaknesses {
+	exclude := slices.Clone(cfg.ExcludePaths)
+	ignored, err := gitx.Open(a.Runner, dir).Ignored(ctx)
+	if err != nil {
+		a.logger().Debug("nobody can tell which files Git ignores", "folder", dir, "error", err)
+	}
+	for _, file := range ignored {
+		if !strings.ContainsAny(file, "*?") { // it would leave out others too
+			exclude = append(exclude, file)
+		}
+	}
+	found := tools.Weaknesses(ctx, dir, exclude)
+	found.Exclude(exclude)
+	found.Accept(cfg.IgnoredIn(""), time.Now())
+	return found
 }
 
 // checkConfig loads the configuration. The options win over it.

@@ -220,6 +220,7 @@ func listRemote(ctx context.Context, runner execx.Runner, url, token string, kin
 func environment(token string) []string {
 	settings := [][2]string{
 		{"core.hooksPath", os.DevNull},
+		{"core.fsmonitor", "false"}, // a program that git starts to list files
 		{"protocol.ext.allow", "never"},
 		{"maintenance.auto", "false"},
 		// Git reads these two in the home folder without any setting.
@@ -294,6 +295,17 @@ func (r *Repo) Reset(ctx context.Context) error {
 func (r *Repo) DeleteIgnored(ctx context.Context) error {
 	_, err := r.git(ctx, "clean", "--quiet", "-ffdX")
 	return err
+}
+
+// Ignored lists the files and folders that Git ignores and does not know. It is
+// empty when the checkout is itself in an ignored folder, because then somebody
+// means that folder. Without a repository, there is an error.
+func (r *Repo) Ignored(ctx context.Context) ([]string, error) {
+	if _, err := r.git(ctx, "check-ignore", "--quiet", "."); err == nil {
+		return nil, nil
+	}
+	output, err := r.git(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	return strings.FieldsFunc(output, func(char rune) bool { return char == 0 }), err
 }
 
 // SavePatch writes what the commit at the tip of a branch changes. It fails when
