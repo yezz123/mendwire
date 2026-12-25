@@ -262,14 +262,12 @@ func (a *App) wroteDown(checked report.Report, options checkOptions, took time.D
 // ownFiles looks for problems in the project's own files. What it found also says
 // what went wrong. With a baseline, it leaves out what the older version has too.
 func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, scanner.Weaknesses) {
-	tools := &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners}
 	var own report.OwnFiles
-	work, err := os.MkdirTemp("", "mendwire-")
+	tools, done, err := a.tools(ctx, cfg.Scanners)
 	if err != nil {
 		return own, scanner.Weaknesses{Problems: []string{err.Error()}}
 	}
-	defer os.RemoveAll(work)
-	tools.Prepare(ctx, work)
+	defer done()
 	found := a.weaknesses(ctx, tools, options.dir, cfg)
 	for _, kind := range scanner.Kinds {
 		if slices.Contains(found.Checked, kind.Check) {
@@ -291,6 +289,18 @@ func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Con
 		}
 	}
 	return own, found
+}
+
+// tools prepares the tools that look for problems in files. The caller has to call
+// done after the last use.
+func (a *App) tools(ctx context.Context, settings config.Scanners) (tools *scanner.Scanner, done func(), err error) {
+	work, err := os.MkdirTemp("", "mendwire-")
+	if err != nil {
+		return nil, nil, err
+	}
+	tools = &scanner.Scanner{Runner: a.Runner, Config: settings}
+	tools.Prepare(ctx, work)
+	return tools, func() { _ = os.RemoveAll(work) }, nil
 }
 
 // weaknesses runs the tools on a folder. Unlike a clone, a folder on somebody's

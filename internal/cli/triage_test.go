@@ -310,6 +310,8 @@ func TestTriageRefusesOptionsWithoutEffect(t *testing.T) {
 		"a project for an issue":    {[]string{"--issue", "1", "project"}, "--issue takes no folder"},
 		"no issue":                  {[]string{"--issue", "0"}, "this must be the number of an issue"},
 		"a package with answers":    {[]string{"--expect", "answers.json", "--package", "left-pad"}, "[expect package] were all set"},
+		"code for an issue":         {[]string{"--issue", "1", "--code"}, "[code issue] were all set"},
+		"code with answers":         {[]string{"--expect", "answers.json", "--code"}, "[code expect] were all set"},
 		"an ID with answers":        {[]string{"--expect", "answers.json", "--id", "CVE-2026-1"}, "[expect id] were all set"},
 	} {
 		t.Run(name, func(t *testing.T) {

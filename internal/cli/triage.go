@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -35,6 +37,7 @@ type triageOptions struct {
 	issue      int
 	memory     string
 	output     string
+	code       bool
 }
 
 func (a *App) triageCommand() *cobra.Command {
@@ -50,9 +53,12 @@ func (a *App) triageCommand() *cobra.Command {
 			agent.KeyVariable + " or the login of the claude command. All others need the key of\n" +
 			"their provider, for example LLM_GATEWAY_API_KEY.\n" +
 			"What only development tools use is left out, unless attackers use the vulnerability or\n" +
-			"you name it with --id or --package.",
+			"you name it with --id or --package.\n" +
+			"With --code, the model also judges the mistakes in the project's own code that the\n" +
+			"rules of `mendwire check --also code` find. This needs Docker.",
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
+			"  mendwire triage --code\n" +
 			"  mendwire triage --model llmgateway/glm-5.4\n" +
 			"  mendwire triage --model llmgateway/glm-5.4 --team\n" +
 			"  mendwire triage --expect answers.json      # compare with answers a person wrote\n" +
@@ -89,16 +95,17 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.BoolVar(&options.team, "team", false, "let the agent call helpers when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
+	flags.BoolVar(&options.code, "code", false, "also judge what the rules of `check --also code` find in the project's own code")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
 	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its ignore entries, and what people wrote about it, its regions and the organization")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
 	flags.Var((*issueNumber)(&options.issue), "issue", "look at what this issue in tracker.repository asks, in the configured repositories instead of DIR, and save the results for publish")
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
-	for _, name := range []string{"repository", "expect", "package", "id", "format"} {
+	for _, name := range []string{"repository", "expect", "package", "id", "format", "code"} {
 		command.MarkFlagsMutuallyExclusive("issue", name)
 	}
-	for _, name := range []string{"package", "id"} { // the file with the answers says what to ask
+	for _, name := range []string{"package", "id", "code"} { // the file with the answers says what to ask
 		command.MarkFlagsMutuallyExclusive("expect", name)
 	}
 	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
@@ -109,6 +116,8 @@ type triageReport struct {
 	Findings []triage.Decided `json:"findings"`
 	CostUSD  float64          `json:"cost_usd"`
 	Waiting  int              `json:"waiting"`
+	// Code is about the project's own code.
+	Code []triage.Judgement `json:"code,omitempty"`
 	// Note says why the agent was not asked about something.
 	Note     string   `json:"note,omitempty"`
 	Problems []string `json:"problems,omitempty"`
@@ -185,10 +194,61 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 	}
 	decided := triage.Decisions(wanted, answers.Answers)
 	a.decided(repository.Name, decided)
-	return triageReport{
+	answered := triageReport{
 		Findings: decided, CostUSD: answers.CostUSD, Waiting: answers.Waiting,
 		Note: options.note(result, wanted), Problems: answers.Problems,
-	}, nil
+	}
+	if options.code {
+		err = a.askAboutCode(ctx, a.judge(cfg, triager, nil), options, cfg, request, &answered)
+	}
+	return answered, err
+}
+
+// askAboutCode adds the answers about the project's own code.
+func (a *App) askAboutCode(ctx context.Context, judge *triage.Judge, options triageOptions, cfg config.Config, request triage.Request, answered *triageReport) error {
+	tools, done, err := a.tools(ctx, config.Scanners{Opengrep: true})
+	if err != nil {
+		return err
+	}
+	defer done()
+	found := a.weaknesses(ctx, tools, options.dir, cfg)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	found.Accept(cfg.IgnoredIn(request.Repository), time.Now())
+	places := slices.DeleteFunc(found.InCode(), func(place model.Weakness) bool {
+		return len(options.ids) > 0 && !slices.Contains(options.ids, place.ID())
+	})
+	judged, err := judge.Run(ctx, triage.CodeRequest{
+		Repository: request.Repository, Dir: request.Dir, Found: places, Notes: request.Notes, Organization: request.Organization,
+	})
+	answered.Code = judged.Judgements
+	answered.CostUSD += judged.CostUSD
+	answered.Waiting += judged.Waiting
+	answered.Problems = slices.Concat(answered.Problems, found.Problems, judged.Problems)
+	answered.Note = strings.TrimSpace(answered.Note + " " + codeNote(found, len(places)))
+	return err
+}
+
+// codeNote says why there is nothing to judge, and what the rules did not see.
+func codeNote(found scanner.Weaknesses, places int) string {
+	var notes []string
+	switch {
+	case places > 0 || len(found.Problems) > 0:
+	case len(found.InCode()) > 0:
+		notes = append(notes, "No place in the project's own code matches --id.")
+	case len(found.Accepted) > 0:
+		notes = append(notes, fmt.Sprintf("The rules found nothing in the project's own code, apart from %s accepted in the configuration.", report.Count(len(found.Accepted), "place")))
+	default:
+		notes = append(notes, "The rules found nothing in the project's own code.")
+	}
+	if unread := len(found.Found) - len(found.InCode()); unread > 0 {
+		notes = append(notes, fmt.Sprintf("%s could not be checked completely: `mendwire check --also code` names them.", report.Count(unread, "file")))
+	}
+	for _, notice := range found.Notices {
+		notes = append(notes, strings.TrimSuffix(notice.Title, ".")+". "+notice.Detail)
+	}
+	return strings.Join(notes, " ")
 }
 
 // settings returns the configuration, and the repository that DIR is a checkout
@@ -289,13 +349,21 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		}
 		out.WriteString("\n")
 	}
+	for _, item := range answered.Code {
+		line(strings.ToUpper(string(item.Verdict))+"  ", fmt.Sprintf("%s in %s:%d", item.Rule, item.File, item.Line))
+		line("  ", item.Reason)
+		for _, proof := range item.Proof {
+			line("  proof: ", proof.String())
+		}
+		out.WriteString("\n")
+	}
 	for _, problem := range answered.Problems {
 		line("problem: ", problem)
 	}
 	if answered.Note != "" {
 		line("", answered.Note)
 	}
-	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings), answered.Waiting, answered.CostUSD)
+	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings)+len(answered.Code), answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())
 	return err
 }
