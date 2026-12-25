@@ -19,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // Options connect the screen to the rest of Mendwire.
@@ -30,8 +31,9 @@ type Options struct {
 	Still    bool   // whether signs must not move
 	Journal  Journal
 	Commands []Command
-	// Start runs a command as if a person had typed it, and returns its exit code.
-	Start func(ctx context.Context, args []string, output io.Writer) int
+	// Start runs a command as if a person had typed it, and returns its exit code. With
+	// the control, the person can steer its agents.
+	Start func(ctx context.Context, args []string, output io.Writer, control *steer.Control) int
 	// Serve starts the dashboard, and Open shows a page in the browser.
 	Serve func(ctx context.Context) (Page, error)
 	Open  func(ctx context.Context, address string)
@@ -139,6 +141,9 @@ type model struct {
 	hub    dashboard.Hub
 
 	job     *job
+	noticed int // the last job of an agent that the person was told about
+	telling bool
+	words   string // for the lead
 	leaving bool
 	site    *Page
 	serving bool
@@ -155,6 +160,7 @@ type model struct {
 type job struct {
 	command Command
 	output  *output
+	control *steer.Control
 	started time.Time
 	ended   time.Time // zero while it runs
 	code    int
@@ -244,7 +250,10 @@ func (m *model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m, m.press(message.Key())
 	case tea.PasteMsg:
-		if m.typing {
+		switch {
+		case m.telling:
+			m.words += clean(message.Content)
+		case m.typing:
 			m.search(m.view().search + clean(message.Content))
 		}
 	case tick:
@@ -271,6 +280,7 @@ func (m *model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) tick(at time.Time) tea.Cmd {
 	m.now, m.frame = at, m.frame+1
+	m.notice()
 	commands := []tea.Cmd{m.wait()}
 	if at.Sub(m.read) >= calm {
 		commands = append(commands, m.look())
@@ -327,14 +337,14 @@ func (m *model) begin(command Command) tea.Cmd {
 
 func (m *model) start(command Command) tea.Cmd {
 	ctx, stop := context.WithCancel(m.ctx)
-	m.job = &job{command: command, output: &output{}, started: time.Now(), stop: stop}
-	m.now = m.job.started
+	m.job = &job{command: command, output: &output{}, control: steer.New(true), started: time.Now(), stop: stop}
+	m.now, m.noticed = m.job.started, 0
 	m.page = commandsPage
 	m.view().open = true
-	run, written := m.Start, m.job.output
+	run, written, control := m.Start, m.job.output, m.job.control
 	return func() tea.Msg {
 		defer stop()
-		return jobEnded{run(ctx, command.Args, written)}
+		return jobEnded{run(ctx, command.Args, written, control)}
 	}
 }
 

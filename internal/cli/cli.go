@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -53,6 +54,10 @@ type App struct {
 	// UseLogin allows the login of the gh command. Only New sets it, so that no
 	// test acts as the person who runs it.
 	UseLogin bool
+
+	// Steer lets the person who watches a command steer its agents. Only the terminal
+	// UI sets it.
+	Steer *steer.Control
 
 	notes  *journal.Journal // of the command that runs; it may be nil
 	traces *traces.Sender   // the same

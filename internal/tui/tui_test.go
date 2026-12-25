@@ -23,6 +23,7 @@ import (
 	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 var special = map[string]rune{
@@ -294,7 +295,7 @@ func TestCommands(t *testing.T) {
 	t.Parallel()
 	m := sample(t, 120, 40)
 	var started [][]string
-	m.Start = func(_ context.Context, args []string, output io.Writer) int {
+	m.Start = func(_ context.Context, args []string, output io.Writer, _ *steer.Control) int {
 		started = append(started, args)
 		fmt.Fprint(output, "one\ntwo\nleft-pad is vulnerable")
 		return len(started) - 1
@@ -323,7 +324,7 @@ func TestStopping(t *testing.T) {
 	t.Parallel()
 	begin := func(t *testing.T) (*model, chan tea.Msg) {
 		m := sample(t, 120, 40)
-		m.Start = func(ctx context.Context, _ []string, _ io.Writer) int {
+		m.Start = func(ctx context.Context, _ []string, _ io.Writer, _ *steer.Control) int {
 			<-ctx.Done()
 			return 2
 		}
@@ -457,7 +458,7 @@ func TestRun(t *testing.T) {
 	}()
 	err = Run(t.Context(), Options{
 		Source: source(t), Journal: Journal{On: true}, Commands: sampleCommands(), Input: input, Output: &drawn,
-		Start: func(_ context.Context, args []string, _ io.Writer) int { ran <- args[0]; return 0 },
+		Start: func(_ context.Context, args []string, _ io.Writer, _ *steer.Control) int { ran <- args[0]; return 0 },
 	})
 	if err != nil {
 		t.Error(err)

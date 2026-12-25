@@ -87,7 +87,7 @@ func (a *App) readToken(ctx context.Context, owner string) (string, error) {
 func (a *App) host(cfg config.Config) agent.Host {
 	host := agent.Host{
 		Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv,
-		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes,
+		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes, Steer: a.Steer,
 	}
 	if host.Remembers() {
 		host.Decisions = memory.DecisionsIn(host.Memory, namesOf(cfg), time.Now())
@@ -149,6 +149,7 @@ func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pip
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		Scanner:  &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners},
 		Memory:   memory,
+		Steer:    a.Steer,
 		CloneURL: a.cloneURL, ReadToken: a.readToken, Log: a.logger(), Checked: func(found bundle.Repository) { a.checked(cfg, found) },
 		GitHub: a.github(a.githubToken()).With(a.readToken),
 	}
@@ -170,7 +171,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	}
 	triager := &triage.Triager{
 		Asker: reader, Model: cfg.Triage.Model, Budget: budget,
-		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
+		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now, Steer: a.Steer,
 	}
 	if cfg.Triage.SecondLook {
 		triager.Doubter = reader
@@ -181,7 +182,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 // judge makes what asks the same model about a project's own code. Both share the
 // cost limit. Without a memory, nothing is reused.
 func (a *App) judge(cfg config.Config, triager *triage.Triager, memory triage.CodeMemory) *triage.Judge {
-	return &triage.Judge{Asker: &agent.Reader{Host: a.host(cfg)}, Model: triager.Model, Budget: triager.Budget, Memory: memory, Now: triager.Now}
+	return &triage.Judge{Asker: &agent.Reader{Host: a.host(cfg)}, Model: triager.Model, Budget: triager.Budget, Memory: memory, Now: triager.Now, Steer: a.Steer}
 }
 
 // tracker connects to the issues.

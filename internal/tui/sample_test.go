@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/llm"
 	data "github.com/yezz123/mendwire/internal/model" // the screen here is called model
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // The data is invented, like that of dashboard/sample.ts.
@@ -182,7 +183,7 @@ func sample(t *testing.T, width, height int) *model {
 	t.Helper()
 	m := newModel(t.Context(), Options{
 		Source: source(t), Version: "0.4.0", Place: "~/acme/security", Config: "mendwire.yml", Journal: Journal{On: true}, Commands: sampleCommands(),
-		Start: func(context.Context, []string, io.Writer) int { return 0 },
+		Start: func(context.Context, []string, io.Writer, *steer.Control) int { return 0 },
 		Serve: func(context.Context) (Page, error) { return Page{}, nil },
 		Open:  func(context.Context, string) {},
 	})

@@ -125,6 +125,9 @@ func (m *model) header() line {
 		}
 		add(part)
 	}
+	if count := m.waiting(); count > 0 {
+		add(loud(warn, fmt.Sprintf("▲ %d for your yes", count)))
+	}
 	switch {
 	case m.serving:
 		add(say(busy, m.spin()+" dashboard"))
@@ -208,6 +211,9 @@ func (m *model) number(page int) span {
 			return say(busy, m.spin())
 		}
 	case agentsPage:
+		if count := m.waiting(); count > 0 {
+			return loud(warn, strconv.Itoa(count))
+		}
 		if all := works(m.activity.Runs); len(all) > 0 && all[0].State == "running" {
 			return say(busy, m.spin())
 		}
@@ -216,6 +222,9 @@ func (m *model) number(page int) span {
 }
 
 func (m *model) footer() line {
+	if m.telling {
+		return m.writing()
+	}
 	if m.typing {
 		return ends(line{{text: " "}, loud(brand, "/"), say(plain, m.view().search), say(brand, "█")}, keys(m.hints()), m.width)
 	}

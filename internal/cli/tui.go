@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/tui"
 )
 
@@ -76,8 +77,9 @@ func (a *App) screen(cfg config.Config, path string, options dashboardOptions) t
 	}
 	return tui.Options{
 		Source: source, Version: Version(), Place: here(), Config: path, Still: a.Getenv("NO_COLOR") != "", Journal: written, Commands: startable(cfg, path, options.configPath),
-		Start: func(ctx context.Context, args []string, output io.Writer) int {
+		Start: func(ctx context.Context, args []string, output io.Writer, control *steer.Control) int {
 			command := a.printing(output)
+			command.Steer = control
 			if _, err := os.Stat(folder); err == nil { // the person may have turned it on since
 				command.Journal = folder
 			}

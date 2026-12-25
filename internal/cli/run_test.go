@@ -130,6 +130,34 @@ func TestARunWithALead(t *testing.T) {
 	if len(asked) != 1 || !strings.HasPrefix(asked[0], "Bearer sk-lead") || strings.Contains(asked[0], "sk-work") {
 		t.Errorf("the models were asked %d times: %.300q", len(asked), asked)
 	}
+
+	// Without a terminal, nobody can say yes while it runs.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = settings(t, string(data)+"ask_first: {jobs: [plan, question]}\n")
+	text = app.do(ExitOK, "run", "-c", path, "-o", filepath.Join(t.TempDir(), "results"))
+	contains(t, text, "| plan |  | $0.50 | It needs a yes, and nobody was there to ask. |", "| question | acme/web: left-pad | $1.00 | It needs a yes", "| `left-pad` | `1.0.1` | fixed |")
+	if len(asked) != 1 {
+		t.Errorf("a model was asked without a yes: %.300q", asked[1:])
+	}
+	text = app.do(ExitOK, "run", "-c", path, "-o", filepath.Join(t.TempDir(), "results"), "--approve", "plan")
+	contains(t, text, "Two packages of a small shop.")
+	if len(asked) != 2 {
+		t.Errorf("the lead was asked %d times", len(asked)-1)
+	}
+}
+
+func TestJobsThatNeedAYes(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	path := settings(t, "version: 1\nask_first: {jobs: [repair]}\nrepositories: [{name: acme/web}]\n")
+	for approval, want := range map[string]string{
+		"repairs": `--approve: "repairs" names no job. Write "all", or one of question, code, repair, workaround, plan`, "all,repair:next": `"repair:next" names no repository`,
+	} {
+		contains(t, app.do(ExitError, "run", "-c", path, "--approve", approval), want)
+	}
 }
 
 func TestARunFailsWhenItCouldNotCheckEverything(t *testing.T) {
