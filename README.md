@@ -219,36 +219,7 @@ This page only reads, never gets a key, and only your computer can open it. [The
 
 ## Documentation
 
-Read it on [mendwire.dev](https://mendwire.dev), or here:
-
-| Page | Read it to |
-| --- | --- |
-| **Start** | |
-| [Install](docs/install.md) | install, update or remove Mendwire |
-| [Check a project](docs/check.md) | read the report, and accept what does not matter |
-| [Fix a project](docs/fix.md) | update what is vulnerable |
-| **Use it on GitHub** | |
-| [GitHub Action](docs/action.md) | check every pull request, and use the result |
-| [Many repositories](docs/setup.md) | look after all your projects, step by step |
-| [Docker](docs/docker.md) | check images, during a build or later |
-| [In your terminal](docs/terminal.md) | watch the work and start commands, with keys |
-| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you, in your browser |
-| **Add an AI agent** | |
-| [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
-| [A team of agents](docs/team.md) | let several agents work on one question or change |
-| [What the agents know](docs/memory.md) | tell the agents about your organization and your regions |
-| [A memory in a database](docs/memory-database.md) | keep what a team learned from run to run in a workflow |
-| [The eval](docs/eval.md) | measure how well the agent answers |
-| **Look something up** | |
-| [Commands](docs/commands.md) | find a command or an option |
-| [Configuration](docs/configuration.md) | find an option of `mendwire.yml` |
-| [What it checks](docs/what-it-checks.md) | see the languages, files and images, and what is missing |
-| [Words](docs/glossary.md) | understand a word |
-| **Understand and solve** | |
-| [How it works](docs/how-it-works.md) | follow a run, the priorities and the limits |
-| [Safety and privacy](docs/safety.md) | see who may do what, and what is sent where |
-| [Problems and answers](docs/troubleshooting.md) | solve a problem |
-| [Architecture](docs/architecture.md) | change Mendwire itself |
+Read it on [mendwire.dev](https://mendwire.dev).
 
 ## Help and contributing
 
