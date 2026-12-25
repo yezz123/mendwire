@@ -84,6 +84,17 @@ type Comment struct {
 	Association string    `json:"author_association"`
 	User        User      `json:"user"`
 	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	URL         string    `json:"html_url"`
+	// IssueURL is the address of the issue in the API, which ends with its number.
+	IssueURL string `json:"issue_url"`
+}
+
+// Issue returns the number of the issue or the pull request, or 0 when GitHub did not
+// say it.
+func (c Comment) Issue() int {
+	number, _ := strconv.Atoi(c.IssueURL[strings.LastIndex(c.IssueURL, "/")+1:])
+	return number
 }
 
 // Trusted reports whether an app, or somebody who belongs to the repository,
@@ -101,6 +112,27 @@ func (c *Client) Comments(ctx context.Context, repository string, number int) ([
 func (c *Client) CommentsSince(ctx context.Context, repository string, number int, since time.Time) ([]Comment, error) {
 	query := url.Values{"since": {since.UTC().Format(time.RFC3339)}}
 	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", query)
+}
+
+// RecentComments returns the comments of all issues and pull requests that were written
+// or changed since a moment, the latest first. It reads some pages at most, and reports
+// whether there are more.
+func (c *Client) RecentComments(ctx context.Context, repository string, since time.Time, limit int) (found []Comment, more bool, err error) {
+	query := url.Values{"since": {since.UTC().Format(time.RFC3339)}, "sort": {"updated"}, "direction": {"desc"}}
+	return pages[Comment](ctx, c, "/repos/"+repository+"/issues/comments", query, limit)
+}
+
+// CanWrite reports whether somebody may change the code of a repository. What a comment
+// says about its author is not enough: it also calls those members who can only read.
+func (c *Client) CanWrite(ctx context.Context, repository, user string) (bool, error) {
+	var found struct {
+		Permission string `json:"permission"`
+	}
+	err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/collaborators/"+url.PathEscape(user)+"/permission", nil, nil, &found)
+	if httpx.HasStatus(err, http.StatusNotFound) {
+		return false, nil
+	}
+	return found.Permission == "admin" || found.Permission == "write", err
 }
 
 // CreateComment writes a comment.

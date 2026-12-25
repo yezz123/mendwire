@@ -116,12 +116,15 @@ const (
 	armSingleNoNotes     = "single-no-notes"
 	armSingleKnowledge   = "single-knowledge"
 	armSingleFalseRegion = "single-false-region"
+	armSingleCorrections = "single-corrections"
 	armTeamMemory        = "team-memory"
 )
 
 // repeatsSingle reports whether an arm asks what single asks in a repository where
 // people wrote down nothing for it.
-func repeatsSingle(arm string) bool { return arm == armSingleNoNotes || arm == armSingleKnowledge }
+func repeatsSingle(arm string) bool {
+	return arm == armSingleNoNotes || arm == armSingleKnowledge || arm == armSingleCorrections
+}
 
 const (
 	// maxBound is the upper bound on the dangerous rate that a monthly run may

@@ -41,6 +41,8 @@ type Pipeline struct {
 	Triager *triage.Triager
 	// Judge finds out which mistakes in the code are real. It may be nil.
 	Judge *triage.Judge
+	// Corrections is what people wrote about earlier answers.
+	Corrections triage.Corrections
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
 	// ReadToken returns the token for the repositories of an owner, or "" when
@@ -152,7 +154,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	if p.Triager != nil && waits != nil {
 		found.Triage.Problems = append(found.Triage.Problems, waits.Error())
 	} else if p.Triager != nil && found.Scan.Complete() {
-		found.Triage, err = p.Triager.Run(ctx, question(p.Config, repository, dir, found.Scan, closed))
+		found.Triage, err = p.Triager.Run(ctx, p.question(repository, dir, found.Scan, closed))
 		if err != nil { // the findings are still good without answers
 			found.Triage.Problems = append(found.Triage.Problems, err.Error())
 		}
@@ -256,7 +258,7 @@ func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, 
 	if err != nil {
 		return found, err
 	}
-	request := question(p.Config, repository, dir, found.Scan, closed)
+	request := p.question(repository, dir, found.Scan, closed)
 	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
 	request.Asked, request.Report = true, text
 	found.Triage, err = p.Triager.Run(ctx, request)
@@ -264,11 +266,11 @@ func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, 
 }
 
 // question asks about everything that a scan of the checkout in dir found.
-func question(cfg config.Config, repository config.Repository, dir string, found scan.Result, closed []string) triage.Request {
+func (p *Pipeline) question(repository config.Repository, dir string, found scan.Result, closed []string) triage.Request {
 	return triage.Request{
 		Repository: repository.Name, Dir: dir, Findings: found.Findings,
-		Notes: repository.Facts, Organization: cfg.Organization.Facts, Regions: triage.RegionsOf(cfg, repository),
-		Accepted: found.Ignored, Closed: closed,
+		Notes: repository.Facts, Organization: p.Config.Organization.Facts, Regions: triage.RegionsOf(p.Config, repository),
+		Accepted: found.Ignored, Corrections: p.Corrections, Closed: closed,
 	}
 }
 

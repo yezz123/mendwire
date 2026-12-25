@@ -80,6 +80,8 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
 
+**Your corrections cannot be forged by a project.** [A comment that corrects an answer](./memory.md#when-an-answer-is-wrong) only counts when GitHub says that its author may change the repository with the issues. Mendwire reads it from GitHub each time and never takes it from the results of `run`, or from the text of an issue. The job that runs code of your projects gets a file with the corrections, and no access to issues. Somebody who controls that job can read this file, and can make the agent ignore it. But `publish` reads the comments again, and does not lower a priority when a person has said "affected".
+
 ## What you should do
 
 - <Icon icon="eye" /> **Read every pull request** before you merge it, above all changes by the agent.

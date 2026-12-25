@@ -131,7 +131,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Repository: "acme/web", Models: who, // both stay out of the task, or the comparison below fails
 		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
-		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
+		Corrections: []triage.Corrected{{}}, Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
 	update.Notes, update.Organization = "notes", "organization"
 	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}

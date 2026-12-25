@@ -40,7 +40,9 @@ type Server struct {
 	Issues   []*Issue
 	// Strangers are users without access to the repository.
 	Strangers []string
-	Pulls     []*github.PullRequest
+	// Writers are the users who may change the code. Nobody else can.
+	Writers []string
+	Pulls   []*github.PullRequest
 	// Bases holds the branch that each new pull request goes into, by number.
 	Bases map[int]string
 	// PullComments holds comments on pull requests, by number, and Closers the
@@ -117,7 +119,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/issues/{number}/labels/{label}", s.removeLabel)
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/comments", s.listComments)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/comments", s.createComment)
+	mux.HandleFunc("GET /repos/{owner}/{name}/issues/comments", s.recentComments)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/comments/{id}", s.changeComment)
+	mux.HandleFunc("GET /repos/{owner}/{name}/collaborators/{user}/permission", s.permission)
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/events", s.listEvents)
 	mux.HandleFunc("POST /repos/{owner}/{name}/labels", s.createLabel)
 

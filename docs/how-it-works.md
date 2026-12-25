@@ -69,6 +69,8 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 
+**Correct an answer.** Begin a comment under Mendwire's own issue with `/correct affected` or `/correct not affected`, and say why below. [The next answers take that into account](./memory.md#when-an-answer-is-wrong), also those about other projects. This is newer than version 0.3.0.
+
 **Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. If a run has changed the issue in the meantime, that happens in the next run. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
 
 ## When the CI of the project fails

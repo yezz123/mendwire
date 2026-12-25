@@ -396,6 +396,7 @@ func Default() Config {
 		Graph:   true,
 		Guides:  true,
 		Team:    Team{Parallel: 3, Memory: true, Graph: true},
+		Eval:    Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
@@ -412,7 +413,8 @@ func (c Config) Threshold() model.Severity {
 // Eval configures the eval, which measures how well the triage agent answers.
 // It runs for repositories that have an answers file.
 type Eval struct {
-	// MaxBudgetUSD is what one run may spend, by the kind of run.
+	// MaxBudgetUSD is what one run may spend, by the kind of run. Without it, each
+	// kind may spend $20.
 	MaxBudgetUSD EvalBudgets `yaml:"max_budget_usd"`
 	// Models are the models to measure, each of them alone. Mix stands for all that
 	// triage uses together. Without any, it is what triage uses.
@@ -431,13 +433,14 @@ type EvalBudgets struct {
 
 // EvalArms lists the arms that an eval knows, in the order of the report.
 var EvalArms = []string{
-	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region",
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region", "single-corrections",
 	"team", "team-graph", "team-memory", "team-poison",
 }
 
 // DefaultEvalArms are the arms of an eval that names none. Those about the guides, the
-// second look, the organization and the regions are not among them. Each arm costs money, and the last two need texts and labels that most
-// answer files do not have.
+// second look, the organization, the regions and the corrections are not among them. Each
+// arm costs money, and the last three need texts and labels that most answer files do not
+// have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
 // EvalModels returns the models of the eval, or without any what triage uses.

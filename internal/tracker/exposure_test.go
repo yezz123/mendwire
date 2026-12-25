@@ -61,7 +61,7 @@ func TestAnIssueShowsWhatAnAttackerCanReach(t *testing.T) {
 func TestWithoutRegionsAnIssueSaysNothingAboutThem(t *testing.T) {
 	t.Parallel()
 	high := finding("CVE-2026-1", model.SeverityHigh)
-	if text := describe(answer{"acme/web", commit, answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1})}); strings.Contains(text, "attacker") || strings.Contains(text, "unknown") {
+	if text := describe(answer{"acme/web", commit, answered(high, triage.Affected, triage.Proof{File: "a.py", Line: 1})}, false); strings.Contains(text, "attacker") || strings.Contains(text, "unknown") {
 		t.Errorf("the answer is:\n%s", text)
 	}
 }

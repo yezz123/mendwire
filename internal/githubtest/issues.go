@@ -153,6 +153,44 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// recentComments returns the comments of all issues and pull requests, those that changed
+// last first.
+func (s *Server) recentComments(w http.ResponseWriter, r *http.Request) {
+	since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+	found := []github.Comment{}
+	add := func(number int, comments []github.Comment) {
+		for _, comment := range comments {
+			if comment.UpdatedAt.IsZero() {
+				comment.UpdatedAt = comment.CreatedAt
+			}
+			if comment.UpdatedAt.Before(since) {
+				continue
+			}
+			comment.IssueURL = fmt.Sprintf("%s/repos/%s/%s/issues/%d", s.url, r.PathValue("owner"), r.PathValue("name"), number)
+			comment.URL = fmt.Sprintf("https://github.test/issues/%d#issuecomment-%d", number, comment.ID)
+			found = append(found, comment)
+		}
+	}
+	for _, issue := range s.Issues {
+		add(issue.Number, issue.Comments)
+	}
+	for number, comments := range s.PullComments {
+		add(number, comments)
+	}
+	slices.SortStableFunc(found, func(a, b github.Comment) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	reply(w, http.StatusOK, page(w, r, found))
+}
+
+// permission says what a user may do. In a public repository, that is "read" for
+// everybody.
+func (s *Server) permission(w http.ResponseWriter, r *http.Request) {
+	permission := "read"
+	if slices.Contains(s.Writers, r.PathValue("user")) {
+		permission = "write"
+	}
+	reply(w, http.StatusOK, map[string]string{"permission": permission})
+}
+
 // createComment also writes on pull requests, which GitHub numbers like issues.
 // Here, a number above the last issue is one, as for listComments.
 func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
