@@ -32,6 +32,9 @@ export function between(usage: DayUsage[], days: string[]): DayUsage[] {
   return usage.filter((row) => row.day >= first && row.day <= last);
 }
 
+export type Where = "all" | "here" | "github";
+export const ranAt = (usage: DayUsage[], where: Where) => (where === "all" ? usage : usage.filter((row) => Boolean(row.github) === (where === "github")));
+
 export function groupBy<K extends "model" | "kind" | "day">(usage: DayUsage[], key: K) {
   const groups = new Map<string, { name: string; works: number; total: Total }>();
   for (const row of usage) {
@@ -86,12 +89,15 @@ export function works(activity: Activity): (Work & { run: Run; key: string })[] 
 export const priorities = ["critical", "high", "medium", "low", "unknown"];
 export const rank = (priority: string) => (priorities.includes(priority) ? priorities.indexOf(priority) : priorities.length);
 
-/** The last answer about each vulnerability of each project. The runs are the newest first. */
+/**
+ * The last answer about each vulnerability of each project. The runs are the
+ * newest first. An answer from a workflow does not replace one of this computer.
+ */
 export function answers(activity: Activity): (Answer & { run: Run; key: string })[] {
   const found = new Map<string, Answer & { run: Run; key: string }>();
   for (const run of activity.runs) {
     for (const answer of run.answers ?? []) {
-      const key = [answer.repository || run.start.project, answer.package, answer.vulnerability, answer.versions?.join()].join("|");
+      const key = [run.place?.repository, answer.repository || run.start.project, answer.package, answer.vulnerability, answer.versions?.join()].join("|");
       if (!found.has(key)) found.set(key, { ...answer, repository: answer.repository || run.start.project, run, key });
     }
   }

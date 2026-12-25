@@ -93,7 +93,7 @@ mendwire config validate
 
 ### The page is empty
 
-Mendwire starts to write its [journal](./dashboard.md#the-journal) when you open the dashboard for the first time. Run a command such as `mendwire check` now, and it appears. What an agent did in a workflow on GitHub is not there.
+Mendwire starts to write its [journal](./dashboard.md#the-journal) when you open the dashboard for the first time. Run a command such as `mendwire check` now, and it appears. What an agent did in a workflow on GitHub is there when [the workflow keeps its journal](./dashboard.md#runs-on-github).
 
 ## Questions
 

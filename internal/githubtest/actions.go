@@ -2,7 +2,10 @@ package githubtest
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
+
+	"github.com/yezz123/mendwire/internal/github"
 )
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -22,4 +25,20 @@ func (s *Server) showLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte(log))
+}
+
+func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	found := slices.DeleteFunc(slices.Clone(s.Artifacts), func(a github.Artifact) bool { return name != "" && a.Name != name })
+	reply(w, http.StatusOK, map[string]any{"total_count": len(found), "artifacts": page(w, r, found)})
+}
+
+func (s *Server) showArchive(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	archive, known := s.Archives[id]
+	if !known {
+		refuse(w, http.StatusGone, "Artifact has expired")
+		return
+	}
+	_, _ = w.Write(archive)
 }

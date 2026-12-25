@@ -40,7 +40,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `config` | reads `mendwire.yml` |
 | | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |
-| | `journal` | writes down what happens on this computer, if a person wants that |
+| | `journal` | writes down what the commands do, if a person wants that, and reads it again, also what a workflow wrote |
 | | `spend` | counts what models cost, and holds what one command may spend of [the month's money](agent.md#a-limit-for-each-month) |
 | | `mcp` | lets [other coding agents](other-agents.md) ask questions; it knows the protocol, and nothing about vulnerabilities |
 | | `traces` | sends [the steps of the agents](traces.md) to a service, if a person wants that |
@@ -78,7 +78,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | memory | the agent's answers, and what it could not solve; it only saves money |
 | decision | in `memory`: that a person closed a pull request of Mendwire without merging it, and why |
 | map | what calls what in a project's code, as far as Graphify can tell |
-| journal | what the commands on this computer did, one file for each; for people, and nothing depends on it |
+| journal | what the commands did, one file for each, on this computer or in a workflow; for people, and nothing depends on it |
 | baseline | an older version of the project, whose vulnerabilities are left out |
 
 Outside `internal`:

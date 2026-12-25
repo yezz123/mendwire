@@ -1,16 +1,19 @@
 "use client";
 
-import { Ago, Badge, cell, Empty, Loading, Out, Panel, Table } from "@/components/parts";
+import { Ago, Badge, cell, Empty, Loading, Out, Panel, Table, Where } from "@/components/parts";
 import { Code } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { lasted, plural } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
 
+const most = 500;
+
 export default function Pulls() {
   const now = useNow();
   const { data: hub, again, busy } = useLive("/api/github");
   const { data: activity } = useLive("/api/activity");
-  const updates = activity?.runs.find((run) => run.start.command === "run" && run.state !== "running")?.updates ?? [];
+  const last = activity?.runs.find((run) => run.start.command === "run" && run.state !== "running");
+  const updates = last?.updates ?? [];
 
   if (hub?.repositories === 0) {
     return (
@@ -75,17 +78,17 @@ export default function Pulls() {
         )}
       </Panel>
 
-      <Panel title="Updates of the last run" about="What it prepared, tested and could not do" flush>
+      <Panel title="Updates of the last run" about={last?.place ? <>What it prepared, tested and could not do, on <Where place={last.place} /></> : "What it prepared, tested and could not do"} flush>
         {!activity ? (
           <Loading />
         ) : updates.length === 0 ? (
           <Empty title="No updates">
-            <Code text="`mendwire run` prepares them on this computer." />
+            <Code text="`mendwire run` prepares them, on this computer or in a workflow." />
           </Empty>
         ) : (
           <Table label="Updates of the last run" head={["Package", "Result", "Tests before", "Tests after", "Repository"]}>
-            {updates.map((update) => (
-              <tr key={[update.repository, update.ecosystem, update.package].join("|")}>
+            {updates.slice(0, most).map((update, index) => (
+              <tr key={[update.repository, update.ecosystem, update.package, index].join("|")}>
                 <td className={`${cell} min-w-44`}>
                   <p className="font-medium">{update.package}</p>
                   <p className="text-muted-foreground">
@@ -104,6 +107,7 @@ export default function Pulls() {
             ))}
           </Table>
         )}
+        {updates.length > most && <p className="border-t px-4 py-3 text-sm text-muted-foreground sm:px-5">Only the first {most} are here.</p>}
       </Panel>
 
       {hub && hub.workflows.length > 0 && (

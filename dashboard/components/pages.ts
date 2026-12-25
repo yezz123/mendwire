@@ -6,7 +6,7 @@ export const groups: { title: string; pages: Page[] }[] = [
   {
     title: "Work",
     pages: [
-      { path: "/", name: "Overview", about: "What Mendwire does on this computer", icon: LayoutDashboard },
+      { path: "/", name: "Overview", about: "What Mendwire does, and what waits for you", icon: LayoutDashboard },
       { path: "/blockers/", name: "Blockers", about: "What waits for you", icon: TriangleAlert },
       { path: "/triage/", name: "Triage", about: "What is wrong in your projects, and what matters", icon: ListChecks },
       { path: "/pulls/", name: "Pull requests", about: "What is open on GitHub", icon: GitPullRequest },
@@ -15,7 +15,7 @@ export const groups: { title: string; pages: Page[] }[] = [
   {
     title: "Behind it",
     pages: [
-      { path: "/runs/", name: "Runs", about: "The commands on this computer", icon: Activity },
+      { path: "/runs/", name: "Runs", about: "The commands, here and in workflows", icon: Activity },
       { path: "/agents/", name: "Agents", about: "Who works on what, and how far it is", icon: Bot },
       { path: "/usage/", name: "Usage", about: "Tokens and what they cost", icon: ChartColumnStacked },
       { path: "/logs/", name: "Logs", about: "The messages of the commands", icon: ScrollText },
