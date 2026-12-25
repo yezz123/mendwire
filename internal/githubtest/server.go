@@ -37,6 +37,8 @@ type Server struct {
 	// Branches holds the commit of each branch.
 	Branches map[string]string
 	Commits  map[string]Commit
+	// Compared holds what changed between two commits, by "first...second".
+	Compared map[string]Comparison
 	Issues   []*Issue
 	// Strangers are users without access to the repository.
 	Strangers []string
@@ -74,7 +76,7 @@ type Server struct {
 func New(t *testing.T) *Server {
 	t.Helper()
 	server := &Server{
-		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
+		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Compared: map[string]Comparison{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
 		Reviews: map[int][]github.Review{}, LineComments: map[int][]github.LineComment{}, ChangedFiles: map[int][]github.ChangedFile{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
 		Archives: map[int64][]byte{},
@@ -144,6 +146,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{name}/git/refs", s.createBranch)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/git/refs/heads/{branch...}", s.moveBranch)
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/git/refs/heads/{branch...}", s.deleteBranch)
+
+	mux.HandleFunc("GET /repos/{owner}/{name}/commits", s.listCommits)
+	mux.HandleFunc("GET /repos/{owner}/{name}/compare/{range}", s.compare)
 
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs", s.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs/{id}/jobs", s.listJobs)

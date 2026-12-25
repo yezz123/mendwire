@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/httpx"
@@ -26,6 +27,56 @@ func (c *Client) BranchHead(ctx context.Context, repository, branch string) (str
 		return "", nil
 	}
 	return found.Object.SHA, err
+}
+
+// LastCommit returns the newest commit of a branch, or of the default branch when it
+// gets no name.
+func (c *Client) LastCommit(ctx context.Context, repository, branch string) (string, error) {
+	query := url.Values{"per_page": {"1"}}
+	if branch != "" {
+		query.Set("sha", branch)
+	}
+	var found []struct {
+		SHA string `json:"sha"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/repos/"+repository+"/commits", query, nil, &found); err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return "", errors.New("the branch has no commits")
+	}
+	return found[0].SHA, nil
+}
+
+// maxCompared is how many files GitHub names at most when it compares two commits.
+const maxCompared = 300
+
+// FilesBetween returns the files that differ between a commit and a later one. It is
+// not complete when GitHub leaves some out, or when the later one does not follow
+// the first, as after a forced push.
+func (c *Client) FilesBetween(ctx context.Context, repository, from, to string) (files []string, complete bool, err error) {
+	var found struct {
+		Status string `json:"status"`
+		Files  []struct {
+			Name   string `json:"filename"`
+			Former string `json:"previous_filename"`
+		} `json:"files"`
+	}
+	// The page is about the commits. The files are all on the first one.
+	err = c.call(ctx, http.MethodGet, "/repos/"+repository+"/compare/"+url.PathEscape(from)+"..."+url.PathEscape(to), url.Values{"per_page": {"1"}}, nil, &found)
+	if httpx.HasStatus(err, http.StatusNotFound) { // the first one is gone
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	for _, file := range found.Files {
+		files = append(files, file.Name)
+		if file.Former != "" {
+			files = append(files, file.Former)
+		}
+	}
+	return files, (found.Status == "ahead" || found.Status == "identical") && len(found.Files) < maxCompared, nil
 }
 
 // CreateBranch points a new branch at a commit.
