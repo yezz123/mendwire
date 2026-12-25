@@ -154,13 +154,66 @@ limits:
   monthly_usd: 50
 ```
 
-The example workflows are ready for it. If you copied yours earlier, add the job `reserve` and the three places that name `allowance` from [the new ones](https://github.com/yezz123/mendwire/tree/main/examples/central/.github/workflows). Until then no agent works, and each run says so.
+A run cannot see what the others have spent, because its token must not reach your issues. So the workflow needs one job more, before the job `run`:
 
-| Job | What it does with the money |
-| --- | --- |
-| `reserve` | reads what the month has cost, and sets a part aside for this run. It can write to the issues, and runs no code of your projects |
-| `run` | gets the amount as `--allowance`, and never spends more |
-| `publish` | gets the same text, and gives back what was not spent |
+```yaml
+  # Sets a part of the month's money aside for this run. It can write to the
+  # issues, and runs no code of your projects.
+  reserve:
+    if: github.event.schedule != '41 6 * * 1' # the same as in the job run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      allowance: ${{ steps.money.outputs.allowance }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.3.0 # the same version as in the other jobs
+      - id: money
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: |
+          allowance=$(mendwire costs reserve --for run)
+          echo "allowance=$allowance" >> "$GITHUB_OUTPUT"
+```
+
+The jobs `run` and `publish` get what it printed:
+
+```yaml
+  run:
+    needs: reserve
+    # Also when nobody could set money aside. Then the run does without the agent.
+    if: ${{ !cancelled() && github.event.schedule != '41 6 * * 1' }}
+    # In the step that calls mendwire run:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: >-
+          exec mendwire run --allowance "$ALLOWANCE" --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [reserve, run]
+    # In the step that calls mendwire publish:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: mendwire publish --allowance "$ALLOWANCE" --input "$RUNNER_TEMP/results"
+```
+
+Keep the other lines of these jobs, also those under `env`. The other workflows need the same, with other names:
+
+| Workflow | `--for` | The job that asks the agent | The job that publishes |
+| --- | --- | --- | --- |
+| `mendwire.yml` | `run` | `run` | `publish` |
+| `triage.yml` | `issue` | `look` | `answer` |
+| `eval.yml` | `eval-weekly`, `eval-monthly` or `eval-change`, as in `--run` | `eval` | `eval-report` |
+
+Until a workflow has the job, its agent does no work, and each run says so.
 
 [What it may cost](./agent.md#a-limit-for-each-month) explains the rules, and what to do after a run that was stopped.
 
