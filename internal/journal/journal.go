@@ -48,6 +48,8 @@ type Journal struct {
 	works   int
 	stop    chan struct{}
 	now     func() time.Time
+	// numbersOnly is as in Start.
+	numbersOnly bool
 }
 
 // Folder returns where the journals are, or "" for none. A person can name a
@@ -116,7 +118,7 @@ func Open(folder string, start Start) (*Journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := &Journal{file: file, stop: make(chan struct{}), now: time.Now}
+	j := &Journal{file: file, stop: make(chan struct{}), now: time.Now, numbersOnly: start.NumbersOnly}
 	go j.alive(file.Name())
 	j.write(Entry{Start: &start})
 	return j, nil
@@ -158,6 +160,9 @@ func (j *Journal) Close(exit int, problem error) error {
 func (j *Journal) write(entry Entry) {
 	if j == nil {
 		return
+	}
+	if j.numbersOnly {
+		entry.hide()
 	}
 	entry.clean()
 	entry.Time = j.now().UTC()
@@ -230,6 +235,43 @@ func (w *Work) End(costUSD float64, problem error) {
 		done.Error = problem.Error()
 	}
 	w.journal.write(Entry{Done: &done})
+}
+
+// noReason stands for an error in a journal with numbers only. Without any text,
+// what failed would look as if it had worked.
+const noReason = "The journal of an eval does not say why."
+
+// telling are the values of a message that say nothing about a question.
+var telling = []string{"repository", "model", "arm"}
+
+// hide takes out everything that can name a package or a file, or repeat a part of
+// a request, as the error of a provider can. The tokens, the costs, the times and
+// the names of the tools stay.
+func (e *Entry) hide() {
+	reason := func(text *string) {
+		if *text != "" {
+			*text = noReason
+		}
+	}
+	if e.End != nil {
+		reason(&e.End.Error)
+	}
+	if e.Log != nil {
+		e.Log.Values = slices.DeleteFunc(slices.Clone(e.Log.Values), func(v Value) bool { return !slices.Contains(telling, v.Name) })
+	}
+	if e.Job != nil {
+		e.Job.Subject = ""
+	}
+	if e.Turn != nil {
+		reason(&e.Turn.Error)
+	}
+	if e.Tool != nil {
+		e.Tool.Target = ""
+	}
+	if e.Done != nil {
+		reason(&e.Done.Error)
+	}
+	e.Repository, e.Answer, e.Update, e.Pull = nil, nil, nil, nil // an eval writes none
 }
 
 // clean makes the texts of an entry short and safe to keep. They can come from

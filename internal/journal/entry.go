@@ -28,6 +28,10 @@ type Start struct {
 	Version string `json:"version"`
 	// Project is the folder that the command looks at, without the way there.
 	Project string `json:"project,omitempty"`
+	// NumbersOnly leaves out what the models work on, and why something failed. An
+	// eval sets it: people who tune the agent look at the journal, and some of the
+	// questions have to stay hidden from them.
+	NumbersOnly bool `json:"numbers_only,omitempty"`
 }
 
 // End says how a command ended. A command that was killed has none.

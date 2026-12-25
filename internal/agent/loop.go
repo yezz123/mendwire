@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,14 +132,23 @@ func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (ll
 	return answer, err
 }
 
+// journaled are the tools that used can name.
+var journaled = []string{listTool, searchTool, readTool, editTool, writeTool, outlineTool, callersTool}
+
+// inventedTool stands for a tool that does not exist.
+const inventedTool = "unknown tool"
+
 // used writes down that an agent used a tool. The arguments can hold code, so
 // only the name of the file, of a part of the code, or the pattern for files stays.
+// A model can also ask for a tool that it made up, whose name can hold anything.
 func (j job) used(agent string, call llm.Call, output string) {
-	var about struct{ Path, Files, Name string }
-	_ = json.Unmarshal([]byte(call.Arguments), &about)
-	j.notes.Tool(journal.Tool{
-		Agent: agent, Name: call.Name, Target: cmp.Or(about.Path, about.Files, about.Name), Characters: len(output), Failed: strings.HasPrefix(output, failed),
-	})
+	name, target := inventedTool, ""
+	if slices.Contains(journaled, call.Name) {
+		var about struct{ Path, Files, Name string }
+		_ = json.Unmarshal([]byte(call.Arguments), &about)
+		name, target = call.Name, cmp.Or(about.Path, about.Files, about.Name)
+	}
+	j.notes.Tool(journal.Tool{Agent: agent, Name: name, Target: target, Characters: len(output), Failed: strings.HasPrefix(output, failed)})
 }
 
 // meaning says what a failed request means for the work.
