@@ -173,9 +173,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest, windows-11-arm]
     env:
       MENDWIRE_BASE_URL: http://127.0.0.1:8791
+      MENDWIRE_TEAM: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,6 +198,7 @@ jobs:
         run: |
           ./install.sh
           ~/.local/bin/mendwire --version | grep -F "mendwire $MENDWIRE_VERSION "
+          ~/.local/bin/mendwire-team --version
       - name: Install with Homebrew
         if: runner.os == 'macOS'
         env:
@@ -204,10 +206,13 @@ jobs:
           HOMEBREW_NO_INSTALL_FROM_API: "1"
         run: |
           brew tap-new --no-git mendwire/test
-          cp packages/homebrew/mendwire.rb "$(brew --repository mendwire/test)/Formula/"
-          brew install mendwire/test/mendwire
-          brew test mendwire/test/mendwire
-          brew style mendwire/test/mendwire
+          sed -i '' 's|"yezz123/tap/|"mendwire/test/|' packages/homebrew/mendwire-team.rb
+          cp packages/homebrew/*.rb "$(brew --repository mendwire/test)/Formula/"
+          brew install mendwire/test/mendwire-team # and mendwire, which it needs
+          for name in mendwire mendwire-team; do
+            brew test "mendwire/test/$name"
+            brew style "mendwire/test/$name"
+          done
       - name: Install with install.ps1
         if: runner.os == 'Windows'
         shell: pwsh
@@ -216,6 +221,7 @@ jobs:
           Set-ItemProperty $variables Path '%USERPROFILE%\bin' -Type ExpandString
           Get-Content -Raw install.ps1 | Invoke-Expression
           if ((mendwire --version) -notlike "mendwire $env:MENDWIRE_VERSION *") { throw 'the wrong version is installed' }
+          if ((mendwire-team --version) -notlike 'mendwire-team *') { throw 'mendwire-team does not start' }
           $path = (Get-Item $variables).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
           if ($path -ne "%USERPROFILE%\bin;$env:LOCALAPPDATA\Programs\mendwire") { throw "the PATH became $path" }
       - name: Install with install.ps1 in Windows PowerShell
@@ -241,6 +247,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         # Steps do not see the PATH that install.ps1 saved for new windows.
         run: '& "$env:LOCALAPPDATA\Programs\mendwire\mendwire.exe" check --ignore-unfixed'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Let a team work, with a model that is made up
+        shell: bash
+        run: |
+          folder=~/.local/bin
+          if [ "$RUNNER_OS" = Windows ]; then folder=$LOCALAPPDATA/Programs/mendwire; fi
+          MENDWIRE_TEAM_PROGRAM=$folder/mendwire-team go test -count=1 -run '^TestTheProgram' ./internal/agent
 
   # Mendwire checks itself. New advisories should not block unrelated changes, so
   # this job is not meant to be a required check. A release still waits for it, so
@@ -362,8 +377,11 @@ jobs:
         run: exit 1
       - uses: ./setup
         id: setup
+        with:
+          team: "true"
       - env:
           PROGRAM: ${{ steps.setup.outputs.path }}
         run: |
           mendwire config validate examples/central/mendwire.yml
           "$PROGRAM" --version
+          mendwire-team --version
