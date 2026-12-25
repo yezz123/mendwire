@@ -66,6 +66,8 @@
                 throw "mendwire: the checksum of $archive is wrong; nothing was installed"
             }
             Expand-Archive "$work\$archive" -DestinationPath "$work\$program"
+            & "$work\$program\$program.exe" --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "mendwire: $program $version does not start on this computer; nothing was installed" }
         }
         New-Item -ItemType Directory -Force $directory | Out-Null
         foreach ($program in $programs) { Copy-Item -Force "$work\$program\$program.exe" $directory }
