@@ -36,7 +36,7 @@ func repairMessage(done []repaired) string {
 
 // describeRepairs writes the text of the pull request. The names of files,
 // actions and tags come from outside.
-func describeRepairs(repository, commit string, done []repaired, record workflowRecord) (string, error) {
+func describeRepairs(repository, commit string, done []repaired, record batchRecord) (string, error) {
 	of := func(rule string) []repaired {
 		return slices.DeleteFunc(slices.Clone(done), func(r repaired) bool { return r.Rule != rule })
 	}
