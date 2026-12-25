@@ -52,7 +52,7 @@ Set these variables before you run a script:
 
 | Variable | What it does |
 | --- | --- |
-| `MENDWIRE_VERSION` | installs this version, such as `0.2.0`, and not the newest |
+| `MENDWIRE_VERSION` | installs this version, such as `0.3.0`, and not the newest |
 | `MENDWIRE_INSTALL_DIR` | puts the program into this folder |
 | `MENDWIRE_TEAM` | with `1`, also installs the program for [a team of agents](#with-a-team-of-agents) |
 | `MENDWIRE_BASE_URL` | downloads from this address, for example a mirror in your company |
@@ -60,13 +60,13 @@ Set these variables before you run a script:
 On macOS and Linux, write them before `sh`:
 
 ```bash
-curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.2.0 sh
+curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.3.0 sh
 ```
 
 In PowerShell, set them first:
 
 ```powershell
-$env:MENDWIRE_VERSION = '0.2.0'
+$env:MENDWIRE_VERSION = '0.3.0'
 irm https://mendwire.dev/install.ps1 | iex
 ```
 
@@ -91,7 +91,7 @@ $env:MENDWIRE_TEAM = '1'
 irm https://mendwire.dev/install.ps1 | iex
 ```
 
-After that, the scripts always update both. This works with releases newer than version 0.2.0.
+After that, the scripts always update both. Releases before 0.3.0 have no `mendwire-team`.
 
 ## Update
 
@@ -116,7 +116,7 @@ Some optional parts keep files in a folder named `mendwire` in your user's cache
 
 ## Build the newest version
 
-Some pages say that a part is newer than the last release. To use it today, build Mendwire yourself. You need [Git](https://git-scm.com), [Go](https://go.dev/dl/) and `make`:
+When a page says that a part is newer than the last release, build Mendwire yourself to use it today. You need [Git](https://git-scm.com), [Go](https://go.dev/dl/) and `make`:
 
 ```bash
 git clone https://github.com/yezz123/mendwire.git

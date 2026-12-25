@@ -6,7 +6,7 @@
 # file, or two with a team of agents, and adds their folder to your PATH. It needs
 # no administrator.
 #
-# MENDWIRE_VERSION      a version such as 0.2.0; default: the newest
+# MENDWIRE_VERSION      a version such as 0.3.0; default: the newest
 # MENDWIRE_INSTALL_DIR  default: %LOCALAPPDATA%\Programs\mendwire
 # MENDWIRE_TEAM         1 also installs mendwire-team, for a team of agents
 # MENDWIRE_BASE_URL     a mirror with the files of the release

@@ -55,6 +55,6 @@ body:
     attributes:
       label: Version
       description: What `mendwire --version` prints, or the version in your workflow.
-      placeholder: mendwire 0.2.0 (go1.27.5, darwin/arm64)
+      placeholder: mendwire 0.3.0 (go1.27.5, darwin/arm64)
     validations:
       required: true
