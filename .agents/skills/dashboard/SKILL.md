@@ -22,6 +22,7 @@ It is then on `http://127.0.0.1:4171`. `PORT` changes the port. After a change, 
 - **It only reads.** The page cannot start a run or change a setting. It hears whether a key is there, and never the key.
 - **Only this computer can open it.** The address holds a new key at every start. Load nothing from another server: fonts, scripts and pictures are part of the build.
 - **The journal may hold private code** in the reasons of the agents. Prompts, lines of code and keys stay out of it. Think twice before you add a field.
+- **A journal from a workflow is text from a stranger,** because the code of a project could change it. `internal/dashboard/elsewhere.go` limits its size, and `Read` in `internal/journal` drops its links, folders and impossible times. It never hides or replaces something from this computer, so count the two apart. No blocker comes from it.
 - **Both sides know the data.** The Go types are in `internal/dashboard`, `internal/journal` and `internal/access`, and the page has them in `dashboard/lib/types.ts`. When a field changes its meaning, raise `Protocol` in Go and in `dashboard/lib/protocol.json`.
 - **`mendwire tui` shows the same** in a terminal, from the same `Source` in `internal/dashboard`. When you change what a page says, look at `internal/tui` as well.
 - **New data needs an example** in `dashboard/sample.ts`, with invented names such as `acme/shop`.

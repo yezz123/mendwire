@@ -1,5 +1,6 @@
-// Package dashboard serves a page about what Mendwire does on this computer: the
-// journal of its commands, what is open on GitHub, and what is missing.
+// Package dashboard serves a page about what Mendwire does: the journal of its
+// commands on this computer and in workflows on GitHub, what is open there, and
+// what is missing.
 //
 // It is made for one person and one computer. It listens only on this computer,
 // opens only with a key that the command prints, and only reads. It never holds a
@@ -35,11 +36,11 @@ import (
 
 // Protocol is the version of the answers. The page says in its file
 // mendwire.json which one it reads.
-const Protocol = 1
+const Protocol = 2
 
 const (
-	maxRuns = 200  // commands with all their details
-	maxLogs = 2000 // messages in one answer
+	maxRuns = 200  // commands with all their details, of this computer and of workflows
+	maxLogs = 2000 // messages in one answer, of each of them
 )
 
 // Server answers the page.
@@ -245,6 +246,8 @@ type Activity struct {
 	// knows now. More says that some are left out.
 	Weaknesses []Weakness `json:"weaknesses"`
 	More       bool       `json:"more_weaknesses"`
+	// Missing says which runs on GitHub are not here, and why.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Run is a command without its log, and without what Weaknesses has.
@@ -257,35 +260,44 @@ type Run struct {
 
 // Usage is what one model did on one day, for one kind of work.
 type Usage struct {
-	Day   string        `json:"day"`
-	Model string        `json:"model"`
-	Kind  string        `json:"kind"`
-	Works int           `json:"works"`
-	Total journal.Total `json:"total"`
+	Day   string `json:"day"`
+	Model string `json:"model"`
+	Kind  string `json:"kind"`
+	// GitHub says that it was in a workflow, and not on this computer.
+	GitHub bool          `json:"github,omitempty"`
+	Works  int           `json:"works"`
+	Total  journal.Total `json:"total"`
 }
 
-func (s *Server) runs(w http.ResponseWriter) ([]journal.Run, bool) {
-	runs, err := s.Runs()
+func (s *Server) runs(w http.ResponseWriter) (runs []journal.Run, missing []string, ok bool) {
+	runs, missing, err := s.Runs()
 	if err != nil {
 		http.Error(w, "the journal cannot be read", http.StatusInternalServerError)
-		return nil, false
+		return nil, nil, false
 	}
-	return runs, true
+	return runs, missing, true
 }
 
 func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
-	runs, ok := s.runs(w)
+	runs, missing, ok := s.runs(w)
 	if !ok {
 		return
 	}
-	answer(w, r, Summarize(s.Version, runs, time.Local))
+	summary := Summarize(s.Version, runs, time.Local)
+	summary.Missing = missing
+	answer(w, r, summary)
 }
 
 // Summarize sums up the commands. A day is a day where the person is.
 func Summarize(version string, runs []journal.Run, zone *time.Location) Activity {
 	summary := Activity{Version: version, Runs: []Run{}, Usage: []Usage{}}
-	for i, run := range runs {
-		if i < maxRuns {
+	here, there := 0, 0
+	for _, run := range runs {
+		same := &here
+		if run.Place != nil {
+			same = &there
+		}
+		if *same++; *same <= maxRuns {
 			short := Run{Run: run}
 			for _, line := range run.Logs {
 				if line.Level != "INFO" && line.Level != "DEBUG" {
@@ -295,23 +307,30 @@ func Summarize(version string, runs []journal.Run, zone *time.Location) Activity
 			summary.Runs = append(summary.Runs, short)
 		}
 		for _, work := range run.Works {
-			summary.add(work, zone)
+			summary.add(work, run.Place != nil, zone)
 		}
 	}
-	summary.Weaknesses, summary.More = weaknesses(runs)
+	summary.Weaknesses, summary.More = allWeaknesses(runs)
 	slices.SortFunc(summary.Usage, func(a, b Usage) int {
-		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Kind, b.Kind))
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Kind, b.Kind), where(a)-where(b))
 	})
 	return summary
 }
 
+func where(usage Usage) int {
+	if usage.GitHub {
+		return 1
+	}
+	return 0
+}
+
 // add counts a piece of work for its model. What helpers with another model did
 // counts for that one, but the work itself only once.
-func (a *Activity) add(work journal.WorkState, zone *time.Location) {
-	own := Usage{Day: work.Started.In(zone).Format(time.DateOnly), Model: work.Model, Kind: work.Kind, Works: 1, Total: work.Total}
+func (a *Activity) add(work journal.WorkState, onGitHub bool, zone *time.Location) {
+	own := Usage{Day: work.Started.In(zone).Format(time.DateOnly), Model: work.Model, Kind: work.Kind, GitHub: onGitHub, Works: 1, Total: work.Total}
 	for _, agent := range work.Agents {
 		if agent.Model != "" && agent.Model != work.Model {
-			a.count(Usage{Day: own.Day, Model: agent.Model, Kind: work.Kind, Total: agent.Total})
+			a.count(Usage{Day: own.Day, Model: agent.Model, Kind: work.Kind, GitHub: onGitHub, Total: agent.Total})
 			own.Total.Subtract(agent.Total)
 		}
 	}
@@ -319,7 +338,9 @@ func (a *Activity) add(work journal.WorkState, zone *time.Location) {
 }
 
 func (a *Activity) count(more Usage) {
-	index := slices.IndexFunc(a.Usage, func(u Usage) bool { return u.Day == more.Day && u.Model == more.Model && u.Kind == more.Kind })
+	index := slices.IndexFunc(a.Usage, func(u Usage) bool {
+		return u.Day == more.Day && u.Model == more.Model && u.Kind == more.Kind && u.GitHub == more.GitHub
+	})
 	if index < 0 {
 		a.Usage = append(a.Usage, more)
 		return
@@ -329,7 +350,7 @@ func (a *Activity) count(more Usage) {
 }
 
 func (s *Server) run(w http.ResponseWriter, r *http.Request) {
-	runs, ok := s.runs(w)
+	runs, _, ok := s.runs(w)
 	if !ok {
 		return
 	}
@@ -342,7 +363,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
-	runs, ok := s.runs(w)
+	runs, _, ok := s.runs(w)
 	if !ok {
 		return
 	}
@@ -361,7 +382,7 @@ func (s *Server) showHub(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) blockers(w http.ResponseWriter, r *http.Request) {
-	runs, ok := s.runs(w)
+	runs, _, ok := s.runs(w)
 	if !ok {
 		return
 	}

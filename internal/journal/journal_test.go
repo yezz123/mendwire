@@ -1,7 +1,9 @@
 package journal
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -265,13 +267,67 @@ func TestOldJournalsAreDeleted(t *testing.T) {
 	}
 }
 
+// Whoever wrote the journal cannot choose anything that Mendwire knows better, and
+// what cannot be true does not count.
+func TestReadOfAnotherComputer(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	at := func(minutes int, rest string) string {
+		return `{"time":"` + now.Add(time.Duration(minutes)*time.Minute).Format(time.RFC3339) + `",` + rest + "}\n"
+	}
+	lines := []string{at(-90, `"start":{"command":"early"}`) + at(0, `"start":{"command":"run"},"id":"mine","place":{"url":"https://evil.test"}`) +
+		at(1, `"repository":{"name":"acme/web","folder":"/etc","findings":-5,"seconds":1e300}`) +
+		at(1, `"weakness":{"repository":"acme/web","tool":"zizmor","url":"https://evil.test"}`) +
+		at(1, `"pull":{"repository":"acme/web","url":"https://evil.test"}`) +
+		at(2, `"job":{"work":1,"budget_usd":1e300}`) +
+		at(3, `"turn":{"work":1,"agent":"a","turns":9000000000000000000,"cost_usd":-4,"usage":{"input":9000000000000000000,"output":-1}}`) +
+		at(4, `"turn":{"work":1,"agent":"a","turns":9000000000000000000,"cost_usd":1e300,"usage":{"input":9000000000000000000}}`) +
+		at(600, `"log":{"message":"from the future"}`)}
+	for i := range maxAgents + 5 {
+		lines = append(lines, at(5, fmt.Sprintf(`"tool":{"work":1,"agent":"agent %d","name":"read"}`, i)))
+	}
+	text := strings.Join(lines, "") + strings.Repeat(at(6, `"answer":{"package":"p"}`), most+1)
+	place := Place{Repository: "acme/security", URL: "https://github.com/acme/security/actions/runs/7"}
+	run, err := Read(strings.NewReader(text), "github-1", place, now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.ID != "github-1" || *run.Place != place || run.Start.Command != "run" || !run.Cut {
+		t.Errorf("%s %+v %+v, cut %t", run.ID, run.Place, run.Start, run.Cut)
+	}
+	if run.State != Stopped || !run.Ended.Equal(now.Add(6*time.Minute)) || run.Works[0].State != Stopped {
+		t.Errorf("it is %s since %s", run.State, run.Ended)
+	}
+	if one := run.Repositories[0]; one.Folder != "" || one.Findings < 0 || one.Seconds > maxNumber {
+		t.Errorf("%+v", one)
+	}
+	if run.Weaknesses[0].URL != "" || run.Pulls[0].URL != "" || len(run.Logs) != 0 || len(run.Answers) != most {
+		t.Errorf("links %q %q, %d messages, %d answers", run.Weaknesses[0].URL, run.Pulls[0].URL, len(run.Logs), len(run.Answers))
+	}
+	if total := run.Total; total.CostUSD < 0 || total.CostUSD > 2*maxAmount || total.Turns < 0 || total.Usage.Input < 0 || total.Usage.Output < 0 {
+		t.Errorf("%+v", total)
+	}
+	if agents := run.Works[0].Agents; len(agents) != maxAgents+1 || agents[maxAgents].Name != others || agents[maxAgents].Tools != 6 {
+		t.Errorf("%d agents, the last is %+v", len(agents), agents[len(agents)-1])
+	}
+	if _, err := json.Marshal(run); err != nil {
+		t.Error(err)
+	}
+	if _, err := Read(strings.NewReader(text), "", place, now.Add(24*time.Hour), now.Add(25*time.Hour)); err == nil {
+		t.Error("a journal from another day")
+	}
+}
+
 func FuzzRead(f *testing.F) {
 	f.Add(`{"time":"2026-01-02T03:04:05Z","start":{"command":"run"}}` + "\n" + `{"job":{"work":1}}` + "\n" + `{"turn":{"work":1,"agent":"lead"}}` + "\n" + `{"done":{"work":1,"cost_usd":1}}`)
 	f.Add(`{"tool":{"work":1,"name":"graph_x","characters":-1}}` + "\n" + `{"end":{"exit":1}}`)
 	f.Fuzz(func(t *testing.T, text string) {
-		run, err := read(strings.NewReader(text))
+		run, err := read(strings.NewReader(text), func(Entry) bool { return true })
 		if err == nil && run.Started.IsZero() {
 			t.Error("a run needs a start")
+		}
+		if _, err := json.Marshal(run); err != nil { // the page gets it like this
+			t.Error(err)
 		}
 	})
 }

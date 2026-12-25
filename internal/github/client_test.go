@@ -455,6 +455,35 @@ func TestCreateCommit(t *testing.T) {
 	}
 }
 
+func TestArtifacts(t *testing.T) {
+	t.Parallel()
+	client := serve(t, "secret", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/repos/acme/web/actions/artifacts/7/zip":
+			answer(http.StatusOK, "PK")(w, r)
+		case r.URL.Path == "/repos/acme/web/actions/artifacts" && r.URL.Query().Get("name") == "a journal":
+			answer(http.StatusOK, `{"total_count":3,"artifacts":[
+				{"id":7,"name":"a journal","size_in_bytes":2,"expired":false,"created_at":"2026-01-02T03:04:05Z","workflow_run":{"id":70,"repository_id":1,"head_repository_id":1}},
+				{"id":8,"name":"a journal","expired":true,"workflow_run":{"id":80,"repository_id":1,"head_repository_id":2}}]}`)(w, r)
+		default:
+			answer(http.StatusNotFound, "{}")(w, r)
+		}
+	})
+	found, more, err := client.Artifacts(t.Context(), repository, "a journal")
+	if err != nil || !more || len(found) != 2 {
+		t.Fatalf("%+v, more %t, %v", found, more, err)
+	}
+	if one := found[0]; one.ID != 7 || one.Size != 2 || one.Run.ID != 70 || one.CreatedAt.Year() != 2026 || one.FromFork() || !found[1].FromFork() || !found[1].Expired {
+		t.Errorf("%+v", found)
+	}
+	if data, err := client.Archive(t.Context(), repository, 7); err != nil || string(data) != "PK" {
+		t.Errorf("%q, %v", data, err)
+	}
+	if _, err := client.Archive(t.Context(), repository, 8); err == nil {
+		t.Error("an archive that is gone")
+	}
+}
+
 // GitHub sends the log of a job from another host, which must not get the token.
 func TestJobLogKeepsTheToken(t *testing.T) {
 	t.Parallel()

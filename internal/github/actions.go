@@ -33,6 +33,24 @@ type Job struct {
 	Conclusion string `json:"conclusion"`
 }
 
+// Artifact is something that a workflow run kept, as a zip archive.
+type Artifact struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size_in_bytes"`
+	Expired   bool      `json:"expired"`
+	CreatedAt time.Time `json:"created_at"`
+	Run       struct {
+		ID             int64 `json:"id"`
+		Repository     int64 `json:"repository_id"`
+		HeadRepository int64 `json:"head_repository_id"`
+	} `json:"workflow_run"`
+}
+
+// FromFork reports whether the run worked on a commit of another repository.
+// Anybody can start one with a pull request, and keep there what they want.
+func (a Artifact) FromFork() bool { return a.Run.Repository != a.Run.HeadRepository }
+
 // WorkflowRuns returns the 100 newest runs for a commit, newest first. Without a
 // commit, it returns those for any.
 func (c *Client) WorkflowRuns(ctx context.Context, repository, commit string) ([]WorkflowRun, error) {
@@ -57,14 +75,35 @@ func (c *Client) Jobs(ctx context.Context, repository string, run int64) ([]Job,
 	return page.Jobs, err
 }
 
-// JobLog returns the log of a job. GitHub sends it from another host, which
-// does not get the token.
+// JobLog returns the log of a job.
 func (c *Client) JobLog(ctx context.Context, repository string, job int64) (string, error) {
-	path := "/repos/" + repository + "/actions/jobs/" + strconv.FormatInt(job, 10) + "/logs"
+	data, err := c.download(ctx, "/repos/"+repository+"/actions/jobs/"+strconv.FormatInt(job, 10)+"/logs")
+	return string(data), err
+}
+
+// Artifacts returns the latest 100 artifacts with a name, in no special order, and
+// reports whether there are more.
+func (c *Client) Artifacts(ctx context.Context, repository, name string) (found []Artifact, more bool, err error) {
+	var page struct {
+		Total     int        `json:"total_count"`
+		Artifacts []Artifact `json:"artifacts"`
+	}
+	query := url.Values{"name": {name}, "per_page": {strconv.Itoa(pageSize)}}
+	err = c.call(ctx, http.MethodGet, "/repos/"+repository+"/actions/artifacts", query, nil, &page)
+	return page.Artifacts, page.Total > len(page.Artifacts), err
+}
+
+// Archive returns the zip archive of an artifact.
+func (c *Client) Archive(ctx context.Context, repository string, artifact int64) ([]byte, error) {
+	return c.download(ctx, "/repos/"+repository+"/actions/artifacts/"+strconv.FormatInt(artifact, 10)+"/zip")
+}
+
+// download returns a file. GitHub sends it from another host, which does not get
+// the token.
+func (c *Client) download(ctx context.Context, path string) ([]byte, error) {
 	token, err := c.tokenFor(ctx, path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	data, err := c.http.Bytes(ctx, httpx.Request{URL: c.baseURL + path, Header: header(token)})
-	return string(data), err
+	return c.http.Bytes(ctx, httpx.Request{URL: c.baseURL + path, Header: header(token)})
 }
