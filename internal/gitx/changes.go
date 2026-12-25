@@ -28,6 +28,15 @@ func (r *Repo) Changed(ctx context.Context) ([]string, error) {
 	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
 }
 
+// Added lists the new files.
+func (r *Repo) Added(ctx context.Context) ([]string, error) {
+	output, err := r.diff(ctx, "--name-only", "-z", "--no-renames", "--diff-filter=A")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(output, func(c rune) bool { return c == 0 }), nil
+}
+
 // patchOptions make a patch complete and the same on every machine.
 var patchOptions = []string{"--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}
 
