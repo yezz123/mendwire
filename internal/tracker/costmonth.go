@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,5 +208,5 @@ func thousands(tokens int) string {
 	case tokens >= 10_000:
 		return fmt.Sprintf("%d,000", tokens/1000)
 	}
-	return fmt.Sprint(tokens)
+	return strconv.Itoa(tokens)
 }

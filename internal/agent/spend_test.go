@@ -27,11 +27,13 @@ func TestEveryJobSaysWhatItCost(t *testing.T) {
 			spend.Job{USD: 0.2, Tokens: llm.Usage{Input: 2000, Cached: 800, Output: 100}},
 		},
 		"the configuration has a price": {
-			`{"prompt_tokens":100000,"completion_tokens":10000}`, []config.Price{{Model: "m", Input: 1, Output: 5}},
+			`{"prompt_tokens":100000,"completion_tokens":10000}`,
+			[]config.Price{{Model: "m", Input: 1, Output: 5}},
 			spend.Job{USD: 0.3, Tokens: llm.Usage{Input: 200_000, Output: 20_000}},
 		},
 		"the model is free": {
-			`{"prompt_tokens":100000,"completion_tokens":10000}`, []config.Price{{Model: "m"}},
+			`{"prompt_tokens":100000,"completion_tokens":10000}`,
+			[]config.Price{{Model: "m"}},
 			spend.Job{Tokens: llm.Usage{Input: 200_000, Output: 20_000}},
 		},
 		"a gateway reports nothing for a key of the user": {

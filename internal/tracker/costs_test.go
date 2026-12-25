@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -235,7 +236,7 @@ func TestTwoRunsNeverGetTheSameMoney(t *testing.T) {
 func TestAJobGivesUpWhenOthersNeverStop(t *testing.T) {
 	t.Parallel()
 	tracker, server, _ := limited(t, 40)
-	server.Refuse = func(r *http.Request) bool {
+	server.Refuse = func(*http.Request) bool {
 		if len(server.Issues) > 0 {
 			server.Issues[0].Body = `<!-- mendwire {"runs":[]} -->`
 		}
@@ -299,7 +300,7 @@ func TestTheIssueAboutCostsNeverGetsTooLong(t *testing.T) {
 	made := spend.Report{USD: 900}
 	for i := range 300 {
 		made.Jobs = append(made.Jobs, spend.Job{
-			Repository: fmt.Sprintf("acme/%s%d", strings.Repeat("r", 90), i), Kind: skills.Repair, Model: strings.Repeat("<", 280) + fmt.Sprint(i),
+			Repository: fmt.Sprintf("acme/%s%d", strings.Repeat("r", 90), i), Kind: skills.Repair, Model: strings.Repeat("<", 280) + strconv.Itoa(i),
 			Subject: strings.Repeat("<&>", 100), USD: 3, Tokens: llm.Usage{Input: 1 << 39, Output: 1 << 39},
 		})
 	}
