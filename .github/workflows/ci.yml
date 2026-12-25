@@ -301,7 +301,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           mkdir -p own/.github/workflows
-          openssl genrsa -out own/key.pem 2048
+          openssl genrsa -out own/key.txt 2048
           echo 'on: push
           jobs: { a: { runs-on: ubuntu-latest, steps: [{ uses: actions/checkout@v7 }] } }' > own/.github/workflows/unsafe.yml
       - uses: ./
@@ -324,7 +324,7 @@ jobs:
           [ "$RESULT" = failed ]
           grep -q gitleaks/private-key "$SARIF"
           grep -q zizmor/unpinned-uses "$SARIF"
-          ! cat "$SARIF" "$JSON" "$MARKDOWN" | grep -F "$(sed -n 2p own/key.pem)" || exit 1
+          ! cat "$SARIF" "$JSON" "$MARKDOWN" | grep -F "$(sed -n 2p own/key.txt)" || exit 1
           # A workflow that zizmor cannot read must not look clean.
           echo 'on: [' > own/.github/workflows/broken.yml
       - uses: ./
