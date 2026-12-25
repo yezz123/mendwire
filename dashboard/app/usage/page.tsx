@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { cell, Choice, Empty, Loading, numberCell, Panel, Table } from "@/components/parts";
 import { SpendChart } from "@/components/spend-chart";
-import { compact, count, dayName, kindName, modelName, money } from "@/lib/format";
+import { compact, cost, count, dayName, kindName, modelName, money } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
 import type { Total } from "@/lib/types";
 import { between, groupBy, lastDays, type Measure, measured, sum, tokens, works } from "@/lib/usage";
@@ -30,7 +30,7 @@ export default function UsagePage() {
         <Choice label="Measure" value={by} onChange={setBy} options={[{ value: "cost", name: "Cost" }, { value: "tokens", name: "Tokens" }]} />
       </div>
 
-      <Panel title={by === "cost" ? `${money(total.cost_usd)} in ${range} days` : `${compact(tokens(total))} tokens in ${range} days`} about="By day and model. Some models report no cost.">
+      <Panel title={by === "cost" ? `${cost(total)} in ${range} days` : `${compact(tokens(total))} tokens in ${range} days`} about={total.unknown ? "By day and model. A model without a price cost more than this. Add its price to mendwire.yml, under providers." : "By day and model"}>
         {rows.length ? <SpendChart usage={data.usage} days={days} by={by} /> : <Empty title="No agent has worked in these days">Commands without agents cost nothing, and count here as nothing.</Empty>}
       </Panel>
 
@@ -89,7 +89,7 @@ function Totals({ total }: { total: Total }) {
       <td className={numberCell}>{count(total.usage.input)}</td>
       <td className={numberCell}>{count(total.usage.cached)}</td>
       <td className={numberCell}>{count(total.usage.output)}</td>
-      <td className={numberCell}>{money(total.cost_usd)}</td>
+      <td className={numberCell}>{cost(total)}</td>
     </>
   );
 }
