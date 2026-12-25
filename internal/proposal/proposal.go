@@ -93,6 +93,12 @@ type Record struct {
 	// update breaks the project's tests.
 	Broken bool `json:"broken,omitempty"`
 
+	// Rounds counts how often the agent worked on what people asked for in the pull
+	// request, and Answered has the IDs of these asks. When Mendwire makes the update
+	// anew, that loses what the agent changed, so they have no answer any more.
+	Rounds   int      `json:"rounds,omitempty"`
+	Answered []string `json:"answered,omitempty"`
+
 	// Last is the record of the version before. It counts until the branch is at
 	// Head: an update writes the text first, and can stop before it moves the
 	// branch.
