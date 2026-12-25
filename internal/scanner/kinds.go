@@ -1,7 +1,7 @@
 package scanner
 
 import (
-	"bufio"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -53,40 +53,48 @@ func Looking(names []string) (config.Scanners, error) {
 // maxRead bounds how much of a file is read to compare a line in it.
 const maxRead = 64 << 20
 
-// placed is a weakness with the text of its lines, which is empty when nobody
-// could read them. The text can be a secret, so it never leaves this file.
+// placed is a weakness with a checksum of the text of its lines, which is empty
+// when nobody could read them. The text can be a secret, so even its checksum
+// never leaves this file.
 type placed struct {
 	model.Weakness
 	text string
 }
 
+// place reads each file once, and keeps no text: a file can have thousands of
+// problems, also on one long line.
 func place(dir string, found []model.Weakness) []placed {
-	all := make([]placed, 0, len(found))
-	for _, weakness := range found {
-		all = append(all, placed{weakness, lines(dir, weakness)})
+	all, files := make([]placed, len(found)), map[string][]int{}
+	for i, weakness := range found {
+		all[i].Weakness = weakness
+		files[weakness.File] = append(files[weakness.File], i)
+	}
+	for file, places := range files {
+		lines := readLines(dir, file)
+		for _, i := range places {
+			first := max(all[i].Line, 1) - 1
+			last := max(first, all[i].Line, all[i].End)
+			text := strings.Join(lines[min(first, len(lines)):min(last, len(lines))], "")
+			if text = strings.TrimSpace(text); text != "" {
+				sum := sha256.Sum256([]byte(text))
+				all[i].text = string(sum[:])
+			}
+		}
 	}
 	return all
 }
 
-// lines returns the text of a weakness, without the space around it.
-func lines(dir string, found model.Weakness) string {
-	file, err := os.OpenInRoot(dir, found.File) // a link must not lead out of the project
+func readLines(dir, name string) []string {
+	file, err := os.OpenInRoot(dir, name) // a link must not lead out of the project
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer file.Close()
-	var text strings.Builder
-	reader := bufio.NewReader(io.LimitReader(file, maxRead))
-	for number := 1; number <= max(found.Line, found.End); number++ {
-		line, err := reader.ReadString('\n')
-		if number >= found.Line {
-			text.WriteString(line)
-		}
-		if err != nil {
-			break
-		}
+	data, err := io.ReadAll(io.LimitReader(file, maxRead))
+	if err != nil {
+		return nil // half a line could look like another one
 	}
-	return strings.TrimSpace(text.String())
+	return strings.SplitAfter(string(data), "\n")
 }
 
 // Without leaves out what an older version of the project has too, and returns
