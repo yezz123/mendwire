@@ -66,6 +66,7 @@ func (c Config) Validate() error {
 	c.checkProviders(&found)
 	c.checkAgent(&found)
 	c.checkTriage(&found)
+	c.checkPlan(&found)
 	c.checkAccess(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
@@ -199,6 +200,19 @@ func (c Config) checkTriage(p *problems) {
 	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
 }
 
+func (c Config) checkPlan(p *problems) {
+	if !c.Plan.Enabled {
+		return
+	}
+	p.check(c.Triage.Mode.Asks(), "plan.enabled needs triage.mode to be on: without questions, there is no money to share")
+	if c.Plan.Model != "" {
+		p.checkModels(c, []setting{{"plan.model", c.Plan.Model}})
+	}
+	p.check(c.Plan.MaxBudgetUSD > 0, "plan.max_budget_usd must be positive")
+	p.check(!(c.Plan.MaxBudgetUSD > c.Triage.MaxBudgetUSD), "plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that")
+	p.check(c.Plan.Timeout > 0, "plan.timeout must be positive")
+}
+
 func (c Config) checkAccess(p *problems) {
 	if !c.AccessChecks.Enabled {
 		return
@@ -282,6 +296,7 @@ func (c Config) checkEval(p *problems) {
 		p.check(!seen[arm], "eval.arms[%d]: %s is listed twice", i, arm)
 		seen[arm] = true
 	}
+	p.check(!c.Eval.Plan || len(c.Eval.Arms) == 0 || seen["single"], "eval.plan needs the arm single, because it uses the answers of that arm")
 	teams := len(c.Eval.Arms) == 0 || slices.ContainsFunc(c.Eval.Arms, func(arm string) bool { return strings.HasPrefix(arm, "team") })
 	// Without a list of arms, teams is true.
 	blind, graph := slices.Contains(c.Eval.Arms, "no-code"), slices.Contains(c.Eval.Arms, "single-graph")

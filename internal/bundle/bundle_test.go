@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -73,6 +74,31 @@ func TestReadChecksTheBundle(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, tt.problem)
 			}
 		})
+	}
+}
+
+func TestThePlanOfARun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	step := plan.Step{Repository: "acme/web", Kind: plan.Updates, By: plan.ByLead, State: plan.Finished, CostUSD: 0.5}
+	want := Bundle{
+		Repositories: []Repository{{Name: "acme/web", Triage: triage.Result{CostUSD: 0.25}, Fixes: []Fix{{Agent: &Agent{CostUSD: 0.5}}, {}}}},
+		Plan:         &plan.Record{CostUSD: 0.125, Steps: []plan.Step{step}},
+	}
+	if err := Write(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(dir)
+	if err != nil || got.CostUSD() != 0.875 || !slices.Equal(got.Plan.Steps, want.Plan.Steps) {
+		t.Errorf("plan = %+v for $%v, %v", got.Plan, got.CostUSD(), err)
+	}
+
+	want.Plan.Steps[0].Repository = "acme/web](https://evil.test)"
+	if err := Write(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(dir); err == nil || !strings.Contains(err.Error(), "unknown job") {
+		t.Errorf("a plan about no repository is read, %v", err)
 	}
 }
 

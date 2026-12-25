@@ -27,6 +27,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Steps | `scanner` | runs Trivy, Gitleaks, zizmor and Opengrep in containers |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
+| | `plan` | says which jobs a run has, and what the lead agent may decide about them |
 | | `workflow` | repairs unsafe settings in GitHub Actions workflows |
 | | `leak` | takes a revoked secret out of the code |
 | | `grade` | grades answers against what people labelled |
@@ -68,8 +69,10 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | notice | something a person should look at; it never fails a check |
 | problem | something that could not be read, so the check is incomplete |
 | weakness | a problem in the project's own files, such as a leaked secret |
+| plan | in `fix`, the update of one package or runtime, everywhere in the project; in the package `plan`, the order in which a run does its jobs |
+| visit | the work on one repository in a run |
+| job, step | a part of a visit that a lead can move, such as its updates |
 | entry | a place where data from outside comes in, and who should be allowed to use it |
-| plan | the update of one package or runtime, everywhere in the project |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |

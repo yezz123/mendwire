@@ -25,6 +25,9 @@ type Budget struct {
 
 	limit    float64
 	question float64 // the most that one question may cost
+	// whole is the budget that this one is a share of. It is nil for the budget of
+	// a run.
+	whole *Budget
 
 	mu       sync.Mutex
 	returned *sync.Cond
@@ -39,6 +42,15 @@ func NewBudget(dollars float64) *Budget {
 	return budget
 }
 
+// Share returns a budget for a part of the questions. What they cost also counts
+// for the whole budget, and they stop when either of the two has nothing left. It
+// sets no money aside.
+func (b *Budget) Share(dollars float64) *Budget {
+	share := NewBudget(dollars)
+	share.question, share.whole = b.question, b
+	return share
+}
+
 // LimitQuestion sets the most that one question may cost, in dollars. It comes
 // before the first question. A limit with which nothing would be asked is an error.
 func (b *Budget) LimitQuestion(dollars float64) error {
@@ -49,31 +61,101 @@ func (b *Budget) LimitQuestion(dollars float64) error {
 	return nil
 }
 
-// most is what a question gets when no other one has spent anything.
-func (b *Budget) most() float64 { return min(b.question, b.limit) }
+// Left returns the dollars that nobody has spent or reserved. What the month keeps
+// for urgent vulnerabilities does not count.
+func (b *Budget) Left() float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return max(0, min(b.left, b.Purse.Left()))
+}
+
+// Spend lets work that is no question use up to so many dollars, and counts what
+// it cost. It waits for no question, and returns false when less than the least is
+// left now.
+func (b *Budget) Spend(least, most float64, work func(dollars float64) (cost float64)) bool {
+	amount := b.reserve(most, least, false, false)
+	if amount == 0 {
+		return false
+	}
+	cost := amount // also when the work crashes
+	defer func() { b.settle(amount, cost) }()
+	cost = work(amount)
+	return true
+}
+
+// Most is what a question gets when no other one has spent anything. A share does
+// not count here: a question that did not finish with less can get more in a later
+// run.
+func (b *Budget) Most() float64 {
+	if b.whole != nil {
+		return b.whole.Most()
+	}
+	return min(b.question, b.limit)
+}
 
 // take reserves money for one question, or returns 0 when too little is left.
 // While other questions run, it waits for what they do not spend. An urgent
 // question can use the part of the month's money that is kept for this.
-func (b *Budget) take(urgent bool) float64 {
+func (b *Budget) take(urgent bool) float64 { return b.reserve(b.question, LeastBudget, urgent, true) }
+
+// inTurn returns a function that reserves money for the questions 0 to n-1. Each one
+// waits until those before it have theirs, because the most urgent come first and
+// the money may not be enough for all. Every number has to be used once.
+func (b *Budget) inTurn(n int) func(i int, urgent bool) float64 {
+	served := make([]chan struct{}, n)
+	for i := range served {
+		served[i] = make(chan struct{})
+	}
+	return func(i int, urgent bool) float64 {
+		defer close(served[i])
+		if i > 0 {
+			<-served[i-1]
+		}
+		return b.take(urgent)
+	}
+}
+
+// reserve takes up to so many dollars, or nothing when less than the least is left.
+// To get all of them, it can wait for the work that is running.
+func (b *Budget) reserve(dollars, least float64, urgent, wait bool) float64 {
+	amount := b.hold(dollars, least, urgent, wait)
+	if amount == 0 || b.whole == nil {
+		return amount
+	}
+	got := b.whole.reserve(amount, least, urgent, wait)
+	switch {
+	case got == 0:
+		b.release(amount, 0)
+	case got < amount:
+		b.mu.Lock()
+		b.left += amount - got
+		b.mu.Unlock()
+	}
+	return got
+}
+
+// hold is reserve for this budget and its purse alone. A share has no purse, because
+// the whole budget has it.
+func (b *Budget) hold(dollars, least float64, urgent, wait bool) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for {
-		amount, least := b.question, b.question
-		if b.running == 0 { // nobody gives anything back any more
-			amount, least = min(b.question, b.left), LeastBudget
+		last := !wait || b.running == 0 // nobody gives anything back any more
+		amount, enough := min(dollars, b.left), dollars
+		if last {
+			enough = least
 		}
-		if amount <= b.left && amount >= least {
-			if amount = b.Purse.Take(amount, least, urgent); amount > 0 {
+		if amount >= enough {
+			if amount = b.Purse.Take(amount, enough, urgent); amount > 0 {
 				b.left -= amount
 				b.running++
 				return amount
 			}
-			if b.running == 0 {
+			if last {
 				b.Purse.Refuse()
 			}
 		}
-		if b.running == 0 {
+		if last {
 			return 0
 		}
 		b.returned.Wait()
@@ -82,6 +164,13 @@ func (b *Budget) take(urgent bool) float64 {
 
 // settle ends a question and gives back what it did not spend.
 func (b *Budget) settle(reserved, spent float64) {
+	b.release(reserved, spent)
+	if b.whole != nil {
+		b.whole.settle(reserved, spent)
+	}
+}
+
+func (b *Budget) release(reserved, spent float64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.Purse.Return(reserved - spent)

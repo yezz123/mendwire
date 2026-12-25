@@ -230,6 +230,7 @@ func (a *App) testModel(ctx context.Context, cfg config.Config, maxCost float64)
 type use struct {
 	job, model string
 	changes    bool // it changes code
+	alone      bool // no team works on it
 }
 
 // forTriage returns the models that triage uses.
@@ -247,13 +248,22 @@ func forTriage(cfg config.Config) []use {
 // forRepairs returns the models that change code.
 func forRepairs(cfg config.Config) []use { return inTurn("repairs", cfg.Agent.Models(), true) }
 
+// forPlan returns the models that can plan a run.
+func forPlan(cfg config.Config) []use {
+	uses := inTurn("the plan of a run", cfg.PlanModels(), false)
+	for i := range uses {
+		uses[i].alone = true
+	}
+	return uses
+}
+
 func inTurn(job string, names []string, changes bool) []use {
 	var uses []use
 	for i, name := range names {
 		if i == 1 {
 			job += ", when another model fails"
 		}
-		uses = append(uses, use{job, name, changes})
+		uses = append(uses, use{job: job, model: name, changes: changes})
 	}
 	return uses
 }

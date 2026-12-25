@@ -3,6 +3,8 @@ package spend
 import (
 	"slices"
 	"time"
+
+	"github.com/yezz123/mendwire/skills"
 )
 
 // Report says what one command spent, and what came out of that.
@@ -30,7 +32,7 @@ func (r Report) Free() bool {
 func (r Report) Bought() (answers, repairs float64) {
 	for _, job := range r.Jobs {
 		switch {
-		case job.Kind == Eval:
+		case job.Kind == Eval, job.Kind == skills.Plan: // neither an answer nor a repair
 		case !Reads(job.Kind):
 			repairs += job.USD
 		case !job.Failed:
@@ -41,10 +43,11 @@ func (r Report) Bought() (answers, repairs float64) {
 }
 
 // Lost returns the jobs that brought nothing, and what they cost: questions that
-// ended without an answer, and repairs that did not help.
+// ended without an answer, plans that nobody could use, and repairs that did not
+// help.
 func (r Report) Lost() (jobs int, usd float64) {
 	for _, job := range r.Jobs {
-		if !job.Failed || !Reads(job.Kind) {
+		if !job.Failed || !Reads(job.Kind) && job.Kind != skills.Plan {
 			continue
 		}
 		usd += max(0, job.USD)

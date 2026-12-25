@@ -26,6 +26,15 @@ func (t Triage) SecondModels() []string {
 // Models returns who changes code, like Triage.Models.
 func (a Agent) Models() []string { return inTurn(a.Model, a.Backup...) }
 
+// PlanModels returns who plans a run: one model of its own, or those that answer
+// questions.
+func (c Config) PlanModels() []string {
+	if c.Plan.Model == "" {
+		return c.Triage.Models()
+	}
+	return []string{c.Plan.Model}
+}
+
 // inTurn returns the first model and then the others, each of them once.
 func inTurn(first string, others ...string) []string {
 	all := []string{first}

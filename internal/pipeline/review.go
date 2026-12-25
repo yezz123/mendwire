@@ -52,7 +52,7 @@ func (w *worker) answer(ctx context.Context, plan fix.Plan, last proposal.Propos
 		waiting = fmt.Sprintf("people ask for a change of the open pull request, but the agent has answered %s, so a person has to do it", report.Count(record.Rounds, "time"))
 	case !w.agentReady():
 		waiting = "people ask for a change of the open pull request, but the agent cannot work now"
-	case w.agentRuns >= p.Config.Limits.AgentRuns:
+	case w.agentRuns >= w.mostRuns:
 		waiting = "people ask for a change of the open pull request, and this run may not start the agent again"
 	case p.Memory.gaveUp(key):
 		waiting = "people ask for a change of the open pull request, but the agent's answer never got there; ask again to get a new one"

@@ -244,6 +244,13 @@ type Explorer struct {
 	Memory EntryMemory // may be nil
 }
 
+// With returns an Explorer that spends the money of another budget.
+func (e *Explorer) With(budget *Budget) *Explorer {
+	other, judge := *e, *e.Judge
+	judge.Budget, other.Judge = budget, &judge
+	return &other
+}
+
 // ExploreRequest describes a project to look at.
 type ExploreRequest struct {
 	Repository, Dir string
@@ -488,7 +495,7 @@ func (e *Explorer) askAll(ctx context.Context, project *Project, request Explore
 		if !errors.Is(problem, ErrUnfinished) && len(found.Unread) == len(part) || ctx.Err() != nil {
 			break // it would go wrong again
 		}
-		if errors.Is(problem, ErrUnfinished) && budget >= e.Judge.Budget.most() { // so many are too many for this model and its limit
+		if errors.Is(problem, ErrUnfinished) && budget >= e.Judge.Budget.Most() { // so many are too many for this model and its limit
 			known.Part = max(1, len(part)/2)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -96,7 +97,7 @@ func TestAgentHasNoShellAndGetsTheKeyByEnvironment(t *testing.T) {
 
 func TestAgentLearnsTheFixOfEachVersion(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	work := task(t)
 	older := work.Plan.Findings[0]
 	older.Component.Version, older.FixedVersion = "15.0.1", "15.4.2"
@@ -111,7 +112,7 @@ func TestAgentLearnsTheFixOfEachVersion(t *testing.T) {
 
 func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	if _, err := (&Agent{host(runner, "k")}).Run(context.Background(), task(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
 		Corrections: []triage.Corrected{{}}, Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
-	update.Notes, update.Organization = "notes", "organization"
+	update.Notes, update.Organization, update.Answers = "notes", "organization", []triage.Answer{{Vulnerability: "CVE-1"}}
 	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
 	entries := triage.EntryQuestion{Repository: "acme/web", Models: who, Files: []string{"shop.py"}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
 	for _, asked := range []any{question, code, entries} {
@@ -143,6 +144,11 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 				t.Errorf("this test leaves out %s", field.Name)
 			}
 		}
+	}
+	month := 3.0
+	offer := plan.Offer{
+		MoneyUSD: 2, AccessUSD: &month, MonthUSD: &month, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
+		Jobs: []plan.Offered{{Number: 1}}, Done: []plan.Done{{Repository: "acme/web"}},
 	}
 	doubted := triage.SecondQuestion{Question: question, Answers: []triage.Claim{{Proof: []triage.Proof{{}}}}}
 	doubted.Regions, doubted.Refused = nil, nil // as triage asks it
@@ -159,6 +165,10 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		},
 		skills.Judge: func(h Host) error {
 			_, err := (&Reader{h}).AskAboutCode(t.Context(), update.Dir, code, 1)
+			return err
+		},
+		skills.Plan: func(h Host) error {
+			_, _, err := (&Planner{h}).Plan(t.Context(), offer, 1)
 			return err
 		},
 		skills.DoubtCode: func(h Host) error {
@@ -201,7 +211,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 	} {
-		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"entries":[]}}`}
+		runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}],"entries":[]}}`}
 		if err := start(host(runner, "k")); err != nil {
 			t.Fatal(err)
 		}
@@ -241,7 +251,7 @@ func described(skill string) []string {
 // file, so git can tell what the rules mean.
 func TestClaudeCodeKeepsOutOfPrivateFiles(t *testing.T) {
 	t.Parallel()
-	runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done."}`}
 	if _, err := (&Agent{host(runner, "k")}).Run(t.Context(), task(t)); err != nil {
 		t.Fatal(err)
 	}

@@ -163,6 +163,47 @@ func TestOnlyPrivateRepairsAndWorkaroundsHaveWhatPeopleKnow(t *testing.T) {
 	}
 }
 
+// What the agent found out about a vulnerability helps the one that repairs the
+// update. In a public repository it could end up in the pull request, where it would
+// tell attackers how to get in.
+func TestOnlyPrivateRepairsKnowHowTheProjectIsAffected(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		mode   config.TriageMode
+		public bool
+		told   bool
+	}{
+		"a private repository":              {mode: config.TriageSuggest, told: true},
+		"a public one":                      {mode: config.TriageSuggest, public: true},
+		"the answers are for the summary":   {mode: config.TriageWatch},
+		"nobody asked how they affect them": {mode: config.TriageOff},
+	} {
+		fake := &tools{claude: func(dir string) (string, error) {
+			gittest.Write(t, dir, "code.txt", "uses ui 2\n")
+			return `{"subtype":"success","result":"Moved to the new API.","total_cost_usd":0.25}`, nil
+		}}
+		runWith(t, fake, func(cfg *config.Config) {
+			cfg.Triage.Mode = tt.mode
+			cfg.Repositories[0].Test = []string{needsNewCode}
+		}, func(p *Pipeline) {
+			if tt.mode.Asks() {
+				p.Triager = &triage.Triager{Asker: &reader{}, Budget: triage.NewBudget(5), Now: time.Now}
+			}
+			hub := githubtest.New(t)
+			hub.Private = !tt.public
+			p.GitHub = hub.Client()
+		})
+		if len(fake.prompts) != 1 {
+			t.Fatalf("%s: the agent ran %d times", name, len(fake.prompts))
+		}
+		for _, text := range []string{"The page renders ui for everyone.", `"text": "uses ui 1"`} {
+			if _, task, _ := strings.Cut(fake.prompts[0], "# The task"); strings.Contains(task, text) != tt.told {
+				t.Errorf("%s: %q is there: %t, want %t, in:\n%s", name, text, !tt.told, tt.told, task)
+			}
+		}
+	}
+}
+
 // The facts of a team can hold a part of a private text, and its pull request is
 // public. So the agent hears that the repository is private only when GitHub says so,
 // and GitHub is asked once for the texts and the facts together.

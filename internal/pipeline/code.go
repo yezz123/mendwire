@@ -34,12 +34,11 @@ const (
 // repairCode prepares repairs for the mistakes in the project's own code that
 // triage calls real, the most severe first.
 func (w *worker) repairCode(ctx context.Context, found bundle.Repository) ([]bundle.CodeRepair, error) {
-	settings := w.pipeline.Config
-	if !settings.RepairsCode() || !w.agentReady() {
+	if !w.repairsCode() {
 		return nil, nil
 	}
 	var made []bundle.CodeRepair
-	for _, repair := range realMistakes(found, settings.Threshold()) {
+	for _, repair := range realMistakes(found, w.pipeline.Config.Threshold()) {
 		err := w.repairMistake(ctx, found, &repair)
 		if ctx.Err() != nil {
 			return made, ctx.Err()
@@ -51,6 +50,8 @@ func (w *worker) repairCode(ctx context.Context, found bundle.Repository) ([]bun
 	}
 	return made, nil
 }
+
+func (w *worker) repairsCode() bool { return w.pipeline.Config.RepairsCode() && w.agentReady() }
 
 // realMistakes returns one empty repair for each rule and file.
 func realMistakes(found bundle.Repository, threshold model.Severity) []bundle.CodeRepair {
@@ -98,6 +99,9 @@ func (w *worker) repairMistake(ctx context.Context, found bundle.Repository, rep
 		return deleteFile(path)
 	}
 	w.pipeline.Memory.keepWorkaround(key)
+	if err := w.keepRepair(key, *repair, path); err != nil {
+		return err
+	}
 	repair.Patch = repair.PatchFor(w.repository.Name)
 	if !open { // that one has its place already
 		w.places--
@@ -120,7 +124,6 @@ func (w *worker) codeKey(repair bundle.CodeRepair) string {
 // waitsWithCode says why the agent does not work on a repair now, and whether a pull
 // request for it is open.
 func (w *worker) waitsWithCode(ctx context.Context, found bundle.Repository, repair bundle.CodeRepair) (reason string, open bool) {
-	limits := w.pipeline.Config.Limits
 	switch {
 	case len(w.repository.Test) == 0:
 		return "Mendwire has no test command for this repository, so nothing could check a repair", false
@@ -143,6 +146,7 @@ func (w *worker) waitsWithCode(ctx context.Context, found bundle.Repository, rep
 		}
 	}
 	key := w.codeKey(repair)
+	_, saved := w.pipeline.Memory.work(key, w.commit) // it is paid for
 	switch {
 	case w.pipeline.Memory.hasWorkaround(key) && w.isPublic(ctx):
 		return "the agent wrote a repair less than 30 days ago", open
@@ -150,9 +154,11 @@ func (w *worker) waitsWithCode(ctx context.Context, found bundle.Repository, rep
 		return "the agent worked on this less than a week ago", open
 	case !open && w.places <= 0:
 		return "it waits for a later run, because limits.pull_requests is reached", open
-	case w.agentRuns+codeSteps > limits.AgentRuns:
+	case !saved && w.agentRuns+codeSteps > w.pipeline.Config.Limits.AgentRuns:
 		return "it waits for a later run, because limits.agent_runs is reached", open
-	case !w.pays(codeSteps, false):
+	case !saved && w.agentRuns+codeSteps > w.mostRuns:
+		return "it waits for a later run, because the plan of this run has no more money for it", open
+	case !saved && !w.pays(codeSteps, false):
 		return noMoney, open
 	}
 	return "", open
@@ -168,6 +174,9 @@ func (w *worker) tryRepair(ctx context.Context, found bundle.Repository, repair 
 	}
 	if tests.status != bundle.TestsPassed {
 		return errors.New("the tests fail without any change, so they could not check a repair")
+	}
+	if holds, err := w.reuseRepair(ctx, found, repair, path); holds || err != nil {
+		return err
 	}
 	title, _, _ := scanner.CodeRule(repair.Rule)
 	notes, organization, private := w.facts(ctx)
@@ -194,11 +203,75 @@ func (w *worker) tryRepair(ctx context.Context, found bundle.Repository, repair 
 	return nil
 }
 
+// keepRepair saves a repair at once, as keep does with other work of the agent.
+func (w *worker) keepRepair(key string, repair bundle.CodeRepair, path string) error {
+	patch, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	w.pipeline.Memory.keepWork(key, work{Commit: w.commit, Patch: patch, Agent: *repair.Agent, Tests: repair.Tests, Output: repair.Output})
+	w.pipeline.save()
+	return nil
+}
+
+// reuseRepair takes over a repair from a run that was stopped, and reports whether
+// it still holds. It is checked like new work.
+func (w *worker) reuseRepair(ctx context.Context, found bundle.Repository, repair *bundle.CodeRepair, path string) (bool, error) {
+	saved, known := w.pipeline.Memory.work(w.codeKey(*repair), w.commit)
+	if !known {
+		return false, nil
+	}
+	refused, err := w.applyRepair(ctx, found, *repair, saved, path)
+	if err == nil && refused != "" {
+		err = errors.New(refused)
+	}
+	if err != nil {
+		w.pipeline.Log.Warn("a saved repair does not hold any more", "repository", w.repository.Name, "file", repair.File, "error", redact.Text(err.Error()))
+		return false, ctx.Err()
+	}
+	record := saved.again()
+	repair.Agent, repair.Tests, repair.Output = &record, saved.Tests, saved.Output
+	return true, nil
+}
+
+// applyRepair makes a saved repair in a clean checkout, and says why it does not
+// count.
+func (w *worker) applyRepair(ctx context.Context, found bundle.Repository, repair bundle.CodeRepair, saved work, path string) (string, error) {
+	if err := os.WriteFile(path, saved.Patch, 0o600); err != nil {
+		return "", err
+	}
+	if err := w.repo.Reset(ctx); err != nil {
+		return "", err
+	}
+	if err := w.repo.Apply(ctx, path); err != nil {
+		return "", err
+	}
+	files, err := w.repo.Changed(ctx)
+	if err != nil {
+		return "", err
+	}
+	tests, changed := []string{}, []string{}
+	for _, file := range files {
+		if slices.Contains(saved.Tests, file) {
+			tests = append(tests, file)
+		} else {
+			changed = append(changed, file)
+		}
+	}
+	if len(tests) == 0 || len(tests) < len(saved.Tests) || len(changed) == 0 {
+		return "a test or the change is missing", nil
+	}
+	if err := w.onlyTests(ctx, tests); err != nil {
+		return "", err
+	}
+	return w.checkRepair(ctx, found, repair, nil, changed, path)
+}
+
 // showMistake lets the agent write a test that fails, and saves it as a patch. It
 // returns the last message of the agent.
 func (w *worker) showMistake(ctx context.Context, task agent.MistakeTask, repair *bundle.CodeRepair, path string) (string, error) {
 	settings := w.pipeline.Config
-	for tries := 0; tries < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns-1; tries++ {
+	for tries := 0; tries < settings.Agent.Attempts && w.agentRuns < w.mostRuns-1; tries++ {
 		if err := w.repo.Reset(ctx); err != nil {
 			return "", err
 		}
@@ -271,7 +344,7 @@ func (w *worker) plainFiles(ctx context.Context) error {
 // change with the test as a patch. It returns the last message of the agent.
 func (w *worker) changeCode(ctx context.Context, task agent.MistakeTask, found bundle.Repository, repair *bundle.CodeRepair, test, path string) (string, error) {
 	settings := w.pipeline.Config
-	for tries := 0; tries < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns; tries++ {
+	for tries := 0; tries < settings.Agent.Attempts && w.agentRuns < w.mostRuns; tries++ {
 		if err := w.repo.Reset(ctx); err != nil {
 			return "", err
 		}
@@ -292,41 +365,46 @@ func (w *worker) changeCode(ctx context.Context, task agent.MistakeTask, found b
 			return "", err
 		}
 		changed = slices.DeleteFunc(changed, func(file string) bool { return slices.Contains(repair.Tests, file) })
-		if err := w.onlyRepair(ctx, shown, changed); err != nil {
-			task.Refused = err.Error()
-			continue
-		}
-		if len(changed) == 0 {
+		if len(changed) == 0 && w.onlyRepair(ctx, shown, nil) == nil {
 			return "", fmt.Errorf("the agent found no safe repair: %s", reply.Summary)
 		}
-		if err := w.repo.WritePatch(ctx, path); err != nil {
+		if task.Refused, err = w.checkRepair(ctx, found, *repair, shown, changed, path); err != nil {
 			return "", err
 		}
-		if err := bundle.CheckPatch(w.bundleDir, filepath.Base(path)); err != nil {
-			return "", fmt.Errorf("the repair cannot be proposed: %w", err)
-		}
-		if err := w.repo.Commit(ctx, "Repair a mistake"); err != nil {
-			return "", err
-		}
-		refused, err := w.stillUnsafe(ctx, found, *repair, changed)
-		if err != nil {
-			return "", err
-		}
-		if refused != "" {
-			task.Refused = refused
-			continue
-		}
-		run := w.test(ctx)
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if run.status == bundle.TestsPassed {
+		if task.Refused == "" {
 			return reply.Summary, nil
 		}
-		task.Refused = "the tests fail with the change:\n" + run.output
 	}
 	first, _, _ := strings.Cut(task.Refused, "\n")
 	return "", fmt.Errorf("no change of the agent repaired the mistake: %s", cmp.Or(first, "no run of the agent was left"))
+}
+
+// checkRepair saves the change in the checkout with its test, and says why it does
+// not count. Shown holds the new tests as they were before the change.
+func (w *worker) checkRepair(ctx context.Context, found bundle.Repository, repair bundle.CodeRepair, shown map[string][]byte, changed []string, path string) (refused string, err error) {
+	if err := w.onlyRepair(ctx, shown, changed); err != nil {
+		return err.Error(), nil //nolint:nilerr // the agent hears why, and can try again
+	}
+	if err := w.repo.WritePatch(ctx, path); err != nil {
+		return "", err
+	}
+	if err := bundle.CheckPatch(w.bundleDir, filepath.Base(path)); err != nil {
+		return "", fmt.Errorf("the repair cannot be proposed: %w", err)
+	}
+	if err := w.repo.Commit(ctx, "Repair a mistake"); err != nil {
+		return "", err
+	}
+	if refused, err := w.stillUnsafe(ctx, found, repair, changed); refused != "" || err != nil {
+		return refused, err
+	}
+	run := w.test(ctx)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if run.status != bundle.TestsPassed {
+		return "the tests fail with the change:\n" + run.output, nil
+	}
+	return "", nil
 }
 
 // onlyRepair refuses a change that could hide the mistake instead of repairing it:

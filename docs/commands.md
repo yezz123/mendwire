@@ -117,7 +117,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `--repository NAME` | looks only at this repository. You can repeat it |
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
-| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read |
+| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read. When a run is stopped, it also keeps the plan and the changes by the agent for the next one |
 | `--corrections FILE` | tells the agent [which answers people corrected](./memory.md#when-an-answer-is-wrong). The file comes from [`mendwire corrections`](#corrections) |
 | `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
 

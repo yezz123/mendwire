@@ -26,6 +26,7 @@ type topic struct {
 	answer   *Answer
 	fresh    bool     // whether the answer is from this run and passed the checks
 	waits    string   // why nobody asks about it today, although it has no answer
+	later    bool     // whether this request leaves it for another one
 	refused  string   // why the agent's last answer did not count
 	rejected string   // the same, once a model has used all its tries
 	by       string   // which model that was
@@ -33,6 +34,9 @@ type topic struct {
 	problem  string   // what went wrong
 	notes    []string // which models could not be used
 }
+
+// pressing reports whether the question may use the money for urgent ones.
+func (t *topic) pressing() bool { return Pressing(t.finding) }
 
 func (t *topic) key(repository string) string {
 	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")

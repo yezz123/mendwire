@@ -34,10 +34,10 @@ func TestAccess(t *testing.T) {
 	t.Parallel()
 	hub, app := githubtest.New(t), newApp(t)
 	app.Endpoints.GitHub, app.Runner, app.UseLogin = hub.URL(), loggedIn{}, true
-	path := settings(t, "version: 1\nmode: pull-request\ntriage:\n  mode: watch\n  model: llmgateway/glm-5.4\nrepositories:\n  - name: acme/web\n")
+	path := settings(t, "version: 1\nmode: pull-request\ntriage:\n  mode: watch\n  model: llmgateway/glm-5.4\nproviders: [{name: lead, url: 'https://lead.test', key: LEAD_KEY}]\nplan: {enabled: true, model: lead/m}\nrepositories:\n  - name: acme/web\n")
 
 	text := app.do(ExitError, "access", "--config", path)
-	contains(t, text, "GITHUB", "logged in as", "acme/web", "missing", "it is private", "create-app", "LLM_GATEWAY_API_KEY is not set")
+	contains(t, text, "GITHUB", "logged in as", "acme/web", "missing", "it is private", "create-app", "LLM_GATEWAY_API_KEY is not set", "the plan of a run", "LEAD_KEY is not set")
 	if strings.Contains(text, githubtest.Token) {
 		t.Error("it shows a token")
 	}
@@ -45,7 +45,7 @@ func TestAccess(t *testing.T) {
 	hub.Private = false
 	app = newApp(t)
 	app.Endpoints.GitHub, app.Runner, app.UseLogin = hub.URL(), loggedIn{}, true
-	app.Getenv = environment(map[string]string{"LLM_GATEWAY_API_KEY": "secret-key"})
+	app.Getenv = environment(map[string]string{"LLM_GATEWAY_API_KEY": "secret-key", "LEAD_KEY": "secret-key"})
 	app.do(ExitOK, "access", "--config", path, "--json")
 	var items []access.Item
 	if err := json.Unmarshal(app.stdout.Bytes(), &items); err != nil {
