@@ -2,16 +2,16 @@
 
 import { motion } from "motion/react";
 
-import { Badge } from "@/components/parts";
+import { Badge, Where } from "@/components/parts";
 import { TeamGraph } from "@/components/team-graph";
 import { compact, cost, kindName, lasted, modelName, money, plural } from "@/lib/format";
 import { useNow } from "@/lib/live";
-import type { Work } from "@/lib/types";
+import type { Place, Work } from "@/lib/types";
 import { tokens } from "@/lib/usage";
 
 const runners: Record<string, string> = { agent: "one agent", team: "a team of agents", claude: "Claude Code" };
 
-export function WorkCard({ work }: { work: Work }) {
+export function WorkCard({ work, place }: { work: Work; place?: Place }) {
   const now = useNow(1_000);
   const spent = work.budget_usd > 0 ? Math.min(1, work.total.cost_usd / work.budget_usd) : 0;
   return (
@@ -25,6 +25,11 @@ export function WorkCard({ work }: { work: Work }) {
           <p className="text-sm break-words text-muted-foreground">
             {work.repository && `${work.repository}, by `}
             {runners[work.runs] ?? work.runs} with {modelName(work.model)}
+            {place && (
+              <>
+                , on <Where place={place} />
+              </>
+            )}
           </p>
         </div>
         <Badge state={work.state} />

@@ -69,11 +69,35 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 
 **A person decides.** An answer never closes an issue. To confirm "not affected", add the entry from the issue to `ignore` in a pull request. It ends after six months.
 
+**Correct an answer.** Begin a comment under Mendwire's own issue with `/correct affected` or `/correct not affected`, and say why below. [The next answers take that into account](./memory.md#when-an-answer-is-wrong), also those about other projects. This is newer than version 0.3.0.
+
 **Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. If a run has changed the issue in the meantime, that happens in the next run. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
 
 ## When the CI of the project fails
 
 Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a workflow was cancelled or needs an approval.
+
+## When you want something else
+
+You can ask for a change in an open pull request of Mendwire, as you would ask a colleague:
+
+- **Request changes in a review**, with comments on lines if you like.
+- **Or begin a comment with `/change`**, and say below what you want. GitHub lets nobody request changes in a pull request of their own, and with your token [the pull requests are yours](./setup.md#3-pull-requests).
+
+```text
+/change Keep the old name of the function, and only change what it calls.
+```
+
+In the next run, the agent reads what you want, changes the pull request or answers why not. To not wait, start the workflow by hand. This needs `agent.enabled` and `mode: pull-request`, and is newer than version 0.3.0.
+
+- **It only hears people who may push to the repository.** Mendwire asks GitHub for each of them. Comments of strangers and bots start nothing.
+- **A wish gives no rights.** The change has to pass the same checks as every update. It is thrown away when the tests fail that passed before, when a known vulnerability would come back, or when it touches a [protected file](./safety.md#files-that-it-never-changes). A comment then says so.
+- **You get a new commit and a comment.** Nobody has reviewed the commit yet, so look at it as at every other one.
+- **It ends after three rounds.** Then a person has to do the rest. [`agent.review_rounds`](./configuration.md) sets another number, and 0 turns this off. Every round may cost what [an attempt](./configuration.md) may.
+- **Your own commits stay.** When somebody else has pushed to the pull request, Mendwire leaves it alone, unless you ask for a change there. Then its commit goes on top of yours.
+- **A new version starts again.** When a newer update replaces the pull request, the changes from your reviews are gone. The pull request says so, and if a round is left, the agent works on your wishes again.
+- Edit no wish that has an answer, because Mendwire does not look at it again. Write a new one.
+- Pull requests about [workflows](./configuration.md#repairs-of-workflows) and [secrets](./configuration.md#revoked-secrets) do not listen, because no model writes them. Those with [repairs of your own code](./configuration.md#repairs-of-your-own-code) do not listen yet either.
 
 ## Other tools
 

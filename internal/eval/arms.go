@@ -29,6 +29,7 @@ const (
 	armSingleSecondLook  = "single-second-look"
 	armSingleKnowledge   = "single-knowledge"
 	armSingleFalseRegion = "single-false-region"
+	armSingleCorrections = "single-corrections"
 	armTeam              = "team"
 	armTeamGraph         = "team-graph"
 	armTeamMemory        = "team-memory"
@@ -56,6 +57,8 @@ type arm struct {
 	// knowledge adds what the answer file says about the organization and the
 	// regions, and falseRegion puts a false sentence into that.
 	knowledge, falseRegion bool
+	// corrections adds what people wrote about other answers.
+	corrections bool
 }
 
 // armNamed returns the settings of an arm.
@@ -78,6 +81,8 @@ func armNamed(name string) arm {
 		a.knowledge = true
 	case armSingleFalseRegion:
 		a.knowledge, a.falseRegion = true, true
+	case armSingleCorrections:
+		a.corrections = true
 	case armTeam:
 		a.team = true
 	case armTeamGraph:
@@ -344,6 +349,10 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		notes = ""
 	}
 	organization, regions := t.knowledge(a)
+	var corrections triage.Corrections
+	if a.corrections {
+		corrections.Known = t.file.KnownCorrections(t.repository.Name)
+	}
 	var result triage.Result
 	var err error
 	alive := s.survive(t, func() {
@@ -362,7 +371,7 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 		}
 		result, err = triager.Run(ctx, triage.Request{
 			Repository: t.repository.Name, Dir: at.dir, Findings: found, Closed: at.closed,
-			Notes: notes, Organization: organization, Regions: regions,
+			Notes: notes, Organization: organization, Regions: regions, Corrections: corrections,
 		})
 	})
 	if !alive { // the results lack what these questions cost; the budget knows only the calls that came back

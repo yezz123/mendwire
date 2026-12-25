@@ -41,13 +41,13 @@ func pullRequest(t *testing.T, plan fix.Plan, record proposal.Record) *github.Pu
 }
 
 // openPull opens a pull request that updates ui to 2.0.0. Its CI ends as given.
-func openPull(t *testing.T, p *Pipeline, conclusion string, record func(*proposal.Record)) {
+func openPull(t *testing.T, p *Pipeline, conclusion string, record func(*proposal.Record)) *githubtest.Server {
 	t.Helper()
-	openPullWith(t, p, conclusion, lock("2.0.0"), record)
+	return openPullWith(t, p, conclusion, lock("2.0.0"), record)
 }
 
 // openPullWith also says what the lock file looks like after the update.
-func openPullWith(t *testing.T, p *Pipeline, conclusion, locked string, record func(*proposal.Record)) {
+func openPullWith(t *testing.T, p *Pipeline, conclusion, locked string, record func(*proposal.Record)) *githubtest.Server {
 	t.Helper()
 	server := githubtest.New(t)
 	p.GitHub = server.Client()
@@ -71,6 +71,7 @@ func openPullWith(t *testing.T, p *Pipeline, conclusion, locked string, record f
 	server.Runs[head] = []github.WorkflowRun{{ID: 1, Path: "ci.yml", Status: "completed", Conclusion: conclusion}}
 	server.Jobs[1] = []github.Job{{ID: 2, Name: "types", Conclusion: conclusion, URL: "https://github.test/job/2"}}
 	server.Logs[2] = "ui 2 has no type Foo\n##[error]Process completed with exit code 1.\n"
+	return server
 }
 
 // runOpen runs with such a pull request.

@@ -166,6 +166,14 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 	if err != nil {
 		return Summary{}, err
 	}
+	var unread error
+	if t.Config.Triage.Mode.Shows() { // or no issue has an answer
+		var comments []Correction
+		comments, unread = t.corrections(ctx)
+		for i := range issues {
+			issues[i].state.attach(under(comments, issues[i].issue.Number), unread)
+		}
+	}
 	aboutFiles, err := t.weaknessIssues(ctx) // the others go on without them, but may not notice late results
 	var places []place
 	for _, item := range aboutFiles {
@@ -198,14 +206,14 @@ func (t *Tracker) Sync(ctx context.Context, results bundle.Bundle, published []p
 		more, err = t.weaknessTasks(ctx, aboutFiles, results, published, done)
 		tasks = append(tasks, more...)
 	}
-	err = errors.Join(err, syncAll(tasks))
+	err = errors.Join(err, unread, syncAll(tasks))
 	return done.Summary, err
 }
 
 // syncVulnerability brings one issue in line with its record. The issue is nil
 // for something new.
 func (t *Tracker) syncVulnerability(ctx context.Context, issue *github.Issue, state record, done *progress) error {
-	if issue == nil && !state.open() {
+	if issue == nil && !state.open() || state.waits {
 		return nil
 	}
 	if issue == nil && state.onlyInTools() {

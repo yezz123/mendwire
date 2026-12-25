@@ -40,13 +40,20 @@ type Server struct {
 	Issues   []*Issue
 	// Strangers are users without access to the repository.
 	Strangers []string
-	Pulls     []*github.PullRequest
+	// Writers are the users who may change the code. Nobody else can.
+	Writers []string
+	Pulls   []*github.PullRequest
 	// Bases holds the branch that each new pull request goes into, by number.
 	Bases map[int]string
 	// PullComments holds comments on pull requests, by number, and Closers the
 	// accounts that closed them last.
 	PullComments map[int][]github.Comment
 	Closers      map[int]github.User
+	// Reviews, LineComments and ChangedFiles belong to pull requests, by number.
+	Reviews      map[int][]github.Review
+	LineComments map[int][]github.LineComment
+	ChangedFiles map[int][]github.ChangedFile
+	lastComment  int64
 	// NoDrafts refuses draft pull requests, as free private repositories do.
 	NoDrafts bool
 	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
@@ -54,6 +61,9 @@ type Server struct {
 	Runs map[string][]github.WorkflowRun
 	Jobs map[int64][]github.Job
 	Logs map[int64]string
+	// Artifacts are those that workflows kept, and Archives what is in them.
+	Artifacts []github.Artifact
+	Archives  map[int64][]byte
 	// Refuse picks requests that fail, without an effect.
 	Refuse func(*http.Request) bool
 	// Writes counts the requests that ask for a change.
@@ -65,7 +75,9 @@ func New(t *testing.T) *Server {
 	t.Helper()
 	server := &Server{
 		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
+		Reviews: map[int][]github.Review{}, LineComments: map[int][]github.LineComment{}, ChangedFiles: map[int][]github.ChangedFile{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
+		Archives: map[int64][]byte{},
 	}
 	listener := httptest.NewServer(server.guard(server.routes()))
 	t.Cleanup(listener.Close)
@@ -113,7 +125,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /repos/{owner}/{name}/issues/{number}/labels/{label}", s.removeLabel)
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/comments", s.listComments)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/comments", s.createComment)
+	mux.HandleFunc("GET /repos/{owner}/{name}/issues/comments", s.recentComments)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/comments/{id}", s.changeComment)
+	mux.HandleFunc("GET /repos/{owner}/{name}/collaborators/{user}/permission", s.permission)
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/events", s.listEvents)
 	mux.HandleFunc("POST /repos/{owner}/{name}/labels", s.createLabel)
 
@@ -121,6 +135,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{name}/pulls", s.createPull)
 	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}", s.showPull)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/pulls/{number}", s.changePull)
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/reviews", about(s, s.Reviews))
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/comments", about(s, s.LineComments))
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/files", about(s, s.ChangedFiles))
 
 	// The name of a branch may have slashes.
 	mux.HandleFunc("GET /repos/{owner}/{name}/git/ref/heads/{branch...}", s.branch)
@@ -131,6 +148,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs", s.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs/{id}/jobs", s.listJobs)
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/jobs/{id}/logs", s.showLog)
+	mux.HandleFunc("GET /repos/{owner}/{name}/actions/artifacts", s.listArtifacts)
+	mux.HandleFunc("GET /repos/{owner}/{name}/actions/artifacts/{id}/zip", s.showArchive)
 
 	mux.HandleFunc("POST /graphql", s.graphql)
 	return mux

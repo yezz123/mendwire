@@ -34,31 +34,39 @@ func (p *Publisher) prepare(ctx context.Context, repository config.Repository, p
 	if err != nil {
 		return github.Commit{}, "", err
 	}
-	var commit github.Commit
-	if commit.Parent, err = repo.Head(ctx); err != nil {
-		return github.Commit{}, "", err
-	}
 	base, err := repo.Branch(ctx)
 	if err != nil {
 		return github.Commit{}, "", err
 	}
+	commit, err := collect(ctx, repo, patch)
+	return commit, base, err
+}
+
+// collect applies a patch to a new checkout, checks what it changes, and returns the
+// commit that does the same.
+func collect(ctx context.Context, repo *gitx.Repo, patch string) (github.Commit, error) {
+	var commit github.Commit
+	var err error
+	if commit.Parent, err = repo.Head(ctx); err != nil {
+		return github.Commit{}, err
+	}
 	if err := repo.Apply(ctx, patch); err != nil {
-		return github.Commit{}, "", fmt.Errorf("the project changed since the run, so the next run will try again: %w", err)
+		return github.Commit{}, fmt.Errorf("the project changed since the run, so the next run will try again: %w", err)
 	}
 	files, err := repo.Changed(ctx)
 	if err != nil {
-		return github.Commit{}, "", err
+		return github.Commit{}, err
 	}
 	if err := allowed(files); err != nil {
-		return github.Commit{}, "", err
+		return github.Commit{}, err
 	}
 	if modes, err := repo.ModeChanges(ctx); err != nil {
-		return github.Commit{}, "", err
+		return github.Commit{}, err
 	} else if len(modes) > 0 {
-		return github.Commit{}, "", fmt.Errorf("the change alters file types or permissions: %s", strings.Join(modes, ", "))
+		return github.Commit{}, fmt.Errorf("the change alters file types or permissions: %s", strings.Join(modes, ", "))
 	}
 	commit.Files, commit.Deleted, err = repo.Contents(ctx, maxCommitSize)
-	return commit, base, err
+	return commit, err
 }
 
 // allowed refuses files that Mendwire may not change, and names that GitHub
@@ -85,7 +93,7 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 	defer p.unstage(ctx, name, branch)
 
 	next.Head = head
-	text, err := describe(item, answers, &next)
+	text, err := describe(item, answers, p.howToAsk(), &next)
 	if err != nil {
 		return err
 	}
@@ -142,7 +150,7 @@ func (p *Publisher) update(ctx context.Context, commit github.Commit, item bundl
 
 	next.Head = head
 	next = follow(existing.Record, next, item, pull.Draft)
-	text, err := describe(item, answers, &next)
+	text, err := describe(item, answers, p.startsAgain(existing.Record, item)+p.howToAsk(), &next)
 	if err != nil {
 		return err
 	}
@@ -169,7 +177,9 @@ func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Re
 	next.Drafted = draft && drafted(last) && !next.Broken // until it is ready again
 	if item.Checks != nil {
 		next.Repairs = last.Repairs + 1
+		next.Answered = last.Answered // it starts from what the agent changed after a review
 	}
+	next.Rounds = last.Rounds
 	// If the update stops before the branch moves, the version before is still
 	// there. But its text is gone, and it may have become a draft. The text has
 	// room for only one list of files.
@@ -183,10 +193,17 @@ func follow(last, next proposal.Record, item bundle.Fix, draft bool) proposal.Re
 func (p *Publisher) move(ctx context.Context, repository string, pull github.PullRequest, next proposal.Record) error {
 	hidden := next.Broken && !pull.Draft && p.setDraft(ctx, repository, pull, true) // so that nobody merges the new version
 	err := p.GitHub.MoveBranch(ctx, repository, pull.Head.Ref, next.Head)
-	if status, ok := errors.AsType[*httpx.StatusError](err); ok && status.Code < http.StatusInternalServerError {
+	if refused(err) {
 		p.takeBack(ctx, repository, pull, hidden)
 	}
 	return err
+}
+
+// refused reports whether GitHub said no, so that nothing has changed. After any other
+// error, it can have done what it was asked for.
+func refused(err error) bool {
+	status, ok := errors.AsType[*httpx.StatusError](err)
+	return ok && status.Code < http.StatusInternalServerError
 }
 
 // takeBack makes a pull request what it was, after GitHub refused to move its

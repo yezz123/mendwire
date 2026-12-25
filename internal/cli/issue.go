@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/tracker"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // A person can ask about an issue in tracker.repository. Two jobs answer:
@@ -60,7 +61,8 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 		return errors.Join(err, saveNothing(options.output, results, allowance))
 	}
 	memory := pipeline.LoadMemory(options.memory)
-	results.Repositories, err = a.look(ctx, cfg, request, memory)
+	corrections := issues.Corrected(ctx) // GitHub gives this job the issues, and it runs no code of a project
+	results.Repositories, err = a.look(ctx, cfg, request, memory, corrections)
 	if err != nil && len(results.Repositories) == 0 { // it could not even start
 		for _, name := range request.Repositories {
 			results.Repositories = append(results.Repositories, bundle.Repository{Name: name, Error: err.Error()})
@@ -84,8 +86,9 @@ func (a *App) triageIssue(ctx context.Context, options triageOptions) error {
 	return nil
 }
 
-func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory *pipeline.Memory) ([]bundle.Repository, error) {
+func (a *App) look(ctx context.Context, cfg config.Config, request tracker.Request, memory *pipeline.Memory, corrections triage.Corrections) ([]bundle.Repository, error) {
 	runner := a.pipeline(cfg, memory)
+	runner.Corrections = corrections
 	triager, err := a.triager(cfg, runner.Engine, memory)
 	if err != nil {
 		return nil, fmt.Errorf("the agent cannot run: %w", err)

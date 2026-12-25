@@ -119,7 +119,7 @@ This shows what Mendwire can reach from here: the login of the [`gh`](https://cl
 
 ### Private repositories
 
-Save [a second token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+read&description=Reads+the+repositories&expires_in=90&contents=read&pull_requests=read&actions=read) as `MENDWIRE_READ_TOKEN`, with the same **Resource owner**. For public repositories it is optional: it lets the agent read the log when their CI fails.
+Save [a second token](https://github.com/settings/personal-access-tokens/new?name=Mendwire+read&description=Reads+the+repositories&expires_in=90&contents=read&pull_requests=read&actions=read) as `MENDWIRE_READ_TOKEN`, with the same **Resource owner**. For public repositories it is optional: it lets the agent read the log when their CI fails, and hear [what you ask for](./how-it-works.md#when-you-want-something-else) in a pull request.
 
 **Never use the write token here.** The `run` job installs and tests your projects, so code from strangers runs beside this token. GitHub hides secrets in logs, but not from that code.
 
@@ -232,6 +232,7 @@ Until a workflow has the job, its agent does no work, and each run says so.
 | --- | --- |
 | merge it | marks the vulnerability as resolved in the next run |
 | push to the branch | leaves the branch to you |
+| [ask for something else](./how-it-works.md#when-you-want-something-else) | changes the pull request in the next run, or answers why not |
 | close it | waits until a vulnerability needs a newer version. [A team of agents](./memory-database.md#what-people-decided) can also learn why |
 | never want it | add the vulnerability to `ignore`, with a reason |
 | do nothing, and the project's CI fails | repairs the update, or makes it a draft and says why |

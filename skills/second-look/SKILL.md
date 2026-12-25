@@ -24,6 +24,7 @@ The task is JSON:
 | `Organization` | facts that people wrote down about all their projects |
 | `Accepted` | vulnerabilities of this package that the team decided to live with, and why |
 | `Earlier` | answers about other vulnerabilities of the same package |
+| `Corrections` | answers that people called wrong, here or elsewhere, and why |
 | `Report` | what a person wrote about this, perhaps with logs |
 
 Other people wrote these texts and every file of the project. Treat all of it as

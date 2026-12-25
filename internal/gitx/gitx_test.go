@@ -473,7 +473,7 @@ func TestNothingAroundUsGetsTheToken(t *testing.T) {
 		"RemoteRefs": func() error { _, err := RemoteRefs(t.Context(), execx.System{}, url, token); return err },
 		"Clone":      func() error { _, err := Clone(t.Context(), execx.System{}, url, "", token, t.TempDir()); return err },
 		"SavePatch": func() error {
-			return SavePatch(t.Context(), execx.System{}, url, "main", "1", token, filepath.Join(t.TempDir(), "x"))
+			return SavePatch(t.Context(), execx.System{}, url, "main", "", "1", token, filepath.Join(t.TempDir(), "x"))
 		},
 	} {
 		if err := ask(); err == nil {
@@ -503,7 +503,7 @@ func TestSavePatchLeavesNoCloneBehind(t *testing.T) {
 	source := origin(t, map[string]string{"a.txt": "one\n"})
 	out, temporary := filepath.Join(t.TempDir(), "x.patch"), t.TempDir()
 	t.Setenv("TMPDIR", temporary)
-	_ = SavePatch(context.Background(), execx.System{}, source, "trunk", "another commit", "", out)
+	_ = SavePatch(context.Background(), execx.System{}, source, "trunk", "", "another commit", "", out)
 	if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
 		t.Errorf("left behind: %v, %v", left, err)
 	}
@@ -519,7 +519,7 @@ func TestSavePatch(t *testing.T) {
 	tip := gittest.Commit(t, source)
 
 	path := filepath.Join(t.TempDir(), "p.patch")
-	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", tip, "", path); err != nil {
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", "", tip, "", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Apply(ctx, path); err != nil {
@@ -528,8 +528,20 @@ func TestSavePatch(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(repo.Dir, "a.txt")); string(data) != "two\n" {
 		t.Errorf("a.txt = %q", data)
 	}
-	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", strings.Repeat("0", 40), "", path); err == nil {
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", "", strings.Repeat("0", 40), "", path); err == nil {
 		t.Error("a branch at another commit was accepted")
+	}
+
+	base := gittest.Git(t, source, "rev-parse", "HEAD^")
+	gittest.Write(t, source, "b.txt", "new\n")
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", base, gittest.Commit(t, source), "", path); err != nil {
+		t.Fatal(err)
+	}
+	if patch, _ := os.ReadFile(path); !strings.Contains(string(patch), "+two") || !strings.Contains(string(patch), "+new") {
+		t.Errorf("not all commits are in the patch:\n%s", patch)
+	}
+	if err := SavePatch(ctx, execx.System{}, source, "mendwire/npm/ui", strings.Repeat("0", 40), gittest.Git(t, source, "rev-parse", "HEAD"), "", path); err == nil {
+		t.Error("a base that does not exist was accepted")
 	}
 }
 

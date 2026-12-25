@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -131,7 +132,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Repository: "acme/web", Models: who, // both stay out of the task, or the comparison below fails
 		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
-		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
+		Corrections: []triage.Corrected{{}}, Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
 	update.Notes, update.Organization = "notes", "organization"
 	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
@@ -182,6 +183,13 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		},
 		skills.Workaround: func(h Host) error {
 			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom", Notes: "notes", Organization: "organization"})
+			return err
+		},
+		skills.Review: func(h Host) error {
+			asked := review(t)
+			asked.Plan.Workaround, asked.Failure, asked.Notes, asked.Organization = true, "boom", "notes", "organization"
+			asked.Change, asked.LeftOut = []github.ChangedFile{{Name: "a.py"}}, []string{"package-lock.json"}
+			_, err := (&Agent{h}).Review(t.Context(), asked)
 			return err
 		},
 		skills.ShowMistake: func(h Host) error {

@@ -211,7 +211,10 @@ func (t *Tracker) findings(records map[string]*record, repository bundle.Reposit
 		if shows {
 			item.answer = latest(records[finding.Advisory.ID], repository, finding, now)
 		}
-		if item.answer != nil {
+		switch {
+		case records[finding.Advisory.ID].overrules(item.answer):
+			item.decision = triage.Decide(finding, &triage.Answer{Verdict: triage.Affected, Reach: triage.ReachUnknown})
+		case item.answer != nil:
 			item.decision = triage.Decide(finding, &item.answer.Answer)
 		}
 		all = append(all, item)

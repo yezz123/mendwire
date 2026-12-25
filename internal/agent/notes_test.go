@@ -150,7 +150,7 @@ func TestAnAnswerAboutRegionsHasAPlaceForThem(t *testing.T) {
 	}
 }
 
-func TestRepairsAndWorkaroundsGetWhatPeopleKnow(t *testing.T) {
+func TestJobsThatChangeCodeGetWhatPeopleKnow(t *testing.T) {
 	t.Parallel()
 	update := task(t)
 	notes, organization := "Only staff can reach it. "+token, "Every service is behind a login. "+token
@@ -162,6 +162,11 @@ func TestRepairsAndWorkaroundsGetWhatPeopleKnow(t *testing.T) {
 		},
 		"a workaround": func(a *Agent) (Result, error) {
 			return a.Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Notes: notes, Organization: organization})
+		},
+		"an answer to a review": func(a *Agent) (Result, error) {
+			asked := review(t)
+			asked.Notes, asked.Organization = notes, organization
+			return a.Review(t.Context(), asked)
 		},
 	} {
 		runner := &fakeRunner{output: `{"subtype":"success","result":"Done."}`}
