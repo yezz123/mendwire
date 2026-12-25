@@ -31,6 +31,39 @@ func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, 
 	return reply, err
 }
 
+// AskAboutCode implements triage.CodeAsker.
+func (r *Reader) AskAboutCode(ctx context.Context, dir string, question triage.CodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
+	reply := triage.CodeReply{}
+	result, err := r.do(ctx, job{
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skills.Judge, data: question,
+		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout, schema: codeForm,
+		accept: func(answer json.RawMessage) error {
+			var form struct {
+				Answers []struct {
+					Place int `json:"place"`
+					triage.Judgement
+				} `json:"answers"`
+			}
+			if err := json.Unmarshal(answer, &form); err != nil {
+				return err
+			}
+			if form.Answers == nil {
+				return errors.New("answers is missing")
+			}
+			reply.Judgements = map[int]triage.Judgement{}
+			for _, one := range form.Answers {
+				reply.Judgements[one.Place] = triage.Judgement{Verdict: one.Verdict, Reason: one.Reason, Proof: one.Proof}
+			}
+			return nil
+		},
+	})
+	reply.CostUSD = result.CostUSD
+	if err != nil {
+		reply.Judgements = nil
+	}
+	return reply, err
+}
+
 // takeAnswers returns what reads the answers that a model hands in into reply.
 func takeAnswers(reply *triage.Reply) func(json.RawMessage) error {
 	return func(answer json.RawMessage) error {
@@ -68,4 +101,13 @@ const (
 	exposureForm = `,"exposure":{"type":"array","items":{"type":"object","properties":{` +
 		`"region":{"type":"string"},"exposure":{"type":"string"},"because":{"type":"string"}}}}`
 	answerEnd = `}}}}}`
+
+	// codeForm is the reply to a question about places in the code.
+	codeForm = `{"type":"object","required":["answers"],"properties":{"answers":{"type":"array","items":{` +
+		`"type":"object","required":["place","answer","reason","proof"],"properties":{` +
+		`"place":{"type":"integer"},` +
+		`"answer":{"type":"string","enum":["real","harmless","not sure"]},` +
+		`"reason":{"type":"string"},` +
+		`"proof":{"type":"array","items":{"type":"object","required":["file","line","text"],"properties":{` +
+		`"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}}}}}}}}}`
 )

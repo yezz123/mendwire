@@ -89,26 +89,43 @@ func (a Answer) Validate() error {
 		return fmt.Errorf("the answer must be %q, %q or %q, not %q", Affected, NotAffected, NotSure, a.Verdict)
 	case !slices.Contains([]Reach{"", ReachEasy, ReachHard, ReachUnknown}, a.Reach):
 		return fmt.Errorf("reach must be %q, %q or %q, not %q", ReachEasy, ReachHard, ReachUnknown, a.Reach)
-	case utf8.RuneCountInString(a.Reason) < minReason:
-		return errors.New("the reason is missing or too short")
-	case utf8.RuneCountInString(a.Reason) > maxReason:
-		return fmt.Errorf("the reason is longer than %d characters", maxReason)
-	case redact.Text(a.Reason) != a.Reason:
-		return errors.New("the reason contains something that looks like a password or key")
-	case len(a.Proof) > maxProof:
-		return fmt.Errorf("there are more than %d proofs", maxProof)
-	case len(a.Proof) == 0 && a.Verdict != NotSure:
-		return fmt.Errorf("%q needs a proof", a.Verdict)
 	}
-	for _, proof := range a.Proof {
+	if err := validReason(a.Reason); err != nil {
+		return err
+	}
+	return validProof(a.Proof, a.Verdict)
+}
+
+// validReason checks a text that people will read.
+func validReason(reason string) error {
+	switch {
+	case utf8.RuneCountInString(reason) < minReason:
+		return errors.New("the reason is missing or too short")
+	case utf8.RuneCountInString(reason) > maxReason:
+		return fmt.Errorf("the reason is longer than %d characters", maxReason)
+	case redact.Text(reason) != reason:
+		return errors.New("the reason contains something that looks like a password or key")
+	}
+	return nil
+}
+
+// validProof checks the form of the proofs for a verdict.
+func validProof(proofs []Proof, verdict Verdict) error {
+	switch {
+	case len(proofs) > maxProof:
+		return fmt.Errorf("there are more than %d proofs", maxProof)
+	case len(proofs) == 0 && verdict != NotSure:
+		return fmt.Errorf("%q needs a proof", verdict)
+	}
+	for _, proof := range proofs {
 		if (proof.File == "") == (proof.Search == "") {
 			return errors.New("a proof is either a line of a file or a search")
 		}
 		if proof.File != "" && !filepath.IsLocal(proof.File) {
 			return fmt.Errorf("%s is not inside the project", proof.File)
 		}
-		if proof.Search != "" && a.Verdict == Affected {
-			return fmt.Errorf("a search that finds nothing cannot prove %q", a.Verdict)
+		if proof.Search != "" && verdict == Affected {
+			return fmt.Errorf("a search that finds nothing cannot prove %q", verdict)
 		}
 	}
 	return nil
