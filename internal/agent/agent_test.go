@@ -132,7 +132,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
 		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
-	update.Notes, update.Organization = "notes", "organization"
+	update.Notes, update.Organization, update.Answers = "notes", "organization", []triage.Answer{{Vulnerability: "CVE-1"}}
 	code := triage.CodeQuestion{Repository: "acme/web", File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
 	for _, asked := range []any{question, code} {
 		for field, value := range reflect.ValueOf(asked).Fields() {

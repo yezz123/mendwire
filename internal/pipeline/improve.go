@@ -83,7 +83,7 @@ func (w *worker) askAgent(ctx context.Context, earlier bundle.Fix, alone []byte)
 	notes, organization, private := w.facts(ctx)
 	answer, err := w.pipeline.Agent.Run(ctx, agent.Task{
 		Repository: w.repository.Name, Dir: w.repo.Dir, Closed: w.closed, Plan: earlier.Plan, Outcome: earlier.Outcome, Failure: earlier.Tests.Output,
-		Notes: notes, Organization: organization, PrivateRepository: private,
+		Answers: w.learned(ctx, earlier.Plan), Notes: notes, Organization: organization, PrivateRepository: private,
 	})
 	w.count(&record, answer, err)
 	var improved bundle.Fix

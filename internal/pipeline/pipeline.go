@@ -171,7 +171,7 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 
 	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, found, true), inProtectedFile))
 	worker := &worker{
-		pipeline: p, repository: repository, repo: repo, before: found.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil,
+		pipeline: p, repository: repository, repo: repo, before: found.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil, answers: found.Triage.Answers,
 		fixer:  &fix.Fixer{Runner: p.Runner, Images: p.Images, Scan: check},
 		places: p.Config.Limits.PullRequests,
 	}

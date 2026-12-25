@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // worker prepares updates in one checkout, one after the other.
@@ -32,6 +33,7 @@ type worker struct {
 	bundleDir  string
 	closed     []string // files that the agent must not see
 	agentWaits bool     // because nobody knows which files these are
+	answers    []triage.Answer
 
 	// privacy is what GitHub said about the repository, asked at most once.
 	privacy struct{ asked, private bool }
