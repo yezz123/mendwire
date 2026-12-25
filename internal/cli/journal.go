@@ -35,7 +35,7 @@ func (a *App) writeDown(command *cobra.Command, args []string) {
 			project = filepath.Base(dir)
 		}
 	}
-	notes, err := journal.Open(a.Journal, journal.Start{Command: name, Version: Version(), Project: project})
+	notes, err := journal.Open(a.Journal, journal.Start{Command: name, Version: Version(), Project: project, NumbersOnly: name == "eval"})
 	if err != nil {
 		fmt.Fprintf(a.Stderr, "mendwire: nothing is written into the journal: %v\n", err)
 	}

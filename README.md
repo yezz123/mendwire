@@ -179,9 +179,10 @@ Mendwire looks at exact versions, so a dependency without a lockfile is listed a
 
 ## Help and contributing
 
-- **Questions and bugs:** [open an issue](https://github.com/yezz123/mendwire/issues). Leave out secrets, and the names of private projects.
+- **Questions, bugs and ideas:** [open an issue](https://github.com/yezz123/mendwire/issues/new/choose). Leave out secrets, and the names of private projects.
 - **A vulnerability in Mendwire:** report it [in private](SECURITY.md).
-- **Changes:** read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+- **Changes:** read [CONTRIBUTING.md](CONTRIBUTING.md) first. Coding agents start with [AGENTS.md](AGENTS.md).
+- **For everybody:** the [code of conduct](CODE_OF_CONDUCT.md), and what we know about [accessibility](ACCESSIBILITY.md).
 
 ## License
 

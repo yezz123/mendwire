@@ -1,0 +1,60 @@
+name: 🎯 A wrong result
+description: Mendwire misses a vulnerability, reports one that is not there, or names the wrong version.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. If the result is about a private project, make a small example with the same package and version instead.
+
+        Can somebody use this to hide a vulnerability from the check on purpose? Then please [report it in private](https://github.com/yezz123/mendwire/security/advisories/new).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - It misses a vulnerability
+        - It reports a vulnerability that does not affect this version
+        - The version with the fix is wrong
+        - The severity, or what it says about attacks, is wrong
+        - The agent's answer about my project is wrong
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: lodash@4.17.20
+    validations:
+      required: true
+  - type: input
+    id: advisory
+    attributes:
+      label: Vulnerability
+      description: Its CVE or GHSA number, or a link to the advisory.
+      placeholder: CVE-2021-23337
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Where does the project name the package?
+      description: The name of the file, such as `uv.lock` or `Dockerfile`, and the lines about the package.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: How do you know?
+      description: What Mendwire says, and what is right. A link to the source helps most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `mendwire --version` prints, or the version in your workflow.
+      placeholder: mendwire 0.2.0 (go1.27.5, darwin/arm64)
+    validations:
+      required: true

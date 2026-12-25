@@ -1,0 +1,139 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# What CodeRabbit looks at in a pull request. The rules themselves are in
+# AGENTS.md and in the skills, so that people, agents and this review share them.
+language: en-US
+tone_instructions: Use short, plain sentences. Say what goes wrong for whom, and point at the line that shows it.
+
+reviews:
+  profile: chill
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  auto_review:
+    # CI builds and tests these updates, and Mendwire checks them.
+    ignore_usernames: ["dependabot[bot]"]
+  path_filters:
+    - "!**/bun.lock"
+    - "!**/go.sum"
+    - "!**/testdata/**"
+    - "!**/*.svg"
+    - "!**/*.webp"
+    - "!**/*.png"
+  path_instructions:
+    - path: "**"
+      instructions: |
+        Report only what can go wrong for somebody, with the file and the line that
+        show it. Leave out style, formatting and praise: linters check those. Say
+        plainly when there is nothing to fix.
+        This repository is public. Flag secrets, personal data, and names of private
+        projects, also in test data and pictures.
+    - path: "internal/{publish,tracker,bundle}/**"
+      instructions: |
+        This code can write to GitHub, and its input comes from a job that ran code of
+        strangers. Failure here is a forged result that opens, changes or closes
+        something. Check that every value from a bundle is limited and checked before
+        use, that nothing from a project runs here, and that the list of protected
+        files only grows. See the trust-boundaries skill.
+    - path: "internal/{inventory,source,scan,version}/**"
+      instructions: |
+        Failure here is a vulnerability that the check misses without saying so. What
+        cannot be read must become a problem in the result, never silence. The input
+        comes from strangers: look for missing size limits, endless loops and panics.
+        A new parser needs a fuzz test. See the add-lockfile skill.
+    - path: "internal/{fix,execx,trial,pipeline,scanner}/**"
+      instructions: |
+        This code starts package managers, tests and other tools on projects of
+        strangers. Failure here is a token or key in the environment of such a program,
+        an install script that runs during an update, or a process that stays behind.
+    - path: "internal/{agent,triage,llm,config,eval}/**"
+      instructions: |
+        Failure here is an agent that gets a shell, the network, a token or a closed
+        file, an answer that counts without a checked proof, or a cost above the limit.
+        Every feature must work with models from any provider, also through LLM Gateway
+        or a local server. See the agents-and-models skill.
+    - path: "internal/{redact,access,journal,dashboard}/**"
+      instructions: |
+        Failure here is a key, a token or private code in a log, a journal, an error or
+        a page. The dashboard only reads, and only this computer may open it.
+    - path: "team/**"
+      instructions: |
+        The Go program enforces the limits, checks the answers and holds the keys, so
+        nothing here may be trusted to do that. A change of the messages between the
+        two needs a new protocol version on both sides, and a test in internal/agent.
+    - path: "dashboard/**"
+      instructions: |
+        Check that every control has a name and works with the keyboard, that no color
+        says something alone, and that the page works in light and dark. Examples use
+        only invented data. See the dashboard skill.
+    - path: "skills/**"
+      instructions: |
+        These are instructions for the agent inside Mendwire, and models of any provider
+        read them. They name no model, vendor or tool, and stay under 1,000 words.
+    - path: "{.github/workflows,examples/*/.github/workflows,setup}/**"
+      instructions: |
+        Failure here is code of a pull request that runs with a token that can write.
+        Actions are fixed by their full commit, jobs get the least permissions, and
+        checkouts do not keep credentials. People copy the examples, so they follow the
+        same rules.
+    - path: "{install.sh,install.ps1,scripts/**,packaging/**}"
+      instructions: |
+        People run these on their own computers. Failure here is a download that is used
+        before its checksum was compared, or a step that needs an administrator.
+    - path: "{README.md,docs/**}"
+      instructions: |
+        Failure here is a page that says something the program does not do. Compare
+        commands, options and defaults with the code. Sentences are short and plain.
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: "Starts like type(scope): or type:, such as feat(check): or docs:, and then says in plain words what changes."
+    description:
+      mode: warning
+    custom_checks:
+      - name: Tests are described
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Pass when the description says what was run and what it showed, or when the pull
+          request changes only documentation or comments. Fail when it says nothing about
+          testing, says only "tested locally", or only points at CI.
+      - name: Documentation matches
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Pass when no command, option, default or output that people see changes, or when
+          README.md or a page in docs changes with it. Fail otherwise, and name what is
+          missing.
+  tools:
+    # CI runs the first four too. Here they comment on the line.
+    golangci-lint:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    hadolint:
+      enabled: true
+    gitleaks:
+      enabled: true
+    zizmor:
+      enabled: true
+    psscriptanalyzer:
+      enabled: true
+    # These have opinions about style that this repository does not share.
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+    checkmake:
+      enabled: false
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    # The skills in the folder skills are not here: they are for the agent inside
+    # Mendwire, and say nothing about this repository.
+    filePatterns:
+      - AGENTS.md
+      - CONTRIBUTING.md
+      - ".agents/skills/*/SKILL.md"

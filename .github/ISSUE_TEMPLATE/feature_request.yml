@@ -1,0 +1,26 @@
+name: 💡 An idea
+description: Something that Mendwire should do, read or support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Start with what is hard or impossible today, not with the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: A command, an option, a file it should read. For a new lockfile, link to an example.
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Do you want to help?
+      options:
+        - label: I would like to open a pull request for this.
