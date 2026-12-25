@@ -190,7 +190,7 @@ func (h Host) inTurn(ctx context.Context, work job, choose func(config.Model) (n
 		runs, do := choose(model)
 		result, err := h.record(ctx, runs, model, work, do)
 		spent += result.CostUSD
-		result.CostUSD, result.Model, result.Notes = spent, model.String(), notes
+		result.CostUSD, result.Model, result.Notes = spent, name, notes // Model.String can be shorter
 		if err == nil {
 			return result, nil
 		}
