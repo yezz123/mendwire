@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
@@ -25,8 +26,10 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/journal"
+	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -38,6 +41,10 @@ const KeyVariable = "ANTHROPIC_API_KEY"
 // ErrUnavailable is in the error of a model that did no work, for example
 // because its provider is down or refuses the key.
 var ErrUnavailable = errors.New("the model cannot be used now")
+
+// ErrNoMoney is in the error of an agent that did not start, because too little is
+// left of what the month may cost. It did no work, so it is also ErrUnavailable.
+var ErrNoMoney = fmt.Errorf("%w: too little is left of this month's money for AI", ErrUnavailable)
 
 // Host is what a model needs to run.
 type Host struct {
@@ -67,6 +74,9 @@ type Host struct {
 	Trace *Trace
 	// Journal, when set, gets the progress and the tokens of every agent.
 	Journal *journal.Journal
+	// Purse, when set, hears what every job cost. Changes take their money from it,
+	// and questions from their own budget, which can have the same purse.
+	Purse *spend.Purse
 }
 
 // ready explains why a model cannot run, or returns nil. On a developer's
@@ -113,6 +123,7 @@ type job struct {
 	accept func(answer json.RawMessage) error
 	notes  *journal.Work // may be nil
 	steps  *steps        // may be nil
+	tally  *tally        // may be nil
 }
 
 // Result is what came out. The cost is set also when the work fails.
@@ -160,10 +171,41 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 			}
 		}
 	}
+	work.tally = &tally{}
 	result, err := do(ctx, model, work)
+	h.Purse.Add(work.spent(model, result, err))
 	work.notes.End(result.CostUSD, err)
 	work.steps.end(result, taken, err)
 	return result, err
+}
+
+// tally counts the tokens of all agents that work on one job.
+type tally struct {
+	mu     sync.Mutex
+	tokens llm.Usage
+}
+
+// turn writes down what an agent took for one or more answers of its model.
+func (j job) turn(done journal.Turn) {
+	j.notes.Turn(done)
+	if j.tally != nil {
+		j.tally.mu.Lock()
+		defer j.tally.mu.Unlock()
+		j.tally.tokens.Add(done.Usage)
+	}
+}
+
+// spent says what the job cost. A provider can report $0 for a model that is not
+// free, for example a gateway that uses a key of the user's own. Only a price in
+// the configuration tells the two apart.
+func (j job) spent(model config.Model, result Result, err error) spend.Job {
+	j.tally.mu.Lock()
+	defer j.tally.mu.Unlock()
+	worked := err == nil || j.tally.tokens != (llm.Usage{})
+	return spend.Job{
+		Repository: j.repository, Kind: j.skill, Subject: j.subject, Model: model.String(), USD: result.CostUSD, Tokens: j.tally.tokens, Failed: err != nil,
+		Unknown: worked && result.CostUSD == 0 && model.Provider.Name != config.Anthropic && !llm.Free(model),
+	}
 }
 
 // task writes down what the model has to work on. Everything from outside goes
@@ -194,15 +236,21 @@ func (a *Agent) Ready() error {
 }
 
 // change lets the agent edit a checkout once. The files in closed hold secrets,
-// so it sees a notice in their place.
-func (a *Agent) change(ctx context.Context, work job, closed []string) (Result, error) {
+// so it sees a notice in their place. It only starts with all the money that it may
+// cost, because half a repair helps nobody.
+func (a *Agent) change(ctx context.Context, work job, closed []string, urgent bool) (Result, error) {
 	project, err := triage.Open(work.dir, closed)
 	if err != nil {
 		return Result{}, err
 	}
 	settings := a.Config.Agent
+	if a.Purse.Take(settings.MaxBudgetUSD, settings.MaxBudgetUSD, urgent) == 0 {
+		a.Purse.Refuse()
+		return Result{}, errors.Join(ErrNoMoney, project.Close())
+	}
 	work.model, work.edit, work.budgetUSD, work.timeout = settings.Model, true, settings.MaxBudgetUSD, settings.Timeout
 	result, err := a.do(ctx, work)
+	a.Purse.Return(settings.MaxBudgetUSD - result.CostUSD)
 	result.Summary = redact.Text(result.Summary)
 	return result, errors.Join(err, project.Close())
 }
@@ -225,6 +273,8 @@ type Task struct {
 	// private. Without it a team gets no facts, because the pull request is public
 	// and the lead could repeat a fact there that came from a private text.
 	PrivateRepository bool
+	// Urgent lets the agent use the part of the month's money that is kept for this.
+	Urgent bool
 }
 
 // Run lets the agent repair the update.
@@ -259,7 +309,7 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data, private: task.PrivateRepository}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data, private: task.PrivateRepository}, task.Closed, task.Urgent)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
@@ -274,6 +324,7 @@ type WorkaroundTask struct {
 	Failure             string
 	Notes, Organization string // as in Task
 	PrivateRepository   bool   // as in Task
+	Urgent              bool   // as in Task
 }
 
 // Workaround lets the agent make a small temporary change.
@@ -290,5 +341,5 @@ func (a *Agent) Workaround(ctx context.Context, task WorkaroundTask) (Result, er
 		finding.Advisory.ID, finding.Advisory.Summary, task.Plan.Name, task.Plan.From(), task.Answer.Reason, task.Answer.Proof, task.Failure,
 		redact.Text(task.Notes), redact.Text(task.Organization),
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data, private: task.PrivateRepository}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Workaround, data: data, private: task.PrivateRepository}, task.Closed, task.Urgent)
 }
