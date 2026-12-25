@@ -66,6 +66,15 @@ checked: &checked
         - pattern: ctype_digit($INPUT)
         - pattern: is_numeric($INPUT)
         - pattern: filter_var($INPUT, FILTER_VALIDATE_INT, ...)
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT->$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CLASS::$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
 settings: &settings

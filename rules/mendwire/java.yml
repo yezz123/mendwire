@@ -70,6 +70,12 @@ checked: &checked
         - patterns:
             - pattern: $ALLOWED.contains($INPUT)
             - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
 settings: &settings

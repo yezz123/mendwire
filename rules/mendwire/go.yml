@@ -63,6 +63,12 @@ checked: &checked
             - pattern: slices.Contains($ALLOWED, $INPUT)
             - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
         - pattern: filepath.IsLocal($INPUT)
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $PACKAGE.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
 settings: &settings

@@ -125,3 +125,17 @@ app.get("/checked", (req, res) => {
   // ok: javascript-path-traversal
   fs.readFile("pictures/" + name, () => {});
 });
+
+app.get("/missing", (req, res) => {
+  res.writeHead(404, { "Content-Type": "text/plain;charset=UTF-8" });
+  // ok: javascript-cross-site-scripting
+  res.end(`There is no ${req.query.name}`);
+});
+
+app.get("/next", (req, res) => {
+  const next = req.query.next;
+  // ok: javascript-open-redirect
+  if (isAllowedAddress(next)) return res.redirect(next);
+  // ruleid: javascript-open-redirect
+  res.redirect(req.query.other);
+});

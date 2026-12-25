@@ -88,6 +88,12 @@ checked: &checked
         - patterns:
             - pattern: $INPUT not in $ALLOWED
             - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
 settings: &settings
@@ -330,6 +336,7 @@ rules:
       - pattern: strip_tags(...)
       - pattern: json.dumps(...)
       - pattern: urllib.parse.urlencode(...)
+      - pattern: $QUERY.urlencode(...)
       - pattern: urllib.parse.quote(...)
       - patterns: # what a project calls its own
           - pattern: $CLEAN(...)
@@ -382,6 +389,7 @@ rules:
       - pattern: reverse(...)
       - pattern: urllib.parse.quote(...)
       - pattern: urllib.parse.urlencode(...)
+      - pattern: $QUERY.urlencode(...)
       - patterns: # an address on the same site
           - pattern: $ADDRESS
           - metavariable-regex: { metavariable: $ADDRESS, regex: "^[a-z]{0,2}[\"']+/[^/{\"'].*" }
