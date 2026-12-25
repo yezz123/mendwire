@@ -647,7 +647,7 @@ func reportApp(t *testing.T) (app *testApp, server *githubtest.Server, configPat
 	app = newApp(t)
 	app.Endpoints.GitHub = server.URL()
 	app.Getenv = environment(map[string]string{"GITHUB_TOKEN": githubtest.Token})
-	return app, server, settings(t, "version: 1\ntracker: {repository: acme/security}\n")
+	return app, server, settings(t, "version: 1\ntracker: {repository: acme/security}\nproviders: [{name: test, url: \"http://127.0.0.1:1\", prices: [{model: m, input: 0, output: 0}]}]\n")
 }
 
 // writeEval writes eval.json into a new folder.

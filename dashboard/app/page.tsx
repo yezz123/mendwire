@@ -11,7 +11,7 @@ import { Ago, Badge, Empty, Loading, Panel } from "@/components/parts";
 import { Code } from "@/components/shell";
 import { SpendChart } from "@/components/spend-chart";
 import { WorkCard } from "@/components/work-card";
-import { compact, count, lasted, money } from "@/lib/format";
+import { compact, cost, count, lasted, money } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
 import { between, lastDays, sum, tokens, works } from "@/lib/usage";
 
@@ -40,7 +40,7 @@ export default function Overview() {
         <Number icon={GitPullRequest} name="Open pull requests" href="/pulls/" value={hub && count(hub.pulls.length)}>
           {hub?.repositories === 0 ? "No mendwire.yml here" : failing ? `${count(failing)} with failing checks` : "No failing checks"}
         </Number>
-        <Number icon={Coins} name="Cost in 7 days" href="/usage/" value={activity && money(week.cost_usd)}>
+        <Number icon={Coins} name="Cost in 7 days" href="/usage/" value={activity && cost(week)}>
           <Change now={week.cost_usd} before={before.cost_usd} show={money} />
         </Number>
         <Number icon={Layers} name="Tokens in 7 days" href="/usage/" value={activity && compact(tokens(week))}>

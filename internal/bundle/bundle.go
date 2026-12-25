@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -32,6 +33,7 @@ const (
 	resultFile    = "result.json"
 	maxResultSize = 256 << 20
 	maxPatchSize  = 32 << 20
+	maxJobs       = 100_000 // far more than a run can pay for
 )
 
 // Bundle is the outcome of one run.
@@ -43,10 +45,16 @@ type Bundle struct {
 	// those of a whole run.
 	Issue        int          `json:"issue,omitempty"`
 	Repositories []Repository `json:"repositories"`
+	// Jobs lists what each job of a model cost.
+	Jobs []spend.Job `json:"jobs,omitempty"`
 }
 
-// CostUSD is what the agent cost in the whole run.
-func (b Bundle) CostUSD() float64 {
+// CostUSD is what the agent cost in the whole run. The jobs also have what was
+// spent on a repository whose results got lost.
+func (b Bundle) CostUSD() float64 { return max(b.shown(), spend.Sum(b.Jobs)) }
+
+// shown is what the results of the repositories say about the cost.
+func (b Bundle) shown() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
 		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD)
@@ -57,6 +65,35 @@ func (b Bundle) CostUSD() float64 {
 		}
 	}
 	return sum
+}
+
+// Spent says what the run cost and what came out of that.
+func (b Bundle) Spent() spend.Report {
+	made := spend.Report{At: b.StartedAt, USD: b.CostUSD(), Jobs: b.Jobs}
+	began := b.StartedAt.Truncate(time.Second) // as in the answers
+	for _, repository := range b.Repositories {
+		for _, answer := range repository.Triage.Answers {
+			if !answer.Asked.Before(began) { // it is not from an earlier run
+				made.Answers++
+			}
+		}
+		for _, judgement := range repository.Judged.Judgements {
+			if !judgement.Asked.Before(began) {
+				made.Answers++
+			}
+		}
+		for _, item := range repository.Fixes {
+			switch {
+			case item.Agent == nil:
+			case item.Agent.Changed && item.Patch != "":
+				made.Repairs++
+			default:
+				made.LostRepairs++
+				made.LostUSD += max(0, item.Agent.CostUSD)
+			}
+		}
+	}
+	return made
 }
 
 // Repository is the outcome for one project.
@@ -216,6 +253,12 @@ func Read(dir string) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
 	var problems []error
+	if len(bundle.Jobs) > maxJobs {
+		problems = append(problems, fmt.Errorf("the bundle has %d jobs, and the limit is %d", len(bundle.Jobs), maxJobs))
+	}
+	for _, job := range bundle.Jobs[:min(len(bundle.Jobs), maxJobs)] {
+		problems = append(problems, job.Validate())
+	}
 	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {
 		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web

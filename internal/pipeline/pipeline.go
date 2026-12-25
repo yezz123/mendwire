@@ -84,6 +84,9 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 		return nil // failures are recorded per repository
 	})
 	result.FinishedAt = time.Now().UTC()
+	if p.Agent != nil { // everything that asks a model shares its purse
+		result.Jobs = p.Agent.Purse.Jobs()
+	}
 	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
 }
 

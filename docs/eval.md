@@ -14,6 +14,8 @@ You pay a model for every question, up to [`triage.max_question_usd`](./configur
 mendwire eval --config mendwire.yml --max-cost 2 --output eval-results
 ```
 
+With [a limit for each month](./agent.md#a-limit-for-each-month), an eval only starts when all that it may cost is still there without the part for urgent vulnerabilities. Half an eval would say little.
+
 ## The arms
 
 | Arm | What answers | It shows |
@@ -197,6 +199,6 @@ The reasons for what did not finish:
 
 The job that runs the model has no token that can write, and the job that posts has no key and checks `eval.json` as untrusted.
 
-Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the limits, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the limits, also the one for the month, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
 
 The `change` run comments on its pull request, so `tracker.repository` has to be the central repository itself. `mendwire eval report` refuses another one.

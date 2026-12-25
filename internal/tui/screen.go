@@ -405,7 +405,7 @@ func (m *model) overview(width int) []line {
 	tiles := [][]line{
 		{{say(warn, "▲"), say(quiet, " Waiting for you")}, {loud(plain, strconv.Itoa(len(m.blockers)))}, {waiting}},
 		{{say(busy, "⇄"), say(quiet, " Open pull requests")}, {pulls}, {checks}},
-		{{say(brand, "$"), say(quiet, " Cost in 7 days")}, {loud(plain, money(week.CostUSD))}, {change(money(before.CostUSD), before.CostUSD == 0)}},
+		{{say(brand, "$"), say(quiet, " Cost in 7 days")}, {loud(plain, paid(week))}, {change(money(before.CostUSD), before.CostUSD == 0)}},
 		{{say(good, "✦"), say(quiet, " Tokens in 7 days")}, {loud(plain, compact(tokens(week)))}, {change(compact(tokens(before)), tokens(before) == 0)}},
 	}
 	across := choose(width >= 104, 4, choose(width >= 52, 2, 1))

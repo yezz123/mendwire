@@ -39,7 +39,7 @@ func (t *Tracker) Digest(ctx context.Context) (title, text string, err error) {
 	year, number := now.ISOWeek()
 	title = fmt.Sprintf("Mendwire week %d-W%02d", year, number)
 	sum := countIssues(issues, now)
-	text = sum.table(costs.since(now.Add(-month))) + t.openDigest(sum.open, now) + weaknessDigest(weaknesses, now)
+	text = t.moneyNotice(&costs, now) + sum.table(t.costRows(&costs, now)) + t.openDigest(sum.open, now) + weaknessDigest(weaknesses, now)
 	return title, text, nil
 }
 
@@ -169,7 +169,7 @@ func compareItems(a, b openItem) int {
 }
 
 // table shows the numbers. Some of them are only there when they are not zero.
-func (n *numbers) table(cost float64) string {
+func (n *numbers) table(costs string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "| | |\n| --- | ---: |\n| Open vulnerabilities | %d |\n", len(n.open))
 	if n.late > 0 {
@@ -185,10 +185,7 @@ func (n *numbers) table(cost float64) string {
 	if len(n.ages) > 0 {
 		fmt.Fprintf(&out, "| Median time from publication to resolution, last 30 days | %s |\n", days(n.ages[len(n.ages)/2]))
 	}
-	if cost > 0 {
-		fmt.Fprintf(&out, "| Cost of the agent, last 30 days | $%.2f |\n", cost)
-	}
-	return out.String()
+	return out.String() + costs
 }
 
 // openDigest lists the first open issues.

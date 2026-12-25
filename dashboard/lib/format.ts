@@ -1,3 +1,5 @@
+import type { Total } from "./types";
+
 const whole = new Intl.NumberFormat("en-US");
 const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -11,6 +13,9 @@ export const compact = (value: number) => (value < 10_000 ? whole.format(value) 
 
 /** Agents often cost less than a cent, which must not look like nothing. */
 export const money = (value: number) => (value > 0 && value < 0.1 ? cents : dollars).format(value);
+
+/** What agents cost, which nobody knows for a model without a price. */
+export const cost = ({ cost_usd, unknown }: Pick<Total, "cost_usd" | "unknown">) => (!unknown ? money(cost_usd) : cost_usd > 0 ? `${money(cost_usd)}+` : "unknown");
 
 export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
 

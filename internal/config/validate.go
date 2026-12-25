@@ -161,6 +161,10 @@ func (c Config) checkLimits(p *problems) {
 	p.check(c.Limits.AgentRuns >= 0, "limits.agent_runs cannot be negative")
 	p.check(c.Limits.Parallel > 0, "limits.parallel must be at least 1")
 	p.check(c.Limits.TestTimeout > 0, "limits.test_timeout must be positive")
+	if limit := c.Limits.MonthlyUSD; limit != nil {
+		p.check(*limit > 0 && !math.IsInf(*limit, 0), "limits.monthly_usd must be more than 0; leave it out to have no limit, and turn agent and triage off to spend nothing") // not a number is not more than 0
+		p.check(c.Tracker.Repository != "", "limits.monthly_usd needs tracker.repository, because an issue there counts what was spent")
+	}
 }
 
 func (c Config) checkAgent(p *problems) {

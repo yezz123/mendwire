@@ -49,7 +49,7 @@ If you then move the program, move the folder `mendwire-dashboard` with it, or n
 
 Pull requests, issues and workflow runs come from GitHub, for the repositories in `mendwire.yml`. All the rest comes from this computer. So the page does not show what agents used in a workflow on GitHub.
 
-Some models report no cost. Their tokens count, and their cost shows as zero.
+A model without a price is shown as "unknown", and a sum with one as "$1.50+", because it was more. Add [the price](./agent.md#add-your-own-provider), or 0 if the model is free.
 
 ### Problems in your own files
 

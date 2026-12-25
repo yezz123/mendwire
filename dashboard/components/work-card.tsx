@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 
 import { Badge } from "@/components/parts";
 import { TeamGraph } from "@/components/team-graph";
-import { compact, kindName, lasted, modelName, money, plural } from "@/lib/format";
+import { compact, cost, kindName, lasted, modelName, money, plural } from "@/lib/format";
 import { useNow } from "@/lib/live";
 import type { Work } from "@/lib/types";
 import { tokens } from "@/lib/usage";
@@ -41,7 +41,7 @@ export function WorkCard({ work }: { work: Work }) {
           <p className="flex justify-between text-sm">
             <span className="text-muted-foreground">Budget</span>
             <span className="tabular-nums">
-              {money(work.total.cost_usd)} of {money(work.budget_usd)}
+              {cost(work.total)} of {money(work.budget_usd)}
             </span>
           </p>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">

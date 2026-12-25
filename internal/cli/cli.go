@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -17,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -54,7 +56,12 @@ type App struct {
 	// test acts as the person who runs it.
 	UseLogin bool
 
+	// Patience is how long a change of the costs waits before it looks whether
+	// another job has overwritten it.
+	Patience time.Duration
+
 	notes  *journal.Journal // of the command that runs; it may be nil
+	purse  *spend.Purse     // the same
 	traces *traces.Sender   // the same
 	found  *access.Keys
 }
@@ -70,12 +77,13 @@ func New() *App {
 	return &App{
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{},
 		Journal: journal.Folder(os.Getenv(journalVariable)), Apps: access.Folder(), UseLogin: true,
+		Patience: 5 * time.Second,
 	}
 }
 
 // Run executes one command line and returns the exit code.
 func (a *App) Run(ctx context.Context, args []string) int {
-	a.found = nil // from an earlier command
+	a.found, a.purse = nil, nil // from an earlier command
 	root := &cobra.Command{
 		Use:   "mendwire",
 		Short: "Find vulnerabilities, leaked secrets and unsafe workflows",
@@ -98,7 +106,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return refuseEmpty(command.Flags())
 	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
-	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand(), a.correctionsCommand(), a.memoryCommand())
+	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand(), a.costsCommand(), a.correctionsCommand(), a.memoryCommand())
 	root.AddCommand(a.tuiCommand(), a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	code, err := a.exit(root.ExecuteContext(ctx))

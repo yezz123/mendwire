@@ -7,18 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/config"
+	"github.com/yezz123/mendwire/internal/eval"
 	"github.com/yezz123/mendwire/internal/grade"
+	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/spend"
 )
 
 // maxEvalFile is the most bytes that the report reads of the results file.
 const maxEvalFile = 16 << 20
 
 type evalReportOptions struct {
-	configPath, input string
-	pullRequest       int
+	configPath, input, allowance string
+	pullRequest                  int
 }
 
 // evalReportCommand posts the results of an eval. It runs in a job that can
@@ -48,13 +53,19 @@ func (a *App) evalReportCommand() *cobra.Command {
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	flags.StringVarP(&options.input, "input", "i", "", "the folder with "+evalFile)
 	flags.IntVar(&options.pullRequest, "pull-request", 0, "comment on this pull request of tracker.repository, and make no issue")
+	flags.StringVar(&options.allowance, "allowance", "", "the text that the eval got from mendwire costs reserve, to give back what it did not spend")
 	_ = command.MarkFlagRequired("input")
 	return command
 }
 
 func (a *App) evalReport(command *cobra.Command, options evalReportOptions) error {
-	results, err := readEvalResults(filepath.Join(options.input, evalFile))
+	setAside, err := idOf(options.allowance)
 	if err != nil {
+		return err
+	}
+	results, err := readEvalResults(filepath.Join(options.input, evalFile))
+	idle := errors.Is(err, errNotStarted)
+	if err != nil && !idle {
 		return err
 	}
 	cfg, _, err := ownConfig(options.configPath)
@@ -63,6 +74,13 @@ func (a *App) evalReport(command *cobra.Command, options evalReportOptions) erro
 	}
 	issues, err := a.tracker(command.Context(), cfg)
 	if err != nil {
+		return err
+	}
+	if idle {
+		if err := issues.Settle(command.Context(), setAside, spend.Report{At: time.Now()}); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(a.Stdout, "Nothing to post: the eval did not start, and its log says why.")
 		return err
 	}
 	onPullRequest := command.Flags().Changed("pull-request")
@@ -79,8 +97,9 @@ func (a *App) evalReport(command *cobra.Command, options evalReportOptions) erro
 			fmt.Fprintln(a.Stdout, url)
 		}
 	}
+	err = errors.Join(err, issues.Settle(ctx, setAside, spentBy(cfg, results)))
 	gate := results.Gate()
-	if err != nil { // the comment is not up, and the gate still matters
+	if err != nil { // something is not written down, and the gate still matters
 		if len(gate) > 0 {
 			err = fmt.Errorf("%w\nthe eval also fails its gate:\n- %s", err, strings.Join(gate, "\n- "))
 		}
@@ -91,6 +110,37 @@ func (a *App) evalReport(command *cobra.Command, options evalReportOptions) erro
 	}
 	return nil
 }
+
+// spentBy says what an eval cost. The names of its questions stay out: some of them
+// are held out, and nobody may see those.
+func spentBy(cfg config.Config, results grade.Results) spend.Report {
+	purse := spend.NewPurse(spend.Allowance{Unlimited: true})
+	for _, repository := range results.Repositories {
+		name := repository.Name
+		if _, known := cfg.Repository(name); !known {
+			name = "" // the file is not to be trusted
+		}
+		for _, slot := range repository.Slots {
+			if slot.Arm == eval.ArmAlwaysNotSure { // it asks nobody
+				continue
+			}
+			asked := slot.Counts.Same + slot.Counts.Unsure + slot.Counts.Different + slot.Counts.Dangerous + slot.Counts.Unfinished
+			if slot.CostUSD == 0 && asked == 0 {
+				continue
+			}
+			model, err := cfg.FindModel(slot.Model)
+			purse.Add(spend.Job{
+				Repository: name, Kind: spend.Eval, Subject: slot.Arm, Model: slot.Model, USD: slot.CostUSD,
+				Unknown: slot.CostUSD == 0 && (err != nil || model.Provider.Name != config.Anthropic && !llm.Free(model)),
+			})
+		}
+	}
+	jobs := purse.Jobs()
+	return spend.Report{At: results.Started, USD: spend.Sum(jobs), Jobs: jobs}
+}
+
+// errNotStarted says that the eval has asked nothing.
+var errNotStarted = errors.New("the eval did not start")
 
 // readEvalResults reads the results file, which is not to be trusted. It has to
 // be a plain file of a sensible size, and grade checks its shape.
@@ -105,6 +155,11 @@ func readEvalResults(path string) (grade.Results, error) {
 		return grade.Results{}, fmt.Errorf("%s is not a plain file", path)
 	case info.Size() > maxEvalFile:
 		return grade.Results{}, fmt.Errorf("%s has %d bytes, and the limit is %d", path, info.Size(), maxEvalFile)
+	}
+	if info.Size() == int64(len(notStarted)) {
+		if text, err := os.ReadFile(path); err != nil || string(text) == notStarted {
+			return grade.Results{}, errors.Join(err, errNotStarted)
+		}
 	}
 	return grade.ReadResults(path)
 }
