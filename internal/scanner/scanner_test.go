@@ -81,7 +81,7 @@ func TestWeaknesses(t *testing.T) {
 		t.Error("a secret left the scanner")
 	}
 	for _, line := range tools.ran {
-		for _, wanted := range []string{" --network none ", ",target=/src,readonly ", " --read-only ", " --cap-drop ALL "} {
+		for _, wanted := range []string{" --quiet ", " --network none ", ",target=/src,readonly ", " --read-only ", " --cap-drop ALL "} {
 			if !strings.Contains(line, wanted) {
 				t.Errorf("no %q in: %s", wanted, line)
 			}

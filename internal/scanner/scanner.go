@@ -169,7 +169,9 @@ func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options [
 		return nil, fmt.Errorf("%s could not run: docker is not installed", tool)
 	}
 	name := "mendwire-" + tool + "-" + strings.ToLower(rand.Text())
-	command := []string{"run", "--rm", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/tmp"}
+	// Without --quiet, Docker writes about the download of an image between the
+	// messages of the tool, and the first look would seem incomplete.
+	command := []string{"run", "--rm", "--quiet", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/tmp"}
 	if user := os.Getuid(); user >= 0 { // Windows has none
 		command = append(command, "--user", strconv.Itoa(user)+":"+strconv.Itoa(os.Getgid()))
 	}
