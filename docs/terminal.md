@@ -5,12 +5,6 @@ description: "See what Mendwire does and start its commands, with keys and witho
 icon: "square-terminal"
 ---
 
-<Note>
-
-`mendwire tui` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 One screen shows what waits for you, what the agents do and what they cost. You can also start the other commands there:
 
 ```bash

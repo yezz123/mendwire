@@ -21,12 +21,6 @@ icon: "terminal"
 | <Icon icon="settings" /> [`config validate`](#config-validate) | finds mistakes in `mendwire.yml` |
 | <Icon icon="package-check" /> `version` | prints the version |
 
-<Note>
-
-`access`, `dashboard`, `eval`, `memory` and `tui`, and the options `--memory` of `publish` and `--also` of `check`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
-
 Most commands read `mendwire.yml` in the folder where you are. `-c` or `--config` names another file.
 
 ## check

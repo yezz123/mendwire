@@ -5,12 +5,6 @@ description: "See what each agent thought, which tools it used and why it create
 icon: "footprints"
 ---
 
-<Note>
-
-This is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 An answer alone does not tell you how an agent came to it. Mendwire can send every step to a service that shows it as a tree:
 
 ```

@@ -16,7 +16,33 @@ env:
   SIGN: ${{ !github.event.repository.private }}
 
 jobs:
+  # The program for a team of agents, and the page of the dashboard. Both hold
+  # packages from npm, so a job builds them that can neither write nor sign.
+  bun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: team/package.json # the same as in dashboard
+          no-cache: true # a release must not use a cache that other workflows can write
+      - run: make team-release VERSION="$GITHUB_REF_NAME"
+      - run: bin/team/linux_amd64/mendwire-team --version | grep -F "mendwire-team ${GITHUB_REF_NAME#v} "
+      - run: make dashboard-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bun
+          path: |
+            bin/team
+            internal/dashboard/page
+          if-no-files-found: error
+          retention-days: 7 # to run a job of this release again
+
   binaries:
+    needs: bun
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -32,6 +58,9 @@ jobs:
           go-version-file: go.mod
           cache: false # a release must not use a cache that other workflows can write
       - run: go test ./...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bun
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: env.SIGN == 'true'
       # Without this, the notes of a full version start at its last pre-release.
@@ -88,22 +117,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Write the formula
+      - name: Write the formulas
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$GITHUB_REF_NAME" --pattern checksums.txt --dir dist
           ./scripts/packages.sh "$GITHUB_REF_NAME" dist/checksums.txt packages
-      - name: Put it into the tap
+      - name: Put them into the tap
         if: env.HAS_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          FILE: repos/yezz123/homebrew-tap/contents/Formula/mendwire.rb
         run: |
-          # GitHub wants to know which version of the file this replaces.
-          old=$(gh api "$FILE" --jq .sha 2>/dev/null) || old=
-          gh api --method PUT "$FILE" --silent --field message="mendwire $GITHUB_REF_NAME" \
-            --field content="$(base64 --wrap 0 packages/homebrew/mendwire.rb)" ${old:+--field sha="$old"}
+          for name in mendwire mendwire-team; do
+            file=repos/yezz123/homebrew-tap/contents/Formula/$name.rb
+            # GitHub wants to know which version of the file this replaces.
+            old=$(gh api "$file" --jq .sha 2>/dev/null) || old=
+            gh api --method PUT "$file" --silent --field message="$name $GITHUB_REF_NAME" \
+              --field content="$(base64 --wrap 0 "packages/homebrew/$name.rb")" ${old:+--field sha="$old"}
+          done
       - if: env.HAS_TOKEN != 'true'
         run: echo "::warning::Homebrew still has the old version, because the secret HOMEBREW_TAP_TOKEN is not set"
 

@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2 # for only-new
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         with:
           only-new: "true"
 ```
@@ -82,7 +82,7 @@ permissions:
 ```
 
 ```yaml
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         id: mendwire
       - uses: github/codeql-action/upload-sarif@v4
         if: ${{ !cancelled() && steps.mendwire.outputs.sarif-file && steps.mendwire.outputs.result != 'error' }}
@@ -110,12 +110,6 @@ With `also`, a pull request that adds a password, an unsafe workflow or a mistak
 
 This needs a runner with Linux and Docker, such as `ubuntu-latest`. It does not work in a job container. [Check a project](./check.md#look-for-secrets-and-unsafe-settings) says what each word finds, and [what a change adds](./configuration.md#only-what-a-change-adds) says what counts as new.
 
-<Note>
-
-The input `also` and the output `own-files` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
-
 ### Check a merge queue
 
 A required check also has to run for the queue. There, `only-new` needs the whole history, because a change can have many commits:
@@ -128,7 +122,7 @@ on: [pull_request, merge_group]
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         with:
           only-new: "true"
 ```
@@ -138,7 +132,7 @@ on: [pull_request, merge_group]
 `continue-on-error` lets the job go on, and the next steps can use the outputs. This one still fails when nobody knows the result:
 
 ```yaml
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         id: mendwire
         continue-on-error: true
       - if: steps.mendwire.outputs.result == 'error'
@@ -159,7 +153,7 @@ The image is never started. Its files are only copied out:
           docker create --name to-check nginx:1.29
           docker export to-check | tar -x -C "$RUNNER_TEMP/rootfs"
           docker rm to-check
-      - uses: yezz123/mendwire@v0.2.0
+      - uses: yezz123/mendwire@v0.3.0
         with:
           rootfs: ${{ runner.temp }}/rootfs
           ignore-unfixed: "true"
@@ -169,12 +163,14 @@ The image is never started. Its files are only copied out:
 
 ### Run other commands
 
-`yezz123/mendwire/setup` only installs Mendwire, for a workflow that runs its commands. It has no inputs. Its outputs are `version` and `path`, the path of the program:
+`yezz123/mendwire/setup` only installs Mendwire, for a workflow that runs its commands. Its outputs are `version` and `path`, the path of the program:
 
 ```yaml
-      - uses: yezz123/mendwire/setup@v0.2.0
+      - uses: yezz123/mendwire/setup@v0.3.0
       - run: mendwire config validate
 ```
+
+Its only input is `team`. With `"true"`, it also builds the program for [a team of agents](./team.md), with packages from npm.
 
 ## Good to know
 

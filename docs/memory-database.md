@@ -7,12 +7,6 @@ icon: "database"
 
 A [team of agents](./team.md#what-it-remembers) notes facts about each repository, so that the next job does not start from nothing. On your computer they stay in a folder. In a GitHub workflow that folder is gone after the run. With a Postgres that has [pgvector](https://github.com/pgvector/pgvector), the facts survive.
 
-<Note>
-
-The memory in a database is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 You only need this for a team that works in a workflow. Without a database, everything works as before.
 
 The database holds what a team learned, and which pull requests of Mendwire people closed. What people wrote down about a project, a region or the organization stays in files beside `mendwire.yml`. [What the agents know](./memory.md) compares all of these.
@@ -125,7 +119,7 @@ postgres://mendwire_reader:PASSWORD@db.example.com:5432/mendwire
 postgres://mendwire_writer:PASSWORD@db.example.com:5432/mendwire
 ```
 
-5. **Take [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs a release that has `mendwire publish --memory`, so name that one in all its `setup@` lines. When you change it later, change it everywhere: `mendwire` and `mendwire-team` have to come from the same version, and the workflow builds both from that line. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
+5. **Take [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs a release that has `mendwire publish --memory`, so name that one in all its `setup@` lines. When you change it later, change it everywhere: `mendwire` and `mendwire-team` have to come from the same version, and `setup` builds both from the version in that line. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
 
 6. **Turn the team on** in `mendwire.yml`. Only [triage](./configuration.md#triage) learns facts, so it has to be on too, with a model that has [its provider in front](./agent.md#choose-a-model):
 

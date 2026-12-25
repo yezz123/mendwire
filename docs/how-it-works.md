@@ -41,12 +41,6 @@ An answer is kept for 30 days, or 7 days for `not sure` and for one that [a seco
 
 ### A second agent doubts each answer
 
-<Note>
-
-This is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 This is off until you turn it on, because it costs more and nobody has measured yet what it adds:
 
 ```yaml

@@ -75,7 +75,7 @@ Look at these, one after the other:
 3. The token may write to this repository.
 4. The summary of the last run says why an update was left out.
 
-On your computer, `mendwire access` shows what is missing. This command is newer than version 0.2.0.
+On your computer, `mendwire access` shows what is missing.
 
 ### `run` does not start because of a token
 
