@@ -84,7 +84,7 @@ test-docker: ## Test the check inside a docker build
 test-fix: ## Test mendwire fix with the real npm, uv and Go
 	./scripts/test-fix.sh $(IMAGE)-runner
 
-snapshot: ## Build a release into dist, without publishing it (needs Docker)
+snapshot: team-release ## Build a release into dist, without publishing it (needs Docker and Bun)
 	docker run --rm -v "$(CURDIR):/src" -w /src --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e GOPATH=/tmp/go $(GORELEASER) release --snapshot --clean --skip=sign
 	./scripts/packages.sh "$$(sed -n 's/.*mendwire_\(.*\)_linux_amd64.tar.gz/\1/p' dist/checksums.txt)" dist/checksums.txt dist/packages
 

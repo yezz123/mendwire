@@ -145,6 +145,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # as in release.yml
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: team/package.json
+          no-cache: true
+      - run: make team-release
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
@@ -156,6 +161,8 @@ jobs:
             dist/checksums.txt
             dist/mendwire_*.tar.gz
             dist/mendwire_*.zip
+            dist/mendwire-team_*.tar.gz
+            dist/mendwire-team_*.zip
           retention-days: 3
 
   # Installs that build with Homebrew, Chocolatey and both scripts, and uses it once.
