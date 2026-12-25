@@ -113,4 +113,18 @@ public class Shop extends HttpServlet {
         // ok: java-weak-password-hash
         DigestUtils.md5Hex(token);
     }
+
+    @GetMapping("/checked")
+    String checked(@RequestParam String order, @RequestParam String name) throws Exception {
+        if (!ALLOWED.contains(order)) {
+            return "no";
+        }
+        if (!name.matches("[a-z]+")) {
+            return "no";
+        }
+        // ok: java-sql-injection
+        database.createStatement().executeQuery("SELECT * FROM products ORDER BY " + order);
+        // ok: java-path-traversal
+        return new String(new FileInputStream("pictures/" + name).readAllBytes());
+    }
 }

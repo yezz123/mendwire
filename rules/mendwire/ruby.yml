@@ -37,7 +37,6 @@ plain: &plain
     - pattern: $LIST.size
     - pattern: $LIST.length
     - pattern: $LIST.count
-    - pattern: $LIST.include?(...)
     - pattern: $TEXT.present?
     - pattern: $TEXT.blank?
     - pattern: $TEXT.nil?
@@ -57,6 +56,19 @@ answer: &answer
     - pattern: $MODEL.create!(...)
     - pattern: $LIST.pluck(...)
     - pattern: $RECORD.id
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $INPUT.match?($REGEX)
+        - pattern: $REGEX.match?($INPUT)
+        - patterns:
+            - pattern: $ALLOWED.include?($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i)^(%w|\[)|.*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+    - focus-metavariable: $INPUT
 
 settings: &settings
   interfile: true
@@ -80,6 +92,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *answer
       - pattern: $DB.quote(...)
       - pattern: $DB.escape(...)
@@ -112,6 +125,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: Shellwords.escape(...)
       - pattern: Shellwords.shellescape(...)
       - pattern: $TEXT.shellescape
@@ -205,6 +219,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: File.basename(...)
       - pattern: ActiveStorage::Filename.new(...)
     pattern-sinks:
@@ -232,6 +247,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: CGI.escape(...)
       - pattern: ERB::Util.url_encode(...)
       - &fixed-host # an address whose server is written in the code
@@ -266,6 +282,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: CGI.escapeHTML(...)
       - pattern: CGI.escape_html(...)
       - pattern: ERB::Util.html_escape(...)
@@ -293,6 +310,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: CGI.escape(...)
       - pattern: url_from(...)

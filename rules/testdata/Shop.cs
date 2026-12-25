@@ -107,4 +107,15 @@ public class ShopController : Controller
         // ok: csharp-types-from-json
         var plain = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None };
     }
+
+    [HttpGet("checked")]
+    public string Checked(string name)
+    {
+        if (!Regex.IsMatch(name, "^[a-z]+$"))
+        {
+            return "no";
+        }
+        // ok: csharp-path-traversal
+        return System.IO.File.ReadAllText("pictures/" + name);
+    }
 }

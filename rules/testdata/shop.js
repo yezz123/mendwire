@@ -114,3 +114,14 @@ function settings(password, token, text) {
   // ok: javascript-weak-password-hash
   crypto.createHash("md5").update(token).digest("hex");
 }
+
+app.get("/checked", (req, res) => {
+  const order = req.query.order;
+  if (!["name", "price"].includes(order)) return res.sendStatus(400);
+  // ok: javascript-sql-injection
+  pool.query("SELECT * FROM products ORDER BY " + order);
+  const name = req.query.name;
+  if (!/^[a-z]+$/.test(name)) return res.sendStatus(400);
+  // ok: javascript-path-traversal
+  fs.readFile("pictures/" + name, () => {});
+});

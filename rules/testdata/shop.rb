@@ -77,3 +77,16 @@ class ProductsController < ApplicationController
     Digest::MD5.hexdigest(token)
   end
 end
+
+class CheckedController < ApplicationController
+  def index
+    order = params[:order]
+    return head(:bad_request) unless %w[name price].include?(order)
+    # ok: ruby-sql-injection
+    Product.order("products.name " + order)
+    column = params[:column]
+    return head(:bad_request) unless ALLOWED_COLUMNS.include?(column)
+    # ok: ruby-sql-injection
+    Product.where("#{column} > 1")
+  end
+end

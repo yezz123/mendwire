@@ -51,6 +51,20 @@ plain: &plain
     - pattern: len(...)
     - pattern: hex.EncodeToString(...)
 
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $PATTERN.MatchString($INPUT)
+        - pattern: regexp.MatchString($REGEX, $INPUT)
+        - patterns:
+            - pattern: slices.Contains($ALLOWED, $INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - pattern: filepath.IsLocal($INPUT)
+    - focus-metavariable: $INPUT
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -73,6 +87,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       # A list of conditions, whose values are kept apart in a second list. The
       # last sink below looks at how a condition is written.
       - patterns:
@@ -109,6 +124,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: shellescape.Quote(...)
       - pattern: shellquote.Join(...)
     pattern-sinks:
@@ -132,6 +148,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: filepath.Base(...)
       - pattern: path.Base(...)
       - pattern: filepath.Clean("/" + $NAME)
@@ -168,6 +185,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - &fixed-host # an address whose server is written in the code
         patterns:
           - pattern-either:
@@ -198,6 +216,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: html.EscapeString(...)
       - pattern: template.HTMLEscapeString(...)
       - pattern: template.HTMLEscaper(...)
@@ -246,6 +265,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: url.QueryEscape(...)
       - pattern: url.PathEscape(...)

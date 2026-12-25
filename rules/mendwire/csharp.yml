@@ -57,6 +57,19 @@ plain: &plain
     - pattern: $TEXT.Length
     - pattern: $LIST.Count
 
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: Regex.IsMatch($INPUT, ...)
+        - pattern: $PATTERN.IsMatch($INPUT)
+        - patterns:
+            - pattern: $ALLOWED.Contains($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+    - focus-metavariable: $INPUT
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -147,6 +160,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: Path.GetFileName(...)
       - pattern: Path.GetFileNameWithoutExtension(...)
       - pattern: Path.GetExtension(...)
@@ -173,6 +187,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: Uri.EscapeDataString(...)
       - pattern: HttpUtility.UrlEncode(...)
       - pattern: WebUtility.UrlEncode(...)
@@ -205,6 +220,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - patterns:
           - pattern: $X.$ENCODE(...)
           - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*(encode|escape|sanitize).*' }
@@ -227,6 +243,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - patterns:
           - pattern: $X.$ENCODE(...)
           - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*ldap.*encode.*' }
@@ -258,6 +275,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: Uri.EscapeDataString(...)
       - pattern: Url.Action(...)

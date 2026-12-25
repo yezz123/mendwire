@@ -51,10 +51,22 @@ plain: &plain
     - pattern: sha1(...)
     - pattern: hash(...)
     - pattern: bin2hex(...)
-    - pattern: is_numeric(...)
     - pattern: isset(...)
     - pattern: empty(...)
-    - pattern: in_array(...)
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: preg_match($REGEX, $INPUT, ...)
+        - pattern: in_array($INPUT, ...)
+        - pattern: ctype_alnum($INPUT)
+        - pattern: ctype_digit($INPUT)
+        - pattern: is_numeric($INPUT)
+        - pattern: filter_var($INPUT, FILTER_VALIDATE_INT, ...)
+    - focus-metavariable: $INPUT
 
 settings: &settings
   interfile: true
@@ -78,6 +90,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: mysqli_real_escape_string(...)
       - pattern: mysql_real_escape_string(...)
       - pattern: pg_escape_string(...)
@@ -116,6 +129,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: escapeshellarg(...)
       - pattern: escapeshellcmd(...)
     pattern-sinks:
@@ -162,6 +176,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: basename(...)
     pattern-sinks:
       - patterns:
@@ -197,6 +212,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: basename(...)
       - pattern: realpath(...)
       - pattern: pathinfo(...)
@@ -229,6 +245,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
       - pattern: http_build_query(...)
@@ -256,6 +273,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: json_encode(...)
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
@@ -291,6 +309,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)

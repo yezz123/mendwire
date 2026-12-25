@@ -70,6 +70,26 @@ plain: &plain
     - pattern: uuid.UUID(...)
     - pattern: $HASH.hexdigest()
 
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: re.match($REGEX, $INPUT, ...)
+        - pattern: re.fullmatch($REGEX, $INPUT, ...)
+        - pattern: $PATTERN.match($INPUT)
+        - pattern: $PATTERN.fullmatch($INPUT)
+        - pattern: $INPUT in [...]
+        - pattern: $INPUT in {...}
+        - patterns:
+            - pattern: $INPUT in $ALLOWED
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern: $INPUT not in $ALLOWED
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+    - focus-metavariable: $INPUT
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -87,6 +107,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       # The query builder of SQLAlchemy keeps commands and values apart.
       - pattern: select(...)
       - pattern: $QUERY.where(...)
@@ -123,6 +144,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: shlex.quote(...)
     pattern-sinks:
       - patterns:
@@ -218,6 +240,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: werkzeug.utils.secure_filename(...)
       - pattern: secure_filename(...)
       - pattern: os.path.basename(...)
@@ -256,6 +279,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - &fixed-host # an address whose server is written in the code
         patterns:
           - pattern: $ADDRESS
@@ -293,6 +317,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: html.escape(...)
       - pattern: cgi.escape(...)
       - pattern: flask.escape(...)
@@ -351,6 +376,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: url_for(...)
       - pattern: reverse(...)
@@ -379,6 +405,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: ldap.filter.escape_filter_chars(...)
       - pattern: ldap3.utils.conv.escape_filter_chars(...)
       - pattern: escape_filter_chars(...)

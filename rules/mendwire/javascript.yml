@@ -52,6 +52,22 @@ plain: &plain
     - pattern: new Date(...)
     - pattern: new ObjectId(...)
 
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $PATTERN.test($INPUT)
+        - pattern: "[...].includes($INPUT)"
+        - patterns:
+            - pattern: $ALLOWED.includes($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern: $ALLOWED.has($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+    - focus-metavariable: $INPUT
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -74,6 +90,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: $DB.escape(...)
       - pattern: $DB.escapeId(...)
       - pattern: $FORMAT.literal(...)
@@ -112,6 +129,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: String(...)
       - pattern: $X.toString()
     pattern-sinks:
@@ -134,6 +152,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: $LIBRARY.quote(...)
     pattern-sinks:
       - patterns:
@@ -179,6 +198,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: JSON.stringify(...)
     pattern-sinks:
       - patterns:
@@ -241,6 +261,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: path.basename(...)
       - pattern: basename(...)
       - pattern: sanitize(...)
@@ -272,6 +293,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - &fixed-host # an address whose server is written in the code or in a setting
         patterns:
           - pattern: $ADDRESS
@@ -312,6 +334,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - patterns: &escaped
           - pattern: $ESCAPE(...)
           - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|sanitize|encode|purify|xss).*' }
@@ -361,6 +384,7 @@ rules:
           - metavariable-regex: { metavariable: $PARAMS, regex: '(?i)^.*searchParams$' }
     pattern-sanitizers:
       - *plain
+      - *checked
       - patterns: *escaped
       - patterns:
           - pattern: $PURIFY.$SANITIZE(...)
@@ -390,6 +414,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: encodeURIComponent(...)
     pattern-sinks:
@@ -411,6 +436,7 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers:
       - *plain
+      - *checked
       - patterns: *escaped
       - patterns:
           - pattern: $LIBRARY.$ESCAPE(...)

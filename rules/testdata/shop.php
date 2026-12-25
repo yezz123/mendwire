@@ -74,3 +74,18 @@ function page($password, $token)
     // ok: php-weak-password-hash
     md5($token);
 }
+
+function checked($database) {
+    $order = $_GET["order"];
+    if (!in_array($order, ["name", "price"], true)) {
+        return;
+    }
+    // ok: php-sql-injection
+    $database->query("SELECT * FROM products ORDER BY " . $order);
+    $name = $_GET["name"];
+    if (!preg_match('/^[a-z]+$/', $name)) {
+        return;
+    }
+    // ok: php-path-traversal
+    readfile("pictures/" . $name);
+}

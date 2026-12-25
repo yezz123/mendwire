@@ -58,6 +58,20 @@ filled: &filled
     from: $PART
     to: $BUILDER
 
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $INPUT.matches(...)
+        - pattern: $PATTERN.matcher($INPUT)
+        - pattern: Pattern.matches($REGEX, $INPUT)
+        - patterns:
+            - pattern: $ALLOWED.contains($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+    - focus-metavariable: $INPUT
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -80,6 +94,7 @@ rules:
         patterns: [*built]
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: $ENCODER.encodeForSQL(...)
     pattern-sinks:
       - requires: BUILT
@@ -168,6 +183,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: FilenameUtils.getName(...)
       - pattern: $PATH.getFileName()
       - pattern: StringUtils.getFilename(...)
@@ -196,6 +212,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: URLEncoder.encode(...)
       - &fixed-host # an address whose server is written in the code
         patterns:
@@ -232,6 +249,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: URLEncoder.encode(...)
       - patterns:
           - pattern: $ESCAPE(...)
@@ -266,6 +284,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: $ENCODER.encodeForLDAP(...)
       - pattern: LdapEncoder.filterEncode(...)
       - pattern: Filter.encodeValue(...)
@@ -291,6 +310,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - pattern: $ENCODER.encodeForXPath(...)
     pattern-sinks:
       - patterns:
@@ -345,6 +365,7 @@ rules:
     pattern-propagators: *filled
     pattern-sanitizers:
       - *plain
+      - *checked
       - *fixed-host
       - pattern: URLEncoder.encode(...)
       - pattern: "(HttpServletRequest $REQUEST).getRequestURI()"

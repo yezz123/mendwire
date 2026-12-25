@@ -120,3 +120,15 @@ func settings(password string, token string) {
 	// ruleid: go-token-not-checked
 	jwt.NewParser().ParseUnverified(token, jwt.MapClaims{})
 }
+
+var namePattern = regexp.MustCompile(`^[a-z]+$`)
+
+func checked(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	if !namePattern.MatchString(name) {
+		return
+	}
+	// ok: go-path-traversal
+	file, _ := os.Open("pictures/" + name)
+	_ = file
+}

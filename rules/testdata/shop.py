@@ -128,3 +128,17 @@ def settings(password, token):
     app.run(debug=True)
     # ok: python-flask-debug
     app.run()
+
+
+@app.route("/checked")
+def checked():
+    order = request.args["order"]
+    if order not in ALLOWED_ORDERS:
+        return "no"
+    # ok: python-sql-injection
+    database.execute("SELECT * FROM products ORDER BY " + order)
+    name = request.args["name"]
+    if not re.fullmatch("[a-z]+", name):
+        return "no"
+    # ok: python-path-traversal
+    return open("pictures/" + name).read()
