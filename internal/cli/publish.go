@@ -122,7 +122,11 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input, folder stri
 	if err != nil {
 		problems = append(problems, err)
 	}
-	published = append(published, repaired...)
+	replaced, err := a.replaceSecrets(ctx, cfg, results)
+	if err != nil {
+		problems = append(problems, err)
+	}
+	published = slices.Concat(published, repaired, replaced)
 	for _, result := range published {
 		a.notes.Pull(journal.Pull{
 			Repository: result.Repository, Package: result.Package, Status: string(result.Status),
@@ -165,6 +169,17 @@ func (a *App) repairWorkflows(ctx context.Context, cfg config.Config, results bu
 	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(r bundle.Repository) bool { return len(r.Workflows.Changes) == 0 })
 	return a.eachOwner(ctx, cfg, results, "Repairs of workflows", a.keys().Workflows, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
 		return publisher.Repair(ctx, some)
+	})
+}
+
+// replaceSecrets opens the pull requests about revoked secrets.
+func (a *App) replaceSecrets(ctx context.Context, cfg config.Config, results bundle.Bundle) ([]publish.Result, error) {
+	if cfg.Mode != config.ModePullRequest {
+		return nil, nil
+	}
+	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(r bundle.Repository) bool { return len(r.Secrets.Changes) == 0 })
+	return a.eachOwner(ctx, cfg, results, "Pull requests about secrets", a.keys().Write, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
+		return publisher.ReplaceSecrets(ctx, some)
 	})
 }
 
