@@ -13,6 +13,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/marker"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
 )
@@ -30,6 +31,8 @@ type weaknessRecord struct {
 	Found []model.Weakness `json:"found,omitempty"`
 	More  int              `json:"more,omitempty"`
 	Count int              `json:"count,omitempty"`
+	// Pull is the address of the open pull request that repairs some of them.
+	Pull string `json:"pull,omitempty"`
 	// Project names no component and no path, because the issue is about all of
 	// the project's own files.
 	Project place `json:"project"`
@@ -65,7 +68,7 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 
 // weaknessTasks prepares these issues. A tool that could not finish changes
 // nothing.
-func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, results bundle.Bundle, done *progress) ([]task, error) {
+func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, results bundle.Bundle, published []publish.Result, done *progress) ([]task, error) {
 	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(r.Weaknesses.Checked) > 0 }) {
 		return nil, nil
 	}
@@ -76,6 +79,9 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 	for _, repository := range results.Repositories {
 		for _, tool := range repository.Weaknesses.Checked {
 			next := foundBy(tool, repository, done.now)
+			if tool == scanner.Zizmor {
+				next.Pull = repairOf(repository.Name, published)
+			}
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
@@ -101,6 +107,17 @@ func foundBy(tool string, repository bundle.Repository, now time.Time) weaknessR
 		}
 	}
 	return next
+}
+
+// repairOf returns the open pull request with repairs of the workflows of a
+// repository.
+func repairOf(repository string, published []publish.Result) string {
+	for _, made := range published {
+		if made.Workflows && made.Repository == repository && !made.Closed {
+			return made.URL
+		}
+	}
+	return ""
 }
 
 // syncWeakness brings one issue in line with a new record. The earlier one is
@@ -247,6 +264,9 @@ func (r weaknessRecord) text() string {
 		fmt.Fprintf(&out, "\n\nThe GitHub Actions workflows of %s have %s. %s", repository, report.Count(len(r.Found), "unsafe setting"), workflowAdvice)
 	default:
 		fmt.Fprintf(&out, "\n\n%s in the files of %s look like passwords, keys or tokens. %s", report.Count(len(r.Found), "text"), repository, secretAdvice)
+	}
+	if r.Project.open() && r.Pull != "" {
+		fmt.Fprintf(&out, "\n%s repairs some of them. Read it before you merge it.\n", report.Link("A pull request", r.Pull))
 	}
 	if len(r.Found) > 0 {
 		out.WriteString("\n" + r.table())

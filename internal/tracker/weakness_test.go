@@ -11,6 +11,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/scanner"
 )
 
@@ -81,6 +82,27 @@ func TestWeaknessIssueLifecycle(t *testing.T) {
 	}
 	if !slices.Equal(issue.Assignees, []string{"someone"}) {
 		t.Errorf("assignees at the end = %v", issue.Assignees)
+	}
+}
+
+func TestTheIssueLinksToTheRepair(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	found := files(unsafe("unpinned-uses", "a.yml", model.SeverityHigh))
+	const link = "[A pull request](https://github.test/pull/1) repairs some of them"
+	for _, step := range []struct {
+		name      string
+		published []publish.Result
+		linked    bool
+	}{
+		{"before the first one", nil, false},
+		{"open", []publish.Result{{Repository: "acme/web", URL: "https://github.test/pull/2"}, {Repository: "acme/api", Workflows: true, URL: "https://github.test/pull/3"}, {Repository: "acme/web", Workflows: true, URL: "https://github.test/pull/1"}}, true},
+		{"closed", []publish.Result{{Repository: "acme/web", Workflows: true, URL: "https://github.test/pull/1", Closed: true}}, false},
+	} {
+		sync(t, tracker, found, step.published...)
+		if body := server.Issues[0].Body; strings.Contains(body, link) != step.linked || strings.Contains(body, "pull/2") || strings.Contains(body, "pull/3") {
+			t.Errorf("%s:\n%s", step.name, body)
+		}
 	}
 }
 
