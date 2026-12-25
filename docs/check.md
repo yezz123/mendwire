@@ -1,0 +1,98 @@
+---
+title: "Check a project"
+description: "Find out what is vulnerable in a project, and what matters first."
+icon: "shield-check"
+---
+
+Go to the folder of your project, or name it:
+
+```bash
+mendwire check path/to/project
+```
+
+Mendwire reads the [files that it knows](./what-it-checks.md), and looks up every exact version. It changes nothing, installs nothing, and runs no code of your project.
+
+## Read the report
+
+```text
+lodash@4.17.20  package-lock.json
+  high    CVE-2021-23337  fixed in 4.17.21  (EPSS 21%) Command Injection in lodash
+  high    CVE-2026-4800   fixed in 4.18.0   (EPSS 3.1%) lodash vulnerable to Code Injection via `_.template`…
+  medium  CVE-2020-28500  fixed in 4.17.21  (EPSS 7.4%) Regular Expression Denial of Service (ReDoS) in lodash
+  medium  CVE-2025-13465  fixed in 4.17.23  (EPSS 2.0%) Lodash has Prototype Pollution Vulnerability in…
+
+Found 4 vulnerabilities in 1 component in 1 file: 2 high, 2 medium.
+2 of them count against this check (high or worse, unrated, or urgent).
+4 in what the project runs, 0 only in tools for development, tests or docs.
+```
+
+| Part | What it says |
+| --- | --- |
+| <Icon icon="package-check" /> `lodash@4.17.20` | the package, and the version that you use |
+| <Icon icon="layers" /> `package-lock.json` | the file that asks for it |
+| <Icon icon="gauge" /> `high` | how bad it can be: `low`, `medium`, `high` or `critical` |
+| <Icon icon="book-open" /> `CVE-2021-23337` | the public number of the vulnerability. Search for it to read more |
+| <Icon icon="wrench" /> `fixed in 4.17.21` | the first version without it, or `no fix yet` |
+| <Icon icon="radar" /> `EPSS 21%` | the chance of attacks in the next 30 days |
+| <Icon icon="bell" /> `exploited` | attackers already use it. Update this first |
+| <Icon icon="hand" /> `!` at the start of a line | Cloudflare Zero Wire calls it urgent |
+
+A line that starts with `note:` is about something you should look at, such as a file without a lockfile. It never fails the check. `problem:` says what could not be read.
+
+## Passed or failed
+
+A script or a workflow can use the exit code:
+
+| Code | Means |
+| --- | --- |
+| `0` | nothing serious was found |
+| `1` | something was found that counts |
+| `2` | the check could not finish, so nobody knows |
+
+A vulnerability counts when it is `high` or worse, when nobody has rated it yet, or when attackers use it. [What counts](./configuration.md#what-counts) has the exact rule. Change the limit with `--fail-on`:
+
+```bash
+mendwire check --fail-on critical
+```
+
+`--ignore-unfixed` leaves out what has no fix yet.
+
+## Save the report
+
+`--output` writes a file, and you still see the list. Use it more than once for more files:
+
+```bash
+mendwire check --output json=report.json --output markdown=report.md
+```
+
+| Format | Good for |
+| --- | --- |
+| `table` | reading it in a terminal |
+| `markdown` | an issue or a comment |
+| `json` | your own scripts |
+| `sarif` | [code scanning](./action.md#show-the-result-in-code-scanning) on GitHub, and other tools |
+
+## Accept a vulnerability
+
+Sometimes a vulnerability does not matter to you. Write that down in a file named `mendwire.yml` in your project, with a reason:
+
+```yaml
+version: 1
+ignore:
+  - id: CVE-2020-28500
+    reason: We never call this function with text from users.
+    until: 2027-03-31
+```
+
+After the day in `until`, the finding comes back, so nobody forgets it. Leave `until` out to accept it for good. [Configuration](./configuration.md) has all options.
+
+## More ways to check
+
+- <Icon icon="git-pull-request" /> **Only what a change adds:** [compare with an older version](./configuration.md#only-what-a-change-adds).
+- <Icon icon="container" /> **An image:** [check its files](./docker.md).
+- <Icon icon="search" /> **A second opinion:** `--trivy-report` adds what [Trivy](https://trivy.dev) found.
+- <Icon icon="bot" /> **Does it affect me?** [Ask an agent](./agent.md) with `mendwire triage`.
+
+## Next
+
+[Fix what you found](./fix.md).

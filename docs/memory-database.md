@@ -1,10 +1,18 @@
-# A memory in a database
+---
+title: "A memory in a database"
+sidebarTitle: "Memory in a database"
+description: "Keep what a team of agents learned from one workflow run to the next."
+icon: "database"
+---
 
-A [team of agents](team.md#what-it-remembers) notes facts about each repository, so that the next job does not start from nothing. On your computer they stay in a folder. In a GitHub workflow that folder is gone after the run. With a Postgres that has [pgvector](https://github.com/pgvector/pgvector), the facts survive.
+A [team of agents](./team.md#what-it-remembers) notes facts about each repository, so that the next job does not start from nothing. On your computer they stay in a folder. In a GitHub workflow that folder is gone after the run. With a Postgres that has [pgvector](https://github.com/pgvector/pgvector), the facts survive.
+
+> [!NOTE]
+> The memory in a database is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 You only need this for a team that works in a workflow. Without a database, everything works as before.
 
-The database only holds what a team learned. What people wrote down about a project, a region or the organization stays in files beside `mendwire.yml`. [What the agents know](memory.md) compares all of these.
+The database only holds what a team learned. What people wrote down about a project, a region or the organization stays in files beside `mendwire.yml`. [What the agents know](./memory.md) compares all of these.
 
 ## What is kept
 
@@ -41,7 +49,7 @@ When the database is down, the run goes on without facts, and its summary says s
 
 1. **Get a Postgres** with the extension `vector`, best a server without other data. Many clouds have both. It needs a certificate, because Mendwire only connects with encryption and checks the name of the server. Let the server refuse all connections without encryption as well. GitHub's own runners have no fixed address, so they must be able to reach it.
 
-2. **Make a database of its own** for the facts, as an administrator who may create roles and extensions. Then run [this SQL](../examples/central-with-memory/memory.sql) in it, once. It creates a user who can only read the facts, and one who can write them. Afterwards only these two, the database's owner and a superuser can connect to this database:
+2. **Make a database of its own** for the facts, as an administrator who may create roles and extensions. Then run [this SQL](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/memory.sql) in it, once. It creates a user who can only read the facts, and one who can write them. Afterwards only these two, the database's owner and a superuser can connect to this database:
 
 ```bash
 export PGSSLMODE=verify-full PGSSLROOTCERT=ca.crt
@@ -58,16 +66,16 @@ psql --host db.example.com --username admin --dbname mendwire \
   --command '\password mendwire_reader' --command '\password mendwire_writer'
 ```
 
-4. **Save both addresses** as secrets of your [central repository](setup.md), `MENDWIRE_MEMORY_READ_URL` for the reader and `MENDWIRE_MEMORY_WRITE_URL` for the writer. In a password, write every special character as a code, such as `%40` for `@`:
+4. **Save both addresses** as secrets of your [central repository](./setup.md), `MENDWIRE_MEMORY_READ_URL` for the reader and `MENDWIRE_MEMORY_WRITE_URL` for the writer. In a password, write every special character as a code, such as `%40` for `@`:
 
 ```text
 postgres://mendwire_reader:PASSWORD@db.example.com:5432/mendwire
 postgres://mendwire_writer:PASSWORD@db.example.com:5432/mendwire
 ```
 
-5. **Take [the workflow](../examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs the first release after v0.2.0 that has `mendwire memory`, so name that one in all its `setup@` lines. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
+5. **Take [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs a release that has `mendwire memory`, so name that one in all its `setup@` lines. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
 
-6. **Turn the team on** in `mendwire.yml`. Only [triage](configuration.md#triage) learns facts, so it has to be on too, with a model that has [its provider in front](agent.md#choose-a-model):
+6. **Turn the team on** in `mendwire.yml`. Only [triage](./configuration.md#triage) learns facts, so it has to be on too, with a model that has [its provider in front](./agent.md#choose-a-model):
 
 ```yaml
 team:

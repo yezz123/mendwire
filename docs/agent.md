@@ -1,4 +1,9 @@
-# Models and instructions
+---
+title: "The AI agent"
+sidebarTitle: "Models and instructions"
+description: "Choose an AI model, set what it may cost, and see what it can read."
+icon: "bot"
+---
 
 The agent does three jobs: it finds out whether a vulnerability affects a project, it repairs an update that does not work, and it writes temporary workarounds. You choose which AI model does them.
 
@@ -39,7 +44,7 @@ The test is small, so a model that passes can still be wrong. To compare models 
 mendwire triage path/to/project --format json > answers.json
 ```
 
-Then see which answers of another model are different, or with `--team` those of [a team of agents](team.md):
+Then see which answers of another model are different, or with `--team` those of [a team of agents](./team.md):
 
 ```bash
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
@@ -76,15 +81,15 @@ Whoever runs the model receives the code that the agent reads.
 
 ## What the agent sees
 
-- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](eval.md) you can turn on [Gitleaks](configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
+- the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](./eval.md) you can turn on [Gitleaks](./configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
-- your [notes](configuration.md#notes-about-a-project), and your text about [the organization](configuration.md#the-organization-and-the-regions). For repairs and workarounds, it only gets them in a private repository
+- your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs and workarounds, it only gets them in a private repository
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
 
 ## What it may cost
 
-You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what each request cost:
+You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what each request cost:
 
 - The last request can go a little over a limit, because its cost is only known afterwards.
 - When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
@@ -93,6 +98,9 @@ You set the limits in [mendwire.yml](configuration.md). Mendwire adds up what ea
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
 ## A map of the code
+
+> [!NOTE]
+> The map is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 Every turn sends the whole conversation again, so what an agent reads early is sent many times. That is why an agent can read only some lines of a file. And with [Graphify](https://github.com/Graphify-Labs/graphify) installed, it can ask a map which lines those are: which functions a file has, and what calls them.
 
@@ -113,17 +121,17 @@ This is how much an agent reads to find out what a function does and what calls 
 
 **The map misses a lot:** it led to only 29% to 53% of the lines that a search found. So the last row is no goal. The agent hears with every answer that an empty one proves nothing, the map does not count as having looked at the project, and "not affected" still needs a proof that Mendwire can check.
 
-No model took part in this, so it shows what the tools can save, and not what your model saves. For that, compare the arms `single` and `single-graph` of the [eval](eval.md). To measure your own projects:
+No model took part in this, so it shows what the tools can save, and not what your model saves. For that, compare the arms `single` and `single-graph` of the [eval](./eval.md). To measure your own projects:
 
 ```bash
 MENDWIRE_MEASURE=../web:../api go test -run TestMeasureTheMap -v ./internal/agent
 ```
 
-Models that run in Claude Code read files in their own way, and do not use the map. [A team](team.md#the-graph-of-the-code) has more tools for it.
+Models that run in Claude Code read files in their own way, and do not use the map. [A team](./team.md#the-graph-of-the-code) has more tools for it.
 
 ## Several agents
 
-One agent does each job alone, unless you turn on [a team](team.md): then it can ask for helpers, within the same limits.
+One agent does each job alone, unless you turn on [a team](./team.md): then it can ask for helpers, within the same limits.
 
 ## The instructions
 
@@ -131,10 +139,10 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 
 | File | For |
 | --- | --- |
-| [triage-vulnerability](../skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
-| [repair-update](../skills/repair-update/SKILL.md) | an update that breaks something |
-| [write-workaround](../skills/write-workaround/SKILL.md) | no update can be installed yet |
+| [triage-vulnerability](https://github.com/yezz123/mendwire/blob/main/skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
+| [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
+| [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
-The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](architecture.md#two-jobs). When the agent's work on an update breaks a rule or does not help, it is thrown away, and the summary of the run says why.
+The rules that must hold are in the code, not in these files: Mendwire checks each proof, sets the priority, limits the cost and [protects files](./safety.md#files-that-it-never-changes). When the agent's work on an update breaks a rule or does not help, it is thrown away, and the summary of the run says why.

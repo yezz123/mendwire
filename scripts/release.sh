@@ -35,6 +35,8 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then fail "$tag e
 if [[ $version != *-* ]]; then
   old=$(grep -roE 'yezz123/mendwire(/setup)?@v[0-9][0-9A-Za-z.-]*' README.md docs examples | grep -vE "@$tag\$" | sort -u || true)
   [ -z "$old" ] || fail "these files still name another version:"$'\n'"$old"
+  newer=$(grep -rnoE 'newer than version [0-9.]+[0-9]' README.md docs --include='*.md' --include='*.mdx' | grep -vE " ${version//./\\.}\$" || true)
+  [ -z "$newer" ] || fail "these pages still say that a part is in no release:"$'\n'"$newer"
 fi
 
 result=$(gh run list --repo "$repository" --workflow ci.yml --branch main --commit "$(git rev-parse HEAD)" --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')

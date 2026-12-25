@@ -1,0 +1,75 @@
+---
+title: "Safety and privacy"
+description: "What Mendwire may do, what it never does, and what leaves your computer."
+icon: "lock"
+---
+
+## In short
+
+- <Icon icon="user-check" /> **A person decides.** Mendwire never merges a pull request.
+- <Icon icon="key-round" /> **Tokens and strangers' code stay apart.** The job that runs your projects cannot write to GitHub.
+- <Icon icon="bot" /> **The agent is locked in.** It has no shell, no network and no GitHub token.
+- <Icon icon="eye" /> **Your code stays with you**, unless you turn on the agent. Then your model reads parts of it.
+
+## Two jobs
+
+To install and test a project, a computer runs code from many strangers. Mendwire expects that some of it is hostile. So it splits the work:
+
+| | `run` | `publish` |
+| --- | --- | --- |
+| Runs your projects' code | yes | no |
+| Can write to GitHub | no | yes |
+| Works with | your repositories | the saved results, which it does not trust |
+
+`publish` takes the list of repositories and the mode from your configuration, not from the results. It commits through GitHub's API, so nothing from the project runs there either.
+
+It refuses all results when they list a repository twice, name a tool that Mendwire does not run, or are too large: 256 MB for the list, and 32 MB for each change. It also refuses an update when its package, version or vulnerability is more than one plain word. GitHub finds commands in titles and commit messages: `[skip ci]` would stop the project's own checks.
+
+The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
+
+A [team of agents](./team.md) can keep what it learned in [a database](./memory-database.md). That takes two more jobs, one before `run` and one after it, with the same idea: the job with project code never gets the address of the database, and nobody trusts what it hands over. The jobs with the address run no project code, and cannot write to GitHub.
+
+### Files that it never changes
+
+Some files take effect before anybody has read the change. Mendwire calls them protected, and updates hardly ever need one:
+
+- files of CI services, Git hooks, editors and agents
+- settings of Git and of package managers, such as `.npmrc`
+- `CODEOWNERS` and Mendwire's own configuration
+
+`publish` refuses a change to one of them. It also refuses a change that adds a link, a submodule or an executable file, or that turns a link into a file. `run` leaves such an update to a person, and its summary says so. [This list](https://github.com/yezz123/mendwire/blob/main/internal/bundle/protect.go) has all names.
+
+## What the agent may do
+
+For triage, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
+
+[What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
+
+## What you should do
+
+- <Icon icon="eye" /> **Read every pull request** before you merge it, above all changes by the agent.
+- <Icon icon="key-round" /> **Give `run` only a token that can read.** The tests run beside this token and the key of your model, and hostile code could look for them.
+- <Icon icon="coins" /> **Give the model's key a low spending limit**, for the same reason.
+- <Icon icon="folder-git-2" /> **Keep the central repository private.** Its issues show which projects are vulnerable.
+
+Mendwire stops what a test leaves running, except on Windows, and never uses the token in a folder where tests ran. But hostile code can hide from that. The write token may reach more, because `publish` runs no project code.
+
+## What leaves your computer
+
+| Service | Receives |
+| --- | --- |
+| OSV.dev | names and versions of packages and runtimes, except `private_packages` |
+| GitHub | which advisories, repositories and pull requests are read |
+| Cloudflare Radar, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
+| cveawg.mitre.org | which CVE records are read: those of urgent threats to the runtimes you use |
+| Docker Hub | the image tags that an update would use |
+| Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
+| ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
+| Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project |
+| Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files |
+
+Mendwire itself collects nothing about you. To keep the name of a package out of all requests, add it to `private_packages` in [the configuration](./configuration.md). Mendwire then does not check it.
+
+## Found a security hole in Mendwire?
+
+Please do not open an issue. [Report it in private](https://github.com/yezz123/mendwire/security/advisories/new).
