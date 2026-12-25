@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 A vulnerability in Mendwire
+    url: https://github.com/yezz123/mendwire/security/advisories/new
+    about: Report it in private, never in a public issue.
+  - name: 📖 Documentation
+    url: https://github.com/yezz123/mendwire#documentation
+    about: Setup, every option, and how things work. Your answer may be there already.
