@@ -7,9 +7,13 @@ import (
 	"embed"
 	"fmt"
 	"strings"
+
+	"github.com/goccy/go-yaml"
 )
 
-//go:embed */SKILL.md
+// The notice has the licenses of the guides, which ask to be in every copy.
+//
+//go:embed */SKILL.md guides/*/SKILL.md guides/NOTICE.md
 var files embed.FS
 
 // The skills that Mendwire uses.
@@ -22,13 +26,54 @@ const (
 // Text returns the instructions of a skill, without the header that programs
 // read.
 func Text(name string) string {
-	data, err := files.ReadFile(name + "/SKILL.md")
+	_, text := read(name)
+	return text
+}
+
+// Guide is a short text about one kind of problem, which an agent reads only when
+// it needs it. The guides are based on skills of Cloudflare and Trail of Bits;
+// guides/NOTICE.md has their licenses.
+type Guide struct {
+	Name string
+	// Description says when to read it.
+	Description string
+	Text        string
+}
+
+// guides lists what each skill offers, the most common first.
+var guides = map[string][]string{
+	Triage: {
+		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
+		"doubt-the-answer",
+	},
+	Repair:     {"find-every-case"},
+	Workaround: {"find-every-case", "check-the-change"},
+}
+
+// Guides returns the guides for the work of a skill. They are part of the program,
+// so no project can add or change one.
+func Guides(skill string) []Guide {
+	var offered []Guide
+	for _, name := range guides[skill] {
+		header, text := read("guides/" + name)
+		var fields struct{ Description string }
+		if err := yaml.Unmarshal([]byte(header), &fields); err != nil {
+			panic(fmt.Sprintf("guide %s: %v", name, err))
+		}
+		offered = append(offered, Guide{name, fields.Description, text})
+	}
+	return offered
+}
+
+// read returns the two parts of a file.
+func read(folder string) (header, text string) {
+	data, err := files.ReadFile(folder + "/SKILL.md")
 	if err != nil { // the files are part of the program
 		panic(err)
 	}
-	_, text, found := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---\n")
+	header, text, found := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---\n")
 	if !found {
-		panic(fmt.Sprintf("skill %s has no header", name))
+		panic(fmt.Sprintf("skill %s has no header", folder))
 	}
-	return strings.TrimSpace(text) + "\n"
+	return header, strings.TrimSpace(text) + "\n"
 }
