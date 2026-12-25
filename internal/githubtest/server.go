@@ -49,6 +49,11 @@ type Server struct {
 	// accounts that closed them last.
 	PullComments map[int][]github.Comment
 	Closers      map[int]github.User
+	// Reviews, LineComments and ChangedFiles belong to pull requests, by number.
+	Reviews      map[int][]github.Review
+	LineComments map[int][]github.LineComment
+	ChangedFiles map[int][]github.ChangedFile
+	lastComment  int64
 	// NoDrafts refuses draft pull requests, as free private repositories do.
 	NoDrafts bool
 	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
@@ -67,6 +72,7 @@ func New(t *testing.T) *Server {
 	t.Helper()
 	server := &Server{
 		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
+		Reviews: map[int][]github.Review{}, LineComments: map[int][]github.LineComment{}, ChangedFiles: map[int][]github.ChangedFile{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
 	}
 	listener := httptest.NewServer(server.guard(server.routes()))
@@ -125,6 +131,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{name}/pulls", s.createPull)
 	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}", s.showPull)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/pulls/{number}", s.changePull)
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/reviews", about(s, s.Reviews))
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/comments", about(s, s.LineComments))
+	mux.HandleFunc("GET /repos/{owner}/{name}/pulls/{number}/files", about(s, s.ChangedFiles))
 
 	// The name of a branch may have slashes.
 	mux.HandleFunc("GET /repos/{owner}/{name}/git/ref/heads/{branch...}", s.branch)

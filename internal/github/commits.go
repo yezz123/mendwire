@@ -37,7 +37,17 @@ func (c *Client) CreateBranch(ctx context.Context, repository, branch, commit st
 // MoveBranch points an existing branch at another commit, dropping the commits
 // it had.
 func (c *Client) MoveBranch(ctx context.Context, repository, branch, commit string) error {
-	body := map[string]any{"sha": commit, "force": true}
+	return c.pointBranch(ctx, repository, branch, commit, true)
+}
+
+// AdvanceBranch points an existing branch at a commit on top of it. GitHub refuses that
+// when the branch has other commits by now, so nobody's work gets lost.
+func (c *Client) AdvanceBranch(ctx context.Context, repository, branch, commit string) error {
+	return c.pointBranch(ctx, repository, branch, commit, false)
+}
+
+func (c *Client) pointBranch(ctx context.Context, repository, branch, commit string, force bool) error {
+	body := map[string]any{"sha": commit, "force": force}
 	return c.call(ctx, http.MethodPatch, "/repos/"+repository+"/git/"+headPrefix+branch, nil, body, nil)
 }
 

@@ -115,15 +115,6 @@ func ending(title string) string {
 	return "The " + report.Shorten(what, maxWhat) + " was closed without merging."
 }
 
-// unsaid matches the parts of a comment that its author did not say: what GitHub does
-// not show, and quoted lines, also in a list. It matches code as well, and keeps that
-// in its first group, because the signs have no meaning in there.
-var unsaid = regexp.MustCompile("((?m:^[ \\t]*```)(?s:.*?)(?:(?m:^[ \\t]*```)|\\z)|`+[^`\\n]+`+)" +
-	`|<!--(?s:.*?)(?:-->|\z)|(?m:^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*>.*$)`)
-
-// Visible returns what the author of a comment says in it, and everybody can see.
-func Visible(comment string) string { return unsaid.ReplaceAllString(comment, "$1") }
-
 // command matches a line that is only for a bot, such as "/retest" or "/assign @kim".
 var command = regexp.MustCompile(`^/[\w-]+(?: @\S+)*(?: \S+)?$`)
 
@@ -139,7 +130,7 @@ func reason(comments []github.Comment, closer github.User, since time.Time) stri
 		if own || !strings.EqualFold(comment.User.Login, closer.Login) || comment.CreatedAt.Before(since) {
 			continue
 		}
-		said := Visible(comment.Body)
+		said := github.Visible(comment.Body)
 		if !slices.ContainsFunc(strings.Split(said, "\n"), func(line string) bool {
 			line = strings.TrimSpace(line)
 			return line != "" && !command.MatchString(line)
