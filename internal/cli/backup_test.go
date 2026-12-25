@@ -31,13 +31,15 @@ func TestAnotherModelAnswersWhenAProviderIsDown(t *testing.T) {
 func TestAProjectCannotAddOtherModels(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{"mendwire.yml": "version: 1\n" +
-		"triage: {model: llmgateway/a, backup: [llmgateway/b], backup_when_not_sure: true, second_look: true, second_look_model: llmgateway/c}\n" +
+		"access_checks: {enabled: true}\n" +
+		"triage: {mode: watch, model: llmgateway/a, backup: [llmgateway/b], backup_when_not_sure: true, second_look: true, second_look_model: llmgateway/c}\n" +
 		"team: {enabled: true, helpers_model: llmgateway/d}\n"})
 	for name, tt := range map[string]struct {
 		options triageOptions
 		models  string
 	}{
 		"a file that was only found": {triageOptions{dir: dir}, "llmgateway/a"},
+		"with access checks":         {triageOptions{dir: dir, access: true}, "llmgateway/a"},
 		"with a team":                {triageOptions{dir: dir, team: true}, "llmgateway/a"},
 		"a file that was named":      {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml")}, "llmgateway/a llmgateway/b llmgateway/c llmgateway/d"},
 		"the command line":           {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml"), model: "llmgateway/e"}, "llmgateway/e"},

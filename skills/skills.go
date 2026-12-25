@@ -6,6 +6,7 @@ package skills
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -27,7 +28,16 @@ const (
 	RepairCode  = "repair-code"
 	Review      = "answer-review"
 	DoubtCode   = "doubt-code"
+	ListEntries = "list-entries"
+	CheckAccess = "check-access"
+	DoubtAccess = "doubt-access"
 )
+
+// Doubts reports whether a skill is for a second agent, which tries to prove another
+// one wrong. It must not know what the first one knew.
+func Doubts(skill string) bool {
+	return slices.Contains([]string{SecondLook, DoubtCode, DoubtAccess}, skill)
+}
 
 // Text returns the instructions of a skill, without the header that programs
 // read.
@@ -63,6 +73,8 @@ var guides = map[string][]string{
 	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http", "check-ai-use"},
 	RepairCode:  {"find-every-case", "check-the-change"},
 	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "check-ai-use", "doubt-the-answer"},
+	CheckAccess: {"check-sign-in-and-http"},
+	DoubtAccess: {"check-sign-in-and-http", "doubt-the-answer"},
 }
 
 // Guides returns the guides for the work of a skill. They are part of the program,

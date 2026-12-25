@@ -24,11 +24,12 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in [`mendwire check --also`](./check.md#look-for-secrets-and-unsafe-settings), [the GitHub Action](./action.md#look-for-secrets-and-unsafe-settings), and `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
 | <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | only in `mendwire run` |
 | <Icon icon="bug" /> Mistakes in your code | [Opengrep](https://www.opengrep.dev) looks for [places that strangers can attack](#mistakes-in-your-own-code), such as an SQL injection. [An agent](#let-an-agent-look-at-them) can say which of them are real | like secrets |
+| <Icon icon="lock-open" /> Missing access checks | Agents look for [places that somebody can use who should not](#missing-access-checks), such as a page that shows strangers the orders of others | in `mendwire triage --access-checks`, and in `mendwire run`, if you [turn it on](./configuration.md#access-checks) |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | like secrets |
 | <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | like secrets |
 | <Icon icon="file-code" /> Your code and its packages | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets, mistakes in your code and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these five in a project, and it says what to do. For three common mistakes in workflows, it can also [propose the repair](./configuration.md#repairs-of-workflows), if you turn that on. When you have revoked a secret, it can [prepare the code for the new one](./configuration.md#revoked-secrets).
+You solve secrets, mistakes in your code, missing access checks and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these six in a project, and it says what to do. For three common mistakes in workflows, it can also [propose the repair](./configuration.md#repairs-of-workflows), if you turn that on. When you have revoked a secret, it can [prepare the code for the new one](./configuration.md#revoked-secrets).
 
 Trivy can also give a second opinion about vulnerable packages.
 
@@ -36,8 +37,7 @@ Trivy can also give a second opinion about vulnerable packages.
 
 Use another tool for this, because Mendwire does not find it:
 
-- <Icon icon="lock-open" /> **A missing access check in your own code,** such as a page that shows strangers the orders of others. No rule can know who may see what.
-- <Icon icon="bug" /> **Mistakes in your own code that no rule describes.** [Mistakes in your own code](#mistakes-in-your-own-code) says what the rules find. The agent does not look for more: it only judges what the rules found, and looks for ways to vulnerabilities that are already known.
+- <Icon icon="bug" /> **Other mistakes in your own code that no rule describes.** [Mistakes in your own code](#mistakes-in-your-own-code) says what the rules find. Without a rule, the agents only look for [missing access checks](#missing-access-checks) and for ways to vulnerabilities that are already known.
 
 ## Secrets in older commits
 
@@ -185,6 +185,45 @@ triage:
 - **Parts of a file that Opengrep cannot read.** The report then has the result `opengrep/unread` with the name of the file. It is `low`, because this also happens for correct code with a rare or new way of writing. If a program wrote these files, leave them out with [`exclude_paths`](./configuration.md).
 
 A project cannot switch anything off by itself. A comment such as `nosemgrep`, or a file such as `.semgrepignore`, changes nothing here.
+
+## Missing access checks
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+A page can show an order to everybody who knows its number. No rule finds that, because no rule knows who may see what. So agents read your code and look for it:
+
+1. **One agent lists the places** where data from outside comes in, such as pages, addresses for other programs and uploads. For each one, it says who should be allowed to use it.
+2. **Another agent takes one place** and follows the data. Is a check missing? Is it the data of somebody else? Can somebody leave a step out, such as the payment?
+3. **A second agent tries to prove each mistake wrong,** always, also when `triage.second_look` is off. If it can, a person has to look, or the mistake is gone.
+
+Try it on your own computer. This asks many questions, so set a limit:
+
+```bash
+mendwire triage --access-checks --id access/missing-check --max-cost 5
+```
+
+`--id` leaves out the vulnerabilities of your packages. To do this in every `mendwire run`, turn on [`access_checks`](./configuration.md#access-checks).
+
+You see one of these for each place:
+
+| Result | What it means |
+| --- | --- |
+| a check is missing | somebody gets through who should not. The result names the line where the data comes in, the line where it does harm, and those in between |
+| no missing check | a line stops everybody else, or there is nothing to protect. The issue only counts these |
+| not sure | the code does not say it, or the two agents do not agree |
+| nobody has finished looking | the money was used up, or an agent failed. The next run goes on there |
+
+- **No mistake without a proof.** Mendwire looks up every line that an agent names. If one is not there, or if the way has only one line, nobody sees it as a mistake.
+- **You see what nobody has read.** The result names the files that no agent has gone through for its list, also those that are too large or that hold a secret. It cannot name a place that an agent has overlooked.
+- **The next run is cheaper.** Mendwire asks again when a file has changed that an agent has read for its answer, or when you change your notes. Without such a change, it asks again after 30 days, or after 7 days about a mistake and `not sure`. Claude Code does not say which files it has read, so there every change of the code counts.
+- **Tell the agents who may do what.** Write it into the [notes](./configuration.md#notes-about-a-project), for example "Everybody may read reviews". This also helps when an answer is wrong. An entry in `ignore` covers the whole file, also a place that somebody adds to it later.
+- **You repair it yourself.** The agents only read, and Mendwire makes no pull request for these.
+
+**Both agents can be wrong,** also both in the same way, because they use the same model. You can name [another model](./agent.md#a-model-for-each-job) for the second look. We have only tried this with a made-up model and a small shop with one planted mistake. Nobody has measured yet how many mistakes a real model finds, how many of them are false, or what a whole project costs.
 
 ## Files for servers and clouds
 

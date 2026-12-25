@@ -118,6 +118,7 @@ agent:
 - **The limits stay the same.** All models share what a question, a repair, a run and [the month](#a-limit-for-each-month) may cost. When a question has used up its money, no other model gets it.
 - **Each model gets the whole time limit.** A provider that is down usually says so at once. One that takes a question and never answers can use up the time and the money of that question.
 - **A repair only changes hands before it has begun.** After the first answer of a model, half a change can be in the files, so nobody takes over in the middle.
+- **[Missing access checks](./what-it-checks.md#missing-access-checks) use the same models.** A mistake there always gets a second look, so `second_look_model` also works for it when `second_look` is off. `backup_when_not_sure` is only about the answers: the list of the places goes to the next model when a provider fails, and not when a file is left over.
 - **You see who answered.** Each answer has the name of its model in the JSON, and in the issue about a vulnerability. When several models gave answers, `mendwire triage` and the issue about your own code name them too. It also says which model could not be used and why, and so does the summary of a run.
 - **All of them have to be ready.** When a key is missing, `run` and `triage` stop before they ask anything, and say which one. `mendwire access` shows every model with its jobs.
 - **Test each of them** with `mendwire models test`. On your own computer, Mendwire remembers what passed, and warns about a model in `mendwire.yml` that never did. In CI there is no warning, because each machine there is new.
@@ -130,6 +131,7 @@ Nobody has measured yet which mix is worth its price. [The eval](./eval.md#compa
 - the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](./eval.md) you can turn on [Gitleaks](./configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - for a mistake in your own code, the rule, and up to 12 lines before and after the place. For its repair, also your test commands, and what the tests said
+- for [missing access checks](./what-it-checks.md#missing-access-checks), the names of all files with code, and then one place after the other, with the lines around it
 - your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs, workarounds and reviews, it only gets them in a private repository
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
@@ -232,6 +234,9 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [doubt-code](https://github.com/yezz123/mendwire/blob/main/skills/doubt-code/SKILL.md) | is it wrong that a place in your own code is harmless |
+| [list-entries](https://github.com/yezz123/mendwire/blob/main/skills/list-entries/SKILL.md) | where data from outside comes in, and who should be allowed to use each place |
+| [check-access](https://github.com/yezz123/mendwire/blob/main/skills/check-access/SKILL.md) | can somebody use such a place who should not, and what proves it |
+| [doubt-access](https://github.com/yezz123/mendwire/blob/main/skills/doubt-access/SKILL.md) | is it wrong that a check is missing |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
 | [answer-review](https://github.com/yezz123/mendwire/blob/main/skills/answer-review/SKILL.md) | people [want something else](./how-it-works.md#when-you-want-something-else) in a pull request |
@@ -248,11 +253,11 @@ Some questions need more knowledge than these files have room for. So the agent 
 | --- | --- | --- |
 | [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code, tests for a mistake | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
 | [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code, tests for a mistake | script injection, prototype pollution, messages between pages |
-| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, tests for a mistake | tokens, sign-in, access rules, headers, caches |
+| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, missing access checks, tests for a mistake | tokens, sign-in, access rules, headers, caches |
 | [check-ai-use](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-ai-use/SKILL.md) | your own code, tests for a mistake | what a model writes, orders in a text, agents and tools with too many rights |
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
-| [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code | trying to prove an answer wrong before handing it in |
+| [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code, missing access checks | trying to prove an answer wrong before handing it in |
 | [find-every-case](https://github.com/yezz123/mendwire/blob/main/skills/guides/find-every-case/SKILL.md) | repairs, workarounds, reviews | finding all places with the same cause |
 | [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews, repairs of your own code | looking for gaps in a finished change |
 
