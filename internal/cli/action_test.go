@@ -11,6 +11,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/report"
@@ -33,6 +34,11 @@ func useAction(t *testing.T, with map[string]string) actionRun {
 // useActionFor runs the action with the variables that an event sets.
 func useActionFor(t *testing.T, event, with map[string]string) actionRun {
 	t.Helper()
+	return useActionWith(t, localTools{}, event, with)
+}
+
+func useActionWith(t *testing.T, tools execx.Runner, event, with map[string]string) actionRun {
+	t.Helper()
 	inputs := map[string]string{}
 	for name, input := range actionFile(t, "../../action.yml").Inputs {
 		inputs[name] = input.Default
@@ -50,7 +56,7 @@ func useActionFor(t *testing.T, event, with map[string]string) actionRun {
 	}
 	maps.Copy(variables, event)
 	app := newApp(t)
-	app.Getenv = environment(variables)
+	app.Getenv, app.Runner = environment(variables), tools
 
 	run := actionRun{code: app.Run(t.Context(), []string{"action"}), outputs: map[string]string{}, log: app.stdout.String() + app.stderr.String()}
 	for line := range strings.Lines(read(t, variables["GITHUB_OUTPUT"])) {

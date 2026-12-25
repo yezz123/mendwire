@@ -16,6 +16,8 @@ inputs:
     description: Configuration file. By default mendwire.yml in the folder of the project, if there is one. With rootfs there is no default.
   trivy-report:
     description: JSON report by Trivy about the same folder, to add what it found.
+  also:
+    description: What else to look for in the project's own files, such as "secrets, workflows, infrastructure". Needs Docker, so a Linux runner.
 
   # What fails the job.
   fail-on:
@@ -56,8 +58,11 @@ outputs:
   findings:
     description: Vulnerabilities that were found. One that is in two files counts twice.
     value: ${{ steps.check.outputs.findings }}
+  own-files:
+    description: Problems that were found in the project's own files, such as secrets. Empty without the input also.
+    value: ${{ steps.check.outputs.own-files }}
   failing:
-    description: Vulnerabilities that count, and so fail the job.
+    description: Vulnerabilities and problems that count, and so fail the job.
     value: ${{ steps.check.outputs.failing }}
   exploited:
     description: Vulnerabilities that attackers use, according to CISA.
