@@ -48,6 +48,7 @@ func textAfter(state record, issue *github.Issue, done *progress) (string, error
 // accepts the length.
 func render(state record) (string, error) {
 	state.Places, state.Answers = slices.Clone(state.Places), slices.Clone(state.Answers)
+	state.Corrected, state.corrections = slices.Clone(state.Corrected), slices.Clone(state.corrections)
 	for _, leaveOut := range []func(*record){
 		func(*record) {}, // nothing at first
 		(*record).dropChanges,
@@ -80,10 +81,17 @@ func (r *record) dropExposures() {
 	}
 }
 
-// dropReasons leaves only the verdicts of the agent, and what they are about.
+// dropReasons leaves only the verdicts of the agent and of people, and what they are
+// about.
 func (r *record) dropReasons() {
 	for i := range r.Answers {
 		r.Answers[i].Reason, r.Answers[i].Proof, r.Answers[i].Second = "", nil, nil
+	}
+	for i := range r.Corrected {
+		r.Corrected[i].Reason = ""
+	}
+	for i := range r.corrections {
+		r.corrections[i].Reason = ""
 	}
 }
 
@@ -141,9 +149,10 @@ func write(state record) (string, error) {
 	}
 	for _, found := range state.Answers {
 		if state.counts(found) {
-			out.WriteString("\n" + describe(found))
+			out.WriteString("\n" + describe(found, state.overrules(&found)))
 		}
 	}
+	out.WriteString(state.correctionsText())
 	shown := map[[2]string]bool{}
 	for _, p := range state.Places {
 		if key := [2]string{p.Repository, p.Change}; p.open() && p.Change != "" && !shown[key] {
@@ -155,7 +164,9 @@ func write(state record) (string, error) {
 	}
 	out.WriteString("\nMendwire updates this issue and closes it when no project is affected.")
 	if len(state.Answers) > 0 {
-		fmt.Fprintf(&out, " If you know more, write a comment, for example with logs, and add the label `%s`. The agent then looks again.", TriageLabel)
+		fmt.Fprintf(&out, " If you know more, write a comment, for example with logs, and add the label `%s`. The agent then looks again. "+
+			"Is an answer wrong? Begin the comment with `%s affected` or `%s not affected`, and say why below. The next answers [take that into account](%s).",
+			TriageLabel, correctCommand, correctCommand, correctionPage)
 	}
 	out.WriteString("\n")
 	return marker.Append(out.String(), state)

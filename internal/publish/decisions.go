@@ -121,6 +121,9 @@ func ending(title string) string {
 var unsaid = regexp.MustCompile("((?m:^[ \\t]*```)(?s:.*?)(?:(?m:^[ \\t]*```)|\\z)|`+[^`\\n]+`+)" +
 	`|<!--(?s:.*?)(?:-->|\z)|(?m:^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*>.*$)`)
 
+// Visible returns what the author of a comment says in it, and everybody can see.
+func Visible(comment string) string { return unsaid.ReplaceAllString(comment, "$1") }
+
 // command matches a line that is only for a bot, such as "/retest" or "/assign @kim".
 var command = regexp.MustCompile(`^/[\w-]+(?: @\S+)*(?: \S+)?$`)
 
@@ -136,7 +139,7 @@ func reason(comments []github.Comment, closer github.User, since time.Time) stri
 		if own || !strings.EqualFold(comment.User.Login, closer.Login) || comment.CreatedAt.Before(since) {
 			continue
 		}
-		said := unsaid.ReplaceAllString(comment.Body, "$1")
+		said := Visible(comment.Body)
 		if !slices.ContainsFunc(strings.Split(said, "\n"), func(line string) bool {
 			line = strings.TrimSpace(line)
 			return line != "" && !command.MatchString(line)
