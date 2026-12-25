@@ -9,6 +9,7 @@ Our goal is [WCAG 2.2](https://www.w3.org/TR/WCAG22/), level AA. That is a goal 
 | Part | What works today |
 | --- | --- |
 | ⌨️ Command line | The commands print plain text, without colors or moving parts. `mendwire check --format json` and `--format markdown` give the same result without a table drawn with spaces. |
+| 🖥️ `mendwire tui` | You use it with the keyboard only. Each state has a sign and a word, not only a color. With `NO_COLOR` it has no colors, and its signs do not move. |
 | 📊 Dashboard | You can reach and use every control with the keyboard, and see where you are. A link jumps over the menu. Each state has a sign and a word, not only a color. The page follows your setting for light or dark. The numbers of the chart on the page Usage are also in a table. |
 | 📖 Documentation | Plain Markdown with real headings, lists and tables. Each picture has a description. |
 
@@ -16,7 +17,9 @@ On 24 December 2026 we looked at the nine pages of the dashboard with [axe](http
 
 ## What does not work yet
 
-All of this is in the dashboard:
+`mendwire tui` fills the whole screen and draws it again and again, which a screen reader may not read well. You do not need it: each command that it starts also works alone, as plain text.
+
+The rest is in the dashboard:
 
 - **Page titles:** every page has the title "Mendwire", so tabs and the history of the browser look the same.
 - **Menu:** the menu at the side is not marked as navigation, so a screen reader cannot jump to it.
