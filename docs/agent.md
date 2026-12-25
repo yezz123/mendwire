@@ -150,7 +150,11 @@ They are part of the program, so a change needs a new build. Name no model, vend
 
 ### Guides
 
-> The guides are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+<Note>
+
+The guides are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
 
 Some questions need more knowledge than these files have room for. So the agent can open a guide, a text of one page, when it needs one:
 

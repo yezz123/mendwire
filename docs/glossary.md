@@ -22,8 +22,10 @@ icon: "book-a"
 | Protected file | a file that Mendwire [never changes](./safety.md#files-that-it-never-changes) in a pull request |
 | Runtime | the program that runs your code, such as Node.js or Python |
 | SARIF | a file format for the results of security tools |
+| Secret | a password, a key or a token that nobody else may know |
 | Severity | how bad a vulnerability can be: `low`, `medium`, `high` or `critical` |
 | Tracker | the private repository where Mendwire keeps its issues |
 | Triage | finding out whether a vulnerability affects your project, and how much it matters |
 | Workaround | a small temporary change, for as long as no update exists |
+| Workflow | a file that tells GitHub Actions what to do, for example to run your tests |
 | Zero Wire | the list of urgent vulnerabilities by Cloudflare |

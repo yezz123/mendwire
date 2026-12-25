@@ -1,11 +1,11 @@
 ---
 title: "Welcome to Mendwire"
 sidebarTitle: "Welcome"
-description: "Find vulnerable dependencies, update them, and test the result."
+description: "Mendwire looks after the security of your projects."
 icon: "house"
 ---
 
-Your projects use code from many other people. Sometimes a part of that code has a security hole. Mendwire finds those parts, updates them, and runs your tests to see whether everything still works.
+A project can be attacked in many ways: through a package with a security hole, a password that somebody left in a file, or a workflow that strangers can use. Mendwire looks for these, shows what matters first, and makes the updates that you need.
 
 **You always decide what gets merged.** Mendwire never merges anything.
 
@@ -17,6 +17,31 @@ Your projects use code from many other people. Sometimes a part of that code has
     macOS, Linux, Windows, Docker or Go.
   </Card>
 </Columns>
+
+## What it looks after
+
+<Columns cols={3}>
+  <Card title="Packages" icon="package" href="/check">
+    Finds known vulnerabilities, and updates the packages.
+  </Card>
+  <Card title="Runtimes and images" icon="layers" href="/what-it-checks">
+    Finds versions of Node.js, Python, nginx and others with known vulnerabilities, and updates them.
+  </Card>
+  <Card title="Containers" icon="container" href="/docker">
+    Finds known vulnerabilities in what is installed in an image.
+  </Card>
+  <Card title="Your code" icon="file-code" href="/agent">
+    An AI agent finds out whether your code reaches a known vulnerability.
+  </Card>
+  <Card title="Secrets" icon="key-round" href="/what-it-checks#in-your-own-files">
+    Finds passwords and keys in your files, when it looks after your repositories.
+  </Card>
+  <Card title="Workflows" icon="workflow" href="/what-it-checks#in-your-own-files">
+    Finds unsafe settings in GitHub Actions, when it looks after your repositories.
+  </Card>
+</Columns>
+
+[What it does not check yet](/what-it-checks#not-yet) says what is missing.
 
 ## What do you want to do?
 
@@ -34,7 +59,7 @@ Your projects use code from many other people. Sometimes a part of that code has
     While you build an image, or later.
   </Card>
   <Card title="Look after many repositories" icon="boxes" href="/setup">
-    Get issues and tested pull requests for all of them.
+    Get issues and tested pull requests. This also looks for secrets and unsafe workflows.
   </Card>
   <Card title="Work in your terminal" icon="square-terminal" href="/terminal">
     See the work and start commands, with keys.
@@ -48,7 +73,7 @@ Your projects use code from many other people. Sometimes a part of that code has
 
 <Steps>
   <Step title="It reads" icon="list-checks">
-    Mendwire reads your lockfiles, version files and Dockerfiles. So it knows the exact versions that you use.
+    Mendwire reads your lockfiles, version files and Dockerfiles. So it knows the exact versions that you use. When it looks after many repositories, it can also search your files for secrets and unsafe workflows.
   </Step>
   <Step title="It compares" icon="radar">
     It asks [OSV.dev](https://osv.dev), the projects' own security pages and [Cloudflare Zero Wire](https://radar.cloudflare.com/zero-wire) about these versions.

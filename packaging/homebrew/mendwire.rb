@@ -1,7 +1,7 @@
 # Written by scripts/packages.sh in https://github.com/yezz123/mendwire for each
 # release. Changes made here get lost.
 class Mendwire < Formula
-  desc "Finds vulnerable dependencies and proposes tested fixes"
+  desc "Finds vulnerabilities, leaked secrets and unsafe workflows in projects"
   homepage "https://github.com/yezz123/mendwire"
   version "@VERSION@"
   license "MIT"

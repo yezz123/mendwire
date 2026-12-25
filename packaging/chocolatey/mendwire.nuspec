@@ -17,12 +17,12 @@
     <copyright>2026 Yezz LLC. and individual contributors</copyright>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>mendwire security vulnerability-scanner dependencies cve sarif cli foss</tags>
-    <summary>Finds vulnerable dependencies and proposes tested fixes.</summary>
-    <description>Mendwire finds vulnerable dependencies, runtimes and container images in your projects, and updates them with the project's own package manager.
+    <summary>Finds known vulnerabilities, leaked secrets and unsafe workflows, and proposes tested updates.</summary>
+    <description>Mendwire looks after the security of your projects. It finds known vulnerabilities in packages, runtimes and container images, and updates them with the project's own package manager.
 
 It reads OSV.dev, the advisories that projects publish in their own repositories, and Cloudflare Zero Wire. Each finding also says whether attackers already use it.
 
-Run `mendwire check` in a project to see what is vulnerable, and `mendwire fix` to update it. From one repository, it can also look after many projects and open tested pull requests.</description>
+Run `mendwire check` in a project to see what is vulnerable, and `mendwire fix` to update it. From one repository, it can also look after many projects, look for leaked secrets and unsafe workflows, and open tested pull requests.</description>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

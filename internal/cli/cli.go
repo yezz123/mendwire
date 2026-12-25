@@ -76,10 +76,11 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	a.found = nil // from an earlier command
 	root := &cobra.Command{
 		Use:   "mendwire",
-		Short: "Find vulnerable dependencies, runtimes and images, and fix them",
+		Short: "Find vulnerabilities, leaked secrets and unsafe workflows",
 		Long: "Mendwire checks a project or a container filesystem against OSV.dev, vendor advisories\n" +
-			"and Cloudflare Zero Wire. From a central repository it also prepares tested fixes for\n" +
-			"many projects and opens pull requests for people to review.",
+			"and Cloudflare Zero Wire. From a central repository it also looks for leaked secrets and\n" +
+			"unsafe workflows, prepares tested fixes for many projects, and opens pull requests for\n" +
+			"people to review.",
 		Version:       Version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,

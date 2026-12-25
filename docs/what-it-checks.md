@@ -1,8 +1,12 @@
 ---
 title: "What it checks"
-description: "The languages, files and images that Mendwire can check, and those it can update."
+description: "What Mendwire can check and update, and what it cannot check yet."
 icon: "list-checks"
 ---
+
+## Known vulnerabilities
+
+Mendwire compares the exact versions that you use with lists of known vulnerabilities:
 
 | | Check | Fix |
 | --- | --- | --- |
@@ -12,6 +16,25 @@ icon: "list-checks"
 | <Icon icon="cpu" /> Runtimes | `.nvmrc`, `.python-version`, `.tool-versions` and similar | the same |
 | <Icon icon="layers" /> Images | Dockerfiles and Compose files, for [these official images](#official-images) | tags and digests on Docker Hub |
 | <Icon icon="container" /> Containers | Alpine, Debian, Ubuntu, Wolfi and Chainguard packages, Node.js and Python packages, runtimes and Go binaries | no |
+
+## In your own files
+
+| | What Mendwire does | When |
+| --- | --- | --- |
+| <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
+| <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | the same |
+| <Icon icon="file-code" /> Your code | [an agent](./agent.md) finds out whether your code reaches a known vulnerability, and proves it with lines of your code. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
+
+For secrets and workflows, you get one issue for each project, and you solve them yourself. The issue says how. [Trivy](https://trivy.dev) can also give a second opinion about vulnerable packages.
+
+## Not yet
+
+Use another tool for these, because Mendwire does not find them:
+
+- <Icon icon="bug" /> **New mistakes in your own code,** such as an SQL injection or a missing access check. The agent only looks for ways to vulnerabilities that are already known.
+- <Icon icon="cloud" /> **Files for servers and clouds,** such as those of Terraform and Kubernetes.
+- <Icon icon="git-commit-vertical" /> **Secrets in older commits.** Only the current files are read.
+- <Icon icon="git-pull-request" /> **Secrets and workflows in a pull request.** `mendwire check` and [the GitHub Action](./action.md) only look for known vulnerabilities.
 
 ## Lockfiles
 
@@ -34,10 +57,6 @@ For any other image, [check its files](./docker.md#check-an-image-you-already-ha
 | <Icon icon="gauge" /> [EPSS](https://www.first.org/epss/) | the chance of attacks in the next 30 days |
 
 [Safety and privacy](./safety.md#what-leaves-your-computer) says what each of them learns about you.
-
-## Other tools
-
-When Mendwire looks after many repositories, it can also start [Trivy, Gitleaks and zizmor](./configuration.md#other-tools): for a second opinion, for leaked passwords, and for unsafe workflows.
 
 ## Next
 
