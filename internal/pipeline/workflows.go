@@ -51,7 +51,11 @@ func (p *Pipeline) workflows(ctx context.Context, repository config.Repository, 
 	if len(result.Changes) == 0 {
 		return result, nil
 	}
-	after, err := p.Scanner.Workflows(ctx, repo.Dir)
+	var repaired []string
+	for _, change := range result.Changes {
+		repaired = append(repaired, change.File)
+	}
+	after, err := p.Scanner.Workflows(ctx, repo.Dir, repaired...)
 	if failed := repo.Reset(ctx); failed != nil {
 		return bundle.Workflows{}, fmt.Errorf("the repairs of the workflows could not be taken back: %w", failed)
 	}

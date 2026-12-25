@@ -51,7 +51,7 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 
 - There are three repairs: fix an action to a commit, keep the key out of the checkout, and take permissions away. None of them adds a step or gives a workflow more rights.
 - A fixed rule makes each repair. No model writes a workflow.
-- `run` makes the repairs before any code of the project runs, and asks zizmor again. If a problem is still there, or there is a new one, the file is left alone.
+- `run` makes the repairs before any code of the project runs, and asks zizmor again. If a problem is still there, there is a new one, or zizmor cannot read the file, it is left alone.
 - The results only say which problem is in which line. `publish` makes the repairs again from the project's own files, and stops if anything differs from what `run` has checked.
 - The pull request is a draft, and becomes one again when Mendwire changes it. Free private repositories have no drafts, so there it is a normal one. Mendwire never merges it.
 - Only your central configuration can turn this on. A project cannot do it for itself.

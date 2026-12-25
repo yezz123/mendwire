@@ -26,15 +26,27 @@ type auditor struct {
 	// surprise is what it finds in a file only after a repair.
 	surprise string
 	fails    bool // after a repair
+	// unreadable is a repaired file that it cannot read. It says so only when it is
+	// strict, and otherwise leaves the file out, as the real one does.
+	unreadable bool
 }
 
 func (a *auditor) Run(ctx context.Context, command execx.Command) (string, error) {
 	if command.Name != "docker" {
 		return a.tools.Run(ctx, command)
 	}
+	if command.Args[0] == "rm" { // the container of a run that failed
+		return "", nil
+	}
 	a.runs++
 	if a.fails && a.runs > 1 {
 		return "out of luck", errors.New("exit status 1")
+	}
+	if a.unreadable && a.runs > 1 {
+		if slices.Contains(command.Args, "--strict-collection") {
+			return "invalid YAML syntax", errors.New("exit status 1")
+		}
+		return "", json.NewEncoder(command.Stdout).Encode([]any{})
 	}
 	at := slices.IndexFunc(command.Args, func(arg string) bool { return strings.HasSuffix(arg, ":/src:ro") })
 	files, err := filepath.Glob(filepath.Join(strings.TrimSuffix(command.Args[at], ":/src:ro"), ".github/workflows/*"))
@@ -197,6 +209,7 @@ func TestARepairThatDoesNotHelpIsNotProposed(t *testing.T) {
 		"it brings in something new": {&auditor{surprise: "cache-poisoning"}, "zizmor finds something new after the repair: cache-poisoning"},
 		"the problem is still there": {&auditor{surprise: workflow.Unpinned}, "still finds the problem"},
 		"nobody could check":         {&auditor{fails: true}, "could not be checked: zizmor could not run"},
+		"the file was not read":      {&auditor{unreadable: true}, "invalid YAML syntax"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

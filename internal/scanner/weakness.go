@@ -130,10 +130,21 @@ func (s *Scanner) workflows(ctx context.Context, dir string, _ []string) ([]mode
 	return s.Workflows(ctx, dir)
 }
 
-// Workflows runs zizmor on GitHub Actions workflows.
-func (s *Scanner) Workflows(ctx context.Context, dir string) ([]model.Weakness, error) {
-	report, err := s.offline(ctx, Zizmor, dir, nil, nil, "--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", checkout)
-	if says(err, "no inputs collected") {
+// Workflows runs zizmor on all GitHub Actions workflows, or only on certain files.
+// zizmor leaves out a file that it cannot read, which then looks as if it had no
+// problems. For certain files, that is an error.
+func (s *Scanner) Workflows(ctx context.Context, dir string, files ...string) ([]model.Weakness, error) {
+	args := []string{"--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1"}
+	if len(files) == 0 {
+		args = append(args, checkout)
+	} else {
+		args = append(args, "--strict-collection")
+	}
+	for _, file := range files {
+		args = append(args, checkout+"/"+file)
+	}
+	report, err := s.offline(ctx, Zizmor, dir, nil, nil, args...)
+	if len(files) == 0 && says(err, "no inputs collected") {
 		return nil, nil // the project has no workflows
 	}
 	if err != nil {
