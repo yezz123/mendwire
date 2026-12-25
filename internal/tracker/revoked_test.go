@@ -68,6 +68,22 @@ func TestAnIssueAboutSecretsAsksWhetherTheyAreRevoked(t *testing.T) {
 	}
 }
 
+// The entry has to be about the secret that is there now, in exactly this file.
+func TestTheEntryNamesTheNewestCommitAndTheWholeName(t *testing.T) {
+	t.Parallel()
+	tracker, server, _ := newTracker(t)
+	tracker.Config.Mode = config.ModePullRequest
+	tracker.Config.Scanners.Gitleaks = true
+	found := leaked("src/pay`ments`.js", bundle.Secrets{})
+	for _, commit := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
+		found.Repositories[0].Commit = commit
+		sync(t, tracker, found)
+		if body := server.Issues[0].Body; !strings.Contains(body, "commit: \""+commit+"\"") || !strings.Contains(body, `path: "src/pay\u0060ments\u0060.js"`) {
+			t.Errorf("the entry is wrong:\n%s", body)
+		}
+	}
+}
+
 func TestTheNameOfAVariable(t *testing.T) {
 	t.Parallel()
 	for rule, want := range map[string]string{

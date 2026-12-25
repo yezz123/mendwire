@@ -50,9 +50,12 @@ func (r weaknessRecord) revokedText() string {
 	fmt.Fprintf(&out, "\nHave you revoked one? Then Mendwire can prepare the code for the new one. Add this to `mendwire.yml` in a pull request, with a name of your choice for the variable:\n\n"+
 		"```yaml\nrevoked:\n  - repository: %s\n    path: %s\n    line: %d\n    commit: %s\n    variable: %s\n```\n\n"+
 		"A draft pull request then reads the new one from the environment. For a public repository, this issue shows the change instead.\n",
-		quote(r.Project.Repository), quote(found.File), found.Line, quote(r.Commit), variableFor(found.Rule))
+		quote(r.Project.Repository), quoteFile(found.File), found.Line, quote(r.Commit), variableFor(found.Rule))
 	return out.String()
 }
+
+// asks reports whether the text has an entry to copy.
+func (r weaknessRecord) asks() bool { return slices.ContainsFunc(r.Found, r.canAskAbout) }
 
 // canAskAbout reports whether Mendwire could replace a secret, if a person says
 // that it is revoked.

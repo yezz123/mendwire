@@ -267,11 +267,15 @@ const (
 )
 
 // textAfter writes the text of an issue. A new run alone changes nothing, and
-// neither does a new commit, because the links to the earlier one still work.
+// neither does a new commit, because the links to the earlier one still work. But
+// an entry to copy needs the new one: the line can have another secret by now.
 func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
 	if earlier != nil {
 		same := r
-		same.Commit, same.Project.Run = earlier.state.Commit, earlier.state.Project.Run
+		same.Project.Run = earlier.state.Project.Run
+		if !r.asks() {
+			same.Commit = earlier.state.Commit
+		}
 		if text, err := same.write(); err != nil || unchanged(earlier.issue, text) {
 			return text, err
 		}
@@ -338,7 +342,7 @@ func (r weaknessRecord) text() string {
 		out.WriteString(r.revokedText())
 		first := r.Found[0]
 		fmt.Fprintf(&out, "\nIf one of them is fine, add this to `mendwire.yml` in a pull request:\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
-			quote(first.ID()), quote(first.File), quote(r.Project.Repository))
+			quote(first.ID()), quoteFile(first.File), quote(r.Project.Repository))
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", words.tool)
 	return out.String()
