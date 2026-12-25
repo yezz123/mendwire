@@ -24,6 +24,15 @@ const (
 	maxSummary = 500 // of an advisory
 )
 
+// Mendwire's own comments on a pull request begin in one of these ways, and so do
+// those of earlier versions. With the token of a person, GitHub shows them as
+// written by that person, and only this tells them apart.
+const (
+	checksPass   = "This project's own checks pass now."
+	checksFail   = "This project's own checks fail on this pull request, and Mendwire's tests did not show it:"
+	checksFailed = "This project's own checks failed on the last version of this pull request:"
+)
+
 // word matches the names, the versions and the IDs of all registries.
 var word = regexp.MustCompile(`^[\w@/.:+~!-]*$`)
 
@@ -190,7 +199,7 @@ func workaroundBody(item bundle.Fix, answers []triage.Answer) string {
 // failingText tells people that they have to look at a pull request.
 func failingText(item bundle.Fix, repairs int, draft bool) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "This project's own checks fail on this pull request, and Mendwire's tests did not show it:\n\n%s\n", checkList(item.Checks.Failed))
+	fmt.Fprintf(&out, "%s\n\n%s\n", checksFail, checkList(item.Checks.Failed))
 	switch {
 	case item.Plan.Workaround:
 	case item.Agent != nil && item.Agent.Attempts > 0:
@@ -208,7 +217,7 @@ func failingText(item bundle.Fix, repairs int, draft bool) string {
 
 // repairedText explains a new version of a pull request.
 func repairedText(item bundle.Fix) string {
-	text := fmt.Sprintf("This project's own checks failed on the last version of this pull request:\n\n%s\n", checkList(item.Checks.Failed))
+	text := fmt.Sprintf("%s\n\n%s\n", checksFailed, checkList(item.Checks.Failed))
 	text += "So an agent changed it. " + testSentence(item.Tests) + " The project's checks now run again.\n"
 	if item.Agent != nil && item.Agent.Summary != "" {
 		text += "\n> " + report.Escape(item.Agent.Summary) + "\n"

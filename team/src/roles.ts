@@ -22,8 +22,8 @@ interface Helper {
 
 export const helpers: Record<Role, Helper> = {
   investigate: { text: investigate, use: "finds something out in the code and reports it with files and lines", rules: false, kinds: ["entry", "data"] },
-  judge: { text: judge, use: "tries to prove a conclusion wrong", rules: true, kinds: ["entry", "data"] },
-  fix: { text: fix, use: "makes one part of the change", rules: true, kinds: ["style", "test"] },
+  judge: { text: judge, use: "tries to prove a conclusion wrong", rules: true, kinds: ["entry", "data", "decision"] },
+  fix: { text: fix, use: "makes one part of the change", rules: true, kinds: ["style", "test", "decision"] },
   verify: { text: verify, use: "reads a finished change and reports mistakes in it", rules: true, kinds: ["style", "test"] },
 };
 

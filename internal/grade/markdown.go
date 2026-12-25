@@ -2,7 +2,6 @@ package grade
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -55,22 +54,12 @@ func Markdown(r Results) string {
 // maxName is the most characters that the report shows of a name.
 const maxName = 120
 
-// autolink matches the starts of the addresses that GitHub turns into links by
-// itself, which Escape does not stop.
-var autolink = regexp.MustCompile(`(?i)(://|\bwww\.)`)
-
 // cell makes a name from the results file safe for a line or a table cell. The
 // file comes from a job that read other people's code, so a name must not be
 // able to mention anybody, link, add HTML or start a new line or cell. It is
 // also cut short.
 func cell(s string) string {
-	s = report.Escape(report.Shorten(report.Plain(s), maxName))
-	return autolink.ReplaceAllStringFunc(s, func(found string) string {
-		if found == "://" {
-			return ":\u200b//"
-		}
-		return found[:3] + "\u200b" + found[3:]
-	})
+	return report.EscapeLinks(report.Shorten(report.Plain(s), maxName))
 }
 
 const (

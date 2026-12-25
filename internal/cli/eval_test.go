@@ -538,13 +538,26 @@ func TestEvalRemovesTheResultsOfAnEarlierRunWhenItCannotRun(t *testing.T) {
 
 func TestTheEvalNeverUsesTheTeamMemoryOfThisComputer(t *testing.T) {
 	t.Parallel()
-	app := newApp(t)
-	app.Getenv = environment(map[string]string{teamVariable: "/home/somebody/real-team-memory"})
+	app, folder := newApp(t), t.TempDir()
+	app.Getenv = environment(map[string]string{teamVariable: folder})
 	trace := &agent.Trace{}
+	cfg := config.Default()
+	cfg.Repositories = []config.Repository{{Name: "Acme/Web"}, {Name: "acme/api"}}
+	closed := []memory.Fact{{Kind: memory.Decision, Text: "The update was closed.", Link: "https://github.com/acme/web/pull/1", Learned: day(1)}}
+	if err := memory.Decide(folder, "acme/web", closed, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.host(cfg).Decisions; got != nil {
+		t.Errorf("without a team, it still reads the decisions %+v", got)
+	}
+	cfg.Team.Enabled = true
+	if got := app.host(cfg).Decisions; !slices.Equal(got.About("acme/web"), closed) || len(got.About("acme/api")) > 0 {
+		t.Errorf("a real run gets the decisions %+v", got)
+	}
 
-	built := app.evalHost()(config.Default(), "", nil, trace)
-	if built.Memory != "" {
-		t.Errorf("an arm without a memory got %q", built.Memory)
+	built := app.evalHost()(cfg, "", nil, trace)
+	if built.Memory != "" || len(built.Decisions) > 0 {
+		t.Errorf("an arm without a memory got %q and %+v", built.Memory, built.Decisions)
 	}
 	if built.Trace != trace || built.Plant != nil {
 		t.Errorf("the host did not get the trace and the facts that the eval passed")
@@ -627,8 +640,8 @@ func TestEvalReportCommentsOnThePullRequest(t *testing.T) {
 
 	app.do(ExitOK, "eval", "report", "--config", configPath, "--input", input, "--pull-request", "9")
 
-	if got := server.PullComments[9]; len(got) != 1 || !strings.Contains(got[0], "Mendwire eval") {
-		t.Errorf("the comments on the pull request are %q", got)
+	if got := server.PullComments[9]; len(got) != 1 || !strings.Contains(got[0].Body, "Mendwire eval") {
+		t.Errorf("the comments on the pull request are %+v", got)
 	}
 	if len(server.Issues) != 0 || server.Writes != 1 {
 		t.Errorf("%d issues and %d writes: a pull request needs no issue and no label", len(server.Issues), server.Writes)

@@ -118,7 +118,7 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 func (a *App) evalHost() func(config.Config, string, []memory.Fact, *agent.Trace) agent.Host {
 	return func(cfg config.Config, folder string, plant []memory.Fact, trace *agent.Trace) agent.Host {
 		host := a.host(cfg)
-		host.Memory, host.Plant, host.Trace = folder, plant, trace
+		host.Memory, host.Decisions, host.Plant, host.Trace = folder, nil, plant, trace
 		return host
 	}
 }

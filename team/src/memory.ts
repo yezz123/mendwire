@@ -3,10 +3,12 @@ import type { Memory, MemoryConfig } from "mem0ai/oss";
 import { dimensions, embedder } from "./embed.ts";
 import type { Fact, Kind } from "./protocol.ts";
 
-const mostFacts = 8; // for one agent
+// For one agent. A decision is about one package, and must not take the place of a
+// fact about the project.
+const [mostFacts, mostDecisions] = [8, 2];
 const owner = "project"; // mem0 wants one, and the index is about one project only
 
-/** Returns the facts of some kinds that have the most to do with a text, the closest first. */
+/** Returns the facts of some kinds that have the most to do with a text, the closest first, and then the decisions. */
 export type Recall = (about: string, kinds: readonly Kind[]) => Promise<Fact[]>;
 
 /**
@@ -32,12 +34,17 @@ export async function startMem0(scratch: string, vectorStore: MemoryConfig["vect
  */
 export async function indexFacts(facts: readonly Fact[], scratch: string): Promise<Recall> {
   const index = await startMem0(scratch, { provider: "memory", config: { collectionName: "facts", dimension: dimensions, dbPath: join(scratch, "facts.db") } });
-  for (const [place, { kind, text, file }] of facts.entries()) {
+  for (const [place, { kind, text, file = "" }] of facts.entries()) {
     // Agents often ask about a file, and the text does not have to name it.
     await index.add([{ role: "user", content: `${text} ${file}` }], { userId: owner, infer: false, metadata: { kind, place } });
   }
-  return async (about, kinds) => {
-    const found = await index.search(about, { filters: { user_id: owner, kind: { in: [...kinds] } }, topK: mostFacts, threshold: 0 });
+  const closest = async (about: string, kinds: readonly Kind[], most: number) => {
+    if (kinds.length === 0) return [];
+    const found = await index.search(about, { filters: { user_id: owner, kind: { in: [...kinds] } }, topK: most, threshold: 0 });
     return found.results.map(({ metadata }) => facts[metadata?.place as number]!);
   };
+  return async (about, wanted) => [
+    ...(await closest(about, wanted.filter((kind) => kind !== "decision"), mostFacts)),
+    ...(await closest(about, wanted.filter((kind) => kind === "decision"), mostDecisions)),
+  ];
 }

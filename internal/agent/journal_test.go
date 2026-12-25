@@ -3,12 +3,14 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/memory"
 )
 
 // written runs work with a journal, and returns what is in it.
@@ -99,10 +101,13 @@ func TestJournalFollowsATeam(t *testing.T) {
 	}
 }
 
-// A fact can say where private data is, and the memory is the only place for it.
+// A fact can say where private data is, and a decision repeats what a person wrote. The
+// memory is the only place for both.
 func TestJournalLeavesOutWhatATeamRemembers(t *testing.T) {
 	t.Parallel()
+	var given []memory.Fact
 	host, _ := teamHost(t, func(p *play) error {
+		given = p.start.Facts
 		p.turn(lead)
 		p.tool(lead, readTool, in{"path": "a.py"})
 		p.remember(called)
@@ -112,6 +117,8 @@ func TestJournalLeavesOutWhatATeamRemembers(t *testing.T) {
 		return nil
 	})
 	store(t, host, "acme/web", time.Now(), saying("the old one"))
+	closed := memory.Fact{Kind: memory.Decision, Text: "The update was closed. `ana` wrote: \"Not now\"", Link: "https://github.com/acme/web/pull/7", Learned: time.Now().UTC().Format(time.DateOnly)}
+	host.Decisions = memory.Decisions{"acme/web": {closed}}
 	_, text := written(t, host, func(host Host) {
 		if err := ask(t, host, project(t)); err != nil {
 			t.Error(err)
@@ -120,7 +127,10 @@ func TestJournalLeavesOutWhatATeamRemembers(t *testing.T) {
 	if got := stored(t, host, "acme/web"); len(got) != 3 {
 		t.Errorf("the memory has %q", got)
 	}
-	for _, part := range []string{called.Text, "the new one", "the old one"} {
+	if !slices.Contains(given, closed) {
+		t.Errorf("the team got %+v", given)
+	}
+	for _, part := range []string{called.Text, "the new one", "the old one", "was closed", "ana", "Not now", closed.Link} {
 		if strings.Contains(text, part) {
 			t.Errorf("%q is in the journal:\n%s", part, text)
 		}

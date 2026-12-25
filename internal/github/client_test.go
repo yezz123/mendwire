@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/httpx"
 )
@@ -168,6 +169,14 @@ func TestListsAskForClosedOnesToo(t *testing.T) {
 			_, err := c.PullRequests(ctx, repository, "mendwire/npm/ui")
 			return err
 		}, []string{"/repos/acme/web/pulls?direction=desc&head=acme%3Amendwire%2Fnpm%2Fui&per_page=100&sort=created&state=all"}},
+		{"closed pull requests", func(ctx context.Context, c *Client) error {
+			_, err := c.ClosedPullRequests(ctx, repository, time.Time{})
+			return err
+		}, []string{"/repos/acme/web/pulls?direction=desc&per_page=100&sort=updated&state=closed"}},
+		{"comments since a day", func(ctx context.Context, c *Client) error {
+			_, err := c.CommentsSince(ctx, repository, 7, time.Date(2026, 12, 24, 13, 0, 0, 0, time.FixedZone("", 3600)))
+			return err
+		}, []string{"/repos/acme/web/issues/7/comments?per_page=100&since=2026-12-24T12%3A00%3A00Z"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,6 +230,103 @@ func TestTrustedComments(t *testing.T) {
 		if err != nil || len(comments) != 1 || comments[0].Trusted() != want {
 			t.Errorf("%s: %+v, %v", author, comments, err)
 		}
+	}
+}
+
+func TestTheLastOneWhoClosedAPullRequest(t *testing.T) {
+	t.Parallel()
+	const kim, bot = `{"login":"kim","type":"User"}`, `{"login":"stale[bot]","type":"Bot"}`
+	for events, want := range map[string]User{
+		`[{"event":"labeled","actor":` + kim + `}]`: {},
+		`[{"event":"closed","actor":null}]`:         {},
+		`[{"event":"closed","created_at":"2026-12-01T00:00:00Z","actor":` + kim + `},{"event":"reopened","created_at":"2026-12-02T00:00:00Z","actor":` + kim + `},
+			{"event":"closed","created_at":"2026-12-03T00:00:00Z","actor":` + bot + `},{"event":"locked","created_at":"2026-12-04T00:00:00Z","actor":` + kim + `}]`: {Login: "stale[bot]", Type: "Bot"},
+		// Nothing says in which order they come.
+		`[{"event":"closed","created_at":"2026-12-03T00:00:00Z","actor":` + kim + `},{"event":"closed","created_at":"2026-12-01T00:00:00Z","actor":` + bot + `}]`: {Login: "kim", Type: "User"},
+	} {
+		client := serve(t, "", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/repos/acme/web/issues/7/events" {
+				t.Errorf("asked for %s", r.URL)
+			}
+			answer(http.StatusOK, events)(w, r)
+		})
+		if got, err := client.Closer(t.Context(), repository, 7); err != nil || got != want || got.Person() != (want.Login == "kim") {
+			t.Errorf("%s: %+v, %v", events, got, err)
+		}
+	}
+}
+
+// closedPulls serves pull requests, each changed an hour before the one before it.
+func closedPulls(t *testing.T, total int, start time.Time, asked *atomic.Int32) *Client {
+	t.Helper()
+	return serve(t, "", func(w http.ResponseWriter, _ *http.Request) {
+		first := (int(asked.Add(1)) - 1) * pageSize
+		pulls := []map[string]any{}
+		for i := first; i < min(first+pageSize, total); i++ {
+			number := i
+			if i%pageSize == 0 && i > 0 { // the list moved on by one in the meantime
+				number = i - 1
+			}
+			pulls = append(pulls, map[string]any{"number": number, "updated_at": start.Add(-time.Duration(number) * time.Hour)})
+		}
+		if first+pageSize < total {
+			w.Header().Set("Link", `<https://api.github.test/pulls?page=next>; rel="next"`)
+		}
+		_ = json.NewEncoder(w).Encode(pulls)
+	})
+}
+
+// A busy repository has thousands of them, and those from years ago are of no use.
+func TestClosedPullRequestsEndAtADay(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		total, hours, want int
+		requests           int32
+	}{
+		"none":               {0, 48, 0, 1},
+		"all are young":      {250, 1000, 248, 3},
+		"on the first page":  {1000, 48, 49, 1},
+		"on the third page":  {1000, 250, 249, 3},
+		"at the end of one":  {1000, 99, 100, 2},
+		"the very last hour": {1000, 0, 1, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var asked atomic.Int32
+			client := closedPulls(t, tt.total, start, &asked)
+			got, err := client.ClosedPullRequests(t.Context(), repository, start.Add(-time.Duration(tt.hours)*time.Hour))
+			if err != nil || len(got) != tt.want || asked.Load() != tt.requests {
+				t.Fatalf("%d pull requests after %d requests, %v", len(got), asked.Load(), err)
+			}
+			numbers := map[int]bool{}
+			for _, pull := range got {
+				if numbers[pull.Number] {
+					t.Errorf("number %d is there twice", pull.Number)
+				}
+				numbers[pull.Number] = true
+			}
+		})
+	}
+}
+
+// Whoever asks about many repositories must not use up the limit of the token.
+func TestALimitedClientStops(t *testing.T) {
+	t.Parallel()
+	var asked atomic.Int32
+	client := closedPulls(t, 1000, time.Now(), &asked)
+	limited := client.Limited(3)
+	if got, err := limited.ClosedPullRequests(t.Context(), repository, time.Time{}); err == nil || !strings.Contains(err.Error(), "more than 3 requests") || len(got) > 0 || asked.Load() != 3 {
+		t.Errorf("%d pull requests after %d requests, %v", len(got), asked.Load(), err)
+	}
+	if _, err := limited.Closer(t.Context(), repository, 7); err == nil || asked.Load() != 3 {
+		t.Errorf("it asked again: %v", err)
+	}
+	if _, err := client.OpenPullRequests(t.Context(), repository); err != nil {
+		t.Errorf("the client itself has a limit now: %v", err)
+	}
+	if err := client.Limited(1).DeleteBranch(t.Context(), repository, "one"); err != nil {
+		t.Errorf("one request is one too many: %v", err)
 	}
 }
 

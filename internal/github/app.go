@@ -164,7 +164,12 @@ func (c *Client) Reachable(ctx context.Context) ([]string, error) {
 // User is an account.
 type User struct {
 	Login string `json:"login"`
+	Type  string `json:"type"` // "User", or "Bot" for an app
 }
+
+// Person reports whether the user is no app. An account that a company made for a
+// program looks like a person.
+func (u User) Person() bool { return u.Type == "User" }
 
 // User returns the owner of the client's token, and the scopes of the token.
 // Only the older kind of token has scopes. The tokens of an app have no owner.

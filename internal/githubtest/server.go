@@ -43,8 +43,10 @@ type Server struct {
 	Pulls     []*github.PullRequest
 	// Bases holds the branch that each new pull request goes into, by number.
 	Bases map[int]string
-	// PullComments holds comments on pull requests, by number.
-	PullComments map[int][]string
+	// PullComments holds comments on pull requests, by number, and Closers the
+	// accounts that closed them last.
+	PullComments map[int][]github.Comment
+	Closers      map[int]github.User
 	// NoDrafts refuses draft pull requests, as free private repositories do.
 	NoDrafts bool
 	// Runs, Jobs and Logs are GitHub Actions: runs by commit, jobs by run and
@@ -62,7 +64,7 @@ type Server struct {
 func New(t *testing.T) *Server {
 	t.Helper()
 	server := &Server{
-		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]string{},
+		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
 	}
 	listener := httptest.NewServer(server.guard(server.routes()))
@@ -112,6 +114,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/comments", s.listComments)
 	mux.HandleFunc("POST /repos/{owner}/{name}/issues/{number}/comments", s.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{name}/issues/comments/{id}", s.changeComment)
+	mux.HandleFunc("GET /repos/{owner}/{name}/issues/{number}/events", s.listEvents)
 	mux.HandleFunc("POST /repos/{owner}/{name}/labels", s.createLabel)
 
 	mux.HandleFunc("GET /repos/{owner}/{name}/pulls", s.listPulls)

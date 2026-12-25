@@ -22,6 +22,7 @@ type PullRequest struct {
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	MergedAt  *time.Time `json:"merged_at"`
+	ClosedAt  *time.Time `json:"closed_at"`
 	// Mergeable is only set by PullRequest, and only once GitHub knows it.
 	Mergeable *bool `json:"mergeable"`
 	Head      struct {
@@ -44,6 +45,53 @@ func (c *Client) OpenPullRequests(ctx context.Context, repository string) ([]Pul
 	query := url.Values{"state": {"open"}, "sort": {"created"}, "direction": {"desc"}}
 	found, _, err := pages[PullRequest](ctx, c, "/repos/"+repository+"/pulls", query, 1)
 	return found, err
+}
+
+// ClosedPullRequests returns the closed and merged pull requests that changed since a
+// day, those that changed last first.
+func (c *Client) ClosedPullRequests(ctx context.Context, repository string, since time.Time) ([]PullRequest, error) {
+	page := url.Values{"state": {"closed"}, "sort": {"updated"}, "direction": {"desc"}, "per_page": {strconv.Itoa(pageSize)}}
+	var found []PullRequest
+	seen := map[int]bool{} // one that changes in the meantime moves the last of a page to the next one
+	for page != nil {
+		var pulls []PullRequest
+		header, err := c.send(ctx, http.MethodGet, "/repos/"+repository+"/pulls", page, nil, &pulls)
+		if err != nil {
+			return nil, err
+		}
+		for _, pull := range pulls {
+			if pull.UpdatedAt.Before(since) {
+				return found, nil
+			}
+			if !seen[pull.Number] {
+				seen[pull.Number] = true
+				found = append(found, pull)
+			}
+		}
+		if page, err = nextPage(header); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
+}
+
+// Closer returns who closed a pull request last, or an empty User when GitHub does
+// not know. It reads the events, because a token that may only read pull requests can
+// see those, and not the issue that has the same answer.
+func (c *Client) Closer(ctx context.Context, repository string, number int) (User, error) {
+	type event struct {
+		Event     string    `json:"event"`
+		CreatedAt time.Time `json:"created_at"`
+		Actor     User      `json:"actor"`
+	}
+	events, err := list[event](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/events", nil)
+	var last event
+	for _, one := range events {
+		if one.Event == "closed" && !one.CreatedAt.Before(last.CreatedAt) {
+			last = one
+		}
+	}
+	return last.Actor, err
 }
 
 // PullRequest returns one pull request.
