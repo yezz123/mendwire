@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,10 +111,15 @@ func TestTheAgentRepairsNothingWithoutASearchForSecrets(t *testing.T) {
 }
 
 // codeJudge says that every place is real.
-type codeJudge struct{ closed []string }
+type codeJudge struct {
+	mu     sync.Mutex // questions about several files run at the same time
+	closed []string
+}
 
 func (c *codeJudge) AskAboutCode(_ context.Context, dir string, question triage.CodeQuestion, _ float64) (triage.CodeReply, error) {
+	c.mu.Lock()
 	c.closed = closedIn(dir)
+	c.mu.Unlock()
 	reply := triage.CodeReply{CostUSD: 0.1, Judgements: map[int]triage.Judgement{}}
 	for _, place := range question.Places {
 		reply.Judgements[place.Number] = triage.Judgement{
