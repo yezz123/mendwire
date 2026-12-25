@@ -66,35 +66,68 @@ func goPackage(content []byte) (string, error) {
 	if err != nil {
 		return "", errGo
 	}
-	name := "os"
+	name, imported := "os", ""
 	for _, spec := range file.Imports {
 		switch path, _ := strconv.Unquote(spec.Path.Value); {
 		case path == "os" && spec.Name == nil:
-			return "os", nil
+			imported = "os"
 		case path == "os" && spec.Name.Name != "_" && spec.Name.Name != ".":
-			return spec.Name.Name, nil
+			imported = spec.Name.Name
 		case spec.Name != nil && spec.Name.Name == "os":
 			name = ""
 		}
 	}
-	for _, declared := range file.Decls {
-		switch declared := declared.(type) {
-		case *ast.FuncDecl:
-			if declared.Recv == nil && declared.Name.Name == "os" {
-				name = ""
-			}
-		case *ast.GenDecl:
-			for _, spec := range declared.Specs {
-				if value, ok := spec.(*ast.ValueSpec); ok && slices.ContainsFunc(value.Names, func(n *ast.Ident) bool { return n.Name == "os" }) {
-					name = ""
-				}
-			}
-		}
+	if imported != "" {
+		name = imported
 	}
-	if name == "" {
-		return "", errors.New("the name os means something else in this file")
+	if name == "" || declares(file, name) {
+		return "", errHidden("os")
 	}
 	return name, nil
+}
+
+// declares reports whether a file uses a name for something of its own, such as a
+// parameter. The fields of a type do not hide a package.
+func declares(file *ast.File, name string) bool {
+	found := false
+	is := func(node ast.Node) {
+		id, ok := node.(*ast.Ident)
+		found = found || ok && id != nil && id.Name == name
+	}
+	all := func(names []*ast.Ident) {
+		for _, id := range names {
+			is(id)
+		}
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.StructType, *ast.InterfaceType:
+			return false
+		case *ast.Field:
+			all(node.Names)
+		case *ast.ValueSpec:
+			all(node.Names)
+		case *ast.TypeSpec:
+			is(node.Name)
+		case *ast.FuncDecl:
+			if node.Recv == nil {
+				is(node.Name)
+			}
+		case *ast.AssignStmt:
+			if node.Tok == token.DEFINE {
+				for _, left := range node.Lhs {
+					is(left)
+				}
+			}
+		case *ast.RangeStmt:
+			if node.Tok == token.DEFINE {
+				is(node.Key)
+				is(node.Value)
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // goImport makes sure that the changed file imports os. It formats the file only

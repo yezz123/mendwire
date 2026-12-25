@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,10 +138,12 @@ func replaceIn(dir string, change bundle.SecretChange, known []leak.Revoked) ([]
 	return done, leak.Write(dir, change.File, changed)
 }
 
+// countSecrets tells secrets apart by the entries about them. So another one in the
+// same file is new, and the same one in another line is not.
 func countSecrets(done []replaced) map[string]int {
 	count := map[string]int{}
 	for _, change := range done {
-		count[short("secret", change.File, change.Variable)]++
+		count[short("secret", change.File, change.Variable, strconv.Itoa(change.Entry.Line), change.Entry.Commit)]++
 	}
 	return count
 }

@@ -25,9 +25,10 @@ func TestTheSecretsOfABundleAreChecked(t *testing.T) {
 		"no sum":             {Secrets{Changes: []SecretChange{{"a.js", places, "x"}}}, "the sum"},
 		"no place":           {Secrets{Changes: []SecretChange{{"a.js", nil, sum}}}, "0 secrets"},
 		"a line before all":  {Secrets{Changes: []SecretChange{{"a.js", []leak.Place{{Line: 0, Column: 1}}, sum}}}, "no line 0"},
+		"a place twice":      {Secrets{Changes: []SecretChange{{"a.js", []leak.Place{{Line: 3, Column: 7}, {Line: 3, Column: 7}}, sum}}}, "changes twice in line 3"},
 		"too many":           {Secrets{Changes: make([]SecretChange, maxWorkflows+1)}, "too many"},
 		"a reason elsewhere": {Secrets{Left: []leak.Left{{File: "/etc/x", Line: 1, Commit: commit}}}, "is wrong"},
-		"a long reason":      {Secrets{Left: []leak.Left{{File: "a.js", Line: 1, Commit: commit, Reason: strings.Repeat("x", maxReason+1)}}}, "is wrong"},
+		"a long reason":      {Secrets{Left: []leak.Left{{File: "a.js", Line: 1, Commit: commit, Reason: strings.Repeat("x", leak.MaxReason+1)}}}, "is wrong"},
 	} {
 		dir := t.TempDir()
 		if err := Write(dir, Bundle{Repositories: []Repository{{Name: "acme/web", Secrets: tt.secrets}}}); err != nil {

@@ -159,6 +159,46 @@ func TestSecretPullRequestLifecycle(t *testing.T) {
 	v.want(v.replace(v.change(1)), StatusSkipped, "was closed")
 }
 
+// A closed pull request is an answer about its own secrets. The same one in another
+// line is nothing new, but another one is, also with the same variable.
+func TestAnotherSecretAfterAClosedPullRequest(t *testing.T) {
+	t.Parallel()
+	v := newVault(t)
+	v.want(v.replace(v.change(1)), StatusCreated, "")
+	v.server.Pulls[0].State = "closed"
+
+	v.write("// one more line\n" + payCode)
+	moved := v.change(2)
+	moved.After = leak.Sum([]byte("// one more line\n" + strings.Replace(payCode, `"`+oldKey+`"`, "process.env.PAY_KEY", 1)))
+	v.want(v.replace(moved), StatusSkipped, "was closed")
+
+	v.write("const key = \"" + otherKey + "\"\n")
+	v.revoke(1, "PAY_KEY")
+	v.want(v.replace(v.change(1)), StatusCreated, "")
+	if len(v.server.Pulls) != 2 {
+		t.Errorf("%d pull requests", len(v.server.Pulls))
+	}
+}
+
+// The publisher cannot tell which text of a line is the secret, so a person looks.
+func TestALineWithMoreTextsNeedsALook(t *testing.T) {
+	t.Parallel()
+	const note = "has more than one text"
+	v := newVault(t)
+	v.want(v.replace(v.change(1)), StatusCreated, "")
+	if strings.Contains(v.server.Pulls[0].Body, note) {
+		t.Errorf("there is only one text:\n%s", v.server.Pulls[0].Body)
+	}
+	v = newVault(t)
+	v.write("const key = \"" + oldKey + "\", mode = \"live\"\n")
+	v.publisher.Config.Revoked = nil
+	v.revoke(1, "PAY_KEY")
+	v.want(v.replace(v.change(1)), StatusCreated, "")
+	if !strings.Contains(v.server.Pulls[0].Body, note) {
+		t.Errorf("nothing about the other text:\n%s", v.server.Pulls[0].Body)
+	}
+}
+
 func TestASecretInAPublicRepositoryGetsNoPullRequest(t *testing.T) {
 	t.Parallel()
 	for name, prepare := range map[string]func(v *vault){

@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yezz123/mendwire/internal/config"
 )
 
 // maxSize is far above the longest code that a person writes.
@@ -33,6 +35,10 @@ type Place struct {
 type Change struct {
 	Place
 	Variable string
+	// Entry is what a person said about the secret. Others says that the line they
+	// named has more than one text, and this could be the wrong one.
+	Entry  config.Revoked
+	Others bool
 }
 
 // Expression returns how the code in a file reads a variable. It is empty for a
@@ -116,18 +122,22 @@ func Find(file string, content []byte, line, from, to int) (Place, error) {
 // Text returns what is between the quotes. It is a secret, so it must not go
 // anywhere.
 func Text(file string, content []byte, place Place) (string, error) {
-	found, err := at(file, content, place)
+	all, err := literals(file, content)
+	if err != nil {
+		return "", err
+	}
+	return textAt(all, content, place)
+}
+
+func textAt(all []literal, content []byte, place Place) (string, error) {
+	found, err := at(all, content, place)
 	if err != nil {
 		return "", err
 	}
 	return string(content[found.start+1 : found.end-1]), nil
 }
 
-func at(file string, content []byte, place Place) (literal, error) {
-	all, err := literals(file, content)
-	if err != nil {
-		return literal{}, err
-	}
+func at(all []literal, content []byte, place Place) (literal, error) {
 	start, end := bounds(content, place.Line)
 	index := slices.IndexFunc(all, func(l literal) bool { return l.start == start+place.Column-1 && l.end <= end })
 	switch {
@@ -153,13 +163,17 @@ func Replace(file string, content []byte, changes []Change) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	all, err := literals(file, content)
+	if err != nil {
+		return nil, err
+	}
 	changed := slices.Clone(content)
 	var secrets [][]byte
 	for i, change := range changes {
 		if i > 0 && changes[i-1].Place == change.Place {
 			return nil, errors.New("a string changes twice")
 		}
-		found, err := at(file, content, change.Place)
+		found, err := at(all, content, change.Place)
 		if err != nil {
 			return nil, err
 		}

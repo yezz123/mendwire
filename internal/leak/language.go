@@ -3,6 +3,7 @@ package leak
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,6 +64,10 @@ type lexer struct {
 	code   []byte
 	at     int
 	pieces []piece
+	// open has the round brackets around this place, and closed the last one that
+	// ended. Each says whether it holds a condition, such as that of an if.
+	open   []bool
+	closed bool
 }
 
 func (l *lexer) rest() []byte { return l.code[l.at:] }
@@ -115,6 +120,12 @@ func (l *lexer) run(inTemplate bool) {
 				depth++
 			case '}':
 				depth--
+			case '(':
+				l.open = append(l.open, len(l.pieces) > 0 && slices.Contains(beforeCondition, l.last()))
+			case ')':
+				if l.closed = len(l.open) > 0 && l.open[len(l.open)-1]; len(l.open) > 0 {
+					l.open = l.open[:len(l.open)-1]
+				}
 			}
 			l.add(mark, l.at+1, false)
 		}
@@ -179,6 +190,13 @@ func (l *lexer) template() {
 	l.pieces[index].end, l.pieces[index].plain = l.at, plain && closed
 }
 
+func (l *lexer) last() string {
+	last := l.pieces[len(l.pieces)-1]
+	return string(l.code[last.start:last.end])
+}
+
+var beforeCondition = []string{"if", "while", "for", "await", "with"}
+
 // beforePattern lists the words behind which a slash starts a regular expression.
 var beforePattern = []string{"return", "typeof", "case", "in", "of", "delete", "void", "throw", "else", "do", "await", "yield"}
 
@@ -188,9 +206,10 @@ func (l *lexer) startsPattern() bool {
 	}
 	switch last := l.pieces[len(l.pieces)-1]; last.kind {
 	case mark:
-		return bytes.IndexByte([]byte("(,=:[!&|?{};+-*%~^>"), l.code[last.start]) >= 0
+		c := l.code[last.start]
+		return c == ')' && l.closed || bytes.IndexByte([]byte("(,=:[!&|?{};+-*%~^>"), c) >= 0
 	case word:
-		return slices.Contains(beforePattern, string(l.code[last.start:last.end]))
+		return slices.Contains(beforePattern, l.last())
 	default:
 		return false
 	}
@@ -242,6 +261,10 @@ var (
 	afterValue  = []string{",", ")", "]", ";", "}", "+", "."}
 )
 
+// maxContext is how many pieces of code before a string count, so that a hostile
+// file cannot make this slow.
+const maxContext = 200
+
 // refuse says why the string at an index cannot become a variable, from what is
 // around it. It only allows what is a value for sure.
 func (l *language) refuse(content []byte, pieces []piece, index int) string {
@@ -271,21 +294,25 @@ func (l *language) refuse(content []byte, pieces []piece, index int) string {
 			return notValue
 		}
 	}
-	first, start := index, bytes.LastIndexByte(content[:this.start], '\n')+1 // of the line
-	for first > 0 && pieces[first-1].start >= start {
-		first--
+	first := index // of the line, and of those before it that it continues
+	for ; first > 0 && index-first < maxContext; first-- {
+		last, next := pieces[first-1], pieces[first]
+		sameLine := next.start < last.end || !bytes.Contains(content[last.end:next.start], []byte("\n"))
+		if !sameLine && !slices.Contains(beforeValue, text(first-1)) && text(first) != "|" && text(first) != "&" {
+			break
+		}
 	}
 	line := pieces[first:index]
 	switch l {
 	case javaScript:
-		// Formatters put spaces around "=" in code, and none in the attributes of
-		// JSX, where a variable would need brackets.
-		if before == "=" && pieces[index-1].end == this.start {
+		// In the attributes of JSX, a variable would need brackets. Formatters put
+		// spaces around "=" in code, and none there.
+		if before == "=" && (pieces[index-1].end == this.start || inTag(content, pieces[max(0, index-maxContext):index-1])) {
 			return notValue
 		}
 		for i := range line {
 			name := text(first + i)
-			if (name == "type" || name == "enum" || name == "declare" || name == "import") && first+i+1 < index && pieces[first+i+1].kind == word {
+			if slices.Contains(beforeType, name) && first+i+1 < index && pieces[first+i+1].kind == word {
 				return "the string is part of a type or an import"
 			}
 		}
@@ -295,6 +322,81 @@ func (l *language) refuse(content []byte, pieces []piece, index int) string {
 		}
 	}
 	return ""
+}
+
+var beforeType = []string{"type", "interface", "enum", "declare", "import"}
+
+// inTag reports whether code ends inside a tag of JSX, or in the parameters of a
+// type.
+func inTag(content []byte, pieces []piece) bool {
+	depth := 0
+	for i, this := range slices.Backward(pieces) {
+		switch c := content[this.start]; {
+		case this.kind == quoted:
+		case c == '}':
+			depth++
+		case c == '{':
+			if depth--; depth < 0 {
+				return false
+			}
+		case depth > 0 || this.kind == word || c == '-' || c == ':' || c == '.' || c == '=':
+		default:
+			return c == '<' && i+1 < len(pieces) && pieces[i+1].kind == word && this.end == pieces[i+1].start
+		}
+	}
+	return false
+}
+
+// ownProcess matches a line of JavaScript that gets process from Node.js.
+var ownProcess = regexp.MustCompile(`^[ \t]*(?:import|const|let|var)\b[^"'\n]*["'](?:node:)?process["']`)
+
+// hidden reports whether the name that reads the environment, such as os, can be
+// something else in a file, for example a parameter. When that is not clear, it
+// says yes, and a person makes the change.
+func (l *language) hidden(content []byte) bool {
+	name, _, _ := strings.Cut(l.reads, ".")
+	pieces := l.pieces(content)
+	text := func(i int) string {
+		if i < 0 || i >= len(pieces) {
+			return ""
+		}
+		return string(content[pieces[i].start:pieces[i].end])
+	}
+	for i := range pieces {
+		if pieces[i].kind != word || text(i) != name {
+			continue
+		}
+		before, after := text(i-1), text(i+1)
+		near := content[max(0, pieces[i].start-maxContext):min(len(content), pieces[i].end+maxContext)]
+		line := near[bytes.LastIndexByte(near[:pieces[i].start-max(0, pieces[i].start-maxContext)], '\n')+1:]
+		other := false
+		switch l {
+		case javaScript: // the text of JSX can have this word too
+			switch before {
+			case "const", "let", "var", "function", "class", "import", "as", "*":
+				other = !ownProcess.Match(line)
+			case "(", ",":
+				other = slices.Contains([]string{")", ",", "=", ":", "}", "]"}, after) || after == "?" && text(i+2) == ":"
+			case "{", "[":
+				other = slices.Contains([]string{",", "=", "}", "]"}, after) && !ownProcess.Match(line)
+			}
+			other = other || after == "=" && text(i+2) == ">"
+		case python:
+			other = before == "as" || before != "." && after != "." && !bytes.HasPrefix(bytes.TrimLeft(line, " \t"), []byte("import "))
+		case java:
+			other = after != "." && after != ":" && (before != "." || after == ";")
+		case ruby:
+			other = before == "module" || before == "class" || after == "=" && text(i+2) != "=" && text(i+2) != "~"
+		}
+		if other {
+			return true
+		}
+	}
+	return false
+}
+
+func errHidden(name string) error {
+	return fmt.Errorf("the name %s can mean something else in this file", name)
 }
 
 // reader returns how the code of a file reads a variable.
@@ -307,6 +409,10 @@ func reader(file string, content []byte) (string, error) {
 		name, err := goPackage(content)
 		return name + strings.TrimPrefix(golang.reads, "os"), err
 	default:
+		if language.hidden(content) {
+			name, _, _ := strings.Cut(language.reads, ".")
+			return "", errHidden(name)
+		}
 		return language.reads, nil
 	}
 }

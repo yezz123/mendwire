@@ -34,8 +34,15 @@ type Left struct {
 // it in an entry of its own.
 const Another = "this secret is no longer in the file, but another one is. Revoke that one too, and name its place in mendwire.yml"
 
+// MaxReason is how many bytes a reason has at most. An error of another program can
+// name a long file more than once, and the publisher refuses results without a limit.
+const MaxReason = 500
+
 // Leave says why nothing happens for some entries.
 func Leave(entries []Revoked, reason string) []Left {
+	if len(reason) > MaxReason {
+		reason = strings.ToValidUTF8(reason[:MaxReason-len("…")], "") + "…"
+	}
 	var left []Left
 	for _, entry := range entries {
 		left = append(left, Left{entry.Path, entry.Line, entry.Commit, reason})
@@ -102,10 +109,14 @@ func Names(known []Revoked, file, text string) int {
 // Changes names the variable for each place in a file. It fails when a string is not
 // one that a person revoked, and when an entry would stand for two secrets.
 func Changes(known []Revoked, file string, content []byte, places []Place) ([]Change, error) {
+	all, err := literals(file, content)
+	if err != nil {
+		return nil, err
+	}
 	var changes []Change
 	texts := map[int]string{}
 	for _, place := range places {
-		text, err := Text(file, content, place)
+		text, err := textAt(all, content, place)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +128,9 @@ func Changes(known []Revoked, file string, content []byte, places []Place) ([]Ch
 			return nil, ErrSeveral
 		}
 		texts[index] = text
-		changes = append(changes, Change{place, known[index].Variable})
+		entry := known[index]
+		others := slices.ContainsFunc(entry.texts, func(other string) bool { return other != text })
+		changes = append(changes, Change{place, entry.Variable, entry.Revoked, others})
 	}
 	return changes, nil
 }

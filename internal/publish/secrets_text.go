@@ -32,6 +32,9 @@ func secretPlaces(repository, commit string, done []replaced) string {
 			report.Code(leak.Expression(change.File, change.Variable)))
 	}
 	writeMore(&out, len(done))
+	if slices.ContainsFunc(done, func(r replaced) bool { return r.Others }) {
+		out.WriteString("\nAt least one of the lines in `mendwire.yml` has more than one text. Make sure that this is about the secret, and not about another text of that line.\n")
+	}
 	return out.String()
 }
 

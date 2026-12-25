@@ -26,9 +26,6 @@ type SecretChange struct {
 	After  string       `json:"after"`
 }
 
-// maxReason is longer than any reason that Mendwire gives.
-const maxReason = 1000
-
 func (s Secrets) check() error {
 	if len(s.Changes) > maxWorkflows || len(s.Left) > maxProblems {
 		return errors.New("too many secrets change")
@@ -43,7 +40,7 @@ func (s Secrets) check() error {
 		problems = append(problems, change.check())
 	}
 	for _, left := range s.Left { // the issue shows them
-		if !validFile(left.File) || !commitID.MatchString(left.Commit) || left.Line < 1 || len(left.Reason) > maxReason {
+		if !validFile(left.File) || !commitID.MatchString(left.Commit) || left.Line < 1 || len(left.Reason) > leak.MaxReason {
 			problems = append(problems, fmt.Errorf("the reason about %q is wrong", left.File))
 		}
 	}
@@ -59,7 +56,12 @@ func (c SecretChange) check() error {
 	case len(c.Places) == 0 || len(c.Places) > maxProblems:
 		return fmt.Errorf("%q has %d secrets", c.File, len(c.Places))
 	}
+	seen := map[leak.Place]bool{}
 	for _, place := range c.Places {
+		if seen[place] {
+			return fmt.Errorf("%q changes twice in line %d", c.File, place.Line)
+		}
+		seen[place] = true
 		if place.Line < 1 || place.Column < 1 {
 			return fmt.Errorf("%q has no line %d with a column %d", c.File, place.Line, place.Column)
 		}
