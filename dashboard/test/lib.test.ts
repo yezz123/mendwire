@@ -38,6 +38,7 @@ describe("texts", () => {
     expect(kindName("repair-update")).toBe("Repair");
     expect(kindName("second-look")).toBe("Second look");
     expect(kindName("doubt-code")).toBe("Second look");
+    expect(kindName("check-access")).toBe("Access checks");
     expect(kindName("something-new")).toBe("something-new");
     expect(compact(9_999)).toBe("9,999");
     expect(compact(1_250_000)).toBe("1.3M");

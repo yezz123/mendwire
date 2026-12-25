@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/agent"
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/grade"
 	"github.com/yezz123/mendwire/internal/tracker"
@@ -196,5 +197,18 @@ func TestCostsRefusesWhatItCannotUse(t *testing.T) {
 	contains(t, app.do(ExitError, "publish", "-c", app.config, "--allowance", "5"), "--allowance must be what `mendwire costs reserve` prints")
 	if app.hub.Writes != 0 {
 		t.Errorf("%d writes", app.hub.Writes)
+	}
+}
+
+// The search for missing access checks has a limit of its own, on top of the others.
+func TestTheLimitForAMonthKnowsAccessChecks(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Mode, cfg.Triage.Mode, cfg.Triage.MaxBudgetUSD, cfg.AccessChecks.MaxBudgetUSD = config.ModeReport, config.TriageSuggest, 3, 4
+	for enabled, want := range map[bool]float64{false: 3, true: 7} {
+		cfg.AccessChecks.Enabled = enabled
+		if need, err := needOf(cfg, "run"); err != nil || need.Most != want {
+			t.Errorf("enabled %t: %+v, %v", enabled, need, err)
+		}
 	}
 }

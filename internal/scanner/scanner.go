@@ -35,12 +35,15 @@ const (
 	// own because it can fail alone, and because its results need another answer.
 	GitleaksHistory = "gitleaks-history"
 	Opengrep        = "opengrep"
+	// Access is no program. Agents look for places that somebody can use who should
+	// not, and what they prove gets an issue like the results of the tools.
+	Access = "access"
 )
 
 // OwnFiles lists the checks that find problems in a project's own files. Each of
 // them has its own issue. Trivy also knows about vulnerable packages, and that
 // goes to the other findings.
-var OwnFiles = []string{Gitleaks, GitleaksHistory, Opengrep, Zizmor, Trivy}
+var OwnFiles = []string{Gitleaks, GitleaksHistory, Opengrep, Access, Zizmor, Trivy}
 
 // CheckOf returns the name in OwnFiles of the check that found a weakness.
 func CheckOf(found model.Weakness) string {

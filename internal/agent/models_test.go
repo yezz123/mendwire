@@ -177,6 +177,11 @@ func TestTheSecondLookAsksAnotherModel(t *testing.T) {
 		if err != nil || reply.Model != tt.model {
 			t.Errorf("%s: %s, %v", name, reply.Model, err)
 		}
+		host, _ = models(t, map[string][]string{"one": answers, "two": nil, "three": tt.three})
+		host.Config.Triage.SecondLookModel = "three/m"
+		if reply, err := (&Explorer{Reader{host}}).DoubtCode(t.Context(), project(t), triage.SecondCodeQuestion{}, 1); err != nil || reply.Model != tt.model {
+			t.Errorf("%s, about a missing check: %s, %v", name, reply.Model, err)
+		}
 	}
 }
 
@@ -213,6 +218,10 @@ func TestEveryModelHasToBeReady(t *testing.T) {
 	missing, reader.Config.Triage.SecondLook = "THREE_KEY", false
 	if err := reader.Ready(); err != nil {
 		t.Errorf("nobody looks twice, and still: %v", err)
+	}
+	reader.Config.AccessChecks.Enabled = true
+	if err := reader.Ready(); err == nil || !strings.Contains(err.Error(), "THREE_KEY") {
+		t.Errorf("a missing check always gets a second look, and still: %v", err)
 	}
 }
 

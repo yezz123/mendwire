@@ -26,12 +26,13 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
 | 🔑 **Secrets** | passwords and keys in your files, and in older commits | says where, without the secret itself. It can keep an issue for them. After you revoked one, it can [prepare the code for the new one](docs/configuration.md#revoked-secrets). That pull request [shows the old line](docs/safety.md#leaked-secrets), so revoke first | `check --also`, pull requests, `run` and [Gitleaks](https://gitleaks.io) |
 | 🐛 **Mistakes in your code** | places where a stranger could attack your own code, such as an SQL injection. For seven languages | says where, and links to an explanation of each. It can keep an issue for them. An agent can say which ones are real, and [propose repairs](docs/configuration.md#repairs-of-your-own-code) with a test | the same, and [Opengrep](https://www.opengrep.dev) |
+| 🔓 **Missing access checks** | places that somebody can use who should not, such as a page that shows strangers the orders of others | agents look for them, and show the lines behind each one. It can keep an issue for them. Nobody has [measured yet](docs/what-it-checks.md#missing-access-checks) how often they are right | `triage --access-checks`, `run` and an AI model |
 | 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | the same, and [zizmor](https://docs.zizmor.sh) |
 | ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | says where, and links to an explanation of each. It can keep an issue for them | the same, and [Trivy](https://trivy.dev) |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 
-**Not yet:** Mendwire does not find a missing access check in your code, such as a page that shows strangers the orders of others. For other mistakes it follows fixed rules, so it [misses some and is sometimes wrong](docs/what-it-checks.md#mistakes-in-your-own-code).
+**Not yet:** apart from missing access checks, Mendwire only finds mistakes in your code that a rule describes. So it [misses some and is sometimes wrong](docs/what-it-checks.md#mistakes-in-your-own-code).
 
 ## Why Mendwire
 

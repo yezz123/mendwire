@@ -57,6 +57,7 @@ func TestEveryNamedModelIsChecked(t *testing.T) {
 		"triage: {backup_when_not_sure: true}":                                                            "triage.backup_when_not_sure needs a model in triage.backup",
 		"triage: {second_look: true, second_look_model: glm-5.4}":                                         "triage.second_look_model: " + nobody,
 		"triage: {second_look: true, second_look_model: claude-sonnet-5-6}":                               "<nil>",
+		"triage: {mode: watch, second_look_model: glm-5.4}\naccess_checks: {enabled: true}":               "triage.second_look_model: " + nobody,
 		"agent: {enabled: true, backup: [glm-5.4]}":                                                       "agent.backup[0]: " + nobody,
 		"agent: {backup: [glm-5.4]}":                                                                      "<nil>", // it is off
 		"team: {enabled: true, helpers_model: glm-5.4}":                                                   "team.helpers_model: " + nobody,

@@ -109,6 +109,10 @@ triage:                 # does a vulnerability affect the project?
   second_look: false    # let a second agent try to prove each answer wrong, and each "harmless" about your own code; see docs/how-it-works.md
   second_look_model: "" # another model for that; empty: the one that answers
 
+access_checks:          # agents look for missing access checks; see "Access checks"
+  enabled: false
+  max_budget_usd: 5     # per run, for all repositories together; not a part of the limit for triage
+
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
@@ -190,6 +194,32 @@ The label `triage` on an issue works in every mode, also `off`, as soon as the k
 A question is about one package with all its vulnerabilities, or about one file of your own code. `max_question_usd` is the most that it may cost, and it never gets more than what is left of `max_budget_usd`. With a higher limit, a hard question gets further, but a run may answer fewer of them.
 
 `mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limits, but not raise them above $2 for a run and $1 for a question. A file that you name with `--config` can, and `--max-cost` for the run.
+
+## Access checks
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+With `access_checks`, agents look for [missing access checks](./what-it-checks.md#missing-access-checks) in every `mendwire run`, such as a page that shows strangers the orders of others. It is off until you turn it on:
+
+```yaml
+triage:
+  mode: suggest        # watch: only in the summary; suggest or lead: also in an issue
+access_checks:
+  enabled: true
+  max_budget_usd: 5
+```
+
+- **It has a limit of its own,** so it takes no money from the questions about vulnerabilities. One question may cost as much as `triage.max_question_usd`. When half of the money is spent, the list of places waits for the next run, and the rest is for looking at those that are on it.
+- **It uses the model of `triage`.** So `triage.mode` cannot be `off`.
+- **It never writes a public issue.** Mendwire refuses the configuration when `tracker.allow_public` is on, because such an issue would show strangers how to get in.
+- **The first run asks the most.** When the money is used up, the result names what is left, and the next run goes on there.
+- `exclude_paths` and `ignore` count here too. An entry in `ignore` with the ID `access/missing-check` and a `path` leaves out all places in this file.
+
+Only your central `mendwire.yml` can turn this on. Nobody has tried it with a real model yet, so start with one repository and a low limit.
 
 ## Notes about a project
 
