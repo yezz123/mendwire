@@ -24,7 +24,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `dashboard` | shows a person what happened on this computer, and only reads |
 | | `tui` | shows the same in a terminal, and starts the commands that a person chooses there |
 | | `eval` | the eval: asks the agent about labelled questions in several ways, and grades the answers |
-| Steps | `scanner` | runs Trivy, Gitleaks and zizmor |
+| Steps | `scanner` | runs Trivy, Gitleaks and zizmor in containers |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
 | | `grade` | grades answers against what people labelled |
