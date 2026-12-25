@@ -35,7 +35,10 @@ type Command struct {
 	Input io.Reader
 	// Stdout receives the standard output, whole and apart from the messages,
 	// which Run still returns.
-	Stdout  io.Writer
+	Stdout io.Writer
+	// Stderr also receives all messages, for a tool that says there what it left
+	// out.
+	Stderr  io.Writer
 	Timeout time.Duration // defaults to five minutes
 }
 
@@ -76,6 +79,9 @@ func (System) Run(ctx context.Context, command Command) (string, error) {
 	process.Stdout, process.Stderr = output, output
 	if command.Stdout != nil {
 		process.Stdout = command.Stdout
+	}
+	if command.Stderr != nil {
+		process.Stderr = io.MultiWriter(output, command.Stderr)
 	}
 	process.WaitDelay = stopGrace
 	switch {

@@ -140,7 +140,7 @@ func (a *App) evalClone(ctx context.Context, repository, commit, dir string) err
 func (a *App) evalSecrets(cfg config.Config) func(context.Context, config.Repository, string) ([]string, error) {
 	gitleaks := &scanner.Scanner{Runner: a.Runner, Config: config.Scanners{Gitleaks: true}}
 	return func(ctx context.Context, repository config.Repository, dir string) ([]string, error) {
-		found := gitleaks.Weaknesses(ctx, dir)
+		found := gitleaks.Weaknesses(ctx, dir, nil)
 		if !slices.Contains(found.Checked, scanner.Gitleaks) {
 			return nil, fmt.Errorf("nobody could look for secrets: %s", strings.Join(found.Problems, "; "))
 		}

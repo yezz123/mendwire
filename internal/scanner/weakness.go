@@ -58,8 +58,8 @@ func (w *Weaknesses) Secrets() []string {
 
 // secrets runs Gitleaks. It hides the secrets in its report, and this code does
 // not even read the fields that would hold them.
-func (s *Scanner) secrets(ctx context.Context, dir string) ([]model.Weakness, error) {
-	report, err := s.offline(ctx, Gitleaks, dir, nil,
+func (s *Scanner) secrets(ctx context.Context, dir string, _ []string) ([]model.Weakness, error) {
+	report, err := s.offline(ctx, Gitleaks, dir, nil, nil,
 		"dir", checkout, "--redact=100", "--no-banner", "--log-level", "error", "--exit-code", "0", "--report-format", "json", "--report-path", "-")
 	if err != nil {
 		return nil, err
@@ -127,8 +127,8 @@ func (a audit) weakness() model.Weakness {
 }
 
 // workflows runs zizmor on GitHub Actions workflows.
-func (s *Scanner) workflows(ctx context.Context, dir string) ([]model.Weakness, error) {
-	report, err := s.offline(ctx, Zizmor, dir, nil, "--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", checkout)
+func (s *Scanner) workflows(ctx context.Context, dir string, _ []string) ([]model.Weakness, error) {
+	report, err := s.offline(ctx, Zizmor, dir, nil, nil, "--offline", "--no-exit-codes", "--no-progress", "--quiet", "--format", "json-v1", checkout)
 	if says(err, "no inputs collected") {
 		return nil, nil // the project has no workflows
 	}
