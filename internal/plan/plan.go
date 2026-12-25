@@ -25,19 +25,23 @@ type Kind string
 const (
 	Questions   Kind = "questions"   // find out which vulnerabilities affect the project
 	Code        Kind = "code"        // judge the mistakes in the project's own code
+	Access      Kind = "access"      // look for missing access checks
 	Updates     Kind = "updates"     // make and test updates, and let the agent repair them
 	Workarounds Kind = "workarounds" // write temporary changes for what has no update
 	Repairs     Kind = "repairs"     // repair the mistakes in the project's own code that are real
 )
 
-var kinds = []Kind{Questions, Code, Updates, Workarounds, Repairs}
+var kinds = []Kind{Questions, Code, Access, Updates, Workarounds, Repairs}
 
 // Changes reports whether a job of this kind changes a project. The others only
 // find something out.
-func (k Kind) Changes() bool { return k != Questions && k != Code }
+func (k Kind) Changes() bool { return !slices.Contains(kinds[:changing], k) }
+
+// changing is where the kinds begin that change a project.
+const changing = 3
 
 // Stage says when a kind has its turn in a repository. Lower ones come first.
-func (k Kind) Stage() int { return max(1, slices.Index(kinds, k)) }
+func (k Kind) Stage() int { return max(changing-1, slices.Index(kinds, k)) }
 
 // Part says which findings a job is about. An empty one means all that are left.
 type Part string
@@ -68,6 +72,9 @@ type Offer struct {
 	// MoneyUSD is what all jobs of the kinds questions and code can still cost
 	// together.
 	MoneyUSD float64
+	// AccessUSD is the same for the jobs of the kind access, which have a limit of
+	// their own. It is nil without such a job.
+	AccessUSD *float64 `json:",omitempty"`
 	// MonthUSD is what all jobs can still cost together, also those that repair
 	// something. It is nil when the month has no limit.
 	MonthUSD *float64 `json:",omitempty"`
@@ -97,7 +104,8 @@ type Offered struct {
 	Repository string
 	Kind       Kind
 	Part       Part `json:",omitempty"`
-	// Waiting is how many vulnerabilities, places or updates the job is about.
+	// Waiting is how many vulnerabilities, places or updates the job is about. For the
+	// kind access it is 1, because nobody knows the number before.
 	Waiting int
 	// EachUSD is the most that one question or one repair may cost, and MostUSD the
 	// most that the whole job may.

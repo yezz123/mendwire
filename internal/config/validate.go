@@ -67,6 +67,7 @@ func (c Config) Validate() error {
 	c.checkAgent(&found)
 	c.checkTriage(&found)
 	c.checkPlan(&found)
+	c.checkAccess(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
 	found.check(c.Scanners.Zizmor || !c.Scanners.FixWorkflows, "scanners.fix_workflows needs zizmor: true, because zizmor finds what there is to fix")
@@ -210,6 +211,15 @@ func (c Config) checkPlan(p *problems) {
 	p.check(c.Plan.MaxBudgetUSD > 0, "plan.max_budget_usd must be positive")
 	p.check(!(c.Plan.MaxBudgetUSD > c.Triage.MaxBudgetUSD), "plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that")
 	p.check(c.Plan.Timeout > 0, "plan.timeout must be positive")
+}
+
+func (c Config) checkAccess(p *problems) {
+	if !c.AccessChecks.Enabled {
+		return
+	}
+	p.check(c.Triage.Mode.Asks(), "access_checks.enabled needs triage.mode watch, suggest or lead, because the agents use its model, and it says where their answers appear")
+	p.check(c.AccessChecks.MaxBudgetUSD > 0, "access_checks.max_budget_usd must be positive")
+	p.check(!c.Tracker.AllowPublic, "access_checks.enabled does not work with tracker.allow_public, because an issue about a missing check shows strangers how to get in")
 }
 
 // backups names the models of a list that takes over.

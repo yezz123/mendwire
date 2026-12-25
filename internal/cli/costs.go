@@ -160,6 +160,9 @@ func needOf(cfg config.Config, purpose string) (spend.Need, error) {
 		var need spend.Need
 		if cfg.Triage.Mode.Asks() {
 			need.Most, need.One = cfg.Triage.MaxBudgetUSD, cfg.Triage.MaxQuestionUSD
+			if cfg.AccessChecks.Enabled {
+				need.Most += cfg.AccessChecks.MaxBudgetUSD
+			}
 		}
 		if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 			need.Most += float64(len(cfg.Repositories)*cfg.Limits.AgentRuns) * cfg.Agent.MaxBudgetUSD

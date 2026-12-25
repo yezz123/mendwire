@@ -44,6 +44,7 @@ type memoryState struct {
 	Workarounds map[string]time.Time        `json:"workarounds,omitempty"`
 	Answers     map[string]triage.Answer    `json:"answers"`
 	Judgements  map[string]triage.Judgement `json:"judgements,omitempty"`
+	Listed      map[string]triage.Listed    `json:"listed,omitempty"`
 	Histories   map[string]history          `json:"histories,omitempty"`
 	Works       map[string]work             `json:"works,omitempty"`
 	Plan        *savedPlan                  `json:"plan,omitempty"`
@@ -93,6 +94,9 @@ func LoadMemory(path string) *Memory {
 	if memory.state.Judgements == nil {
 		memory.state.Judgements = map[string]triage.Judgement{}
 	}
+	if memory.state.Listed == nil {
+		memory.state.Listed = map[string]triage.Listed{}
+	}
 	return memory
 }
 
@@ -122,6 +126,11 @@ func (m *Memory) Save() error {
 	for key, judgement := range m.state.Judgements {
 		if !m.within(judgement.Asked, triage.MaxAge) {
 			delete(m.state.Judgements, key)
+		}
+	}
+	for key, listed := range m.state.Listed {
+		if !m.within(listed.Asked, triage.MaxAge) {
+			delete(m.state.Listed, key)
 		}
 	}
 	for key, read := range m.state.Histories {
@@ -327,4 +336,19 @@ func (m *Memory) SaveJudgement(key string, judgement triage.Judgement) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state.Judgements[key] = judgement
+}
+
+// Listed implements triage.EntryMemory.
+func (m *Memory) Listed(repository string) (triage.Listed, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	listed, known := m.state.Listed[repository]
+	return listed, known
+}
+
+// SaveListed implements triage.EntryMemory.
+func (m *Memory) SaveListed(repository string, listed triage.Listed) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state.Listed[repository] = listed
 }

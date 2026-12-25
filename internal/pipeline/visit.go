@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/plan"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -60,6 +61,7 @@ func (v *visit) all(ctx context.Context) error {
 	}
 	v.ask(ctx, nil, nil)
 	v.judge(ctx, nil, nil)
+	v.explore(ctx, nil)
 	if changes, err := v.changes(); !changes {
 		return err
 	}
@@ -107,6 +109,9 @@ func (v *visit) survey(ctx context.Context) (err error) {
 		return err
 	}
 	p.addOldSecrets(ctx, v.repository, &v.found, v.dir+"-history")
+	if p.Explorer != nil { // until somebody has looked
+		v.found.Access = &triage.Explored{Unread: []string{"."}}
+	}
 	if p.Triager != nil && v.waits != nil {
 		v.found.Triage.Problems = append(v.found.Triage.Problems, v.waits.Error())
 	}
@@ -145,6 +150,29 @@ func (v *visit) judge(ctx context.Context, budget *triage.Budget, only func(mode
 		result.Problems = append(result.Problems, err.Error())
 	}
 	v.found.Judged = v.found.Judged.With(result)
+}
+
+// explore looks for missing access checks, and adds the ones that two agents agree on
+// to the problems in the project's own files. When something was not looked at, the check
+// does not count as done, or a mistake from an earlier run would seem to be solved.
+func (v *visit) explore(ctx context.Context, budget *triage.Budget) {
+	p := v.pipeline
+	if p.Explorer == nil || v.waits != nil { // the problems name the reason
+		return
+	}
+	explorer := p.Explorer.With(cmp.Or(budget, p.Explorer.Judge.Budget))
+	explored, err := explorer.Run(ctx, Exploration(p.Config, v.repository, triage.ExploreRequest{
+		Repository: v.repository.Name, Dir: v.dir, Closed: v.closed, Notes: v.repository.Facts, Organization: p.Config.Organization.Facts,
+	}))
+	if err != nil {
+		explored.Problems = append(explored.Problems, err.Error())
+	}
+	v.found.Access = &explored
+	v.found.Weaknesses.Found = append(slices.Clone(v.found.Weaknesses.Found), explored.Mistakes()...)
+	slices.SortStableFunc(v.found.Weaknesses.Found, model.CompareWeaknesses)
+	if err == nil && explored.Complete() {
+		v.found.Weaknesses.Checked = append(slices.Clone(v.found.Weaknesses.Checked), scanner.Access)
+	}
 }
 
 // changes reports whether the project gets updates. It is an error when it should,

@@ -236,7 +236,7 @@ type use struct {
 // forTriage returns the models that triage uses.
 func forTriage(cfg config.Config) []use {
 	uses := inTurn("triage", cfg.Triage.Models(), false)
-	if cfg.Triage.SecondLook && cfg.Triage.SecondLookModel != "" {
+	if cfg.SecondLooks() && cfg.Triage.SecondLookModel != "" {
 		uses = append(uses, use{job: "the second look", model: cfg.Triage.SecondLookModel})
 	}
 	if cfg.Team.Enabled && cfg.Team.HelpersModel != "" {

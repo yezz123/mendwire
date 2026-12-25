@@ -144,6 +144,9 @@ type job struct {
 	// them the answer is a text.
 	schema string
 	accept func(answer json.RawMessage) error
+	// opened hears about each file that the model saw a part of. Only Mendwire's own
+	// tools tell, so nobody knows it of Claude Code. It may be nil.
+	opened func(file string)
 	by     config.Model  // the one of the models that works now
 	notes  *journal.Work // may be nil
 	steps  *steps        // may be nil

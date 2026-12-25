@@ -269,10 +269,15 @@ func (l *lead) look(ctx context.Context) {
 			offer.MonthUSD = &month
 		}
 		for i := range offer.Jobs {
-			if job := &offer.Jobs[i]; !job.Kind.Changes() {
-				job.MostUSD = min(job.MostUSD, offer.MoneyUSD)
-			} else {
+			job := &offer.Jobs[i]
+			switch {
+			case job.Kind == plan.Access:
+				left := l.Explorer.Judge.Budget.Left()
+				offer.AccessUSD, job.MostUSD = &left, left
+			case job.Kind.Changes():
 				job.MostUSD = min(job.MostUSD, month)
+			default:
+				job.MostUSD = min(job.MostUSD, offer.MoneyUSD)
 			}
 		}
 		cost = dollars // if it crashes, nobody knows better
@@ -319,18 +324,22 @@ func (l *lead) look(ctx context.Context) {
 }
 
 // needed reports whether a plan can change anything. With enough money for every
-// question nothing has to wait, and a plan would only cost some of it.
+// question nothing has to wait, and a plan would only cost some of it. Nobody knows
+// what it costs to look for missing access checks, so two projects may not both get
+// enough for that.
 func (l *lead) needed(choices []*step) bool {
-	questions := 0
+	questions, explorations := 0, 0
 	for _, s := range choices {
-		if !s.Kind.Changes() {
+		if s.Kind == plan.Access {
+			explorations++
+		} else if !s.Kind.Changes() {
 			questions += s.waiting
 		}
 	}
 	switch {
 	case len(choices) < 2:
 		l.record.Note = "Only one job was left, so nobody had to make a plan."
-	case float64(questions)*l.Triager.Budget.Most() <= l.Triager.Budget.Left():
+	case explorations < 2 && float64(questions)*l.Triager.Budget.Most() <= l.Triager.Budget.Left():
 		l.record.Note = "There was enough money for everything, so nobody had to make a plan."
 	default:
 		return true
@@ -386,6 +395,10 @@ func (l *lead) offer(choices []*step) (plan.Offer, map[int]*step) {
 // prices returns what one question or repair of a job can cost, and what all of them
 // can cost together.
 func (l *lead) prices(s *step) (each, most float64) {
+	if s.Kind == plan.Access {
+		budget := l.Explorer.Judge.Budget
+		return budget.Most(), budget.Left()
+	}
 	if !s.Kind.Changes() {
 		each = l.Triager.Budget.Most()
 		return each, each * float64(s.waiting)

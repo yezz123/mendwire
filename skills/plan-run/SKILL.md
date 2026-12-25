@@ -20,7 +20,8 @@ The task is JSON:
 | `Projects` | the repositories, with `Notes` that their teams wrote down. `Public` means that everybody can reach a part of it |
 | `Organization` | facts that people wrote down about all their projects |
 | `MoneyUSD` | what all jobs of the kinds `questions` and `code` can still cost together |
-| `MonthUSD` | what all jobs can still cost together, with the repairs. Without it, only `MoneyUSD` counts |
+| `AccessUSD` | what all jobs of the kind `access` can still cost together. It is there only with such a job |
+| `MonthUSD` | what all jobs can still cost together, with the repairs. Without it, only the other limits count |
 | `AtOnce` | how many jobs run at the same time |
 | `Done` | what came of the jobs that have ended |
 
@@ -37,6 +38,8 @@ Each job has a `Number`, and `Kind` says what it is:
 - `questions`: agents read the code and find out which vulnerabilities affect the
   project. The answers decide what is urgent, and help to repair updates.
 - `code`: agents find out which mistakes in the project's own code are real.
+- `access`: agents look for pages and functions that strangers can use because a check
+  is missing. Nobody knows before how many there are, so `Waiting` is always 1.
 - `updates`: the program makes the updates and tests them. It does that in any case.
   The money is only for an agent that repairs an update which breaks something.
 - `workarounds`: an agent writes a small change against a vulnerability that no
@@ -61,7 +64,7 @@ the whole job can use.
    only what is left. In one repository, `questions` run before `updates`, then come
    `workarounds` and `repairs`, whatever you write.
 3. **Share the money.** For `questions` and `code`, the shares should not be more than
-   `MoneyUSD` together. Give a job enough for what is waiting, and do not spread the
+   `MoneyUSD` together, and for `access` not more than `AccessUSD`. Give a job enough for what is waiting, and do not spread the
    money so thin that nothing gets finished. The other jobs have money of their own,
    up to `MostUSD`.
 4. **Leave out** what is not worth its money today, with a reason. It waits for the

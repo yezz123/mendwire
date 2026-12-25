@@ -60,6 +60,8 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Plan      Plan       `yaml:"plan"`
+	// AccessChecks looks for mistakes that no rule describes.
+	AccessChecks AccessChecks `yaml:"access_checks"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
 	// installed. A team has a setting of its own.
 	Graph bool `yaml:"graph"`
@@ -286,6 +288,17 @@ type Plan struct {
 	Timeout      time.Duration `yaml:"timeout"`
 }
 
+// AccessChecks lets agents look for places in the projects' own code that somebody can
+// use who should not. No rule can know that.
+type AccessChecks struct {
+	// Enabled is off, because it is the most expensive thing that Mendwire does, and
+	// nobody has measured yet how often the agents are right.
+	Enabled bool `yaml:"enabled"`
+	// MaxBudgetUSD is the most that all of it may cost in one run. It is not a part of
+	// Triage.MaxBudgetUSD.
+	MaxBudgetUSD float64 `yaml:"max_budget_usd"`
+}
+
 // TriageMode says how much the agent's answers count.
 type TriageMode string
 
@@ -416,12 +429,13 @@ func Default() Config {
 			MaxQuestionUSD: 1,
 			Timeout:        10 * time.Minute,
 		},
-		Plan:    Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
-		Graph:   true,
-		Guides:  true,
-		Team:    Team{Parallel: 3, Memory: true, Graph: true},
-		Eval:    Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
-		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
+		Plan:         Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
+		AccessChecks: AccessChecks{MaxBudgetUSD: 5},
+		Graph:        true,
+		Guides:       true,
+		Team:         Team{Parallel: 3, Memory: true, Graph: true},
+		Eval:         Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
+		Tracker:      Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
 

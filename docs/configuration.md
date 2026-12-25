@@ -115,6 +115,10 @@ plan:                   # a lead agent decides what a run does first; see "The p
   max_budget_usd: 0.5   # for all plans of a run, as a part of triage.max_budget_usd
   timeout: 5m           # per plan
 
+access_checks:          # agents look for missing access checks; see "Access checks"
+  enabled: false
+  max_budget_usd: 5     # per run, for all repositories together; not a part of the limit for triage
+
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
@@ -201,6 +205,33 @@ A question is about one package with all its vulnerabilities, or about one file 
 ## The plan of a run
 
 With `plan.enabled`, a lead agent decides in which order a run does its work, and which job gets which part of the money. It needs `triage.mode`, and is newer than version 0.3.0. [The plan of a run](./plan.md) explains what it can decide, and what no plan can change.
+
+## Access checks
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+With `access_checks`, agents look for [missing access checks](./what-it-checks.md#missing-access-checks) in every `mendwire run`, such as a page that shows strangers the orders of others. It is off until you turn it on:
+
+```yaml
+triage:
+  mode: suggest        # watch: only in the summary; suggest or lead: also in an issue
+access_checks:
+  enabled: true
+  max_budget_usd: 5
+```
+
+- **It has a limit of its own,** so it takes no money from the questions about vulnerabilities. One question may cost as much as `triage.max_question_usd`. When half of the money is spent, the list of places waits for the next run, and the rest is for looking at those that are on it.
+- **A lead can share it out.** With [`plan.enabled`](#the-plan-of-a-run), a lead agent decides which repository comes first, and how much of the money each one gets.
+- **It uses the model of `triage`.** So `triage.mode` cannot be `off`.
+- **It never writes a public issue.** Mendwire refuses the configuration when `tracker.allow_public` is on, because such an issue would show strangers how to get in.
+- **The first run asks the most.** When the money is used up, the result names what is left, and the next run goes on there.
+- `exclude_paths` and `ignore` count here too. An entry in `ignore` with the ID `access/missing-check` and a `path` leaves out all places in this file.
+
+Only your central `mendwire.yml` can turn this on. Nobody has tried it with a real model yet, so start with one repository and a low limit.
 
 ## Notes about a project
 

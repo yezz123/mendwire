@@ -290,7 +290,7 @@ func TestEveryKindHasAName(t *testing.T) {
 			t.Errorf("%s has no name", kind)
 		}
 	}
-	if got := slices.DeleteFunc(kinds, func(kind string) bool { return !Reads(kind) }); len(got) != 4 {
+	if got := slices.DeleteFunc(kinds, func(kind string) bool { return !Reads(kind) }); len(got) != 7 {
 		t.Errorf("these only answer: %q", got)
 	}
 }

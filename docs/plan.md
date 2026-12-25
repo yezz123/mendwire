@@ -44,6 +44,7 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 | own code | questions about [mistakes in its own code](./what-it-checks.md#let-an-agent-look-at-them), in the same two parts |
 | updates | the updates of the repository, and their repair by the agent |
 | workarounds | temporary changes, where no update helps |
+| missing access checks | the search for [missing access checks](./what-it-checks.md#missing-access-checks), if you turned it on. It has [money of its own](./configuration.md#access-checks) |
 | repairs of own code | [tests and changes](./configuration.md#repairs-of-your-own-code) for mistakes that are real, if you turned them on |
 
 4. **The lead chooses** the order, a share of the money for each job, and what waits for the next run. It gives a reason for each choice.
@@ -68,7 +69,7 @@ A name or a note could try to talk the lead into something. The worst that can c
 The run works in its usual order when:
 
 - the model cannot be used, or hands in no plan that Mendwire can accept. The summary says why
-- there is enough money for every question. A plan would only cost some of it
+- there is enough money for every question, and at most one repository waits for a search for missing access checks. A plan would only cost some of it
 - only one job is left
 
 With more than 150 jobs, the lead chooses from the most urgent ones. The others keep the usual order.
