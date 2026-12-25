@@ -261,6 +261,8 @@ func kindName(kind string) string {
 		return "Repair"
 	case "write-workaround":
 		return "Workaround"
+	case "answer-review":
+		return "Review"
 	}
 	return kind
 }

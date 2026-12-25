@@ -23,9 +23,11 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/memory"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/triage"
@@ -260,6 +262,69 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)
 	}
 	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Repair, data: data, private: task.PrivateRepository}, task.Closed)
+}
+
+// ReviewTask is an open pull request in which people asked for something.
+type ReviewTask struct {
+	Repository string // as in Task
+	Dir        string // a checkout of the pull request
+	Closed     []string
+	Plan       fix.Plan
+	Asks       []proposal.Ask
+	// Change is what the pull request changes, as patches, and LeftOut names files
+	// whose change is not in it.
+	Change  []github.ChangedFile
+	LeftOut []string
+	// Failure is the output of the tests, if they fail in the pull request.
+	Failure             string
+	Notes, Organization string // as in Task
+	PrivateRepository   bool   // as in Task
+}
+
+// Review lets the agent change an open pull request, or answer why not.
+func (a *Agent) Review(ctx context.Context, task ReviewTask) (Result, error) {
+	type line struct {
+		File        string
+		Line        int `json:",omitempty"`
+		Change      string
+		WhatTheySay string
+	}
+	type wish struct {
+		WhatTheySay string `json:",omitempty"`
+		OnLines     []line `json:",omitempty"`
+		Incomplete  bool   `json:",omitempty"`
+	}
+	type patch struct{ File, Patch string }
+	type vulnerability struct{ ID, Summary, FixedIn string }
+	const maxListed = 20
+	data := struct {
+		Package, Ecosystem, UpdateTo string
+		TemporaryWorkaround          bool `json:",omitempty"`
+		Vulnerabilities              []vulnerability
+		Wishes                       []wish
+		Change                       []patch
+		ChangeAlsoIn                 []string `json:",omitempty"`
+		FailureOutput                string   `json:",omitempty"`
+		Notes, Organization          string   `json:",omitempty"`
+	}{
+		Package: task.Plan.Name, Ecosystem: task.Plan.Ecosystem, UpdateTo: strings.Join(task.Plan.Wanted(), ", "), TemporaryWorkaround: task.Plan.Workaround,
+		ChangeAlsoIn: task.LeftOut, FailureOutput: task.Failure,
+		Notes: redact.Text(task.Notes), Organization: redact.Text(task.Organization),
+	}
+	for _, finding := range task.Plan.Findings[:min(len(task.Plan.Findings), maxListed)] {
+		data.Vulnerabilities = append(data.Vulnerabilities, vulnerability{finding.Advisory.ID, finding.Advisory.Summary, finding.FixedVersion})
+	}
+	for _, file := range task.Change {
+		data.Change = append(data.Change, patch{file.Name, file.Patch})
+	}
+	for _, ask := range task.Asks { // without the names of the people
+		next := wish{WhatTheySay: ask.Text, Incomplete: ask.Cut}
+		for _, on := range ask.Lines {
+			next.OnLines = append(next.OnLines, line{File: on.File, Line: on.Line, Change: on.Change, WhatTheySay: on.Text})
+		}
+		data.Wishes = append(data.Wishes, next)
+	}
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Review, data: data, private: task.PrivateRepository}, task.Closed)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.
