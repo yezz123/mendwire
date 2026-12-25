@@ -174,8 +174,8 @@ Creates [a GitHub App of your own](./setup.md#a-github-app-instead-of-tokens). Y
 | Option | What it does |
 | --- | --- |
 | `--org NAME` | makes the app for an organization |
-| `--name NAME` | the name of the app, up to 34 characters |
-| `--workflows` | also asks for the permission to change workflows, for [`fix_workflows`](./configuration.md#repairs-of-workflows) |
+| `--name NAME` | the name of the app, up to 34 characters. Without it, the app is called `mendwire - acme` for the account `acme` |
+| `--workflows=false` | leaves out the permission to change workflows, which only [`fix_workflows`](./configuration.md#repairs-of-workflows) needs |
 | `--no-browser` | only prints the address of the page |
 
 ## tui

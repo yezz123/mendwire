@@ -212,7 +212,7 @@ func (k *Keys) checkWorkflowKey(ctx context.Context, owner string) Item {
 		item.Text, item.Fix = reason(err), "Finish the setup of the GitHub App"
 		return item
 	case key.Token == "":
-		item.Text, item.Fix = "there is no key that repairs workflows", "Create a GitHub App with `mendwire access create-app --workflows`, or set "+WriteVariable
+		item.Text, item.Fix = "there is no key that repairs workflows", "Create a GitHub App with `mendwire access create-app`, or set "+WriteVariable
 		return item
 	case key.app:
 		item.State, item.Text = Ready, "repairs come from "+key.From

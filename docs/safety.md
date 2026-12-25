@@ -56,7 +56,7 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 - The pull request is a draft, and becomes one again when Mendwire changes it. Free private repositories have no drafts, so there it is a normal one. Mendwire never merges it.
 - Only your central configuration can turn this on. A project cannot do it for itself.
 
-**What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it only if you use the option, and only for the repositories in `mendwire.yml`.
+**What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. But the app itself has the permission from the beginning, so whoever has the key of the app can use it. `mendwire access create-app --workflows=false` makes an app without it. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it to a token only if you use the option, and only for the repositories in `mendwire.yml`.
 
 ### Leaked secrets
 

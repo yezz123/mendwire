@@ -110,20 +110,22 @@ func (a *App) createAppCommand() *cobra.Command {
 		Use:   "create-app",
 		Short: "Create a GitHub App of your own for Mendwire",
 		Long: "Create-app opens a page in your browser that leads to GitHub. The form there is filled in\n" +
-			"already, and you confirm it. The app is private. It can write contents, pull requests and\n" +
-			"issues, and read the logs of checks, in the repositories that you choose afterwards.\n\n" +
+			"already, and you confirm it. The app is private. It can write contents, pull requests,\n" +
+			"issues and workflows, and read the logs of checks, in the repositories that you choose\n" +
+			"afterwards.\n\n" +
 			"Its key is saved in your user's settings folder, and never in a repository. After that,\n" +
 			"`mendwire run` gets tokens from it that can only read, and `mendwire publish` gets some\n" +
 			"that can write. Each lasts an hour.\n\n" +
-			"With --workflows it can also change workflows, which scanners.fix_workflows needs.",
+			"Only scanners.fix_workflows changes workflows. If you will not use it, --workflows=false\n" +
+			"leaves that permission out.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			return a.createApp(command.Context(), &access.Setup{Name: name, Workflows: workflows}, organization, !stay)
+			return a.createApp(command.Context(), &access.Setup{Name: name, NoWorkflows: !workflows}, organization, !stay)
 		},
 	}
 	command.Flags().StringVar(&organization, "org", "", "make the app for this organization (default: your own account)")
-	command.Flags().StringVar(&name, "name", "", "name of the app, up to 34 characters (default: Mendwire and the account)")
-	command.Flags().BoolVar(&workflows, "workflows", false, "also ask for the permission to change GitHub Actions workflows")
+	command.Flags().StringVar(&name, "name", "", "name of the app, up to 34 characters (default: mendwire - and the account)")
+	command.Flags().BoolVar(&workflows, "workflows", true, "ask for the permission to change GitHub Actions workflows")
 	command.Flags().BoolVar(&stay, "no-browser", false, "only print the address of the page")
 	return command
 }
@@ -161,8 +163,10 @@ func (a *App) createApp(ctx context.Context, setup *access.Setup, organization s
 	}
 	select {
 	case app := <-created:
-		_, err := fmt.Fprintf(a.Stdout, "%s is ready, and its key is saved. Now choose its repositories:\n  %s\nThen `mendwire access` shows what it can reach.\n",
-			report.Plain(app.Name), access.InstallPage(app))
+		_, err := fmt.Fprintf(a.Stdout, "%s is ready, and its key is saved. Now choose its repositories:\n  %s\n"+
+			"If you want it to have the logo of Mendwire, download that from the page in your browser, and upload it here:\n  %s\n"+
+			"Then `mendwire access` shows what it can reach.\n",
+			report.Plain(app.Name), access.InstallPage(app), access.SettingsPage(app))
 		return err
 	case err := <-failed:
 		return err

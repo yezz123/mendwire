@@ -1,6 +1,7 @@
 package access
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -101,7 +103,7 @@ func newHub(t *testing.T) *hub {
 	})
 	mux.HandleFunc("POST /app-manifests/the-code/conversions", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": 42, "slug": "mendwire-acme", "name": "Mendwire <acme>", "pem": appPEM(), "owner": map[string]string{"login": "Acme"},
+			"id": 42, "slug": "mendwire-acme", "name": "Mendwire <acme>", "pem": appPEM(), "owner": map[string]string{"login": "Acme", "type": "Organization"},
 			"client_secret": "never-kept", "webhook_secret": "never-kept",
 		})
 	})
@@ -398,7 +400,7 @@ func TestCheckTheKeysForWorkflows(t *testing.T) {
 		text, fix     string
 	}{
 		"the option is off":      {off: true, login: "strong"},
-		"no key":                 {state: Missing, text: "there is no key", fix: "create-app --workflows"},
+		"no key":                 {state: Missing, text: "there is no key", fix: "create-app"},
 		"gh without the scope":   {login: "gh-token", state: Missing, text: "the login of gh may not change workflows", fix: "gh auth refresh --scopes workflow"},
 		"gh with the scope":      {login: "strong", state: Ready, text: "repairs come from the login of gh"},
 		"a token without scopes": {variables: map[string]string{WriteVariable: "fine"}, state: Ready, text: "GitHub does not say"},
@@ -484,21 +486,23 @@ func TestTheSetupPages(t *testing.T) {
 
 	_, page := get(NewPath)
 	for _, part := range []string{
-		`action="https://github.com/settings/apps/new?state=`, `"name":"Mendwire ana"`, `"public":false`, `"active":false`,
+		`action="https://github.com/settings/apps/new?state=`, `"name":"mendwire - ana"`, `"public":false`, `"active":false`,
 		`"redirect_url":"http://127.0.0.1:4100/app/created"`, `"contents":"write"`, `"pull_requests":"write"`,
 	} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %s in\n%s", part, page)
 		}
 	}
-	for _, never := range []string{"administration", "workflows", "secrets", "members"} {
-		if strings.Contains(page, never) {
-			t.Errorf("the app asks for %s", never)
-		}
+	asks := func(page string) string {
+		return regexp.MustCompile(`"default_permissions":(\{[^}]*\})`).FindStringSubmatch(page)[1]
 	}
-	setup.Workflows = true
-	if _, page := get(NewPath); !strings.Contains(page, `"workflows":"write"`) || !strings.Contains(page, `"actions":"read"`) || !strings.Contains(page, "Workflows: read and write") {
-		t.Errorf("a person wants repairs of workflows, and the app does not ask for them:\n%s", page)
+	const updates = `{"actions":"read","contents":"write","issues":"write","metadata":"read","pull_requests":"write"`
+	if got := asks(page); got != updates+`,"workflows":"write"}` || strings.Count(page, "<li>") != 6 {
+		t.Errorf("the app asks for %s, and the page shows\n%s", got, page)
+	}
+	setup.NoWorkflows = true
+	if _, page := get(NewPath); asks(page) != updates+"}" || strings.Count(page, "<li>") != 5 || strings.Contains(page, "Workflows:") {
+		t.Errorf("a person wants no repairs of workflows, and the app asks for %s:\n%s", asks(page), page)
 	}
 	if code, _ := get(NewPath + "?org=" + url.QueryEscape(`x"/../y`)); code != http.StatusBadRequest {
 		t.Errorf("a wrong organization: %d", code)
@@ -519,12 +523,46 @@ func TestTheSetupPages(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(page, InstallPage(h.app())) || strings.Contains(page, "PRIVATE KEY") || len(made) != 1 {
 		t.Errorf("%d, made %v\n%s", code, made, page)
 	}
+	for _, part := range []string{
+		`href="https://github.com/organizations/Acme/settings/apps/mendwire-acme"`, `href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(logo),
+	} {
+		if !strings.Contains(page, part) {
+			t.Errorf("no way to add the logo: %.80s", part)
+		}
+	}
 	if again, _ := get(CreatedPath + "?code=the-code&state=" + state[1]); again != http.StatusBadRequest {
 		t.Errorf("the same answer worked twice: %d", again)
 	}
 	saved, err := os.ReadFile(filepath.Join(keys.Apps, "acme.json"))
 	if err != nil || strings.Contains(string(saved), "never-kept") {
 		t.Errorf("saved %v\n%s", err, saved)
+	}
+}
+
+func TestTheNameOfAnApp(t *testing.T) {
+	t.Parallel()
+	setup := &Setup{Keys: newHub(t).keys(&tools{}, nil)}
+	for owner, want := range map[string]string{
+		"acme":                    "mendwire - acme",
+		"a-name-of-23-characters": "mendwire - a-name-of-23-characters",
+		"the-longest-name-that-an-account-can-ha": "mendwire - the-longest-name-that-a",
+	} {
+		if got := setup.name(t.Context(), owner); got != want || len(got) > maxName {
+			t.Errorf("%s: %q, want %q", owner, got, want)
+		}
+	}
+	setup.Name = "acme updates"
+	if got := setup.name(t.Context(), "acme"); got != "acme updates" {
+		t.Errorf("a person chose a name, and got %q", got)
+	}
+}
+
+// GitHub takes a PNG below 1 MB.
+func TestTheLogo(t *testing.T) {
+	t.Parallel()
+	picture, err := png.DecodeConfig(bytes.NewReader(logo))
+	if err != nil || picture.Width != picture.Height || picture.Width < 200 || len(logo) > 1<<20 {
+		t.Errorf("%d x %d, %d bytes, %v", picture.Width, picture.Height, len(logo), err)
 	}
 }
 
