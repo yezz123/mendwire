@@ -57,7 +57,14 @@ MENDWIRE_LIVE=1 go test ./internal/source
 
 ## Fuzz tests
 
-A new parser needs one, or a place in one that exists. `FuzzParsersDoNotPanic` in `internal/inventory/project_test.go` covers the dependency files. When a run finds an input, Go saves it in `testdata/fuzz` next to the test. Add it to the test with `f.Add`, together with the fix, and delete the file.
+A new parser needs one, or a place in one that exists. `FuzzParsersDoNotPanic` in `internal/inventory/project_test.go` covers the dependency files. When a run finds an input, Go saves it in `testdata/fuzz` next to the test. To make a normal test of it:
+
+1. **Get the input.** `make fuzz` prints it at the end. For a run on GitHub, it is also in the artifact `failed-inputs` of that run, for 30 days.
+2. **See it fail** on your computer. Put the file into the same folder, and run `go test ./internal/NAME -run FuzzNAME`.
+3. **Make it smaller** by hand, until only what matters is left.
+4. **Add it to the test** with `f.Add`, together with the fix, and delete the file.
+
+The job `fuzz` of CI is not a required check, because it can find something in code that you did not touch. Then open an issue with the input, unless it shows a weakness in Mendwire. Report that [in private](../../../SECURITY.md).
 
 ## A real model
 
