@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs mendwire on macOS and Linux:
 #
-#   curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | sh
+#   curl -fsSL https://mendwire.dev/install.sh | sh
 #
 # It downloads a release from GitHub, compares the SHA-256 checksum, and copies
 # one file. It needs no root and changes nothing else.

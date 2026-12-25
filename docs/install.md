@@ -24,13 +24,13 @@ mendwire version
 On macOS and Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | sh
+curl -fsSL https://mendwire.dev/install.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
+irm https://mendwire.dev/install.ps1 | iex
 ```
 
 Both scripts download the newest release from GitHub, compare its checksum, and copy one file. They need no administrator.
@@ -40,8 +40,11 @@ Both scripts download the newest release from GitHub, compare its checksum, and 
 | Where the program goes | `~/.local/bin` | `%LOCALAPPDATA%\Programs\mendwire` |
 | Your `PATH` | the script tells you when you have to add the folder | the script adds the folder. Restart other windows that are open |
 
-> [!TIP]
-> You can read a script before you run it: [install.sh](https://github.com/yezz123/mendwire/blob/main/install.sh) and [install.ps1](https://github.com/yezz123/mendwire/blob/main/install.ps1).
+<Tip>
+
+`mendwire.dev` sends you to the scripts on GitHub. You can read them before you run one: [install.sh](https://github.com/yezz123/mendwire/blob/main/install.sh) and [install.ps1](https://github.com/yezz123/mendwire/blob/main/install.ps1).
+
+</Tip>
 
 ### Choose a version or a folder
 
@@ -56,14 +59,14 @@ Set these variables before you run a script:
 On macOS and Linux, write them before `sh`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | MENDWIRE_VERSION=0.2.0 sh
+curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.2.0 sh
 ```
 
 In PowerShell, set them first:
 
 ```powershell
 $env:MENDWIRE_VERSION = '0.2.0'
-irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
+irm https://mendwire.dev/install.ps1 | iex
 ```
 
 You can also [download the files](https://github.com/yezz123/mendwire/releases) yourself.

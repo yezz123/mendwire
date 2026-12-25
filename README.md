@@ -12,7 +12,7 @@
 
 Mendwire finds vulnerable dependencies, runtimes and container images, updates them, and tests the result. Use it on your computer, in pull requests, in a docker build, or to look after many repositories at once. A person always decides what gets merged.
 
-[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Dashboard](#see-what-it-does) · [Docker](#check-inside-a-docker-build) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Dashboard](#see-what-it-does) · [Docker](#check-inside-a-docker-build) · [Documentation](https://mendwire.dev)
 
 ## Why Mendwire
 
@@ -60,13 +60,13 @@ mendwire fix
 Without a package manager, on macOS and Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | sh
+curl -fsSL https://mendwire.dev/install.sh | sh
 ```
 
 And on Windows:
 
 ```powershell
-irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
+irm https://mendwire.dev/install.ps1 | iex
 ```
 
 Both scripts compare the checksum of the download and need no administrator. [Install](docs/install.md) shows how to choose a version, update and remove Mendwire.
@@ -164,6 +164,8 @@ Mendwire reads the lockfiles of JavaScript, Python, Go, Rust, Ruby and PHP, vers
 It looks at exact versions, so a dependency without a lockfile is listed as not checked.
 
 ## Documentation
+
+Read it on [mendwire.dev](https://mendwire.dev), or here:
 
 | Page | Read it to |
 | --- | --- |

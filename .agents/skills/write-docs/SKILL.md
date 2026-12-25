@@ -26,7 +26,7 @@ Many readers do not speak English as their first language, and most are in a hur
 
 ## The pages in docs
 
-They are for people who use Mendwire, on GitHub and on a website made with Mintlify. Only `docs/architecture.md` and `docs/releasing.md` are for people who change it, and stay on GitHub.
+They are for people who use Mendwire, on GitHub and on [mendwire.dev](https://mendwire.dev), which Mintlify makes from `main`. Only `docs/architecture.md` and `docs/releasing.md` are for people who change it, and stay on GitHub.
 
 - **A new page** starts with a title, a description and an icon from [Lucide](https://lucide.dev/icons), has no heading of the first level, and gets its place in `docs/docs.json`.
 - **A link** to another page starts with `./`, such as `./check.md#read-the-report`. A link to a file outside `docs` is the full address on GitHub.
