@@ -30,7 +30,7 @@ const (
 	Running  State = "running"
 	Finished State = "finished" // also when it found vulnerabilities
 	Failed   State = "failed"
-	Stopped  State = "stopped" // it was killed, or the computer went off
+	Stopped  State = "stopped" // a person stopped it, it was killed, or the computer went off
 )
 
 // Run is what the journal of one command says.
@@ -260,6 +260,9 @@ func (r *Run) takeWork(entry Entry) {
 			work.State, work.Ended, work.Error = Finished, entry.Time, entry.Done.Error
 			if work.Error != "" {
 				work.State = Failed
+			}
+			if entry.Done.Stopped {
+				work.State = Stopped
 			}
 			if entry.Done.Unknown {
 				r.Total.Unknown, work.Total.Unknown = true, true

@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 const (
@@ -251,7 +252,7 @@ func (w *Work) End(costUSD float64, unknown bool, problem error) {
 	if w == nil {
 		return
 	}
-	done := Done{Work: w.id, CostUSD: costUSD, Unknown: unknown}
+	done := Done{Work: w.id, CostUSD: costUSD, Unknown: unknown, Stopped: errors.Is(problem, steer.ErrStopped)}
 	if problem != nil {
 		done.Error = problem.Error()
 	}
