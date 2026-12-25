@@ -5,12 +5,6 @@ description: "See the work, the cost and what waits for you, on a page on your o
 icon: "layout-dashboard"
 ---
 
-<Note>
-
-The dashboard is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 The dashboard is a page on your own computer that shows what Mendwire does there: what it costs, how far the agents are, which pull requests are open, and what waits for you. You do not need it. Every command works the same without it.
 
 Do you like a terminal more? [`mendwire tui`](./terminal.md) shows the same there.

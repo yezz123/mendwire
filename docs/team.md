@@ -6,12 +6,6 @@ icon: "users"
 
 Normally one agent does each job alone. With a team, that agent becomes the lead: you give it the job, and it decides how to do it. It still does simple jobs by itself. For the others, it creates the agents that it needs, tells each one who it is and what to do, and asks them again when something is missing. This is off until you turn it on.
 
-<Note>
-
-A release has the program for a team when it is newer than version 0.2.0. Until the next release, [build both programs yourself](#build-both-yourself).
-
-</Note>
-
 ## Turn it on
 
 1. **Install the program.** The team runs in a second program, `mendwire-team`. It takes 70 to 100 MB, so it does not come with Mendwire unless you ask for it:
@@ -98,7 +92,7 @@ Mendwire can add [what people decided](./memory-database.md#what-people-decided)
 | `decision` | a pull request of Mendwire that a person closed |
 
 - Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown. A decision has a link in place of a line.
-- Decisions only come from `mendwire publish --memory DIR`, which is newer than version 0.2.0. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
+- Decisions only come from `mendwire publish --memory DIR`. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
 - The line itself is not kept, only a hash of it. So a password that nobody has noticed yet does not get into the memory with its line. Keys that Mendwire recognizes are also cut out of a fact's text.
 - A fact lives for 90 days, and a repository keeps its newest 200, and 20 decisions beside them. When a team notes a fact again, its time starts anew. The time of a decision starts when the pull request was closed.
 - A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
