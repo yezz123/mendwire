@@ -24,7 +24,7 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | ⚙️ **Runtimes and images** | versions of Node.js, Python, nginx, PostgreSQL and others with known vulnerabilities | writes the new version into your files | the same |
 | 🐳 **Containers** | known vulnerabilities in what is installed in an image | tells you, and can stop the build | `check --rootfs` |
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
-| 🔑 **Secrets** | passwords and keys in your files | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
+| 🔑 **Secrets** | passwords and keys in your files, and in older commits (newer than version 0.2.0) | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
 | 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them | `run` and [zizmor](https://docs.zizmor.sh) |
 | ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | the same | `run` and [Trivy](https://trivy.dev), newer than version 0.2.0 |
 
