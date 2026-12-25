@@ -97,7 +97,7 @@ mendwire check --also secrets,workflows,infrastructure,code
 | Name | Finds |
 | --- | --- |
 | <Icon icon="key-round" /> `secrets` | passwords and keys, with [Gitleaks](https://gitleaks.io) |
-| <Icon icon="bug" /> `code` | [mistakes in your own code](./what-it-checks.md#mistakes-in-your-own-code), such as an SQL injection, with [Opengrep](https://www.opengrep.dev) |
+| <Icon icon="bug" /> `code` | [mistakes in your own code](./what-it-checks.md#mistakes-in-your-own-code), such as an SQL injection, and [unsafe use of AI](./what-it-checks.md#unsafe-use-of-ai), with [Opengrep](https://www.opengrep.dev) |
 | <Icon icon="workflow" /> `workflows` | unsafe GitHub Actions workflows, with [zizmor](https://docs.zizmor.sh) |
 | <Icon icon="cloud" /> `infrastructure` | unsafe settings of [servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds), with [Trivy](https://trivy.dev) |
 

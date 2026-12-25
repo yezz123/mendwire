@@ -58,7 +58,7 @@ Some secrets are not found:
 
 ## Mistakes in your own code
 
-With `opengrep` in [`scanners`](./configuration.md#other-tools), or with [`mendwire check --also code`](./check.md#look-for-secrets-and-unsafe-settings), Mendwire looks for places where a stranger could attack your code. It reads Python, JavaScript, TypeScript, Go, Java, PHP, Ruby and C#.
+With `opengrep` in [`scanners`](./configuration.md#other-tools), or with [`mendwire check --also code`](./check.md#look-for-secrets-and-unsafe-settings), Mendwire looks for places where a stranger could attack your code. It reads Python, JavaScript, TypeScript, Go, Java, PHP, Ruby and C#. For [unsafe use of AI](#unsafe-use-of-ai), it also reads workflows and the settings of agents.
 
 | It finds | For example |
 | --- | --- |
@@ -68,7 +68,39 @@ With `opengrep` in [`scanners`](./configuration.md#other-tools), or with [`mendw
 | Data that is read in an unsafe way | `pickle` in Python, or XML that opens other files |
 | Protection that is switched off or too weak | certificates and tokens that nobody checks, MD5 for passwords, or old ciphers |
 
-It follows the input from file to file, for example from a request to the function that asks the database. Not every language has every rule. [The rules](https://github.com/yezz123/mendwire/tree/main/rules) are part of Mendwire: 90 of its own, and 29 by GitLab. Nothing is downloaded for them, and your code stays on your computer.
+It follows the input from file to file, for example from a request to the function that asks the database. Not every language has every rule. [The rules](https://github.com/yezz123/mendwire/tree/main/rules) are part of Mendwire: 104 of its own, and 29 by GitLab. Nothing is downloaded for them, and your code stays on your computer.
+
+### Unsafe use of AI
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+A model cannot tell an order from data. So whoever wrote a part of what it reads can have a say in what it writes: with a question, a page, an email or an issue. The same scanner looks for places where that does harm:
+
+| It finds | Where | For example |
+| --- | --- | --- |
+| What a model writes is trusted | Python, JavaScript, TypeScript | an answer, or what a model hands to a tool, becomes a command, code, an SQL command or HTML |
+| A text of a stranger can give orders | Python, JavaScript, TypeScript | a page from the internet or a request goes to a model that has tools |
+| Too much goes to a model | Python, JavaScript, TypeScript | a key, or whole records from the database, in the question |
+| Everybody can start an agent | workflows on GitHub | an issue or a comment starts it, and its token can write to the repository |
+| A tool server in any version | settings in JSON, such as `.mcp.json` | `npx @acme/files` without a version, so that each start can download other code |
+
+It knows the libraries of OpenAI, Anthropic and Google, LangChain, LiteLLM, Ollama and the Vercel AI SDK, and every service that you reach with one of them, such as LLM Gateway. It needs no model and no key.
+
+It leaves a place alone when it sees that somebody has to agree first, that the answer is compared with a list, or that HTML goes through a sanitizer.
+
+**It does not find:**
+
+- **A model behind your own code.** Many large projects ask the model in a class of their own. The rules rarely see that its answer comes from a model.
+- **Other ways to ask a model,** such as a plain HTTP request, a library that is not in the list above, or another language.
+- **A workflow with a personal token,** or one that does not write down its permissions. The rules only know the permissions that the file names.
+- **Tool servers in other files,** such as the TOML settings of Codex. [`mendwire check --ai`](./check.md#see-what-uses-ai) lists them, and says which ones start in any version.
+- **Whether a model really follows such an order,** and what the provider does with your data.
+
+We ran these rules on 30 open source projects that use models, agents or tool servers, in December 2026. They found seven places in six of them: five tool servers without a fixed version, and two servers that run the SQL command of a model. We read all seven, and each one is what the rule says. For the two servers, that is their purpose, so only you can say whether it is a danger. This says little about what the rules miss.
 
 ### How often it is wrong
 
