@@ -88,6 +88,7 @@ func (b Bundle) Spent() spend.Report {
 			case item.Agent.Changed && item.Patch != "":
 				made.Repairs++
 			default:
+				made.LostRepairs++
 				made.LostUSD += max(0, item.Agent.CostUSD)
 			}
 		}

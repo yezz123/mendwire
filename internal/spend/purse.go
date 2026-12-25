@@ -126,9 +126,9 @@ func (p *Purse) Used() (tokens llm.Usage, unknown bool) {
 	return tokens, unknown
 }
 
-// nearly is the part of the month's money after which people hear about it. The
+// Nearly is the part of the month's money after which people hear about it. The
 // rest is only for urgent vulnerabilities.
-const nearly = 0.8
+const Nearly = 0.8
 
 // Notes says in Markdown what the limit for the month changed about this run. It
 // is empty when there is nothing to know.
@@ -139,7 +139,7 @@ func (p *Purse) Notes(limit float64) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var notes []string
-	if spent := p.allowance.Spent; spent >= limit*nearly && !p.allowance.Missing {
+	if spent := p.allowance.Spent; spent >= limit*Nearly && !p.allowance.Missing {
 		notes = append(notes, fmt.Sprintf("**$%.2f of the $%.2f for AI this month** were spent or set aside before this run.", spent, limit))
 	}
 	if p.unpriced != "" {
@@ -183,7 +183,7 @@ type Need struct {
 // can work at the same time.
 func (n Need) Of(limit, spent float64) (usd, usual float64) {
 	left := max(0, limit-spent)
-	usual = max(0, limit*nearly-spent)
+	usual = Round(max(0, limit*Nearly-spent))
 	switch {
 	case n.Whole:
 		if usual < n.Most || n.Most > maxUSD {

@@ -15,12 +15,28 @@ type Report struct {
 	// Answers counts the new answers, and Repairs the updates and workarounds that
 	// hold work of the agent.
 	Answers, Repairs int
-	// LostUSD is what repairs cost that did not help.
-	LostUSD float64
+	// LostRepairs counts the repairs that did not help, and LostUSD is their cost.
+	LostRepairs int
+	LostUSD     float64
 }
 
-// Lost is what jobs cost that brought nothing: questions that ended without an
-// answer, and repairs that did not help.
-func (r Report) Lost() float64 {
-	return r.LostUSD + Sum(slices.DeleteFunc(slices.Clone(r.Jobs), func(job Job) bool { return !job.Failed || !Reads(job.Kind) }))
+// Bought returns what the answers and the repairs cost that are of use.
+func (r Report) Bought() (answers, repairs float64) {
+	for _, job := range r.Jobs {
+		switch {
+		case job.Kind == Eval:
+		case !Reads(job.Kind):
+			repairs += job.USD
+		case !job.Failed:
+			answers += job.USD
+		}
+	}
+	return answers, max(0, repairs-r.LostUSD)
+}
+
+// Lost returns the jobs that brought nothing, and what they cost: questions that
+// ended without an answer, and repairs that did not help.
+func (r Report) Lost() (jobs int, usd float64) {
+	failed := slices.DeleteFunc(slices.Clone(r.Jobs), func(job Job) bool { return !job.Failed || !Reads(job.Kind) })
+	return len(failed) + r.LostRepairs, Sum(failed) + r.LostUSD
 }
