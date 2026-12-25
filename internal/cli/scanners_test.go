@@ -15,7 +15,10 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 )
 
-const leaked = "sk-live-4eC39HqLyjWDarjtT1zdp7dc"
+const (
+	leaked      = "sk-live-4eC39HqLyjWDarjtT1zdp7dc"
+	olderCommit = "a8c18f051c765123b82db44302dcd3f739df7208"
+)
 
 // fakeDocker answers like the scanners, but never hides the secret, as if the
 // option for that did not work.
@@ -58,6 +61,8 @@ func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, er
 	case f.broken && strings.Contains(line, "/gitleaks:"):
 		return "FATAL cannot read " + leaked, errors.New("docker: exit status 1")
 	case f.clean:
+	case strings.Contains(line, " git /src "):
+		report = fmt.Sprintf(`[{"RuleID":"private-key","Description":%[1]q,"File":"old.pem","StartLine":2,"Commit":%[2]q,"Match":%[1]q,"Secret":%[1]q,"Message":%[1]q}]`, leaked, olderCommit)
 	case strings.Contains(line, "/gitleaks:"):
 		report = fmt.Sprintf(`[{"RuleID":"stripe-access-token","Description":%[1]q,"File":"/src/%[2]s","StartLine":1,"Match":%[1]q,"Secret":%[1]q}]`, leaked, cmp.Or(f.file, "index.js"))
 	case strings.Contains(line, "/zizmor:"):
@@ -80,7 +85,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
 	app.Endpoints.GitHub = hub.URL()
-	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, trivy_config: true, gitleaks: true, zizmor: true}\n")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, trivy_config: true, gitleaks: true, gitleaks_history: true, zizmor: true}\n")
 	dir := filepath.Dir(config)
 	results, summary := filepath.Join(dir, "results"), filepath.Join(dir, "summary.md")
 	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
@@ -108,6 +113,11 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	if !strings.Contains(secrets.Body, "index.js#L1)") || !strings.Contains(secrets.Body, "Revoke it") || len(secrets.Assignees) != 1 {
 		t.Errorf("assignees %v, issue:\n%s", secrets.Assignees, secrets.Body)
 	}
+	old := titles["Secrets in old commits in acme/web (critical)"]
+	if old == nil {
+		t.Fatalf("issues: %v", titles)
+	}
+	contains(t, old.Body, "[old.pem:2 in a8c18f0](https://github.com/acme/web/blob/"+olderCommit+"/old.pem#L2)", "no longer in the current files", "- id: \"gitleaks/private-key\"")
 	contains(t, do(ExitOK, "digest"), "Leaked secrets in acme/web")
 
 	// A tool that fails closes nothing, and the run says that it is incomplete.
@@ -146,7 +156,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	do(ExitOK, "run", "--output", results)
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
-	if secrets.State != "closed" || workflows.State != "closed" || servers.State != "closed" {
-		t.Errorf("states: %s, %s and %s", secrets.State, workflows.State, servers.State)
+	if secrets.State != "closed" || old.State != "closed" || workflows.State != "closed" || servers.State != "closed" {
+		t.Errorf("states: %s, %s, %s and %s", secrets.State, old.State, workflows.State, servers.State)
 	}
 }
