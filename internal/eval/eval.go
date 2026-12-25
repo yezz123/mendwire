@@ -217,6 +217,9 @@ func (r Runner) Run(ctx context.Context) (grade.Results, error) {
 		if !slices.Contains(results.Models, modelName) { // a model listed twice would make two slots with one name
 			results.Models = append(results.Models, modelName)
 		}
+		if modelName == config.Mix {
+			results.Mix = r.Config.Mixture()
+		}
 	}
 	for _, t := range targets {
 		results.Repositories = append(results.Repositories, grade.RepositoryResult{Name: t.repository.Name, Commit: t.file.Commit})

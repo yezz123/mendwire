@@ -182,6 +182,8 @@ func together(sums map[string]string) string {
 // EntryQuestion asks for the entries of a project.
 type EntryQuestion struct {
 	Repository string `json:"-"`
+	// Models are as in Question.
+	Models []string `json:"-"`
 	// Files are those to list the entries of.
 	Files []string
 	// These are as in CodeQuestion.
@@ -195,6 +197,9 @@ type EntryReply struct {
 	// Unread are files and folders that the lead did not get to.
 	Unread  []string
 	CostUSD float64
+	// Model and Notes are as in Reply.
+	Model string
+	Notes []string
 }
 
 // EntryAsker lets a lead list the entries of the checkout in dir.
@@ -209,9 +214,10 @@ type Listed struct {
 	// changed, the lead reads it again, and only that.
 	Files map[string]string `json:"files,omitempty"`
 	// Basis is a checksum of what people wrote about the project.
-	Basis string    `json:"basis,omitempty"`
-	Model string    `json:"model,omitempty"`
-	Asked time.Time `json:"asked,omitzero"`
+	Basis string `json:"basis,omitempty"`
+	// Models are all that had a part in the list.
+	Models []string  `json:"models,omitempty"`
+	Asked  time.Time `json:"asked,omitzero"`
 	// Part is how many files the lead gets at once, after it could not finish more.
 	Part int `json:"part,omitempty"`
 }
@@ -262,6 +268,8 @@ type Explored struct {
 	// the whole project.
 	Unread   []string `json:"unread,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	// Notes are as in Result.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // wholeProject is what Unread holds when nobody has read anything.
@@ -295,6 +303,7 @@ func (e *Explorer) Run(ctx context.Context, request ExploreRequest) (result Expl
 	result.Judgements = judged.Judgements
 	result.CostUSD += judged.CostUSD
 	result.Problems = append(result.Problems, judged.Problems...)
+	result.Notes = append(result.Notes, judged.Notes...)
 	return result, err
 }
 
@@ -322,13 +331,13 @@ func (e *Explorer) list(ctx context.Context, project *Project, request ExploreRe
 	entries := project.still(known.Entries, sums)
 	left := open
 	if len(open) > 0 {
-		var fresh []Entry
-		fresh, left, result.CostUSD, err = e.askAll(ctx, project, request, open, &known)
+		fresh, err := e.askAll(ctx, project, request, open, &known)
+		left, result.CostUSD, result.Notes = fresh.Unread, fresh.CostUSD, fresh.Notes
 		if err != nil {
 			result.Problems = append(result.Problems, "the list of the places where data comes in is not complete: "+redact.Text(err.Error()))
 		}
 		read := slices.DeleteFunc(slices.Clone(open), func(name string) bool { return slices.Contains(left, name) })
-		entries = merge(entries, fresh, read)
+		entries = merge(entries, fresh.Entries, read)
 		for _, name := range read {
 			known.Files[name] = sums[name]
 		}
@@ -380,18 +389,18 @@ func mayHaveEntries(name string) bool {
 // recall returns the saved list when it still holds, or an empty one.
 func (e *Explorer) recall(request ExploreRequest) Listed {
 	fresh := Listed{
-		Files: map[string]string{}, Model: e.Judge.Model, Asked: e.Judge.Now().UTC().Truncate(time.Second),
-		Basis: checksum([]byte(request.Notes)),
+		Files: map[string]string{}, Asked: e.Judge.Now().UTC().Truncate(time.Second), Basis: checksum([]byte(request.Notes)),
 	}
 	if e.Memory == nil {
 		return fresh
 	}
 	saved, known := e.Memory.Listed(request.Repository)
 	age := e.Judge.Now().Sub(saved.Asked)
-	if !known || saved.Files == nil || saved.Model != fresh.Model || saved.Basis != fresh.Basis || age < 0 || age >= MaxAge {
+	other := func(name string) bool { return !oneOf(e.Judge.Models, name) }
+	if !known || saved.Files == nil || slices.ContainsFunc(saved.Models, other) || saved.Basis != fresh.Basis || age < 0 || age >= MaxAge {
 		return fresh
 	}
-	saved.Files = maps.Clone(saved.Files)
+	saved.Files, saved.Models = maps.Clone(saved.Files), slices.Clone(saved.Models)
 	return saved
 }
 
@@ -453,55 +462,68 @@ func merge(old, fresh []Entry, read []string) []Entry {
 // is gone, because a list alone finds no mistake. It returns the entries in the files, and
 // which files it did not get to. When it cannot finish some of them, it still goes on, or
 // one file could keep it from all those behind it.
-func (e *Explorer) askAll(ctx context.Context, project *Project, request ExploreRequest, open []string, known *Listed) (entries []Entry, left []string, cost float64, err error) {
-	for len(open) > 0 && cost < e.Judge.Budget.limit/2 {
+func (e *Explorer) askAll(ctx context.Context, project *Project, request ExploreRequest, open []string, known *Listed) (all EntryReply, err error) {
+	for len(open) > 0 && all.CostUSD < e.Judge.Budget.limit/2 {
 		part := open[:min(len(open), known.part())]
 		budget := e.Judge.Budget.take(false)
 		if budget == 0 {
 			break // the others wait for a later run
 		}
-		found, unread, spent, problem := e.ask(ctx, project, request, part, budget)
-		e.Judge.Budget.settle(budget, spent)
-		cost += spent
-		entries, left, open = append(entries, found...), append(left, unread...), open[len(part):]
+		found, problem := e.ask(ctx, project, request, part, budget)
+		e.Judge.Budget.settle(budget, found.CostUSD)
+		all.CostUSD += found.CostUSD
+		all.Entries, all.Unread, open = append(all.Entries, found.Entries...), append(all.Unread, found.Unread...), open[len(part):]
+		for _, note := range found.Notes {
+			if !slices.Contains(all.Notes, note) { // it can be the same for each part
+				all.Notes = append(all.Notes, note)
+			}
+		}
+		if len(found.Unread) < len(part) && found.Model != "" && !slices.Contains(known.Models, found.Model) {
+			known.Models = append(known.Models, found.Model)
+		}
 		if problem == nil {
 			continue
 		}
 		err = problem
-		if !errors.Is(problem, ErrUnfinished) && len(unread) == len(part) || ctx.Err() != nil {
+		if !errors.Is(problem, ErrUnfinished) && len(found.Unread) == len(part) || ctx.Err() != nil {
 			break // it would go wrong again
 		}
 		if errors.Is(problem, ErrUnfinished) && budget >= e.Judge.Budget.most() { // so many are too many for this model and its limit
 			known.Part = max(1, len(part)/2)
 		}
 	}
-	return entries, append(left, open...), cost, err
+	all.Unread = append(all.Unread, open...)
+	return all, err
 }
 
-// ask lets the lead read some files, and tells it once what is wrong with its list.
-func (e *Explorer) ask(ctx context.Context, project *Project, request ExploreRequest, files []string, budget float64) (entries []Entry, unread []string, cost float64, err error) {
-	question := EntryQuestion{Repository: request.Repository, Files: files, Notes: request.Notes, Organization: request.Organization}
+// ask lets the lead read some files, and tells it once what is wrong with its list. It
+// returns only what holds, and all that it cost.
+func (e *Explorer) ask(ctx context.Context, project *Project, request ExploreRequest, files []string, budget float64) (list EntryReply, err error) {
+	question := EntryQuestion{Repository: request.Repository, Models: e.Judge.Models, Files: files, Notes: request.Notes, Organization: request.Organization}
 	ctx, span := traces.Begin(ctx, request.Repository, "question: the places where data comes in")
 	span.Set(traces.Given, question)
 	defer func() {
-		span.Set(traces.CameOut, entries)
+		span.Set(traces.CameOut, list.Entries)
 		span.End(err)
 	}()
 	for attempt := 1; ; attempt++ {
-		reply, err := e.Lead.ListEntries(ctx, request.Dir, question, budget-cost)
-		cost += reply.CostUSD
+		reply, err := e.Lead.ListEntries(ctx, request.Dir, question, budget-list.CostUSD)
+		list.CostUSD += reply.CostUSD
+		list.Model, list.Notes = reply.Model, append(list.Notes, reply.Notes...)
 		if err != nil {
-			return nil, files, cost, err
+			list.Entries, list.Unread = nil, files
+			return list, err
 		}
-		found, unread, refused := project.entries(reply, files)
-		if len(refused) > 0 && attempt < attempts && budget-cost >= LeastBudget {
-			question.Refused = refused
+		var refused []string
+		list.Entries, list.Unread, refused = project.entries(reply, files)
+		if len(refused) > 0 && attempt < attempts && budget-list.CostUSD >= LeastBudget {
+			question.Refused, question.Models = refused, from(question.Models, reply.Model) // the same one hears what was wrong
 			continue
 		}
 		if len(refused) > 0 {
 			err = fmt.Errorf("%s in the list did not pass Mendwire's checks, such as %s", report.Count(len(refused), "place"), refused[0])
 		}
-		return found, unread, cost, err
+		return list, err
 	}
 }
 
@@ -614,6 +636,7 @@ func (e Explored) Mistakes() []model.Weakness {
 // Table lists the mistakes, and then the entries about which the agents are not sure, in
 // at most size characters. It returns "" when there is none.
 func (e Explored) Table(repository, commit string, size int) string {
+	named := mixed(e.Judgements)
 	var rows []string
 	for _, kind := range []struct {
 		verdict CodeVerdict
@@ -622,7 +645,7 @@ func (e Explored) Table(repository, commit string, size int) string {
 		for _, entry := range e.Entries {
 			if judgement := e.Of(entry); judgement != nil && judgement.Verdict == kind.verdict {
 				rows = append(rows, fmt.Sprintf("| %s | %s in %s | %s | %s |\n", kind.text, report.Escape(entry.Name),
-					linkTo(repository, commit, entry.File, entry.Line), report.Escape(entry.Who), judgement.why(repository, commit)))
+					linkTo(repository, commit, entry.File, entry.Line), report.Escape(entry.Who), judgement.why(repository, commit, named)))
 			}
 		}
 	}

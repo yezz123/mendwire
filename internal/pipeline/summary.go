@@ -136,12 +136,15 @@ func problemList(repository bundle.Repository) string {
 	for _, notice := range repository.Weaknesses.Notices {
 		fmt.Fprintf(&out, "- **Note:** %s. %s\n", report.Escape(notice.Title), report.Escape(notice.Detail))
 	}
-	said := slices.Concat(repository.Triage.Problems, repository.Judged.Problems)
+	said, notes := slices.Concat(repository.Triage.Problems, repository.Judged.Problems), slices.Concat(repository.Triage.Notes, repository.Judged.Notes)
 	if repository.Access != nil {
-		said = append(said, repository.Access.Problems...)
+		said, notes = append(said, repository.Access.Problems...), append(notes, repository.Access.Notes...)
 	}
 	for _, problem := range said {
 		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
+	}
+	for _, note := range notes {
+		fmt.Fprintf(&out, "- **Note:** %s\n", report.Escape(note))
 	}
 	return out.String()
 }

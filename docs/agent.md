@@ -57,7 +57,7 @@ Then see which answers of another model are different, or with `--team` those of
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
 ```
 
-A new `triage.model` answers everything again, within the cost limit.
+A new `triage.model` answers everything again, within the cost limit. An answer of a model in [`triage.backup`](#a-model-for-each-job) stays.
 
 ## Add your own provider
 
@@ -85,6 +85,46 @@ providers:
 - **On your computer**, name the file with `--config`. `mendwire triage` refuses providers from a file that it only found in the project, because a stranger's project could send your key to its author.
 
 Whoever runs the model receives the code that the agent reads.
+
+## A model for each job
+
+<Note>
+
+These settings are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
+
+One model can do everything. But you can also take a cheap one for the first try, a strong one for what stays open, and a different one for [the second look](./how-it-works.md#a-second-agent-doubts-each-answer):
+
+```yaml
+triage:
+  model: llmgateway/glm-5.4
+  backup: [claude-sonnet-5-6]              # takes over when a provider fails
+  backup_when_not_sure: true               # also when an answer stays open
+  second_look: true
+  second_look_model: openai/gpt-6.3-astra  # doubts the answers
+agent:
+  model: claude-sonnet-5-6
+  backup: [llmgateway/glm-5.4]
+```
+
+| Setting | Who does what |
+| --- | --- |
+| `triage.backup`, `agent.backup` | The next model of the list takes over when the provider of the one before is down, refuses the key or does not know the model. |
+| `triage.backup_when_not_sure` | The next model also gets a question when the answer is `not sure`, has no good proof, or never came. This costs more, so it is off until you turn it on. |
+| `triage.second_look_model` | Tries to prove the answers wrong. Without it, the model that answers does this too, and can make the same mistake twice. When it cannot be used, the models that answer take its place. |
+| `team.helpers_model` | Runs every agent of [a team](./team.md) but the lead. When its provider is down, the lead's model takes its place. |
+
+- **The limits stay the same.** All models share what a question, a repair, a run and [the month](#a-limit-for-each-month) may cost. When a question has used up its money, no other model gets it.
+- **Each model gets the whole time limit.** A provider that is down usually says so at once. One that takes a question and never answers can use up the time and the money of that question.
+- **A repair only changes hands before it has begun.** After the first answer of a model, half a change can be in the files, so nobody takes over in the middle.
+- **[Missing access checks](./what-it-checks.md#missing-access-checks) use the same models.** A mistake there always gets a second look, so `second_look_model` also works for it when `second_look` is off. `backup_when_not_sure` is only about the answers: the list of the places goes to the next model when a provider fails, and not when a file is left over.
+- **You see who answered.** Each answer has the name of its model in the JSON, and in the issue about a vulnerability. When several models gave answers, `mendwire triage` and the issue about your own code name them too. It also says which model could not be used and why, and so does the summary of a run.
+- **All of them have to be ready.** When a key is missing, `run` and `triage` stop before they ask anything, and say which one. `mendwire access` shows every model with its jobs.
+- **Test each of them** with `mendwire models test`. On your own computer, Mendwire remembers what passed, and warns about a model in `mendwire.yml` that never did. In CI there is no warning, because each machine there is new.
+- **The code goes to the provider of every model that you name.** So only you can write this list: `mendwire triage DIR` ignores it in a file that it only found in the project.
+
+Nobody has measured yet which mix is worth its price. [The eval](./eval.md#compare-several-models) can compare yours with a single model.
 
 ## What the agent sees
 
@@ -144,7 +184,7 @@ The amounts come from the job that also runs the code of your projects. [Hostile
 
 `publish` keeps an issue in the tracker about the costs, also without a limit. `mendwire costs` prints the same text. For this month and the last one, it shows:
 
-- the costs and the tokens by repository, by kind of job and by model, and how much of the input the provider still knew from an earlier request, which is cheaper
+- the costs and the tokens by repository, by kind of job and by model, where the helpers of a team belong to the job of their lead, and how much of the input the provider still knew from an earlier request, which is cheaper
 - the five most expensive jobs
 - what the money brought: what an answer and a repaired update cost on average, and how much went into work that was thrown away
 

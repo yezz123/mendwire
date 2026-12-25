@@ -69,6 +69,7 @@ func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeReq
 	}
 	reply, err := j.Doubter.DoubtCode(ctx, request.Dir, request.second(claimed), budget)
 	cost = reply.CostUSD
+	claimed[0].notes = append(claimed[0].notes, reply.Notes...)
 	if err != nil {
 		return cost, fmt.Errorf("nobody could look a second time: %w", err) // each answer says so too
 	}
@@ -84,7 +85,9 @@ func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeReq
 	}
 	var last *CodeReply // without it, the first answers are the last word
 	if budget-cost >= LeastBudget && ctx.Err() == nil {
-		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(disputed), budget-cost)
+		question := request.question(disputed)
+		question.Models = from(j.Models, disputed[0].judgement.Model)
+		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
 		if err == nil {
 			last = &reply
@@ -113,7 +116,7 @@ func (j *Judge) objects(project *Project, item *place, number int, reply CodeRep
 		return false
 	}
 	check.Set(traces.Given, said)
-	second := &Second{Verdict: Verdict(said.Verdict)}
+	second := &Second{Verdict: Verdict(said.Verdict), Model: reply.Model}
 	var err error
 	if said.Verdict != item.judgement.Verdict { // to agree needs no proof: the answer has one
 		second.Reason = report.Shorten(redact.Text(tidy(said.Reason)), maxReason)
@@ -143,7 +146,7 @@ func (i *place) settle(first Judgement) {
 	last, second := i.judgement, *first.Second
 	switch {
 	case Verdict(last.Verdict) == second.Verdict:
-		second = Second{Verdict: second.Verdict, Before: Verdict(first.Verdict), Reason: first.Reason, Proof: first.Proof}
+		second = Second{Verdict: second.Verdict, Model: second.Model, Before: Verdict(first.Verdict), Reason: first.Reason, Proof: first.Proof}
 	case last.Verdict == i.doubted():
 		last.Reason = report.Shorten(fmt.Sprintf("Two agents do not agree, and each has a proof. One says that this is %s: %s", last.Verdict, last.Reason), maxReason)
 		last.Verdict = Unclear

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -133,6 +132,25 @@ type triageReport struct {
 	// Note says why the agent was not asked about something.
 	Note     string   `json:"note,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	// Replaced says which models could not be used, although others took over.
+	Replaced []string `json:"replaced_models,omitempty"`
+}
+
+// mixed reports whether several models gave the answers.
+func (r triageReport) mixed() bool {
+	models := map[string]bool{}
+	for _, item := range r.Findings {
+		models[item.Model] = true
+	}
+	for _, item := range r.Code {
+		models[item.Model] = true
+	}
+	if r.Access != nil {
+		for _, item := range r.Access.Judgements {
+			models[item.Model] = true
+		}
+	}
+	return len(models) > 1
 }
 
 func (a *App) triage(ctx context.Context, options triageOptions) error {
@@ -208,7 +226,7 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 	a.decided(repository.Name, decided)
 	answered := triageReport{
 		Findings: decided, CostUSD: answers.CostUSD, Waiting: answers.Waiting,
-		Note: options.note(result, wanted), Problems: answers.Problems,
+		Note: options.note(result, wanted), Problems: answers.Problems, Replaced: answers.Notes,
 	}
 	if options.code {
 		err = a.askAboutCode(ctx, a.judge(cfg, triager, nil), options, cfg, request, &answered)
@@ -228,6 +246,7 @@ func (a *App) askAboutAccess(ctx context.Context, explorer *triage.Explorer, cfg
 	answered.CostUSD += explored.CostUSD
 	answered.Waiting += len(explored.Waiting())
 	answered.Problems = slices.Concat(answered.Problems, explored.Problems)
+	answered.Replaced = append(answered.Replaced, explored.Notes...)
 	return err
 }
 
@@ -253,6 +272,7 @@ func (a *App) askAboutCode(ctx context.Context, judge *triage.Judge, options tri
 	answered.CostUSD += judged.CostUSD
 	answered.Waiting += judged.Waiting
 	answered.Problems = slices.Concat(answered.Problems, found.Problems, judged.Problems)
+	answered.Replaced = append(answered.Replaced, judged.Notes...)
 	answered.Note = strings.TrimSpace(answered.Note + " " + codeNote(found, len(places)))
 	return err
 }
@@ -289,6 +309,7 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
 		cfg.Triage.MaxQuestionUSD = min(cfg.Triage.MaxQuestionUSD, config.Default().Triage.MaxQuestionUSD)
 		cfg.Team, cfg.Guides, cfg.Triage.SecondLook = config.Default().Team, config.Default().Guides, config.Default().Triage.SecondLook
+		cfg = cfg.Only(cfg.Triage.Model) // each other model would get the code too
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {
@@ -305,8 +326,11 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 
 // apply puts what the command line says over the configuration.
 func (o triageOptions) apply(cfg *config.Config) {
-	cfg.Triage.Model = cmp.Or(o.model, cfg.Triage.Model)
+	if o.model != "" {
+		*cfg = cfg.Only(o.model)
+	}
 	cfg.Team.Enabled = cfg.Team.Enabled || o.team
+	cfg.AccessChecks.Enabled = o.access // it is a question of the command here, and not of the file
 	if o.maxCost != nil {
 		cfg.Triage.MaxBudgetUSD = *o.maxCost
 	}
@@ -365,6 +389,12 @@ func writeJSON(w io.Writer, answered triageReport) error {
 func writeDecisions(w io.Writer, answered triageReport) error {
 	var out strings.Builder
 	line := func(start, text string) { out.WriteString(start + report.Plain(text) + "\n") }
+	mixed := answered.mixed()
+	by := func(model string) {
+		if mixed && model != "" {
+			line("  answered by ", model)
+		}
+	}
 	second := func(says string, look *triage.Second) {
 		if look == nil {
 			return
@@ -384,6 +414,7 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		for _, exposure := range item.Exposure {
 			line("  ", exposure.String())
 		}
+		by(item.Model)
 		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
 	}
@@ -393,6 +424,7 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		for _, proof := range item.Proof {
 			line("  proof: ", proof.String())
 		}
+		by(item.Model)
 		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
 	}
@@ -406,6 +438,9 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 	}
 	for _, problem := range answered.Problems {
 		line("problem: ", problem)
+	}
+	for _, note := range answered.Replaced {
+		line("note: ", note)
 	}
 	if answered.Note != "" {
 		line("", answered.Note)

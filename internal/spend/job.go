@@ -64,6 +64,9 @@ type Job struct {
 	Tokens  llm.Usage `json:"tokens"`
 	// Failed says that it ended without a result.
 	Failed bool `json:"failed,omitempty"`
+	// Helpers says that this is a part of the job before it, and not one more: what
+	// helpers of a team did whose model is not the lead's.
+	Helpers bool `json:"helpers,omitempty"`
 }
 
 // Validate checks a job that another process wrote down.

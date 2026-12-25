@@ -126,6 +126,9 @@ func (c *Client) Start(model config.Model, tools []Tool, messages ...Message) *C
 // Model returns the name of the model, without its provider.
 func (c *Conversation) Model() string { return c.model.ID }
 
+// By returns the model with its provider.
+func (c *Conversation) By() config.Model { return c.model }
+
 func (c *Client) header() http.Header {
 	header := http.Header{}
 	if c.key != "" {

@@ -131,6 +131,7 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 		if err := runner.Agent.Ready(); err != nil {
 			return bundle.Bundle{}, fmt.Errorf("the agent is enabled but cannot run: %w", err)
 		}
+		a.warnUntested(cfg, forRepairs(cfg))
 	}
 	return runner.Run(ctx, options.output)
 }

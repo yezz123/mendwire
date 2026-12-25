@@ -190,7 +190,7 @@ You see one of these for each place:
 - **Tell the agents who may do what.** Write it into the [notes](./configuration.md#notes-about-a-project), for example "Everybody may read reviews". This also helps when an answer is wrong. An entry in `ignore` covers the whole file, also a place that somebody adds to it later.
 - **You repair it yourself.** The agents only read, and Mendwire makes no pull request for these.
 
-**Both agents can be wrong.** We have only tried this with a made-up model and a small shop with one planted mistake. Nobody has measured yet how many mistakes a real model finds, how many of them are false, or what a whole project costs.
+**Both agents can be wrong,** also both in the same way, because they use the same model. You can name [another model](./agent.md#a-model-for-each-job) for the second look. We have only tried this with a made-up model and a small shop with one planted mistake. Nobody has measured yet how many mistakes a real model finds, how many of them are false, or what a whole project costs.
 
 ## Files for servers and clouds
 

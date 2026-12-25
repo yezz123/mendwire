@@ -134,7 +134,7 @@ func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (ll
 	if err != nil {
 		turn.Error = err.Error()
 	}
-	j.turn(turn)
+	j.turn(turn, talk.By())
 	return answer, err
 }
 
@@ -184,7 +184,7 @@ func meaning(err error, answer llm.Turn, first bool) error {
 		// conversation, for example because it is too long.
 		return fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 	}
-	return err
+	return interruptedError{err}
 }
 
 // These end the work when a limit is reached.

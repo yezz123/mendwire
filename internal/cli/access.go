@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,7 +18,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/access"
-	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/github"
@@ -72,12 +72,20 @@ func (a *App) accessCommand() *cobra.Command {
 // checkAccess adds the models, which the agent knows best.
 func (a *App) checkAccess(ctx context.Context, keys *access.Keys, cfg config.Config) []access.Item {
 	host := a.host(cfg)
-	var needs []access.Need
+	var uses []use
 	if cfg.Triage.Mode.Asks() {
-		needs = append(needs, access.Need{For: "triage", Model: cfg.Triage.Model, Problem: (&agent.Reader{Host: host}).Ready()})
+		uses = append(uses, forTriage(cfg)...)
 	}
 	if cfg.Agent.Enabled {
-		needs = append(needs, access.Need{For: "repairs", Model: cfg.Agent.Model, Problem: (&agent.Agent{Host: host}).Ready()})
+		uses = append(uses, forRepairs(cfg)...)
+	}
+	untested := a.untested(cfg, uses)
+	var needs []access.Need
+	for _, one := range uses {
+		needs = append(needs, access.Need{
+			For: one.job, Model: one.model, Problem: host.CanUse(one.model),
+			Untested: a.Tests != "" && a.Getenv("CI") == "" && slices.Contains(untested, one),
+		})
 	}
 	return keys.Check(ctx, cfg, needs)
 }

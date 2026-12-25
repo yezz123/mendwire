@@ -32,7 +32,7 @@ type explorers struct {
 func (e *explorers) ListEntries(_ context.Context, _ string, question triage.EntryQuestion, _ float64) (triage.EntryReply, error) {
 	e.listed++
 	e.files = append(e.files, question.Files...)
-	reply := triage.EntryReply{CostUSD: 0.1}
+	reply := triage.EntryReply{CostUSD: 0.1, Model: "m", Notes: []string{"small could not be used: it is down"}}
 	if slices.Contains(question.Files, "src/orders.js") {
 		reply.Entries = []triage.Entry{{File: "src/orders.js", Line: 1, Text: strings.TrimSuffix(strings.Split(orderPage, "\n")[0], "\n"), Name: "GET /orders/:id", Who: "the customer who placed the order"}}
 	}
@@ -40,7 +40,7 @@ func (e *explorers) ListEntries(_ context.Context, _ string, question triage.Ent
 }
 
 func (*explorers) answer() triage.CodeReply {
-	return triage.CodeReply{CostUSD: 0.1, Files: []string{}, Judgements: map[int]triage.Judgement{1: {
+	return triage.CodeReply{CostUSD: 0.1, Files: []string{}, Model: "m", Judgements: map[int]triage.Judgement{1: {
 		Verdict: triage.Real, Reason: "Everybody who is signed in can read every order.",
 		Proof: []triage.Proof{
 			{File: "src/orders.js", Line: 2, Text: "response.json(findOrder(request.params.id));"},
@@ -69,7 +69,7 @@ func runExplorer(t *testing.T, agents *explorers, memory *Memory, change func(*c
 		}
 	}, func(p *Pipeline) {
 		cfg = p.Config
-		p.Explorer = &triage.Explorer{Lead: agents, Memory: memory, Judge: &triage.Judge{Asker: agents, Doubter: agents, Model: "m", Budget: triage.NewBudget(5), Memory: memory, Now: time.Now}}
+		p.Explorer = &triage.Explorer{Lead: agents, Memory: memory, Judge: &triage.Judge{Asker: agents, Doubter: agents, Models: []string{"m"}, Budget: triage.NewBudget(5), Memory: memory, Now: time.Now}}
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)

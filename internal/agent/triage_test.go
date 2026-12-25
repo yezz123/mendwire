@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,7 +151,7 @@ func TestReaderJudgesCode(t *testing.T) {
 	runner := &fakeRunner{installed: true, output: `{"subtype":"success","total_cost_usd":0.25,"structured_output":{"answers":[
 		{"place":1,"answer":"real","reason":"It is used.","proof":[{"file":"shop.py","line":3,"text":"x"}],"rule":"made/up","model":"made up","asked":"2030-01-01T00:00:00Z"}]}}`}
 	reply, err := (&Reader{host(runner, "k")}).AskAboutCode(t.Context(), "/work", question, 0.75)
-	want := triage.CodeReply{CostUSD: 0.25, Judgements: map[int]triage.Judgement{
+	want := triage.CodeReply{CostUSD: 0.25, Model: "claude-sonnet-5-6", Judgements: map[int]triage.Judgement{
 		1: {Verdict: triage.Real, Reason: "It is used.", Proof: []triage.Proof{{File: "shop.py", Line: 3, Text: "x"}}},
 	}}
 	if err != nil || !reflect.DeepEqual(reply, want) {
@@ -201,7 +202,7 @@ func TestTheLeadListsPlaces(t *testing.T) {
 	entry := in{"file": "a.py", "line": 1, "text": "old()", "name": "GET /", "who": "everybody"}
 	host, bodies := provider(t, calls(readTool, in{"path": "a.py"}), calls(submitTool, in{"entries": []in{entry}, "unread": []string{"lib"}}))
 	reply, err := (&Explorer{Reader{host}}).ListEntries(t.Context(), project(t), triage.EntryQuestion{Files: []string{"a.py"}}, 5)
-	want := triage.EntryReply{Entries: []triage.Entry{{File: "a.py", Line: 1, Text: "old()", Name: "GET /", Who: "everybody"}}, Unread: []string{"lib"}, CostUSD: 0.2}
+	want := triage.EntryReply{Entries: []triage.Entry{{File: "a.py", Line: 1, Text: "old()", Name: "GET /", Who: "everybody"}}, Unread: []string{"lib"}, CostUSD: 0.2, Model: "test/m"}
 	if err != nil || !reflect.DeepEqual(reply, want) {
 		t.Fatalf("%+v, %v", reply, err)
 	}
@@ -259,6 +260,20 @@ func TestMendwireKnowsWhichFilesAnAgentOpened(t *testing.T) {
 	runner := &fakeRunner{installed: true, output: `{"subtype":"success","structured_output":{"answers":[]}}`}
 	if reply, err := (&Explorer{Reader{host(runner, "k")}}).AskAboutCode(t.Context(), "/work", question, 5); err != nil || reply.Files != nil {
 		t.Errorf("Claude Code does not say what it opened: %q, %v", reply.Files, err)
+	}
+
+	// With several models, it depends on the one that answers.
+	takesOver, _ := models(t, map[string][]string{"one": {calls(readTool, in{"path": "a.py"}), down}})
+	getenv := takesOver.Getenv
+	takesOver.Runner, takesOver.Config.Triage.Backup = runner, []string{"claude-sonnet-5-6"}
+	takesOver.Getenv = func(name string) string { return cmp.Or(getenv(name), "k") }
+	if reply, err := (&Explorer{Reader{takesOver}}).AskAboutCode(t.Context(), files(), question, 5); err != nil || reply.Model != "claude-sonnet-5-6" || reply.Files != nil {
+		t.Errorf("Claude Code took over, and Mendwire knows what it opened: %+v, %v", reply, err)
+	}
+	broken, _ := models(t, map[string][]string{"one": {calls(readTool, in{"path": "a.py"}), calls(submitTool, answer)}})
+	broken.Runner, broken.Config.Triage.Model, broken.Config.Triage.Backup = &fakeRunner{output: `{"subtype":"success","is_error":true,"api_error_status":529}`}, "claude-sonnet-5-6", []string{"one/m"}
+	if reply, err := (&Explorer{Reader{broken}}).AskAboutCode(t.Context(), files(), question, 5); err != nil || reply.Model != "one/m" || !slices.Equal(reply.Files, []string{"a.py"}) {
+		t.Errorf("Mendwire's own loop took over: %+v, %v", reply, err)
 	}
 }
 

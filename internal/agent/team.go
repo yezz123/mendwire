@@ -128,7 +128,14 @@ func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	t := newTeam(h.client(model), model, work, root, h.Config.Team.Parallel, stop)
+	helpers := model
+	if name := h.Config.Team.HelpersModel; name != "" {
+		if helpers, err = h.Config.FindModel(name); err != nil {
+			return Result{}, fmt.Errorf("the model of the helpers %w", err)
+		}
+	}
+	t := newTeam(voice{h.client(model), model}, work, root, h.Config.Team.Parallel, stop)
+	t.helpers = voice{h.client(helpers), helpers}
 	t.started, t.timeout = time.Now(), limit
 	defer context.AfterFunc(ctx, t.wake)()
 

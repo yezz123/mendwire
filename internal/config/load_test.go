@@ -68,7 +68,7 @@ ignore:
 	if want := []Watch{{"acme/sdk", "npm", []string{"@acme/*"}}}; !reflect.DeepEqual(got.Watch, want) {
 		t.Errorf("watch = %+v", got.Watch)
 	}
-	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute}); got.Agent != want {
+	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute}); !reflect.DeepEqual(got.Agent, want) {
 		t.Errorf("agent = %+v", got.Agent)
 	}
 }

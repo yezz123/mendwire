@@ -74,7 +74,7 @@ An AI model reads the code, and says which vulnerabilities affect the project. T
 
 | Option | What it does |
 | --- | --- |
-| `-m`, `--model NAME` | the model to ask |
+| `-m`, `--model NAME` | the model to ask, and no other: [the ones that take over](./agent.md#a-model-for-each-job) are left out |
 | `--max-cost DOLLARS` | the most it may spend |
 | `--id ID` | asks only about this vulnerability. You can repeat it |
 | `-p`, `--package NAME` | asks only about this package. You can repeat it |
@@ -101,7 +101,7 @@ Lists the models that can do the work, with prices. It needs no key. `--provider
 mendwire models test MODEL
 ```
 
-Gives a model small jobs with known results. This costs a few cents to a dollar, and never more than `--max-cost DOLLARS`, which is 3 when you leave it out.
+Gives a model small jobs with known results. This costs a few cents to a dollar, and never more than `--max-cost DOLLARS`, which is 3 when you leave it out. In versions newer than 0.3.0, Mendwire remembers on this computer which models passed, and warns when you use one that never did.
 
 ## run
 

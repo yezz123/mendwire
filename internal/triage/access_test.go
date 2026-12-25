@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -57,6 +58,7 @@ var (
 type team struct {
 	mu      sync.Mutex
 	listed  []EntryQuestion
+	models  []string // the first one answers
 	list    func(EntryQuestion) (EntryReply, error)
 	checked []string // the lines that the first agents were asked about
 	first   func(CodeQuestion) Judgement
@@ -67,14 +69,16 @@ type team struct {
 
 func (f *team) ListEntries(_ context.Context, _ string, question EntryQuestion, _ float64) (EntryReply, error) {
 	f.listed = append(f.listed, question)
-	return f.list(question)
+	reply, err := f.list(question)
+	reply.Model = cmp.Or(reply.Model, question.Models[0])
+	return reply, err
 }
 
 func (f *team) AskAboutCode(_ context.Context, _ string, question CodeQuestion, _ float64) (CodeReply, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.checked = append(f.checked, strconv.Itoa(question.Places[0].Line))
-	return CodeReply{Judgements: map[int]Judgement{1: f.first(question)}, CostUSD: 0.1, Files: f.opened}, nil
+	return CodeReply{Judgements: map[int]Judgement{1: f.first(question)}, CostUSD: 0.1, Files: f.opened, Model: question.Models[0]}, nil
 }
 
 func (f *team) DoubtCode(_ context.Context, _ string, question SecondCodeQuestion, _ float64) (CodeReply, error) {
@@ -82,12 +86,13 @@ func (f *team) DoubtCode(_ context.Context, _ string, question SecondCodeQuestio
 	defer f.mu.Unlock()
 	f.doubted = append(f.doubted, strconv.Itoa(question.Places[0].Line))
 	said, err := f.second(question)
-	return CodeReply{Judgements: map[int]Judgement{1: said}, CostUSD: 0.1, Files: f.opened}, err
+	return CodeReply{Judgements: map[int]Judgement{1: said}, CostUSD: 0.1, Files: f.opened, Model: f.models[0]}, err
 }
 
 // newTeam finds both places, one of them without a check, and the second agent agrees.
 func newTeam() *team {
 	return &team{
+		models: []string{"m"},
 		list: func(question EntryQuestion) (EntryReply, error) {
 			reply := EntryReply{CostUSD: 0.1}
 			for _, entry := range []Entry{readOrder, refund} {
@@ -137,7 +142,7 @@ func (n notes) SaveListed(repository string, listed Listed) { n.lists[repository
 func newNotes() notes { return notes{&sync.Mutex{}, judgements{}, map[string]Listed{}} }
 
 func (f *team) explorer(memory notes, dollars float64) *Explorer {
-	return &Explorer{Lead: f, Memory: memory, Judge: &Judge{Asker: f, Doubter: f, Model: "m", Budget: NewBudget(dollars), Memory: memory, Now: time.Now}}
+	return &Explorer{Lead: f, Memory: memory, Judge: &Judge{Asker: f, Doubter: f, Models: f.models, Budget: NewBudget(dollars), Memory: memory, Now: time.Now}}
 }
 
 func shopIn(t *testing.T) ExploreRequest {
@@ -522,7 +527,7 @@ func TestQuestionsToTheLeadHoldNoKeys(t *testing.T) {
 	if text := fmt.Sprintf("%+v", agents.listed); strings.Contains(text, key) || !strings.Contains(text, "Use ") {
 		t.Errorf("%s", text)
 	}
-	if fields := reflect.TypeFor[EntryQuestion]().NumField(); fields != 5 {
+	if fields := reflect.TypeFor[EntryQuestion]().NumField(); fields != 6 {
 		t.Errorf("look whether this test has to cover the new field, of %d", fields)
 	}
 }
@@ -571,5 +576,53 @@ func TestTooManyPlacesAreNotSilentlyDropped(t *testing.T) {
 	agents.listed = nil
 	if next := explore(t, agents.explorer(memory, 5), request); next.Complete() || !slices.Equal(next.Unread, first.Unread) || !slices.Equal(agents.listed[0].Files, first.Unread) {
 		t.Errorf("the next run says that all is well: %d places, unread %q", next.Accepted, next.Unread)
+	}
+}
+
+// When a provider is down, another model makes the list. It counts as long as that one is
+// among those that a person has chosen.
+func TestAnotherModelCanMakeTheList(t *testing.T) {
+	t.Parallel()
+	agents, memory, request := newTeam(), newNotes(), shopIn(t)
+	agents.models = []string{"small", "large"}
+	list := agents.list
+	agents.list = func(question EntryQuestion) (EntryReply, error) {
+		reply, err := list(question)
+		reply.Model, reply.Notes = "large", []string{"small could not be used: it is down"}
+		return reply, err
+	}
+	explored := explore(t, agents.explorer(memory, 5), request)
+	if !explored.Complete() || !slices.Equal(explored.Notes, []string{"small could not be used: it is down"}) {
+		t.Errorf("unread %q, notes %q", explored.Unread, explored.Notes)
+	}
+	asked := len(agents.listed)
+	if explore(t, agents.explorer(memory, 5), request); len(agents.listed) != asked {
+		t.Error("the list of a model that takes over does not count")
+	}
+	agents.models = []string{"small"}
+	if explore(t, agents.explorer(memory, 5), request); len(agents.listed) == asked {
+		t.Error("the list of a model that nobody wants any more still counts")
+	}
+}
+
+// The model whose list was wrong hears it, and not the one that is down.
+func TestTheSameModelCorrectsItsList(t *testing.T) {
+	t.Parallel()
+	agents, request := newTeam(), shopIn(t)
+	agents.models = []string{"small", "large"}
+	list := agents.list
+	agents.list = func(question EntryQuestion) (EntryReply, error) {
+		reply, err := list(question)
+		reply.Model = "large"
+		if len(question.Refused) == 0 {
+			reply.Entries[0].Text = "made up"
+		}
+		return reply, err
+	}
+	if explored := explore(t, agents.explorer(newNotes(), 5), request); !explored.Complete() {
+		t.Errorf("unread %q, problems %q", explored.Unread, explored.Problems)
+	}
+	if last := agents.listed[len(agents.listed)-1]; !slices.Equal(last.Models, []string{"large"}) || len(last.Refused) == 0 {
+		t.Errorf("the correction goes to %q", last.Models)
 	}
 }
