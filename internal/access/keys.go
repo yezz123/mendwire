@@ -32,10 +32,13 @@ const (
 
 const loginName = "the login of gh"
 
-// What a token of the app may do. The app itself has the second list, and also
-// the third one if its owner wants repairs of workflows.
+// What a token of the app may do. The app itself has all of it, unless its owner
+// wants no repairs of workflows. Code of the projects can run beside the first
+// kind of token. So that one cannot read issues, which tell where a project is
+// vulnerable.
 var (
 	reading   = github.Permissions{"metadata": "read", "contents": "read", "pull_requests": "read", "actions": "read"}
+	looking   = github.Permissions{"metadata": "read", "contents": "read", "pull_requests": "read", "issues": "read", "actions": "read"}
 	writing   = github.Permissions{"metadata": "read", "contents": "write", "pull_requests": "write", "issues": "write", "actions": "read"}
 	repairing = github.Permissions{"metadata": "read", "contents": "write", "pull_requests": "write", "workflows": "write"}
 )
@@ -153,7 +156,10 @@ func (k *Keys) Issues(ctx context.Context, repository string) (Key, error) {
 // Look returns a key for showing a person what is on GitHub. It never is the key
 // that was made for writing.
 func (k *Keys) Look(ctx context.Context, owner string) Key {
-	if key, err := k.Read(ctx, owner); err == nil && key.Token != "" {
+	if token := k.Getenv(ReadVariable); token != "" {
+		return Key{Token: token, From: ReadVariable}
+	}
+	if key, err := k.fromApp(ctx, owner, looking); err == nil && key.Token != "" {
 		return key
 	}
 	if key := k.Everyday(); key.Token != "" {
@@ -208,7 +214,7 @@ func (k *Keys) fromApp(ctx context.Context, owner string, permissions github.Per
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	name := strings.ToLower(owner) + " " + permissions["contents"] + " " + permissions["workflows"]
+	name := strings.ToLower(owner) + " " + fmt.Sprint(permissions)
 	if known := k.lent[name]; time.Until(known.expires) > 15*time.Minute {
 		return known.key, nil
 	}

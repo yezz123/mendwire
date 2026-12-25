@@ -52,7 +52,9 @@ type hub struct {
 	mu            sync.Mutex
 	asked         []string // what each token of the app may do with contents
 	changes       []string // and with workflows
+	readsIssues   []string // and with issues
 	installations string
+	registered    string // what the app itself may ask for
 	reachable     string
 	lasts         time.Duration
 }
@@ -80,6 +82,7 @@ func newHub(t *testing.T) *hub {
 		defer h.mu.Unlock()
 		h.asked = append(h.asked, request.Permissions["contents"])
 		h.changes = append(h.changes, request.Permissions["workflows"])
+		h.readsIssues = append(h.readsIssues, request.Permissions["issues"])
 		fmt.Fprintf(w, `{"token":"app-%s-%d","expires_at":%q}`, request.Permissions["contents"], len(h.asked), time.Now().Add(h.lasts).Format(time.RFC3339))
 	})
 	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) {
@@ -228,6 +231,24 @@ func TestWhichKeyIsUsed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Code of the projects runs beside the token for a run, and the issues tell
+// where a project is vulnerable.
+func TestOnlyAPersonLooksAtIssues(t *testing.T) {
+	t.Parallel()
+	h := newHub(t)
+	keys := h.keys(&tools{}, nil)
+	if err := keys.Save(h.app()); err != nil {
+		t.Fatal(err)
+	}
+	run, err := keys.Read(t.Context(), "acme")
+	if look := keys.Look(t.Context(), "acme"); err != nil || look.Token == run.Token {
+		t.Errorf("both use %q, %v", look.Token, err)
+	}
+	if got := strings.Join(h.readsIssues, ","); got != ",read" || strings.Join(h.asked, ",") != "read,read" {
+		t.Errorf("asked for issues: %q, contents: %v", got, h.asked)
 	}
 }
 
