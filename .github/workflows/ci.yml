@@ -32,9 +32,44 @@ jobs:
           go-version-file: go.mod
       - run: go mod tidy -diff
       - run: make test
-      - name: Fuzz the parsers briefly
-        if: runner.os == 'Linux'
-        run: make fuzz FUZZTIME=15s
+
+  # Tries random inputs, so it can find something in code from last month. That
+  # should not block an unrelated change, so this job is not meant to be a required
+  # check. A release still waits for it.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Find where Go keeps the inputs that led to new code
+        id: go
+        run: echo "inputs=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+      # The search goes on from what the last runs on main found. A cache cannot
+      # change, so each run on main saves a new one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.inputs }}
+          key: fuzz-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-
+      - run: make fuzz FUZZTIME=15s
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        with:
+          path: ${{ steps.go.outputs.inputs }}
+          key: fuzz-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Keep the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-inputs
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The team of agents is a program of its own. No test asks a real model.
   team:
