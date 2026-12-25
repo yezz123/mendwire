@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/config"
@@ -92,5 +93,20 @@ func TestAPersonStopsClaudeCode(t *testing.T) {
 	}
 	if held := control.Held(); len(held) != 1 || held[0].CostUSD != 0.75 {
 		t.Errorf("held: %+v", held)
+	}
+}
+
+// Without a kind, publish would refuse the results of a run in which somebody stopped
+// such a job.
+func TestEverySkillHasAKind(t *testing.T) {
+	t.Parallel()
+	found, err := filepath.Glob("../../skills/*/SKILL.md")
+	if err != nil || len(found) == 0 {
+		t.Fatalf("no skills: %v", err)
+	}
+	for _, file := range found {
+		if name := filepath.Base(filepath.Dir(file)); kindOf[name] == "" {
+			t.Errorf("nobody can stop or allow the job %s", name)
+		}
 	}
 }

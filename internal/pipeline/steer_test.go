@@ -166,3 +166,44 @@ func TestAPlanNeedsAYes(t *testing.T) {
 		t.Errorf("held: %+v", result.Held)
 	}
 }
+
+func TestAnAnswerToAReviewNeedsAYes(t *testing.T) {
+	t.Parallel()
+	for _, approved := range []string{"repair", "review:acme/web:ui"} {
+		fake, control := claudeWrites(t, "code.txt", "uses ui 2\n"), asksFirst(approved)
+		fixed, dir := runAskedWith(t, fake, nil, nil, asksForMore, func(p *Pipeline) { p.Steer = control })
+		result, err := bundle.Read(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if approved != "repair" {
+			if fixed.Review == nil || fixed.Review.Problem != "" || result.Held != nil {
+				t.Errorf("with a yes: %+v, held: %+v", fixed, result.Held)
+			}
+			continue
+		}
+		want := steer.Held{Kind: steer.Review, Repository: "acme/web", Subject: "ui", MostUSD: 2, Why: steer.NeedsYes}
+		if fixed.Review != nil || len(fake.prompts) != 0 || !strings.Contains(fixed.Skipped, "nobody has said yes") || !slices.Equal(result.Held, []steer.Held{want}) {
+			t.Errorf("without a yes: %+v, held: %+v", fixed, result.Held)
+		}
+	}
+}
+
+func TestAPersonStopsAnAnswerToAReview(t *testing.T) {
+	t.Parallel()
+	control := steer.New(true)
+	fake := &tools{claude: func(dir string) (string, error) {
+		gittest.Write(t, dir, "code.txt", "half of it\n")
+		if jobs := control.Jobs(); len(jobs) != 1 || jobs[0].Kind != steer.Review || !control.Stop(jobs[0].ID) {
+			t.Errorf("jobs: %+v", jobs)
+		}
+		return "", errors.New("claude: signal: killed")
+	}}
+	fixed, dir := runAskedWith(t, fake, nil, nil, asksForMore, func(p *Pipeline) { p.Steer, p.Agent.Steer = control, control })
+	if fixed.Review == nil || fixed.Review.Patch != "" || fixed.Review.Problem != "a person stopped the agent before it was done" {
+		t.Errorf("fix = %+v, review = %+v", fixed, fixed.Review)
+	}
+	if result, err := bundle.Read(dir); err != nil || len(result.Held) != 1 || result.Held[0].Why != steer.Stopped {
+		t.Errorf("held: %+v, %v", result.Held, err)
+	}
+}

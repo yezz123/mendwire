@@ -27,10 +27,16 @@ import (
 // something. The user "writer" may change the code, and nobody else.
 func runAsked(t *testing.T, fake *tools, change func(*config.Config), record func(*proposal.Record), say func(*githubtest.Server)) (bundle.Fix, string) {
 	t.Helper()
+	return runAskedWith(t, fake, change, record, say, func(*Pipeline) {})
+}
+
+func runAskedWith(t *testing.T, fake *tools, change func(*config.Config), record func(*proposal.Record), say func(*githubtest.Server), prepare func(*Pipeline)) (bundle.Fix, string) {
+	t.Helper()
 	got, dir := runWith(t, fake, change, func(p *Pipeline) {
 		hub := openPull(t, p, "success", record)
 		hub.Writers = []string{"writer"}
 		say(hub)
+		prepare(p)
 	})
 	if len(got.Fixes) != 1 {
 		t.Fatalf("fixes = %+v", got.Fixes)

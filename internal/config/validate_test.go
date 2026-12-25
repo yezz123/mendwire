@@ -117,7 +117,7 @@ func TestAPlanNeedsMoneyToShare(t *testing.T) {
 		"triage: {mode: watch}\nplan: {enabled: true, max_budget_usd: 3}": "mendwire.yml: plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that",
 		"triage: {mode: watch}\nplan: {enabled: true, timeout: 0s}":       "mendwire.yml: plan.timeout must be positive",
 		"ask_first: {jobs: [repair, plan], above_usd: 0.5, wait: 1h}":     "<nil>",
-		"ask_first: {jobs: [repairs]}":                                    `mendwire.yml: ask_first.jobs must be from question, code, repair, workaround, repair-code, plan, not "repairs"`,
+		"ask_first: {jobs: [repairs]}":                                    `mendwire.yml: ask_first.jobs must be from question, code, repair, workaround, repair-code, review, plan, not "repairs"`,
 		"ask_first: {above_usd: -1}":                                      "mendwire.yml: ask_first.above_usd must not be negative",
 		"ask_first: {above_usd: .nan}":                                    "mendwire.yml: ask_first.above_usd must not be negative",
 		"ask_first: {wait: 0s}":                                           "mendwire.yml: ask_first.wait must be positive",

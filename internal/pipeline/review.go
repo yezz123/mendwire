@@ -19,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // refusal is why a change that people asked for cannot be made. They read it in the
@@ -62,6 +63,9 @@ func (w *worker) answer(ctx context.Context, plan fix.Plan, last proposal.Propos
 	if waiting != "" {
 		return nil, waiting, nil
 	}
+	if err := p.Steer.Allow(ctx, steer.Job{Kind: steer.Review, Repository: w.repository.Name, Subject: plan.Name, MostUSD: p.Config.Agent.MaxBudgetUSD}); err != nil {
+		return nil, "people ask for a change of the open pull request, but nobody has said yes to the job", ctx.Err()
+	}
 	made := w.review(ctx, plan, pull, asks)
 	w.tried(key, made.Agent)
 	if ctx.Err() != nil {
@@ -96,6 +100,9 @@ func (w *worker) review(ctx context.Context, plan fix.Plan, pull github.PullRequ
 	if err := w.changeAsAsked(ctx, pull, asks, &result); err != nil {
 		result.Review.Patch, result.Review.Answer = "", "" // which would describe a change that is not there
 		result.Review.Problem = "the agent did not get to an end; the results of the run say why"
+		if errors.Is(err, steer.ErrStopped) {
+			result.Review.Problem = "a person stopped the agent before it was done"
+		}
 		if reason, ok := errors.AsType[refusal](err); ok {
 			result.Review.Problem = report.Shorten(redact.Text(reason.Error()), bundle.MaxAnswer)
 		}

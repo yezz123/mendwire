@@ -116,7 +116,7 @@ plan:                   # a lead agent decides what a run does first; see "The p
   timeout: 5m           # per plan
 
 ask_first:              # which jobs of agents wait for your yes; see "Jobs that wait for a yes"
-  jobs: []              # question, code, repair, workaround, repair-code, plan
+  jobs: []              # question, code, repair, workaround, repair-code, review, plan
   above_usd: 0          # also every job that may cost more; 0: no cost needs a yes
   wait: 10m             # for an answer in the terminal
 

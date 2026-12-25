@@ -42,7 +42,7 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 | vulnerabilities, high or critical | questions about one repository, also about vulnerabilities without a rating |
 | vulnerabilities, the rest | the other questions about it |
 | own code | questions about [mistakes in its own code](./what-it-checks.md#let-an-agent-look-at-them), in the same two parts |
-| updates | the updates of the repository, and their repair by the agent |
+| updates | the updates of the repository, their repair by the agent, and its answers to [reviews](./how-it-works.md#when-you-want-something-else) |
 | workarounds | temporary changes, where no update helps |
 | repairs of own code | [tests and changes](./configuration.md#repairs-of-your-own-code) for mistakes that are real, if you turned them on |
 

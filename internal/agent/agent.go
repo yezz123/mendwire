@@ -177,9 +177,9 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 
 // kindOf says what a person calls the work with a skill.
 var kindOf = map[string]steer.Kind{
-	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code,
+	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code, skills.DoubtCode: steer.SecondLook,
 	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
-	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode,
+	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode, skills.Review: steer.Review,
 }
 
 // inTurn gives the work to the first of its models, and to the next one when a
