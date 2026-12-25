@@ -54,7 +54,11 @@ type work struct {
 	Commit string       `json:"commit"` // what the change is for
 	Patch  []byte       `json:"patch"`
 	Agent  bundle.Agent `json:"agent"`
-	Made   time.Time    `json:"made"`
+	// Tests are the new files that show a mistake in the code, and Output is what
+	// they said before the repair.
+	Tests  []string  `json:"tests,omitempty"`
+	Output string    `json:"output,omitempty"`
+	Made   time.Time `json:"made"`
 }
 
 // again returns the record of the work for a later run, which does not pay for it.
