@@ -259,6 +259,9 @@ func TestACommitDoesNotMoveTheStart(t *testing.T) {
 	}
 	gittest.Write(t, repo.Dir, "test.txt", "made by a test\n")
 	gittest.Commit(t, repo.Dir)
+	if files, err := repo.Added(ctx); err != nil || !slices.Equal(files, []string{"new.txt", "test.txt"}) {
+		t.Errorf("new files %v, %v", files, err)
+	}
 	if files, err := repo.Changed(ctx); err != nil || !slices.Equal(files, []string{"a.txt", "new.txt", "test.txt"}) {
 		t.Errorf("changed = %q, %v", files, err)
 	}
