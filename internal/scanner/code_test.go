@@ -162,7 +162,7 @@ func TestOurRules(t *testing.T) {
 		t.Fatalf("%d rules: %v", len(known), err)
 	}
 	for id, rule := range known {
-		if id != readingRule && (rule.title == "" || strings.Contains(rule.title, "\n") || rule.url == "") {
+		if !strings.HasPrefix(id, readingRule) && (rule.title == "" || strings.Contains(rule.title, "\n") || rule.url == "") {
 			t.Errorf("%s needs a message of one line and a CWE: %+v", id, rule)
 		}
 	}
@@ -190,7 +190,7 @@ func TestCodeRule(t *testing.T) {
 	if title, severity, known := CodeRule("python-sql-injection"); !known || severity != model.SeverityHigh || !strings.Contains(title, "SQL") {
 		t.Errorf("got %q, %v, %t", title, severity, known)
 	}
-	for _, name := range []string{"", Unread, readingRule, "python-sql-injection "} {
+	for _, name := range []string{"", Unread, readingRule, "reading-settings", "python-sql-injection "} {
 		if _, _, known := CodeRule(name); known {
 			t.Errorf("%q is a rule about mistakes", name)
 		}
@@ -284,7 +284,7 @@ func TestRealRulesOnTheExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id := range known {
-		if !proven[id] && id != readingRule {
+		if !proven[id] && !strings.HasPrefix(id, readingRule) {
 			t.Errorf("no example shows that %s finds something", id)
 		}
 	}

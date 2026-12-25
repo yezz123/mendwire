@@ -1,0 +1,10 @@
+on:
+  schedule:
+    - cron: 0 3 * * *
+permissions: write-all
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Tidy up."

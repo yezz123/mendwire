@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    // ruleid: agent-tool-in-any-version
+    "files": { "command": "bunx", "args": ["@acme/files"] }
+  }
+}
