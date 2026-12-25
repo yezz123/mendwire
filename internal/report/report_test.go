@@ -387,8 +387,13 @@ func TestOwnFilesFitEveryFormat(t *testing.T) {
 	if secret.RuleID != "gitleaks/key" || secret.Level != "error" || secret.Message.Text != "looks like a secret @team <img src=x>" || secret.Locations[0].Physical.Artifact.URI != "web/app/a%20b%7Cc.py" || secret.Locations[0].Physical.Region.StartLine != 3 {
 		t.Errorf("the secret is %+v", secret)
 	}
-	if first.Level != "warning" || second.Locations[0].Physical.Region.StartLine != 1 || first.Fingerprints["primaryLocationLineHash"] == second.Fingerprints["primaryLocationLineHash"] {
+	if first.Level != "warning" || second.Locations[0].Physical.Region.StartLine != 1 {
 		t.Errorf("the workflow has %+v and %+v", first, second)
+	}
+	for _, own := range []sarifResult{secret, first, second} {
+		if own.Fingerprints != nil { // GitHub only makes one from the line when there is none
+			t.Errorf("%s has the fingerprint %v", own.RuleID, own.Fingerprints)
+		}
 	}
 	if rule := rules[len(rules)-1]; rule.ID != "zizmor/artipacked" || rule.HelpURI != "https://docs.test/#artipacked" || rule.Properties.SecuritySeverity != "5.5" || rules[len(rules)-2].ID != "gitleaks/key" || rules[len(rules)-2].HelpURI != "" || strings.Contains(rules[len(rules)-2].Help.Markdown, "<img") {
 		t.Errorf("rules = %+v", rules[len(rules)-2:])
