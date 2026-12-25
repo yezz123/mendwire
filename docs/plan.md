@@ -44,6 +44,7 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 | own code | questions about [mistakes in its own code](./what-it-checks.md#let-an-agent-look-at-them), in the same two parts |
 | updates | the updates of the repository, and their repair by the agent |
 | workarounds | temporary changes, where no update helps |
+| repairs of own code | [tests and changes](./configuration.md#repairs-of-your-own-code) for mistakes that are real, if you turned them on |
 
 4. **The lead chooses** the order, a share of the money for each job, and what waits for the next run. It gives a reason for each choice.
 5. **Mendwire does the work** in this order, [`limits.parallel`](./configuration.md) jobs at a time, and one at a time in each repository.
@@ -56,7 +57,7 @@ The [summary](#read-the-summary) shows the plan and what came of it.
 - **It only chooses from the list.** Mendwire refuses a plan with a job that is not there, and tells the lead what is wrong with it.
 - **It cannot skip an update.** Updates cost no money of a model. When the lead leaves them out, they come last, and only the repair by the agent waits.
 - **It cannot spend more.** The plan pays from `triage.max_budget_usd`, and has a limit of its own. Repairs keep [the limits](./configuration.md) `agent_runs` and `agent.max_budget_usd`. With [a limit for each month](./agent.md#a-limit-for-each-month), the plan pays from that as well, and never from the part that is kept for urgent vulnerabilities.
-- **It cannot mix up the order in a repository.** Questions come before updates, because the answers say what is urgent. Workarounds come last.
+- **It cannot mix up the order in a repository.** Questions come before updates, because the answers say what is urgent. Workarounds and repairs of your own code come last.
 - **It sees no code, no file and no token.** It gets the names of the repositories and packages, the ratings, the chance of attacks, the answers so far, and what you wrote down about the projects and the organization. From the regions, it only hears whether everybody can reach a part of the project. Its reasons are in the summary.
 - **It cannot lose a job.** One that it does not name runs at the end.
 

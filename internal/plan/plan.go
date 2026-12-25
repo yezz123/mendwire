@@ -27,9 +27,14 @@ const (
 	Code        Kind = "code"        // judge the mistakes in the project's own code
 	Updates     Kind = "updates"     // make and test updates, and let the agent repair them
 	Workarounds Kind = "workarounds" // write temporary changes for what has no update
+	Repairs     Kind = "repairs"     // repair the mistakes in the project's own code that are real
 )
 
-var kinds = []Kind{Questions, Code, Updates, Workarounds}
+var kinds = []Kind{Questions, Code, Updates, Workarounds, Repairs}
+
+// Changes reports whether a job of this kind changes a project. The others only
+// find something out.
+func (k Kind) Changes() bool { return k != Questions && k != Code }
 
 // Stage says when a kind has its turn in a repository. Lower ones come first.
 func (k Kind) Stage() int { return max(1, slices.Index(kinds, k)) }

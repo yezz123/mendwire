@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -20,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/githubtest"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
@@ -294,6 +297,157 @@ func TestARepairIsNotPaidForTwice(t *testing.T) {
 			t.Errorf("repair = %+v", got)
 		}
 	})
+}
+
+// shops is a project with one mistake in each file, and a test for all of them.
+func shops(t *testing.T, dir string, files ...string) {
+	t.Helper()
+	for _, name := range files {
+		gittest.Write(t, dir, name, unsafe)
+	}
+	gittest.Write(t, dir, "tests/old.sh", "grep -q function shop.js\n")
+	gittest.Commit(t, dir)
+}
+
+// A repair is paid for as soon as it is there, so it outlives a run that somebody
+// stops.
+func TestAStoppedRunKeepsTheRepairsOfTheCode(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		change func(*work)
+		again  bool // whether the agent has to repair it again
+	}{
+		"as it was":             {nil, false},
+		"without its test":      {func(w *work) { w.Tests = nil }, true},
+		"with a missing test":   {func(w *work) { w.Tests = append(w.Tests, "tests/gone.sh") }, true},
+		"with a changed patch":  {func(w *work) { w.Patch = []byte(strings.ReplaceAll(string(w.Patch), "[request", "[ request")) }, false},
+		"with an unsafe change": {func(w *work) { w.Patch = []byte(strings.ReplaceAll(string(w.Patch), "= $1'", "= ${request")) }, true},
+		"that is no patch":      {func(w *work) { w.Patch = []byte("junk") }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, stop := context.WithCancel(t.Context())
+			repair := func(file string) []turn {
+				return []turn{{"tests/" + file + ".sh": strings.ReplaceAll(showsIt, "shop.js", file)}, {file: safe}}
+			}
+			turns := slices.Concat(repair("a.js"), []turn{nil}, repair("shop.js")) // nil stops the run
+			if tt.again {
+				turns = slices.Insert(turns, 3, repair("a.js")...)
+			}
+			asked := 0
+			fake := &tools{claude: func(dir string) (string, error) {
+				if asked++; asked > len(turns) {
+					return "", errors.New("the agent ran too often")
+				}
+				if turns[asked-1] == nil {
+					stop()
+					return "", errors.New("killed")
+				}
+				for name, text := range turns[asked-1] {
+					gittest.Write(t, dir, name, text)
+				}
+				return `{"subtype":"success","result":"Done.","total_cost_usd":0.25}`, nil
+			}}
+			settings := config.Scanners{Gitleaks: true, Opengrep: true, FixCode: true}
+			got, _ := runWith(t, fake, func(cfg *config.Config) {
+				cfg.Triage.Mode, cfg.Scanners, cfg.Limits.AgentRuns = config.TriageSuggest, settings, 6
+				cfg.Repositories[0].Test = []string{"for file in tests/*.sh; do sh $file || exit 1; done"}
+			}, func(p *Pipeline) {
+				shops(t, p.CloneURL("acme/web"), "a.js", "shop.js")
+				p.Engine = &scan.Engine{}
+				p.Scanner = &scanner.Scanner{Runner: opengrep{"[]"}, Config: settings}
+				p.Judge = &triage.Judge{Asker: &codeJudge{}, Budget: triage.NewBudget(5), Now: time.Now}
+				path := filepath.Join(t.TempDir(), "memory.json")
+				p.Memory = LoadMemory(path)
+				if _, err := p.Run(ctx, t.TempDir()); !errors.Is(err, context.Canceled) {
+					t.Fatalf("the stopped run ends with %v", err)
+				}
+				p.Memory = LoadMemory(path)
+				if len(p.Memory.state.Works) != 1 {
+					t.Fatalf("the stopped run saved %+v", p.Memory.state)
+				}
+				for key, saved := range p.Memory.state.Works {
+					if tt.change != nil {
+						tt.change(&saved)
+					}
+					p.Memory.state.Works[key] = saved
+				}
+			})
+			if len(got.CodeRepairs) != 2 || asked != len(turns) {
+				t.Fatalf("the agent ran %d times, want %d: %+v", asked, len(turns), got.CodeRepairs)
+			}
+			first, cost := got.CodeRepairs[0], 0.0
+			if tt.again {
+				cost = 0.5
+			}
+			if first.Patch == "" || !slices.Equal(first.Tests, []string{"tests/a.js.sh"}) || first.Output == "" || first.Agent.CostUSD != cost || got.CodeRepairs[1].Patch == "" {
+				t.Errorf("repairs = %+v, agent %+v", got.CodeRepairs, first.Agent)
+			}
+		})
+	}
+}
+
+func TestThePlanDecidesAboutRepairsOfTheCode(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		leaveOut     bool
+		state        string
+		cost         float64
+		skipped      string
+		result, why  string
+		asked, ready int
+	}{
+		"first":    {false, "lead, done", 0.5, "", "ready: 1", "It is open to everybody.", 2, 1},
+		"left out": {true, "lead, left out", 0, "the plan of this run has no more money for it", "not tried: 1", "It can wait.", 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			asked := 0
+			claude := func(dir string) (string, error) {
+				if asked++; asked == 1 {
+					gittest.Write(t, dir, "tests/new.sh", showsIt)
+				} else {
+					gittest.Write(t, dir, "shop.js", safe)
+				}
+				return `{"subtype":"success","result":"Done.","total_cost_usd":0.25}`, nil
+			}
+			var offered plan.Offered
+			planner := &planning{plan: func(offer plan.Offer) (plan.Reply, error) {
+				index := slices.IndexFunc(offer.Jobs, func(job plan.Offered) bool { return job.Kind == plan.Repairs })
+				if index < 0 {
+					t.Fatalf("no repairs in %+v", offer.Jobs)
+				}
+				offered = offer.Jobs[index]
+				choice := []plan.Choice{{Number: offered.Number, USD: 0.1, Why: tt.why}}
+				if tt.leaveOut {
+					return plan.Reply{LeftOut: choice}, nil
+				}
+				return plan.Reply{Jobs: choice}, nil
+			}}
+			settings := config.Scanners{Gitleaks: true, Opengrep: true, FixCode: true}
+			result := led{uses: map[string][]string{"acme/web": {"ui-1", "ui-2"}}, money: 1.2, planner: planner, claude: claude, change: func(cfg *config.Config) {
+				cfg.Mode, cfg.Agent.Enabled, cfg.Scanners = config.ModePullRequest, true, settings
+				cfg.Repositories[0].Test = []string{"for file in tests/*.sh; do sh $file || exit 1; done"}
+			}, adjust: func(p *Pipeline) {
+				shops(t, p.CloneURL("acme/web"), "shop.js")
+				p.Scanner = &scanner.Scanner{Runner: opengrep{"[]"}, Config: settings}
+				p.Judge = &triage.Judge{Asker: &codeJudge{}, Budget: p.Triager.Budget, Now: time.Now}
+				p.Memory = LoadMemory("")
+			}}.run(t, &asking{})
+			most := config.Default().Agent.MaxBudgetUSD
+			if offered.Waiting != 0 || offered.EachUSD != 2*most || offered.MostUSD != float64(config.Default().Limits.AgentRuns)*most {
+				t.Errorf("the lead sees %+v", offered)
+			}
+			step := result.Plan.Steps[slices.IndexFunc(result.Plan.Steps, func(s plan.Step) bool { return s.Kind == plan.Repairs })]
+			if got := fmt.Sprintf("%s, %s", step.By, step.State); got != tt.state || step.CostUSD != tt.cost || step.Result != tt.result || step.Why != tt.why {
+				t.Errorf("step = %+v", step)
+			}
+			repairs := result.Repositories[0].CodeRepairs
+			if len(repairs) != 1 || !strings.Contains(repairs[0].Skipped, tt.skipped) || (repairs[0].Patch != "") != (tt.ready == 1) || asked != tt.asked {
+				t.Errorf("the agent ran %d times, repairs = %+v", asked, repairs)
+			}
+		})
+	}
 }
 
 // The work is no use without its second step, so it needs money for both.

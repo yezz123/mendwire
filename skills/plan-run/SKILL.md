@@ -41,6 +41,7 @@ Each job has a `Number`, and `Kind` says what it is:
   The money is only for an agent that repairs an update which breaks something.
 - `workarounds`: an agent writes a small change against a vulnerability that no
   update resolves.
+- `repairs`: an agent repairs mistakes in the project's own code that are real.
 
 `Part` can be `serious` (rated high or critical, or not rated yet) or `rest`.
 `Waiting` counts what the job is about, and `Findings` shows the most urgent of it.
@@ -57,12 +58,12 @@ the whole job can use.
    comes before an internal one, a high chance of attacks before a low one, and what
    is known to affect a project before what nobody has looked at.
 2. **Put the jobs in order.** The first jobs get their money for sure, the last ones
-   only what is left. In one repository, `questions` run before `updates`, and
-   `updates` before `workarounds`, whatever you write.
+   only what is left. In one repository, `questions` run before `updates`, then come
+   `workarounds` and `repairs`, whatever you write.
 3. **Share the money.** For `questions` and `code`, the shares should not be more than
    `MoneyUSD` together. Give a job enough for what is waiting, and do not spread the
-   money so thin that nothing gets finished. `updates` and `workarounds` have money of
-   their own, up to `MostUSD`.
+   money so thin that nothing gets finished. The other jobs have money of their own,
+   up to `MostUSD`.
 4. **Leave out** what is not worth its money today, with a reason. It waits for the
    next run. A job that you do not name at all runs at the end.
 5. **Choose where to look again.** Set `look_again` for a job whose result could change
