@@ -300,15 +300,32 @@ func TestAPersonSeesClaudeCodeWork(t *testing.T) {
 	}
 }
 
+// slowly is Claude Code with a pause between its parts. A pause begins only after
+// Mendwire has read all lines before it. So the steps never look shorter than the
+// pause, however busy the computer is.
+type slowly []string
+
+func (slowly) Available(string) bool { return true }
+
+func (s slowly) Run(ctx context.Context, command execx.Command) (string, error) {
+	for i, lines := range s {
+		if i > 0 {
+			time.Sleep(200 * time.Millisecond)
+		}
+		if messages, err := script("cat <<'END'\n"+lines+"\nEND\n").Run(ctx, command); err != nil {
+			return messages, err
+		}
+	}
+	return "", nil
+}
+
 // A turn is shown after it is over, but with the time that it really took.
 func TestAPersonSeesHowLongClaudeCodeTook(t *testing.T) {
 	t.Parallel()
 	ctx, service, closed := watched(t)
 	asked := question()
 	asked.Repository = "acme/web"
-	say := func(lines string) string { return "cat <<'END'\n" + lines + "\nEND\n" }
-	runner := script(say(claudeAsks) + "sleep 0.2\n" + say(claudeHears) + "sleep 0.2\n" + say(claudeEnds))
-	if _, err := (&Reader{host(runner, "")}).Ask(ctx, project(t), asked, 5); err != nil {
+	if _, err := (&Reader{host(slowly{claudeAsks, claudeHears, claudeEnds}, "")}).Ask(ctx, project(t), asked, 5); err != nil {
 		t.Fatal(err)
 	}
 	closed()
