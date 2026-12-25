@@ -126,7 +126,11 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input, folder stri
 	if err != nil {
 		problems = append(problems, err)
 	}
-	published = slices.Concat(published, repaired, replaced)
+	corrected, err := a.repairCode(ctx, cfg, input, results)
+	if err != nil {
+		problems = append(problems, err)
+	}
+	published = slices.Concat(published, repaired, replaced, corrected)
 	for _, result := range published {
 		a.notes.Pull(journal.Pull{
 			Repository: result.Repository, Package: result.Package, Status: string(result.Status),
@@ -180,6 +184,17 @@ func (a *App) replaceSecrets(ctx context.Context, cfg config.Config, results bun
 	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(r bundle.Repository) bool { return len(r.Secrets.Changes) == 0 })
 	return a.eachOwner(ctx, cfg, results, "Pull requests about secrets", a.keys().Write, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
 		return publisher.ReplaceSecrets(ctx, some)
+	})
+}
+
+// repairCode opens the pull requests that repair mistakes in the projects' own code.
+func (a *App) repairCode(ctx context.Context, cfg config.Config, input string, results bundle.Bundle) ([]publish.Result, error) {
+	if !cfg.RepairsCode() {
+		return nil, nil
+	}
+	results.Repositories = slices.DeleteFunc(slices.Clone(results.Repositories), func(r bundle.Repository) bool { return len(r.CodeRepairs) == 0 })
+	return a.eachOwner(ctx, cfg, results, "Repairs of code", a.keys().Write, func(publisher *publish.Publisher, some bundle.Bundle) ([]publish.Result, error) {
+		return publisher.RepairCode(ctx, input, some)
 	})
 }
 
