@@ -92,7 +92,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
 	flags.StringVarP(&options.model, "model", "m", "", "the model to ask (default: triage.model)")
-	flags.BoolVar(&options.team, "team", false, "let the agent call helpers when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
+	flags.BoolVar(&options.team, "team", false, "let the agent create other agents when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.BoolVar(&options.code, "code", false, "also judge what the rules of `check --also code` find in the project's own code")

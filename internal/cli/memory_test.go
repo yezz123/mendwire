@@ -127,7 +127,7 @@ func TestAPullFillsTheFolderOfARun(t *testing.T) {
 		t.Errorf("the folder holds %v, %v", entries, err)
 	}
 	asked := program.asked
-	if asked.Version != 5 || asked.Action != "pull" || asked.Address != databaseAddress || asked.CA != "" || len(asked.Repositories) != 2 ||
+	if asked.Version != 6 || asked.Action != "pull" || asked.Address != databaseAddress || asked.CA != "" || len(asked.Repositories) != 2 ||
 		!maps.Equal(asked.Limits, map[string]int{"added": 20, "kept": 200, "days": 90, "seconds": 140}) || asked.Scratch != program.command.Dir {
 		t.Errorf("the program was asked %+v", asked)
 	}

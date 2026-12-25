@@ -128,9 +128,9 @@ func TestAProjectCannotTurnOnTheTeamOrChangeTheGuides(t *testing.T) {
 		helpers int
 		guides  bool
 	}{
-		"a file that was only found": {triageOptions{dir: dir}, false, 6, true},
+		"a file that was only found": {triageOptions{dir: dir}, false, 0, true},
 		"a file that was named":      {triageOptions{dir: dir, configPath: filepath.Join(dir, "mendwire.yml")}, true, 20, false},
-		"the command line":           {triageOptions{dir: dir, team: true}, true, 6, true},
+		"the command line":           {triageOptions{dir: dir, team: true}, true, 0, true},
 	} {
 		cfg, _, err := tt.options.settings()
 		if err != nil || cfg.Team.Enabled != tt.enabled || cfg.Team.Helpers != tt.helpers || cfg.Guides != tt.guides {

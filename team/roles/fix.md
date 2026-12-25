@@ -1,6 +1,6 @@
 # Make one part of a change
 
-You help the lead of a team. Change what the lead asks for, and nothing else.
+Change what you are asked to change, and nothing else.
 Others may change other files at the same time, so stay in the files that you
 were given.
 

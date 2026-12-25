@@ -162,8 +162,8 @@ func (c Config) checkTeam(p *problems) {
 	if !c.Team.Enabled {
 		return
 	}
-	p.check(c.Team.Helpers > 0, "team.helpers must be at least 1")
-	p.check(c.Team.Depth > 0, "team.depth must be at least 1")
+	p.check(c.Team.Helpers >= 0, "team.helpers cannot be negative")
+	p.check(c.Team.Depth >= 0, "team.depth cannot be negative")
 	p.check(c.Team.Parallel > 0, "team.parallel must be at least 1")
 	if c.Triage.Mode.Asks() {
 		p.checkMember("triage.model", c, c.Triage.Model)

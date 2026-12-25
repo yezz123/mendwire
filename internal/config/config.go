@@ -237,10 +237,11 @@ func (m TriageMode) Leads() bool { return m == TriageLead }
 // costs count together, against the limit that one agent has alone.
 type Team struct {
 	Enabled bool `yaml:"enabled"`
-	// Helpers is the most agents that may join the first one.
+	// Helpers is the most agents that may join the first one, or 0 for as many as
+	// it wants. The money and the time end the work in any case.
 	Helpers int `yaml:"helpers"`
-	// Depth is how many levels of helpers there may be. With 1, no helper can
-	// have helpers of its own.
+	// Depth is how many levels of helpers there may be, or 0 for any number. With
+	// 1, no helper can have helpers of its own.
 	Depth int `yaml:"depth"`
 	// Parallel is how many requests to the model run at the same time.
 	Parallel int `yaml:"parallel"`
@@ -339,7 +340,7 @@ func Default() Config {
 		},
 		Graph:   true,
 		Guides:  true,
-		Team:    Team{Helpers: 6, Depth: 2, Parallel: 3, Memory: true, Graph: true},
+		Team:    Team{Parallel: 3, Memory: true, Graph: true},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }

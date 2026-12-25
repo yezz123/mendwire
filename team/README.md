@@ -26,7 +26,7 @@ runs it together with Mendwire. `make test-memory` does that with a real Postgre
 | --- | --- |
 | `src/main.ts` | starts and ends the work |
 | `src/protocol.ts` | talks to Mendwire |
-| `src/team.ts` | the lead, its helpers and their limits |
+| `src/team.ts` | the lead, and the agents that it creates |
 | `src/model.ts` | gives the SDK a model that Mendwire asks |
 | `src/memory.ts`, `src/embed.ts` | finds the facts from earlier runs that fit a task |
 | `src/store.ts` | the facts in the database |
@@ -43,11 +43,12 @@ Mendwire and this program send each other lines of JSON, over the standard input
 and output. Messages for people go to the standard error.
 
 The first line comes from Mendwire. It has the `version` of the protocol, which is
-5, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
-`submit` (the tool that hands in an answer), `helpers`, `depth`, `facts` (what is
-known about the project; without a list, the team has no memory), `graph` and
-`scratch`. `src/protocol.ts` explains each of them. The program ends when it does
-not know the version, so update `mendwire` and `mendwire-team` together.
+6, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
+`submit` (the tool that hands in an answer), `helpers` and `depth` (the most agents
+and levels of them; 0 is no limit), `facts` (what is known about the project;
+without a list, the team has no memory), `graph` and `scratch`. `src/protocol.ts`
+explains each of them. The program ends when it does not know the version, so
+update `mendwire` and `mendwire-team` together.
 
 A fact has a `kind`, a `text`, and the `file` and `line` that show it. One of the kind
 `decision` has a `link` in their place: the pull request that a person closed. The

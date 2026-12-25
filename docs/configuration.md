@@ -102,8 +102,8 @@ guides: true            # let the agents open short security guides; see docs/ag
 
 team:                   # several agents for one question or change; see "A team of agents"
   enabled: false
-  helpers: 6            # at most, for each question or change
-  depth: 2              # levels of helpers; 1: no helper has helpers of its own
+  helpers: 0            # the most agents that the first one can create for a job; 0: as many as it needs
+  depth: 0              # the most levels of them; 1: only the first agent creates others; 0: no limit
   parallel: 3           # requests to the model at the same time
   memory: true          # keep facts about a project for later runs
   graph: true           # ask Graphify what calls what, if it is installed

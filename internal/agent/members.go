@@ -19,8 +19,8 @@ import (
 const (
 	// lead is the name of the agent that has the job. All others are its helpers.
 	lead = "lead"
-	// helpersShare is the part of the money that helpers may use, so that the lead
-	// can still finish.
+	// helpersShare is the part of the money and of the time that helpers may use,
+	// so that the lead can still finish.
 	helpersShare = 0.8
 )
 
@@ -33,8 +33,10 @@ type team struct {
 	client   *llm.Client
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
-	project  string                  // its name or its folder, which the facts are kept under
-	noFacts  string                  // why the lead cannot add facts; empty when it can
+	started  time.Time
+	timeout  time.Duration // for the whole work
+	project  string        // its name or its folder, which the facts are kept under
+	noFacts  string        // why the lead cannot add facts; empty when it can
 
 	files sync.RWMutex // a change to the files waits until nobody reads them
 
@@ -154,6 +156,8 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 		return nil, context.Cause(ctx)
 	case t.result.CostUSD >= limit:
 		return nil, outOfMoney(limit)
+	case request.Agent != lead && time.Since(t.started) >= share(t.timeout):
+		return nil, outOfTime(share(t.timeout))
 	case m.left == 1:
 		return nil, errOutOfTurns
 	case m.left > 1:
@@ -170,6 +174,11 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 	}
 	t.running++
 	return m, nil
+}
+
+// share returns the part of the time that helpers may use.
+func share(limit time.Duration) time.Duration {
+	return time.Duration(float64(limit) * helpersShare)
 }
 
 // settle counts what a request cost, and reports whether the model answered.
