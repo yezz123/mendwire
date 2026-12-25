@@ -83,7 +83,7 @@ func TestJournalOfATriage(t *testing.T) {
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
 	app.do(ExitOK, "triage", dir)
 	run := journals(t, app)[0]
-	if run.Start.Project != filepath.Base(dir) || len(run.Works) != 1 || run.Works[0].Subject != "left-pad" || run.Total.CostUSD != 0.1 {
+	if run.Start.Project != filepath.Base(dir) || len(run.Works) != 2 || run.Works[0].Subject != "left-pad" || run.Works[1].Kind != "second-look" || run.Total.CostUSD != 0.2 {
 		t.Errorf("%+v", run)
 	}
 	want := journal.Answer{

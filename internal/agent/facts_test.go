@@ -450,6 +450,27 @@ func TestAReadingJobGetsFactsInEveryRepository(t *testing.T) {
 	}
 }
 
+// Those who doubt an answer look for themselves. The facts can be from the team that
+// gave it, a moment ago.
+func TestASecondLookGetsNoFacts(t *testing.T) {
+	t.Parallel()
+	var start teamStart
+	host, _ := teamHost(t, func(p *play) error {
+		start = p.start
+		p.look()
+		return p.done()
+	})
+	store(t, host, "acme/web", time.Now(), called)
+	asked := question()
+	asked.Repository = "acme/web"
+	if _, err := (&Reader{host}).Doubt(t.Context(), project(t), triage.SecondQuestion{Question: asked}, 5); err != nil {
+		t.Fatal(err)
+	}
+	if start.Facts == nil || len(start.Facts) > 0 || !strings.Contains(start.Skill, "Look at an answer a second time") {
+		t.Errorf("the program got the facts %q", textsOf(start.Facts))
+	}
+}
+
 func TestOnlyFactsThatHoldTodayReachTheProgram(t *testing.T) {
 	t.Parallel()
 	dir := project(t)

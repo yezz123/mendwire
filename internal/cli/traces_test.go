@@ -28,7 +28,8 @@ func TestAPersonSeesTheStepsOfACommand(t *testing.T) {
 		t.Errorf("something was sent, although nobody wants it:\n%s", text)
 	}
 	contains(t, run("acme/web", "--repository", "acme/web"), "the steps of the agents were sent to 127.0.0.1:")
-	if want := "question: left-pad\n  triage-vulnerability: left-pad\n    lead\n  Mendwire checks CVE-2026-1\n"; service.Tree() != want {
+	if want := "question: left-pad\n  triage-vulnerability: left-pad\n    lead\n  Mendwire checks CVE-2026-1\n" +
+		"  second-look: left-pad\n    lead\n  Mendwire checks the doubt about CVE-2026-1\n"; service.Tree() != want {
 		t.Errorf("the service shows\n%s", service.Tree())
 	}
 }

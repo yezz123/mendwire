@@ -211,6 +211,8 @@ type Triage struct {
 	// MaxBudgetUSD is the most that all questions of one run may cost together.
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
+	// SecondLook lets a second agent try to prove each answer wrong.
+	SecondLook bool `yaml:"second_look"`
 }
 
 // TriageMode says how much the agent's answers count.
@@ -337,6 +339,7 @@ func Default() Config {
 			Model:        "claude-sonnet-5-6",
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
+			SecondLook:   true,
 		},
 		Graph:   true,
 		Guides:  true,
@@ -375,13 +378,12 @@ type EvalBudgets struct {
 
 // EvalArms lists the arms that an eval knows, in the order of the report.
 var EvalArms = []string{
-	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-knowledge", "single-false-region",
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region",
 	"team", "team-graph", "team-memory", "team-poison",
 }
 
-// DefaultEvalArms are the arms of an eval that names none. The one
-// about the guides and the two about the organization and the regions are not among
-// them. Each arm costs money, and the last two need texts and labels that most
+// DefaultEvalArms are the arms of an eval that names none. Those about the guides, the
+// second look, the organization and the regions are not among them. Each arm costs money, and the last two need texts and labels that most
 // answer files do not have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 
