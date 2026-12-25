@@ -170,7 +170,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 		return nil, err
 	}
 	triager := &triage.Triager{
-		Asker: reader, Model: cfg.Triage.Model, Budget: budget,
+		Asker: reader, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget,
 		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
 	}
 	if cfg.Triage.SecondLook {
@@ -183,7 +183,9 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 // cost limit. Without a memory, nothing is reused.
 func (a *App) judge(cfg config.Config, triager *triage.Triager, memory triage.CodeMemory) *triage.Judge {
 	reader := &agent.Reader{Host: a.host(cfg)}
-	judge := &triage.Judge{Asker: reader, Model: triager.Model, Budget: triager.Budget, Memory: memory, Now: triager.Now}
+	judge := &triage.Judge{
+		Asker: reader, Models: triager.Models, BackupWhenNotSure: triager.BackupWhenNotSure, Budget: triager.Budget, Memory: memory, Now: triager.Now,
+	}
 	if cfg.Triage.SecondLook {
 		judge.Doubter = reader
 	}

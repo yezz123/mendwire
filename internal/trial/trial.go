@@ -182,7 +182,7 @@ func manifest(component model.Component) string {
 func (q question) ask(ctx context.Context, host agent.Host, budget *triage.Budget, dir string) Result {
 	result := Result{Name: q.name, Grade: Broken}
 	triager := &triage.Triager{
-		Asker: &agent.Reader{Host: host}, Model: host.Config.Triage.Model, Budget: budget, Now: time.Now,
+		Asker: &agent.Reader{Host: host}, Models: host.Config.Triage.Models(), Budget: budget, Now: time.Now,
 		Details: func(context.Context, model.Advisory) (string, error) { return q.advisory, nil },
 	}
 	finding := model.Finding{

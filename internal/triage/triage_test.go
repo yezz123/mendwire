@@ -35,6 +35,9 @@ func (f *fakeAsker) Ask(_ context.Context, _ string, question Question, budget f
 	defer f.mu.Unlock()
 	f.asked, f.budget = append(f.asked, question), append(f.budget, budget)
 	reply := Reply{CostUSD: min(f.cost, budget)}
+	if len(question.Models) > 0 {
+		reply.Model = question.Models[0]
+	}
 	if f.err != nil {
 		return reply, f.err
 	}
@@ -111,7 +114,7 @@ func TestAnswersAreRememberedWhileTheyHold(t *testing.T) {
 	step("a report", 5)
 	request.Report = ""
 	step("after the report", 5)
-	target.Model = "llmgateway/other"
+	target.Models = []string{"llmgateway/other"}
 	step("another model", 6)
 	step("the same model", 6)
 

@@ -148,7 +148,7 @@ func TestReaderJudgesCode(t *testing.T) {
 	runner := &fakeRunner{installed: true, output: `{"subtype":"success","total_cost_usd":0.25,"structured_output":{"answers":[
 		{"place":1,"answer":"real","reason":"It is used.","proof":[{"file":"shop.py","line":3,"text":"x"}],"rule":"made/up","model":"made up","asked":"2030-01-01T00:00:00Z"}]}}`}
 	reply, err := (&Reader{host(runner, "k")}).AskAboutCode(t.Context(), "/work", question, 0.75)
-	want := triage.CodeReply{CostUSD: 0.25, Judgements: map[int]triage.Judgement{
+	want := triage.CodeReply{CostUSD: 0.25, Model: "claude-sonnet-5-6", Judgements: map[int]triage.Judgement{
 		1: {Verdict: triage.Real, Reason: "It is used.", Proof: []triage.Proof{{File: "shop.py", Line: 3, Text: "x"}}},
 	}}
 	if err != nil || !reflect.DeepEqual(reply, want) {

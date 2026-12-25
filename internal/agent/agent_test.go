@@ -126,14 +126,15 @@ func TestPromptKeepsOutsideTextInsideJSON(t *testing.T) {
 func TestSkillsDescribeTheTasks(t *testing.T) {
 	t.Parallel()
 	update := task(t)
+	who := []string{config.Default().Triage.Model}
 	question := triage.Question{
-		Repository: "acme/web", // stays out of the task, or the comparison below fails
-		Package:    "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
+		Repository: "acme/web", Models: who, // both stay out of the task, or the comparison below fails
+		Package: "next", Ecosystem: "npm", Uses: []triage.Use{{}}, Vulnerabilities: []triage.Vulnerability{{}}, Notes: "notes",
 		Accepted: []triage.Accepted{{}}, Earlier: []triage.Earlier{{}}, Report: "report", Refused: []string{"refused"},
 		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
 	update.Notes, update.Organization = "notes", "organization"
-	code := triage.CodeQuestion{Repository: "acme/web", File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
+	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
 	for _, asked := range []any{question, code} {
 		for field, value := range reflect.ValueOf(asked).Fields() {
 			if value.IsZero() {
