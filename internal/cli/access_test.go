@@ -111,3 +111,32 @@ func TestCreateApp(t *testing.T) {
 	default:
 	}
 }
+
+// browser remembers the programs that it was asked to run.
+type browser struct{ ran *[]execx.Command }
+
+func (browser) Available(string) bool { return true }
+
+func (b browser) Run(_ context.Context, command execx.Command) (string, error) {
+	*b.ran = append(*b.ran, command)
+	return "", nil
+}
+
+func TestOpen(t *testing.T) {
+	t.Parallel()
+	const page = "http://127.0.0.1:4170/open"
+	for system, want := range map[string]string{
+		"darwin":  "open " + page,
+		"windows": "rundll32 url.dll,FileProtocolHandler " + page,
+		"linux":   "setsid --fork xdg-open " + page,
+	} {
+		if command := opener(system, page); command.Name+" "+strings.Join(command.Args, " ") != want {
+			t.Errorf("%s: %s %q", system, command.Name, command.Args)
+		}
+	}
+	var ran []execx.Command
+	app := &App{Stdout: io.Discard, Stderr: io.Discard, Runner: browser{&ran}}
+	if app.open(t.Context(), page); len(ran) != 1 {
+		t.Errorf("ran %v", ran)
+	}
+}
