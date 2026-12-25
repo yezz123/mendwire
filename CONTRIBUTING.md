@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Small fixes can go straight into a pull request. For a larger change, open an issue first, so that nobody works for nothing. Report vulnerabilities [in private](SECURITY.md).
+Thank you for helping. Small fixes can go straight into a pull request. For a larger change, open an issue first, so that nobody works for nothing. Report vulnerabilities [in private](SECURITY.md). Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 You need Go. Linting, the Docker tests and the test of the memory also need Docker, and the [team of agents](team/README.md) and the [dashboard](docs/dashboard.md#change-the-page) need [Bun](https://bun.sh). This lists every command:
 
@@ -17,3 +17,5 @@ make help
 - Code that reads other people's data, such as lockfiles and feeds, expects anything. Limit its size, and add a fuzz test for a new parser.
 - A new lockfile needs a parser in `internal/inventory`, a command in `internal/fix/tools.go`, and its place in [the table](README.md#what-it-understands). Add its name to `TestDependencyFilesAreKnownEverywhere` as well. The tests then say which lists of names miss it.
 - When an option or a command changes, change its page in `docs` too.
+- A change of the dashboard or of what a command prints has to work for everybody. [Accessibility](ACCESSIBILITY.md#when-you-change-something) says how to check that.
+- You work with a coding agent? It finds the rules in [AGENTS.md](AGENTS.md), and guides for single tasks in `.agents/skills`. You are still the author: read and test what it wrote.
