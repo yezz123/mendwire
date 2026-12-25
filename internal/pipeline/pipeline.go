@@ -75,40 +75,18 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 
 	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
 	_ = parallel.Run(ctx, len(p.Config.Repositories), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
-		repository, checkout := p.Config.Repositories[i], filepath.Join(work, strconv.Itoa(i))
-		result.Repositories[i] = p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
-			return p.repository(ctx, repository, checkout, dir)
-		})
+		visit := &visit{pipeline: p, repository: p.Config.Repositories[i], dir: filepath.Join(work, strconv.Itoa(i)), bundleDir: dir}
+		visit.do(func() error { return visit.all(ctx) })
+		result.Repositories[i] = visit.finish(ctx.Err() != nil)
 		return nil // failures are recorded per repository
 	})
 	result.FinishedAt = time.Now().UTC()
 	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
 }
 
-// handle does the work on one repository and deletes its checkout.
-func (p *Pipeline) handle(ctx context.Context, name, checkout string, work func() (bundle.Repository, error)) bundle.Repository {
-	started := time.Now()
-	found, err := p.survive(name, work)
-	if ctx.Err() != nil {
-		err = errors.New("the run was stopped before this repository was finished")
-	} else {
-		p.remove(checkout) // all of them together can fill the disk
-	}
-	if err != nil {
-		found.Error = err.Error()
-	}
-	found.Name, found.Seconds = name, time.Since(started).Seconds()
-	p.Log.Info("checked", "repository", name, "findings", len(found.Scan.Findings),
-		"updates", len(found.Fixes), "seconds", int(found.Seconds), "error", found.Error)
-	if p.Checked != nil {
-		p.Checked(found)
-	}
-	return found
-}
-
 // survive turns a crash into an error. The files of a project can hold anything,
 // and one of them must not cost the other projects their results.
-func (p *Pipeline) survive(name string, work func() (bundle.Repository, error)) (found bundle.Repository, err error) {
+func (p *Pipeline) survive(name string, work func() error) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
 			crash := parallel.NewCrash(value)
@@ -130,58 +108,6 @@ func (p *Pipeline) remove(dir string) {
 	if err := os.RemoveAll(dir); err != nil {
 		p.Log.Warn("could not delete a checkout", "error", err)
 	}
-}
-
-func (p *Pipeline) repository(ctx context.Context, repository config.Repository, dir, bundleDir string) (bundle.Repository, error) {
-	repo, found, check, err := p.checkout(ctx, repository, dir)
-	if err != nil {
-		return found, err
-	}
-	weaknesses, closed, waits := p.weaknesses(ctx, repository, dir)
-	found.Weaknesses = weaknesses
-	if found.Workflows, err = p.workflows(ctx, repository, repo, weaknesses); err != nil {
-		return found, err
-	}
-	if found.Secrets, err = p.secrets(ctx, repository, repo); err != nil {
-		return found, err
-	}
-	p.addOldSecrets(ctx, repository, &found, dir+"-history")
-	if p.Triager != nil && waits != nil {
-		found.Triage.Problems = append(found.Triage.Problems, waits.Error())
-	} else if p.Triager != nil && found.Scan.Complete() {
-		found.Triage, err = p.Triager.Run(ctx, question(p.Config, repository, dir, found.Scan, closed))
-		if err != nil { // the findings are still good without answers
-			found.Triage.Problems = append(found.Triage.Problems, err.Error())
-		}
-	}
-	if p.Judge != nil && waits == nil {
-		if found.Judged, err = p.Judge.Run(ctx, triage.CodeRequest{
-			Repository: repository.Name, Dir: dir, Found: weaknesses.InCode(), Closed: closed,
-			Notes: repository.Facts, Organization: p.Config.Organization.Facts,
-		}); err != nil {
-			found.Judged.Problems = append(found.Judged.Problems, err.Error())
-		}
-	}
-	if p.Config.Mode == config.ModeReport {
-		return found, nil
-	}
-	if !found.Scan.Complete() {
-		return found, fmt.Errorf("the scan is incomplete, so no updates were made: %s", strings.Join(found.Scan.Problems, "; "))
-	}
-
-	plans := fix.Plans(slices.DeleteFunc(urgent(p.Config, found, true), inProtectedFile))
-	worker := &worker{
-		pipeline: p, repository: repository, repo: repo, before: found.Scan, bundleDir: bundleDir, closed: closed, agentWaits: waits != nil, answers: found.Triage.Answers,
-		fixer:  &fix.Fixer{Runner: p.Runner, Images: p.Images, Scan: check},
-		places: p.Config.Limits.PullRequests,
-	}
-	found.Fixes, found.Postponed, err = worker.updates(ctx, plans)
-	if err != nil {
-		return found, err
-	}
-	made, err := worker.workarounds(ctx, found)
-	found.Fixes = append(found.Fixes, made...)
-	return found, err
 }
 
 // Urgent counts the findings of a repository that need action.
@@ -232,28 +158,11 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
-		checkout := filepath.Join(work, strconv.Itoa(i))
-		results = append(results, p.handle(ctx, repository.Name, checkout, func() (bundle.Repository, error) {
-			return p.look(ctx, repository, checkout, text, covers)
-		}))
+		visit := &visit{pipeline: p, repository: repository, dir: filepath.Join(work, strconv.Itoa(i))}
+		visit.do(func() error { return visit.look(ctx, text, covers) })
+		results = append(results, visit.finish(ctx.Err() != nil))
 	}
 	return results, errors.Join(ctx.Err(), p.Memory.Save())
-}
-
-func (p *Pipeline) look(ctx context.Context, repository config.Repository, dir, text string, covers func(model.Finding) bool) (bundle.Repository, error) {
-	_, found, _, err := p.checkout(ctx, repository, dir)
-	if err != nil {
-		return found, err
-	}
-	_, closed, err := p.weaknesses(ctx, repository, dir)
-	if err != nil {
-		return found, err
-	}
-	request := question(p.Config, repository, dir, found.Scan, closed)
-	request.Findings = slices.DeleteFunc(slices.Clone(request.Findings), func(finding model.Finding) bool { return !covers(finding) })
-	request.Asked, request.Report = true, text
-	found.Triage, err = p.Triager.Run(ctx, request)
-	return found, err
 }
 
 // question asks about everything that a scan of the checkout in dir found.

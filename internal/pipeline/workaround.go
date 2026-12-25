@@ -17,23 +17,22 @@ import (
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
+// canWorkAround reports whether the agent may write workarounds. Without tests
+// nothing could show that such a change is harmless, so then there are none.
+func (w *worker) canWorkAround() bool {
+	return w.pipeline.Config.Triage.Mode.Leads() && w.agentReady() && len(w.repository.Test) > 0
+}
+
 // workarounds prepares temporary changes for urgent vulnerabilities that affect
 // the project and that no update resolves: there is none yet, or it failed.
-// Without tests nothing could show that such a change is harmless, so then
-// there are none.
-func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bundle.Fix, error) {
-	settings := w.pipeline.Config
-	if !settings.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
-		return nil, nil
-	}
-	var made []bundle.Fix
-	plans := workaroundPlans(found, settings.Threshold())
+func (w *worker) workarounds(ctx context.Context, answers []triage.Answer, plans []fix.Plan) (made []bundle.Fix, err error) {
+	w.see(plans)
 	for i, plan := range plans {
-		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
+		if w.places <= 0 || w.agentRuns >= w.mostRuns {
 			older, _, err := w.lookAfter(ctx, plans[i:])
 			return append(made, older...), err
 		}
-		result, err := w.workaround(ctx, plan, triage.Find(found.Triage.Answers, plan.Findings[0]))
+		result, err := w.workaround(ctx, plan, triage.Find(answers, plan.Findings[0]))
 		if err != nil {
 			return made, err
 		}
@@ -147,7 +146,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 	result.Agent = &record
 	notes, organization, private := w.facts(ctx)
 	failure := ""
-	for record.Attempts < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns {
+	for record.Attempts < settings.Agent.Attempts && w.agentRuns < w.mostRuns {
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
 			return result, err
 		}

@@ -50,7 +50,7 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 // run. Tests that already failed before the update are not its problem.
 func (w *worker) needsAgent(result bundle.Fix) bool {
 	settings := w.pipeline.Config
-	if !w.agentReady() || w.agentRuns >= settings.Limits.AgentRuns {
+	if !w.agentReady() || w.agentRuns >= w.mostRuns {
 		return false
 	}
 	if result.Agent != nil && (result.Agent.Error != "" || result.Agent.Attempts >= settings.Agent.Attempts) {
