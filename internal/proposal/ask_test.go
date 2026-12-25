@@ -34,7 +34,7 @@ func TestWhatPeopleAskFor(t *testing.T) {
 	t.Parallel()
 	server := asking(t)
 	line := func(text string) github.LineComment {
-		return github.LineComment{Comment: github.Comment{Body: text}, Path: "a.py", Line: 3, Hunk: "+x"}
+		return github.LineComment{Body: text, Path: "a.py", Line: 3, Hunk: "+x"}
 	}
 	server.Review(1, "writer", github.Review{Body: "Please change this."}, line("Rename it."), line("<!-- hidden -->"))
 	server.Review(1, "writer", github.Review{State: "COMMENTED", Body: "I only looked."}, line("Nice."), line("/change use y"))
@@ -45,16 +45,16 @@ func TestWhatPeopleAskFor(t *testing.T) {
 	found := asks(t, server, Record{})
 	var got []string
 	for _, ask := range found {
-		text := ask.ID + " " + ask.Text
+		text := []string{ask.ID, ask.Text}
 		for _, line := range ask.Lines {
-			text += fmt.Sprintf("[%s:%d %s %s]", line.File, line.Line, line.Change, line.Text)
+			text = append(text, fmt.Sprintf("[%s:%d %s %s]", line.File, line.Line, line.Change, line.Text))
 		}
 		if ask.URL == "" || ask.Cut {
 			t.Errorf("ask = %+v", ask)
 		}
-		got = append(got, text)
+		got = append(got, strings.Join(text, " "))
 	}
-	want := []string{"review-1 Please change this.[a.py:3 +x Rename it.]", "review-7 use z", "line-6 [a.py:3 +x use y]", "comment-8 the page,  too"}
+	want := []string{"review-1 Please change this. [a.py:3 +x Rename it.]", "review-7 use z", "line-6  [a.py:3 +x use y]", "comment-8 the page,  too"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -69,7 +69,7 @@ func TestAWishKeepsNoKey(t *testing.T) {
 	t.Parallel()
 	server := asking(t)
 	key := "ghp_" + strings.Repeat("a1B2", 9)
-	server.Review(1, "writer", github.Review{Body: "Use " + key}, github.LineComment{Comment: github.Comment{Body: "not " + key}, Hunk: "+" + key})
+	server.Review(1, "writer", github.Review{Body: "Use " + key}, github.LineComment{Body: "not " + key, Hunk: "+" + key})
 	if text := fmt.Sprintf("%+v", asks(t, server, Record{})); strings.Contains(text, key) || strings.Count(text, "[removed]") != 3 {
 		t.Errorf("asks = %s", text)
 	}
@@ -122,7 +122,7 @@ func TestWishesHaveLimits(t *testing.T) {
 	t.Run("many lines", func(t *testing.T) {
 		t.Parallel()
 		server := asking(t)
-		lines := slices.Repeat([]github.LineComment{{Comment: github.Comment{Body: "x"}, Hunk: strings.Repeat("a", 2*maxHunk)}}, 2*maxLines)
+		lines := slices.Repeat([]github.LineComment{{Body: "x", Hunk: strings.Repeat("a", 2*maxHunk)}}, 2*maxLines)
 		server.Review(1, "writer", github.Review{}, lines...)
 		if found := asks(t, server, Record{}); len(found) != 1 || len(found[0].Lines) != maxLines || !found[0].Cut || len(found[0].Lines[0].Change) != maxHunk {
 			t.Errorf("asks = %+v", found)
