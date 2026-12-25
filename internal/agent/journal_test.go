@@ -57,6 +57,23 @@ func TestJournalFollowsOneAgent(t *testing.T) {
 	}
 }
 
+// The name comes from the model, so it can repeat what the model was asked.
+func TestJournalDoesNotNameAToolThatAModelMadeUp(t *testing.T) {
+	t.Parallel()
+	host, _ := provider(t, calls("is_left_pad_affected", in{"path": "left-pad.js"}), calls(readTool, in{"path": "a.py"}), calls(submitTool, in{"answers": []in{}}))
+	run, text := written(t, host, func(host Host) {
+		if _, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5); err != nil {
+			t.Error(err)
+		}
+	})
+	if agent := run.Works[0].Agents[0]; agent.Tools != 2 || agent.Last != "read_file a.py" {
+		t.Errorf("%+v", agent)
+	}
+	if !strings.Contains(text, `"name":"unknown tool"`) || strings.Contains(text, "left") {
+		t.Errorf("the journal should say that a tool was made up, and nothing of its name:\n%s", text)
+	}
+}
+
 func TestJournalFollowsATeam(t *testing.T) {
 	t.Parallel()
 	host, _ := teamHost(t, func(p *play) error {
