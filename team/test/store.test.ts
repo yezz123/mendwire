@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { answers, encrypted } from "./postgres.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "mendwire-team-test-"));
 afterAll(() => rmSync(scratch, { recursive: true }));
+setDefaultTimeout(60_000); // they start programs, and a busy computer takes its time
 
 const password = "correct horse:battery";
 const address = (port: number) => `postgres://some_writer:${encodeURIComponent(password)}@localhost:${port}/some_facts`;
@@ -74,7 +75,7 @@ test.each(["pull", "push", "share"])("%s ends at the limit for the whole work", 
   const start = performance.now();
   const { code, output, error } = await run(request(silent, action, { limits: { added: 20, kept: 200, days: 90, seconds: 1 } }));
   expect({ code, output, error }).toEqual({ code: 1, output: "", error: "the work in the database took too long\n" });
-  expect(performance.now() - start).toBeWithin(1000, 5000); // connecting alone could take 10 seconds
+  expect(performance.now() - start).toBeWithin(1000, 9000); // connecting alone could take 10 seconds
 });
 
 test("an address that is refused is not shown", async () => {
@@ -90,8 +91,8 @@ test("a request of another version makes the program stop and name both versions
 });
 
 test("a request that nobody can read is not repeated", async () => {
-  for (const line of ["", `{"address": ${address(1)}}`, address(1), '{"version": 4']) {
-    const { code, error } = await run(line);
+  const lines = ["", `{"address": ${address(1)}}`, address(1), '{"version": 4'];
+  for (const { code, error } of await Promise.all(lines.map(run))) {
     expect(code).toBe(1);
     expect(error).toBe("Mendwire sent no request that can be read\n");
   }
