@@ -79,6 +79,7 @@ An AI model reads the code, and says which vulnerabilities affect the project. T
 | `--id ID` | asks only about this vulnerability. You can repeat it |
 | `-p`, `--package NAME` | asks only about this package. You can repeat it |
 | `--code` | also asks whether [mistakes in your own code](./what-it-checks.md#let-an-agent-look-at-them) are real. This needs Docker. With `--id`, only about that rule |
+| `--access-checks` | also looks for [missing access checks](./what-it-checks.md#missing-access-checks) in your own code. This asks many questions. With `--id access/missing-check`, it asks about nothing else |
 | `--team` | lets the agent create [other agents](./team.md) |
 | `-f`, `--format FORMAT` | `text` or `json` |
 | `--expect FILE` | compares the answers with those in a file, and fails when they differ |

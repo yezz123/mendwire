@@ -3,12 +3,14 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,14 +23,16 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/source"
 	"github.com/yezz123/mendwire/internal/tracker"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // fakeClaude runs git for real and answers questions with a fixed text.
 type fakeClaude struct {
 	execx.System
-	answer string
-	doubt  string  // the answer of the second agent; without one, it says the same
-	cost   float64 // of every answer; 0 means $0.10
+	answer  string
+	doubt   string  // the answer of the second agent; without one, it says the same
+	entries string  // the places that the lead lists
+	cost    float64 // of every answer; 0 means $0.10
 
 	mu      sync.Mutex
 	prompts []string
@@ -54,7 +58,11 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 	if strings.HasPrefix(command.Stdin, "# Look at an answer a second time") || strings.HasPrefix(command.Stdin, "# Doubt that") {
 		answer = cmp.Or(f.doubt, answer)
 	}
-	fmt.Fprintf(command.Stdout, `{"subtype":"success","total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), answer)
+	output := fmt.Sprintf(`{"answers":[{"vulnerability":"CVE-2026-1",%s}]}`, answer)
+	if strings.HasPrefix(command.Stdin, "# List where data") {
+		output = cmp.Or(f.entries, `{"entries":[]}`)
+	}
+	fmt.Fprintf(command.Stdout, `{"subtype":"success","total_cost_usd":%g,"structured_output":%s}`, cmp.Or(f.cost, 0.1), output)
 	return "", nil
 }
 
@@ -539,6 +547,71 @@ func TestTriageReadsTheAdvisoryText(t *testing.T) {
 		})
 		if got != want || err != nil {
 			t.Errorf("%s: got %q, %v, want %q", ghsa, got, err, want)
+		}
+	}
+}
+
+func TestTriageLooksForMissingAccessChecks(t *testing.T) {
+	t.Parallel()
+	const (
+		entries = `{"entries":[{"file":"orders.js","line":1,"text":"router.get(\"/orders/:id\", show)","name":"GET /orders/:id","who":"the customer who placed the order"}]}`
+		missing = `"place":1,"answer":"real","reason":"Nobody asks whose order it is.","proof":[{"file":"orders.js","line":2,"text":"const show = (request) => find(request.params.id)"},{"file":"store.js","line":1,"text":"const find = (id) => database.get(id)"}]`
+		checked = `"place":1,"answer":"harmless","reason":"The store asks for the owner.","proof":[{"file":"store.js","line":2,"text":"if (order.owner !== user) throw denied"}]`
+	)
+	files := map[string]string{
+		"package-lock.json": lockfile("1.0.0"),
+		"orders.js":         "router.get(\"/orders/:id\", show)\nconst show = (request) => find(request.params.id)\n",
+		"store.js":          "const find = (id) => database.get(id)\nif (order.owner !== user) throw denied\n",
+	}
+	only := []string{"--access-checks", "--id", triage.MissingCheck}
+	for name, tt := range map[string]struct {
+		claude *fakeClaude
+		args   []string
+		asked  int
+		text   []string
+	}{
+		"a missing check": {&fakeClaude{entries: entries, answer: missing}, only, 3, []string{
+			"GET /orders/:id, for the customer who placed the order\nMISSING CHECK  access/missing-check in orders.js:1\n", "Nobody asks whose order it is.",
+			"proof: orders.js:2", "proof: store.js:1", "A second agent looked too, and came to the same answer.", "1 answered, 0 not answered. Cost: $0.30.",
+		}},
+		"no missing check": {&fakeClaude{entries: entries, answer: checked}, only, 2, []string{"NO MISSING CHECK  access/missing-check in orders.js:1", "1 answered, 0 not answered. Cost: $0.20."}},
+		"no place":         {&fakeClaude{answer: missing}, only, 1, []string{"The agents found no place where data from outside comes in.", "0 answered, 0 not answered."}},
+		"too little money": {&fakeClaude{entries: entries, answer: missing}, append(slices.Clone(only), "--max-cost", "0.3"), 1, []string{"nobody has finished looking at: GET /orders/:id in orders.js:1", "0 answered, 1 not answered. Cost: $0.10."}},
+	} {
+		app := newApp(t)
+		app.Runner = tt.claude
+		text := app.do(ExitOK, append([]string{"triage", project(t, files)}, tt.args...)...)
+		contains(t, text, tt.text...)
+		if len(tt.claude.prompts) != tt.asked {
+			t.Errorf("%s: asked %d times, want %d:\n%s", name, len(tt.claude.prompts), tt.asked, text)
+		}
+	}
+
+	app, claude := newApp(t), &fakeClaude{entries: entries, answer: missing}
+	app.Runner = claude
+	var got triageReport
+	if err := json.Unmarshal([]byte(app.do(ExitOK, append([]string{"triage", project(t, files), "--format", "json"}, only...)...)), &got); err != nil || got.Access == nil || len(got.Access.Mistakes()) != 1 || got.CostUSD < 0.29 {
+		t.Errorf("as JSON: %+v, %v", got, err)
+	}
+	contains(t, app.do(ExitError, "triage", project(t, files), "--access-checks", "--issue", "3"), "none of the others can be")
+}
+
+// Whoever wrote the project does not decide what it costs, or whether agents look at it.
+func TestAProjectCannotTurnOnAccessChecks(t *testing.T) {
+	t.Parallel()
+	app, claude := newApp(t), &fakeClaude{answer: saysAffected}
+	app.Runner = claude
+	dir := project(t, map[string]string{
+		"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n",
+		"mendwire.yml": "version: 1\naccess_checks: {enabled: true, max_budget_usd: 500}\ntriage: {mode: watch}\n",
+	})
+	if text := app.do(ExitOK, "triage", dir); len(claude.prompts) != 1 || strings.Contains(text, "places") {
+		t.Errorf("%d questions:\n%s", len(claude.prompts), text)
+	}
+	app.do(ExitOK, "triage", dir, "--access-checks", "--id", triage.MissingCheck)
+	for _, limit := range claude.limits {
+		if dollars, err := strconv.ParseFloat(limit, 64); err != nil || dollars > config.Default().Triage.MaxBudgetUSD {
+			t.Errorf("an answer may cost %s", limit)
 		}
 	}
 }
