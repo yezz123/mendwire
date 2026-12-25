@@ -85,12 +85,12 @@ func (r weaknessRecord) words() words {
 	case scanner.GitleaksHistory:
 		return words{
 			"Gitleaks", "Secrets in old commits",
-			fmt.Sprintf("%s in older commits of %s look like passwords, keys or tokens. They are no longer in the current files, but everybody who can read the repository can still find them.", report.Count(count, "text"), repository), oldSecretAdvice,
+			fmt.Sprintf("Older commits of %s have %s that can be a password, a key or a token. That is no longer in the current files, but everybody who can read the repository can still find it.", repository, report.Count(count, "text")), oldSecretAdvice,
 		}
 	default:
 		return words{
 			"Gitleaks", "Leaked secrets",
-			fmt.Sprintf("%s in the files of %s look like passwords, keys or tokens.", report.Count(count, "text"), repository), secretAdvice,
+			fmt.Sprintf("The files of %s have %s that can be a password, a key or a token.", repository, report.Count(count, "text")), secretAdvice,
 		}
 	}
 }
@@ -263,10 +263,10 @@ func (r weaknessRecord) hasNew(issue weaknessRecord) bool {
 func (r weaknessRecord) count() int { return max(r.Count, len(r.Found)) }
 
 const (
-	secretAdvice = "This issue does not show them. For each real one:\n\n" +
+	secretAdvice = "This issue never shows a value. For each real one:\n\n" +
 		"1. Revoke it where it was made, and create a new one. Deleting the line is not enough, because Git keeps the old version.\n" +
 		"2. Keep the new one out of the code, for example in a secret of the repository.\n"
-	oldSecretAdvice = "This issue does not show them. For each real one:\n\n" +
+	oldSecretAdvice = "This issue never shows a value. For each real one:\n\n" +
 		"1. Revoke it where it was made. Rewriting the history is not enough, because there can be copies of it.\n" +
 		"2. Then accept it as shown below, because it stays in the old commits.\n"
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
