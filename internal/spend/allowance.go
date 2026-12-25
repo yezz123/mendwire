@@ -25,6 +25,34 @@ type Allowance struct {
 	Unlimited bool
 	// Missing says that nobody could tell how much is left.
 	Missing bool
+	// Try counts how often GitHub has started the workflow that set this aside. A
+	// job can run again alone, and then an earlier try has spent the money already.
+	Try int
+	// Used says that this is such a try.
+	Used bool
+}
+
+// In returns the allowance for a command in the given try of a workflow.
+func (a Allowance) In(try int) Allowance {
+	if a.ID != "" && a.Try != try {
+		a.USD, a.Usual, a.Used = 0, 0, true
+	}
+	return a
+}
+
+// Empty says why there is no money in the allowance, or "" when there is some.
+func (a Allowance) Empty() string {
+	switch {
+	case a.Unlimited:
+		return ""
+	case a.Missing:
+		return "nobody has set aside a part of this month's money for this run, which the command \"mendwire costs reserve\" does"
+	case a.Used:
+		return "this job ran again, and an earlier try had its part of this month's money. Run the whole workflow again instead"
+	case a.USD == 0:
+		return "the money for AI of this month is used up, or other runs have set it aside"
+	}
+	return ""
 }
 
 // The texts for an allowance without an amount.
@@ -54,7 +82,7 @@ func (a Allowance) String() string {
 	if id == "" {
 		id = nothing
 	}
-	return fmt.Sprintf("%s:%.4f:%.4f:%.4f", id, a.USD, a.Usual, a.Spent)
+	return fmt.Sprintf("%s:%.4f:%.4f:%.4f:%d", id, a.USD, a.Usual, a.Spent, a.Try)
 }
 
 // ParseAllowance reads what `mendwire costs reserve` prints.
@@ -67,18 +95,22 @@ func ParseAllowance(text string) (Allowance, error) {
 	}
 	refused := errors.New("--allowance must be what `mendwire costs reserve` prints")
 	parts := strings.Split(text, ":")
-	if len(parts) != 4 || parts[0] != nothing && !ValidID(parts[0]) {
+	if len(parts) != 5 || parts[0] != nothing && !ValidID(parts[0]) {
+		return Allowance{}, refused
+	}
+	try, err := strconv.Atoi(parts[4])
+	if err != nil || try < 0 {
 		return Allowance{}, refused
 	}
 	var amounts [3]float64
-	for i, part := range parts[1:] {
+	for i, part := range parts[1:4] {
 		amount, err := strconv.ParseFloat(part, 64)
 		if err != nil || !(amount >= 0 && amount <= math.MaxInt32) || i < 2 && !Amount(amount) {
 			return Allowance{}, refused
 		}
 		amounts[i] = amount
 	}
-	allowance := Allowance{ID: parts[0], USD: amounts[0], Usual: amounts[1], Spent: amounts[2]}
+	allowance := Allowance{ID: parts[0], USD: amounts[0], Usual: amounts[1], Spent: amounts[2], Try: try}
 	if allowance.Usual > allowance.USD {
 		return Allowance{}, refused
 	}

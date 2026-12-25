@@ -139,6 +139,31 @@ To try triage on your computer first, run this in a project. Without a key it us
 mendwire triage --max-cost 1
 ```
 
+### A limit for each month
+
+<Note>
+
+This limit is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+Name the most that all runs together may spend in a month:
+
+```yaml
+limits:
+  monthly_usd: 50
+```
+
+The example workflows are ready for it. If you copied yours earlier, add the job `reserve` and the three places that name `allowance` from [the new ones](https://github.com/yezz123/mendwire/tree/main/examples/central/.github/workflows). Until then no agent works, and each run says so.
+
+| Job | What it does with the money |
+| --- | --- |
+| `reserve` | reads what the month has cost, and sets a part aside for this run. It can write to the issues, and runs no code of your projects |
+| `run` | gets the amount as `--allowance`, and never spends more |
+| `publish` | gets the same text, and gives back what was not spent |
+
+[What it may cost](./agent.md#a-limit-for-each-month) explains the rules, and what to do after a run that was stopped.
+
 ## Working with the pull requests
 
 | You | Mendwire |

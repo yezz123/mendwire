@@ -45,7 +45,7 @@ func TestUpdatesGoOnWithoutMoneyForTheAgent(t *testing.T) {
 			if test.starts == 0 && (made.Tests.After != bundle.TestsFailed || made.Agent != nil || len(memory.state.Failed) != 0) {
 				t.Errorf("fix = %+v, memory = %+v", made, memory.state)
 			}
-			if told := strings.Contains(strings.Join(purse.Notes(50), " "), "**1 job for the agent did not start,**"); told != (test.starts == 0) {
+			if told := strings.Contains(strings.Join(purse.Notes(50), " "), "1 job for the agent did not start, because"); told != (test.starts == 0) {
 				t.Errorf("notes = %q", purse.Notes(50))
 			}
 		})

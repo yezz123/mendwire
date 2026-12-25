@@ -131,7 +131,7 @@ func (c *costRecord) settle(id string, made spend.Report, now time.Time) bool {
 			run.At = began
 		}
 		c.Open = slices.Delete(c.Open, waits, waits+1)
-	case run.USD == 0:
+	case made.Free():
 		return false
 	case slices.ContainsFunc(c.Runs, func(known costOfRun) bool {
 		return known.At.Equal(run.At) && known.ID == id || id != "" && known.ID == id && run.At.Before(known.At)
@@ -332,7 +332,7 @@ func (t *Tracker) Reserve(ctx context.Context, command string, need spend.Need) 
 // for it under an ID. Without one, the run only counts. Doing it again for the same
 // run changes nothing.
 func (t *Tracker) Settle(ctx context.Context, id string, made spend.Report) error {
-	if made.USD <= 0 && id == "" {
+	if id == "" && made.Free() {
 		return nil
 	}
 	if now := t.Now(); made.At.After(now) { // the clock of the other job is wrong

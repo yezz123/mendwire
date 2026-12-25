@@ -101,7 +101,7 @@ func TestAModelWithoutAPriceStopsALimitedPurse(t *testing.T) {
 	}
 	purse.Refuse()
 	notes := purse.Notes(50)
-	if len(notes) != 1 || !strings.Contains(notes[0], "`acme/new`") || !strings.Contains(notes[0], "`providers`") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "nobody knows what acme/new costs") {
 		t.Errorf("notes = %q", notes)
 	}
 	if tokens, unknown := purse.Used(); !unknown || tokens != (llm.Usage{Input: 10, Output: 5}) {
@@ -116,9 +116,10 @@ func TestNotesSayWhyJobsDidNotStart(t *testing.T) {
 		spent     float64
 		want      []string
 	}{
-		"nothing was set aside":     {Allowance{Missing: true}, 0, []string{"**1 job for the agent did not start,** because nobody set aside"}},
+		"nothing was set aside":     {Allowance{Missing: true}, 0, []string{"1 job for the agent did not start, because nobody has set aside"}},
 		"the month is over its sum": {Allowance{Spent: 50}, 0, []string{"**$50.00 of the $50.00 for AI this month**", "because the money for AI of this month is used up"}},
 		"only urgent ones are left": {Allowance{USD: 5, Spent: 42}, 0, []string{"**$42.00 of the $50.00", "is kept for urgent vulnerabilities"}},
+		"a job that runs again":     {Allowance{ID: "abcdefghij", USD: 5, Usual: 5, Try: 1}.In(2), 0, []string{"an earlier try had its part"}},
 		"the run used its part":     {Allowance{USD: 5, Usual: 5, Spent: 10}, 5, []string{"because this run has used up its part"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -190,7 +191,7 @@ func TestAnAllowanceSurvivesTheWayBetweenTwoJobs(t *testing.T) {
 		{Unlimited: true},
 		{Missing: true},
 		{Spent: 50},
-		{ID: "abcdefghij", USD: 12.5, Usual: 2.25, Spent: 27.0001},
+		{ID: "abcdefghij", USD: 12.5, Usual: 2.25, Spent: 27.0001, Try: 3},
 	} {
 		if got, err := ParseAllowance(want.String()); err != nil || got != want {
 			t.Errorf("%s: got %+v, %v", want, got, err)
@@ -205,8 +206,8 @@ func TestAnAllowanceSurvivesTheWayBetweenTwoJobs(t *testing.T) {
 
 func FuzzParseAllowance(f *testing.F) {
 	for _, text := range []string{
-		"", "unlimited", "missing", "none:0:0:50", "abcdefghij:2:1:3", "abcdefghij:1:2:3", "abcdefghij:NaN:1:3", "abcdefghij:1:1:Inf",
-		"abcdefghij:-1:-1:3", "abcdefghij:1e300:1:3", "$(id):1:1:3", "abcdefghij:1:1", "abcdefghij:1:1:1:1", "abcdefghij:0x1p4:1:3",
+		"", "unlimited", "missing", "none:0:0:50:0", "abcdefghij:2:1:3:1", "abcdefghij:1:2:3:1", "abcdefghij:NaN:1:3:1", "abcdefghij:1:1:Inf:1",
+		"abcdefghij:-1:-1:3:1", "abcdefghij:1e300:1:3:1", "$(id):1:1:3:1", "abcdefghij:1:1", "abcdefghij:1:1:1:1:1", "abcdefghij:0x1p4:1:3:-1",
 	} {
 		f.Add(text)
 	}

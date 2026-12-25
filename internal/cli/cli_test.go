@@ -429,7 +429,7 @@ func TestConfigValidateAndVersion(t *testing.T) {
 	contains(t, app.do(ExitOK, "config", "validate", settings(t, "version: 1\nrepositories:\n  - name: acme/web\n")), "Mode: report, repositories: 1")
 	contains(t, app.do(ExitError, "config", "validat"), `unknown command "validat"`)
 	contains(t, app.do(ExitOK, "config"), "Check a configuration file")
-	contains(t, app.do(ExitOK), "For one project:\n  check ", "For many repositories:\n  digest ")
+	contains(t, app.do(ExitOK), "For one project:\n  check ", "For many repositories:\n  costs ")
 	// Homebrew and Chocolatey expect --version.
 	for _, argument := range []string{"version", "--version"} {
 		if text := app.do(ExitOK, argument); !strings.HasPrefix(text, "mendwire ") {

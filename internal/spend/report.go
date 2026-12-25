@@ -20,6 +20,12 @@ type Report struct {
 	LostUSD     float64
 }
 
+// Free reports whether a command has spent nothing. A model without a price is not
+// free.
+func (r Report) Free() bool {
+	return r.USD <= 0 && !slices.ContainsFunc(r.Jobs, func(job Job) bool { return job.Unknown })
+}
+
 // Bought returns what the answers and the repairs cost that are of use.
 func (r Report) Bought() (answers, repairs float64) {
 	for _, job := range r.Jobs {

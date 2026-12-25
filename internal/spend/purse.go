@@ -130,39 +130,46 @@ func (p *Purse) Used() (tokens llm.Usage, unknown bool) {
 // rest is only for urgent vulnerabilities.
 const Nearly = 0.8
 
-// Notes says in Markdown what the limit for the month changed about this run. It
-// is empty when there is nothing to know.
+// Why says why the agent did not do everything. It is empty when that has nothing
+// to do with the limit for the month.
+func (p *Purse) Why() string {
+	if !p.Limited() {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unpriced != "" {
+		return fmt.Sprintf("nobody knows what %s costs, so the limit for the month cannot work, and the agent stopped. "+
+			"Add the price of the model under providers in the configuration, or 0 if it is free", p.unpriced)
+	}
+	if p.refused == 0 {
+		return ""
+	}
+	why := p.allowance.Empty()
+	switch {
+	case why != "":
+	case p.usual < p.left:
+		why = "what is left of this month's money for AI is kept for urgent vulnerabilities"
+	default:
+		why = "this run has used up its part of this month's money for AI"
+	}
+	return fmt.Sprintf("%s for the agent did not start, because %s", report.Count(p.refused, "job"), why)
+}
+
+// Notes says in Markdown what people have to know about the limit for the month
+// after this run.
 func (p *Purse) Notes(limit float64) []string {
 	if !p.Limited() {
 		return nil
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	var notes []string
 	if spent := p.allowance.Spent; spent >= limit*Nearly && !p.allowance.Missing {
 		notes = append(notes, fmt.Sprintf("**$%.2f of the $%.2f for AI this month** were spent or set aside before this run.", spent, limit))
 	}
-	if p.unpriced != "" {
-		notes = append(notes, fmt.Sprintf("**The agent stopped,** because nobody knows what %s costs, and then the limit for the month cannot work. "+
-			"Add its price under `providers` in the configuration, or 0 if it is free.", report.Code(p.unpriced)))
+	if why := p.Why(); why != "" {
+		notes = append(notes, "**The agent did not do everything:** "+report.Escape(why)+". Everything that needs no AI went on.")
 	}
-	if p.refused == 0 {
-		return notes
-	}
-	jobs, why := report.Count(p.refused, "job"), ""
-	switch {
-	case p.unpriced != "":
-		return notes
-	case p.allowance.Missing:
-		why = "because nobody set aside a part of this month's money for this run; `mendwire costs reserve` does that"
-	case p.allowance.USD == 0:
-		why = "because the money for AI of this month is used up, or other runs have set it aside"
-	case p.usual < p.left:
-		why = "because what is left of this month's money for AI is kept for urgent vulnerabilities"
-	default:
-		why = "because this run has used up its part of this month's money for AI"
-	}
-	return append(notes, fmt.Sprintf("**%s for the agent did not start,** %s. Everything that needs no AI went on.", jobs, why))
+	return notes
 }
 
 // Need is what a command would like to spend.
