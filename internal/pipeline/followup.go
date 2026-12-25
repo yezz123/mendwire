@@ -21,7 +21,14 @@ func (w *worker) followUp(ctx context.Context, plan fix.Plan, known settled) (bu
 	if known.occupied {
 		w.places--
 	}
-	result := bundle.Fix{Plan: plan, Skipped: known.reason}
+	answered, waiting, err := w.answer(ctx, plan, known.last)
+	if answered != nil {
+		return *answered, err
+	}
+	result := bundle.Fix{Plan: plan, Skipped: cmp.Or(waiting, known.reason)}
+	if err != nil {
+		return result, err
+	}
 	if known.last.Status != proposal.Open {
 		return result, nil
 	}
@@ -84,7 +91,7 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 		Plan: plan, Patch: bundle.PatchName(w.repository.Name, plan),
 		Tests: bundle.Tests{Before: tests.status, After: bundle.TestsFailed, Output: log},
 	}
-	if earlier.Outcome, err = w.reproduce(ctx, earlier, record.Head); err != nil {
+	if earlier.Outcome, err = w.reproduce(ctx, earlier, record); err != nil {
 		return earlier, err
 	}
 	before, err := w.savedPatch(plan)
@@ -105,13 +112,17 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 
 // reproduce makes the change of an open pull request in the checkout, and scans
 // it there.
-func (w *worker) reproduce(ctx context.Context, item bundle.Fix, head string) (fix.Outcome, error) {
+func (w *worker) reproduce(ctx context.Context, item bundle.Fix, record proposal.Record) (fix.Outcome, error) {
 	p, path := w.pipeline, w.patchFile(item.Plan)
 	token, err := p.token(ctx, w.repository.Name)
 	if err != nil {
 		return fix.Outcome{}, err
 	}
-	if err := gitx.SavePatch(ctx, p.Runner, p.CloneURL(w.repository.Name), proposal.Branch(item.Plan), head, token, path); err != nil {
+	base := "" // the pull request is one commit
+	if record.Rounds > 0 {
+		base = record.Base // each round can have added one
+	}
+	if err := gitx.SavePatch(ctx, p.Runner, p.CloneURL(w.repository.Name), proposal.Branch(item.Plan), base, record.Head, token, path); err != nil {
 		return fix.Outcome{}, err
 	}
 	if _, err := w.restore(ctx, item); err != nil {

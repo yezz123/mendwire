@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
@@ -98,6 +99,9 @@ type Fix struct {
 	// Checks is set when the project's own CI has news about the open pull
 	// request.
 	Checks *Checks `json:"checks,omitempty"`
+	// Review is set when the agent worked on what people asked for in the open pull
+	// request. Tests and Agent are then about that work.
+	Review *Review `json:"review,omitempty"`
 }
 
 // Reason says in one line why there is nothing to propose, or what a person has
@@ -105,6 +109,40 @@ type Fix struct {
 func (f Fix) Reason() string {
 	reason, _, _ := strings.Cut(f.Outcome.Detail, "\n")
 	return cmp.Or(f.Skipped, reason, "the update did not resolve the vulnerabilities")
+}
+
+// Review is what came out when people asked for a change of an open pull request.
+type Review struct {
+	// Commit is the version that they looked at. The patch goes on top of it.
+	Commit string `json:"commit"`
+	// Asks has the IDs of what they wrote.
+	Asks []string `json:"asks"`
+	// Patch is the file name of the change, or empty when the agent only answered.
+	Patch string `json:"patch,omitempty"`
+	// Answer is the agent's last message.
+	Answer string `json:"answer,omitempty"`
+	// Problem says why the work of the agent was thrown away.
+	Problem string `json:"problem,omitempty"`
+}
+
+// MaxAnswer is how many characters an answer or a problem in a Review may have.
+const MaxAnswer = 4000
+
+func (r Review) check(dir string) error {
+	var problems []error
+	if !commitID.MatchString(r.Commit) {
+		problems = append(problems, fmt.Errorf("invalid commit %q", r.Commit))
+	}
+	if len(r.Asks) == 0 || len(r.Asks) > 100 {
+		problems = append(problems, fmt.Errorf("an answer to %d wishes", len(r.Asks)))
+	}
+	if utf8.RuneCountInString(r.Answer) > MaxAnswer || utf8.RuneCountInString(r.Problem) > MaxAnswer {
+		problems = append(problems, errors.New("an answer to a review is too long"))
+	}
+	if r.Patch != "" {
+		problems = append(problems, CheckPatch(dir, r.Patch))
+	}
+	return errors.Join(problems...)
 }
 
 // Checks says what the project's CI found on an open pull request.
@@ -272,6 +310,9 @@ func (f Fix) check(dir string) error {
 	}
 	if f.Patch != "" {
 		problems = append(problems, CheckPatch(dir, f.Patch))
+	}
+	if f.Review != nil {
+		problems = append(problems, f.Review.check(dir))
 	}
 	return errors.Join(problems...)
 }

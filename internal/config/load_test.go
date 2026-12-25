@@ -68,7 +68,7 @@ ignore:
 	if want := []Watch{{"acme/sdk", "npm", []string{"@acme/*"}}}; !reflect.DeepEqual(got.Watch, want) {
 		t.Errorf("watch = %+v", got.Watch)
 	}
-	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute}); got.Agent != want {
+	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute, ReviewRounds: 3}); got.Agent != want {
 		t.Errorf("agent = %+v", got.Agent)
 	}
 }
@@ -120,6 +120,8 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"agent attempts":       {"version: 1\nagent: {enabled: true, attempts: 0}\n", "agent.attempts must be"},
 		"agent budget":         {"version: 1\nagent: {enabled: true, max_budget_usd: 0}\n", "agent.max_budget_usd must be"},
 		"agent timeout":        {"version: 1\nagent: {enabled: true, timeout: 0s}\n", "agent.timeout must be"},
+		"agent review rounds":  {"version: 1\nagent: {enabled: true, review_rounds: 21}\n", "agent.review_rounds must be between 0 and 20"},
+		"negative rounds":      {"version: 1\nagent: {enabled: true, review_rounds: -1}\n", "agent.review_rounds must be between 0 and 20"},
 		"triage model":         {"version: 1\ntriage: {mode: 'off', model: acme/m}\n", `triage.model: "acme/m" has the unknown provider`},
 		"empty test":           {"version: 1\nrepositories: [{name: a/b, test: [npm ci, ' ']}]\n", "repositories[0].test[1] runs nothing"},
 		"forgotten test":       {"version: 1\nrepositories: [{name: a/b, test: [~]}]\n", "repositories[0].test[0] runs nothing"},
