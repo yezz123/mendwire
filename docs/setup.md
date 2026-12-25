@@ -22,6 +22,8 @@ Leave out `.github/workflows/eval.yml`. It is only for [the eval](./eval.md), wh
 
 List your repositories in `mendwire.yml`. If one of them is private, save [a token to read it](#private-repositories) first. Then start the **Mendwire** workflow by hand or wait for the next timed run. The result is in the run's summary.
 
+A timed run comes twice a day. To hear of urgent news sooner, let [a small job look every hour](./news.md). It starts a run only for the projects that are concerned.
+
 ## 2. Tracking issues
 
 Set `tracker.repository` to this same repository. Mendwire then keeps one issue there for each vulnerability that [counts](./configuration.md#what-counts), and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](./configuration.md#owners-and-deadlines), who gets its new issues.

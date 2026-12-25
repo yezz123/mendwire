@@ -20,6 +20,7 @@ icon: "book-a"
 | Guide | a page about one kind of vulnerability, which the agent [opens when it needs it](./agent.md#guides) |
 | Lead | the agent that plans [a whole run](./plan.md), or the one that starts the others in [a team](./team.md) |
 | Lockfile | a file with the exact version of every package, such as `package-lock.json` |
+| News | something new about the packages of your last run, such as an attack. It can [start a run](./news.md) |
 | Protected file | a file that no update may [change](./safety.md#files-that-it-never-changes). For workflows, there is [an exception](./safety.md#the-exception-for-workflows) that you can turn on |
 | Revoke | to make a password or a key stop working, in the service that it is for |
 | Runtime | the program that runs your code, such as Node.js or Python |
