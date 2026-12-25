@@ -102,6 +102,8 @@ In the job `run`, add a step before the one that calls Mendwire, change that one
           key: mendwire-packages-${{ github.run_id }}-${{ github.run_attempt }}
 ```
 
+If your step has more options, such as `--allowance`, keep them.
+
 Then start the workflow once by hand. Until it has ended, there is nothing to compare.
 
 ### 2. Look every hour
