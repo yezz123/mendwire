@@ -29,13 +29,16 @@ func (a *App) writeDown(command *cobra.Command, args []string) {
 	if !slices.Contains(working, name) {
 		return
 	}
-	project := ""
+	project, folder := "", ""
 	if slices.Contains([]string{"check", "triage", "fix"}, name) {
 		if dir, err := filepath.Abs(cmp.Or(strings.Join(args, ""), ".")); err == nil {
 			project = filepath.Base(dir)
+			if real, err := realPath(dir); err == nil {
+				folder = fromHome(real)
+			}
 		}
 	}
-	notes, err := journal.Open(a.Journal, journal.Start{Command: name, Version: Version(), Project: project, NumbersOnly: name == "eval"})
+	notes, err := journal.Open(a.Journal, journal.Start{Command: name, Version: Version(), Project: project, Folder: folder, NumbersOnly: name == "eval"})
 	if err != nil {
 		fmt.Fprintf(a.Stderr, "mendwire: nothing is written into the journal: %v\n", err)
 	}

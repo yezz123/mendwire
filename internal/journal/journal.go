@@ -303,7 +303,7 @@ func (e *Entry) clean() {
 	}
 	long := func(text *string) { *text = tidyText(*text, maxText) }
 	if e.Start != nil {
-		name(&e.Start.Command, &e.Start.Version, &e.Start.Project)
+		name(&e.Start.Command, &e.Start.Version, &e.Start.Project, &e.Start.Folder)
 	}
 	if e.End != nil {
 		long(&e.End.Error)
