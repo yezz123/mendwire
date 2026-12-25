@@ -38,6 +38,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Data | `inventory` | reads projects and container filesystems |
 | | `source`, `scan` | ask the sources, and merge the answers |
 | | `report` | writes tables, JSON, Markdown and SARIF |
+| | `aiuse` | lists what a project uses AI for, and judges nothing |
 | | `config` | reads `mendwire.yml` |
 | | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |

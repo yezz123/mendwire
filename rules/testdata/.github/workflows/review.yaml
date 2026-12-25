@@ -1,0 +1,16 @@
+on: [push, pull_request_target]
+permissions: {}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions: write-all
+    steps:
+      # ruleid: agent-for-strangers
+      - run: gemini --yolo --prompt "Review this change."
+  comment:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      # ok: agent-for-strangers
+      - run: gemini --prompt "Review this change."

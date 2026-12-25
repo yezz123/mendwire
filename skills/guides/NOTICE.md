@@ -1,8 +1,9 @@
 # Guides by others
 
-The code of Mendwire has the [MIT license](https://github.com/yezz123/mendwire/blob/main/LICENSE).
-The guides in this folder are based on the work of others and keep the license of
-their source. Each file names its source and the exact version at the top.
+The code of Mendwire has the [MIT license](https://github.com/yezz123/mendwire/blob/main/LICENSE),
+and so has `check-ai-use`, which we wrote ourselves. The other guides in this folder
+are based on the work of others and keep the license of their source. Each of them
+names its source and the exact version at the top.
 
 ## From Cloudflare
 
@@ -48,6 +49,6 @@ credit. Trail of Bits does not endorse Mendwire.
 
 ## What Mendwire changed
 
-All guides are shortened and written again in plain words. They leave out scripts,
+The guides of others are shortened and written again in plain words. They leave out scripts,
 commands and the names of tools and vendors. Their questions are about whether a known
 vulnerability affects a project, and no longer about finding new ones.

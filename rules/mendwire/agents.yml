@@ -1,0 +1,155 @@
+# Agents that work on the project: the workflows that start them, and the settings
+# that give them tools. Only these files are read.
+
+# A workflow that a stranger can start, without a right in the repository. Here,
+# GitHub gives it the secrets, and the token that the workflow asks for.
+strangers: &strangers
+  - pattern-either:
+      - pattern-inside: |
+          on:
+            ...
+            $EVENT: $OPTIONS
+            ...
+          ...
+      - pattern-inside: |
+          on: [..., $EVENT, ...]
+          ...
+      - pattern-inside: |
+          on: $EVENT
+          ...
+  - metavariable-regex: { metavariable: $EVENT, regex: '^(issues|issue_comment|pull_request_target|discussion|discussion_comment)$' }
+  # Only somebody with a right in the repository can add a label.
+  - pattern-not-inside: |
+      on:
+        ...
+        $EVENT:
+          ...
+          types: [labeled]
+          ...
+        ...
+      ...
+
+# Its token can change the code, the releases, the packages or the workflows.
+writes: &writes
+  - pattern-either:
+      - patterns: # for one job
+          - pattern-either:
+              - pattern-inside: |
+                  $JOB:
+                    ...
+                    permissions: write-all
+                    ...
+              - patterns:
+                  - pattern-inside: |
+                      $JOB:
+                        ...
+                        permissions:
+                          ...
+                          $SCOPE: write
+                          ...
+                        ...
+                  - metavariable-regex: { metavariable: $SCOPE, regex: '^(contents|actions|packages)$' }
+      - patterns: # for the whole workflow, when the job does not say something else
+          - pattern-either:
+              - pattern: "uses: $ANY"
+              - pattern: "run: $ANY"
+          - pattern-either:
+              - pattern-inside: |
+                  permissions: write-all
+                  ...
+              - patterns:
+                  - pattern-inside: |
+                      permissions:
+                        ...
+                        $SCOPE: write
+                        ...
+                      ...
+                  - metavariable-regex: { metavariable: $SCOPE, regex: '^(contents|actions|packages)$' }
+          - pattern-not-inside: |
+              $JOB:
+                ...
+                permissions: $OWN
+                ...
+                steps: $STEPS
+                ...
+
+rules:
+  - id: agent-for-strangers
+    message: Everybody can start this AI agent with an issue, a comment or a pull request, and its token can write to the repository.
+    metadata: { cwe: CWE-250 }
+    severity: ERROR
+    languages: [yaml]
+    paths: { include: &workflows [/.github/workflows/*.yml, /.github/workflows/*.yaml] }
+    patterns:
+      - patterns: *strangers
+      - patterns: *writes
+      - pattern-either:
+          - patterns: # these let everybody in
+              - pattern: "uses: $AGENT"
+              - metavariable-regex: { metavariable: $AGENT, regex: '^(google-github-actions/run-gemini-cli|anthropics/claude-code-base-action)(/|@)' }
+          - patterns: # these ask who it is, unless somebody switches that off
+              - pattern-inside: |
+                  uses: $AGENT
+                  ...
+                  with:
+                    ...
+                    $EVERYBODY: "=~/\\*/"
+                    ...
+              - pattern: "uses: $AGENT"
+              - metavariable-regex: { metavariable: $AGENT, regex: '^(anthropics/claude-code-action|openai/codex-action)(/|@)' }
+              - metavariable-regex: { metavariable: $EVERYBODY, regex: '^(allowed_non_write_users|allow-users)$' }
+          - patterns:
+              - pattern: "run: $COMMAND"
+              - metavariable-regex: { metavariable: $COMMAND, regex: '(?s).*(^|[\s;&|(])(claude\s+(.*\s)?(-p|--print)|codex\s+(.*\s)?exec|gemini\s+(.*\s)?(-p|--prompt|-y|--yolo)|opencode\s+run|@anthropic-ai/claude-code|@openai/codex|@google/gemini-cli)(\s|$|@)' }
+      # Somebody asks who it is.
+      - pattern-not-inside: |
+          $JOB:
+            ...
+            if: "=~/author_association|github\\.actor|\\.user\\.login|\\.sender\\.|head\\.repo/"
+            ...
+            steps: $STEPS
+            ...
+      - pattern-not-inside: |
+          if: "=~/author_association|github\\.actor|\\.user\\.login|\\.sender\\.|head\\.repo/"
+          ...
+
+  - id: agent-tool-in-any-version
+    message: Each start of this tool server can download other code, because its version is not fixed. The agent then runs it on the computer of whoever works here.
+    metadata: { cwe: CWE-829 }
+    severity: WARNING
+    languages: [json]
+    paths: { include: &settings ['**/.mcp.json', '**/mcp.json', '**/mcp_config.json', '**/.gemini/settings.json', '**/.qwen/settings.json', '**/.zed/settings.json', '**/opencode.json'] }
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: '{..., "command": "$START", "args": ["$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": "$START", "args": ["=~/^-(y|q|-yes|-quiet)$/", "$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": "$START", "args": [..., "=~/^(-p|--package|--from)$/", "$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": "cmd", "args": ["/c", "$START", "$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": "cmd", "args": ["/c", "$START", "-y", "$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": ["$START", "$PACKAGE", ...], ...}'
+                  - pattern: '{..., "command": ["$START", "-y", "$PACKAGE", ...], ...}'
+              - metavariable-regex: { metavariable: $START, regex: '^(npx|bunx|uvx)(\.cmd)?$' }
+              - metavariable-regex: { metavariable: $PACKAGE, regex: '^(?![-./])(?!.*(@|==)v?\d+(\.\d+)+)(?!.*@[0-9a-f]{40}$).+' }
+          - patterns:
+              - pattern: '{..., "command": "=~/^(docker|podman)$/", "args": ["run", ..., "$PACKAGE", ...], ...}'
+              - metavariable-regex: { metavariable: $PACKAGE, regex: '^[a-z0-9][a-z0-9.-]*(/[a-z0-9._-]+)+(:latest)?$' }
+      - focus-metavariable: $PACKAGE
+
+  # These find nothing, like the rule in reading.yml.
+  - id: reading-workflows
+    message: Never found.
+    severity: INFO
+    languages: [yaml]
+    paths: { include: *workflows }
+    patterns: &nothing
+      - pattern: $ANY
+      - metavariable-regex: { metavariable: $ANY, regex: '(?!)' }
+
+  - id: reading-settings
+    message: Never found.
+    severity: INFO
+    languages: [json]
+    paths: { include: *settings }
+    patterns: *nothing

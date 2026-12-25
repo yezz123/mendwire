@@ -262,6 +262,7 @@ Some questions need more knowledge than these files have room for. So the agent 
 | [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code, tests for a mistake | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
 | [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code, tests for a mistake | script injection, prototype pollution, messages between pages |
 | [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, missing access checks, tests for a mistake | tokens, sign-in, access rules, headers, caches |
+| [check-ai-use](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-ai-use/SKILL.md) | your own code, tests for a mistake | what a model writes, orders in a text, agents and tools with too many rights |
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
 | [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code, missing access checks | trying to prove an answer wrong before handing it in |
@@ -269,12 +270,12 @@ Some questions need more knowledge than these files have room for. So the agent 
 | [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews, repairs of your own code | looking for gaps in a finished change |
 
 - **They work with every model**, for one agent, for [a team](./team.md) and in Claude Code.
-- **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage and 120 to 140 to one of a change. A guide has 370 to 500 tokens. These numbers count four characters for a token.
+- **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage, 240 to one about your own code, and 120 to 140 to one of a change. A guide has 370 to 620 tokens. These numbers count four characters for a token.
 - **They are texts, not programs.** They hold no script and give the agent no new rights. A guide does not count as having looked at the project, and proves nothing.
 - **A project cannot bring its own.** The guides are part of Mendwire. `mendwire triage DIR` also ignores the option `guides` in a file that it only found in the project.
 - `guides: false` turns them off. The arm `single-guides` of the [eval](./eval.md) measures what they add. Nobody has measured that yet.
 
-They are based on the skills of [Cloudflare](https://github.com/cloudflare/security-audit-skill) and [Trail of Bits](https://github.com/trailofbits/skills), at one exact version each, and were shortened and written again for this job. They [keep the license of their source](https://github.com/yezz123/mendwire/blob/main/skills/guides/NOTICE.md): MIT for those of Cloudflare, and CC BY-SA 4.0 for those of Trail of Bits.
+We wrote `check-ai-use` ourselves. The others are based on the skills of [Cloudflare](https://github.com/cloudflare/security-audit-skill) and [Trail of Bits](https://github.com/trailofbits/skills), at one exact version each, and were shortened and written again for this job. They [keep the license of their source](https://github.com/yezz123/mendwire/blob/main/skills/guides/NOTICE.md): MIT for those of Cloudflare, and CC BY-SA 4.0 for those of Trail of Bits.
 
 To add one, write a `SKILL.md` in a new folder of `skills/guides`, name it in `skills/skills.go` and in the notice, and stay under 500 words. Read the source yourself first, because its text steers the agent.
 

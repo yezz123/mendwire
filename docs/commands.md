@@ -46,6 +46,7 @@ Checks the project in `DIR`, or here. [Check a project](./check.md) explains the
 | `--allow-partial` | does not fail when a file or a source could not be read |
 | `--baseline DIR` | leaves out what an older version of the project has too |
 | `--also NAMES` | also looks for [`secrets`, `workflows`, `infrastructure` and `code`](./check.md#look-for-secrets-and-unsafe-settings) in the project's own files. This needs Docker |
+| `--ai` | also lists the providers, models, agents and tool servers that [the project uses](./check.md#see-what-uses-ai) |
 | `--rootfs DIR` | checks the software in this container filesystem, and not a project |
 | `--trivy-report FILE` | adds what Trivy found |
 | `-f`, `--format FORMAT` | what you see: `table`, `json`, `markdown` or `sarif` |

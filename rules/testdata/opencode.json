@@ -1,0 +1,6 @@
+{
+  "mcp": {
+    // ruleid: agent-tool-in-any-version
+    "files": { "type": "local", "command": ["npx", "-y", "@acme/files"] }
+  }
+}
