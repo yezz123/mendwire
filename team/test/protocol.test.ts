@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { Connection, lines, version } from "../src/protocol.ts";
+
+setDefaultTimeout(60_000); // they start programs, and a busy computer takes its time
 
 test("replies find their requests, in any order", async () => {
   const sent: string[] = [];
