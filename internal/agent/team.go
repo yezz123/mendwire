@@ -17,6 +17,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/memory"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -100,8 +101,12 @@ type teamReply struct {
 	Error string `json:"error,omitempty"`
 }
 
-// errTeamGone says that the program ended, so nobody waits for an answer.
-var errTeamGone = errors.New(teamProgram + " ended before the work was done")
+var (
+	// errTeamGone says that the program ended, so nobody waits for an answer.
+	errTeamGone = errors.New(teamProgram + " ended before the work was done")
+	// errCrashed stops a team in which Mendwire itself crashed.
+	errCrashed = errors.New("a crash of Mendwire")
+)
 
 // runTeam lets a team work until its lead is done.
 func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result, error) {
@@ -191,7 +196,8 @@ func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart
 	return start, nil
 }
 
-// run starts the program and answers its requests until it ends.
+// run starts the program and answers its requests until it ends. When Mendwire
+// crashes meanwhile, it crashes too, but only after everything has ended.
 func (t *team) run(ctx context.Context, runner execx.Runner, command execx.Command, start teamStart) error {
 	input, to, err := os.Pipe()
 	if err != nil {
@@ -205,12 +211,17 @@ func (t *team) run(ctx context.Context, runner execx.Runner, command execx.Comma
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		messages, err = runner.Run(ctx, command)
-		_ = input.Close() // nobody has to wait until the program reads
-		_ = output.Close()
+		defer func() {
+			_ = input.Close() // nobody has to wait until the program reads
+			_ = output.Close()
+		}()
+		t.guard(func() { messages, err = runner.Run(ctx, command) })
 	}()
 	garbled := t.talk(ctx, start, to, from)
 	<-ended
+	if crash := t.crash.Load(); crash != nil {
+		panic(*crash)
+	}
 	if t.record != nil {
 		for line := range strings.Lines(messages) {
 			if line = strings.TrimRight(line, "\r\n"); strings.HasPrefix(line, "memory: ") {
@@ -223,6 +234,20 @@ func (t *team) run(ctx context.Context, runner execx.Runner, command execx.Comma
 		err = fmt.Errorf("%w: %s", err, message)
 	}
 	return err
+}
+
+// guard does work in a goroutine of its own. A crash there would end the whole
+// program, and with it the work on all other projects. So it only stops the team, and
+// run brings it to the caller, who can catch it.
+func (t *team) guard(work func()) {
+	defer func() {
+		if value := recover(); value != nil {
+			crash := parallel.NewCrash(value)
+			t.crash.CompareAndSwap(nil, &crash)
+			t.stop(errCrashed)
+		}
+	}()
+	work()
 }
 
 // talk answers requests side by side, because agents mostly wait for the model.
@@ -249,7 +274,7 @@ func (t *team) talk(ctx context.Context, start teamStart, to io.Writer, from *io
 		case err != nil:
 			return fmt.Errorf("%s sent something that is no request: %w", teamProgram, err)
 		}
-		answers.Go(func() { send(t.answer(ctx, request)) })
+		answers.Go(func() { t.guard(func() { send(t.answer(ctx, request)) }) })
 	}
 }
 

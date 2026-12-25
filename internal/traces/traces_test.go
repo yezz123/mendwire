@@ -240,6 +240,17 @@ func TestAServiceThatFails(t *testing.T) {
 	}
 }
 
+// The steps are sent in the background, where a crash would end the whole program.
+func TestACrashWhileSendingIsOnlyAProblem(t *testing.T) {
+	t.Parallel()
+	service := tracestest.Start(t)
+	sender := open(t, service.Getenv("acme/web"))
+	sender.send([]*Span{nil})
+	if said, err := sender.Close(); said != "" || err == nil || !strings.Contains(err.Error(), "1 of 1 questions and changes could not be sent: a crash of Mendwire, so please report this: ") {
+		t.Errorf("%q, %v", said, err)
+	}
+}
+
 // A command that was stopped still sends what it has, but nobody waits for ever.
 func TestTheEndComesSoon(t *testing.T) {
 	t.Parallel()

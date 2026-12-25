@@ -113,6 +113,13 @@ func (s *Sender) wants(repository string) bool {
 // does not fail with it.
 func (s *Sender) send(spans []*Span) {
 	s.sending.Go(func() {
+		defer func() { // a crash here would end the whole program
+			if value := recover(); value != nil {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.problems = append(s.problems, fmt.Errorf("a crash of Mendwire, so please report this: %v", value))
+			}
+		}()
 		for _, body := range encode(spans, s.version) {
 			header := s.header.Clone()
 			header.Set("Content-Type", "application/x-protobuf")

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
@@ -256,6 +258,37 @@ func TestFailuresStayWithTheirRepository(t *testing.T) {
 		t.Error("the missing repository has no error")
 	}
 	if crashed := saved.Repositories[1]; crashed.Name != "acme/odd" || crashed.Error != "a crash of Mendwire: nobody thought of this" {
+		t.Errorf("the crash is in the results as %+v", crashed)
+	}
+}
+
+// crashingTeam crashes when it starts the team of agents.
+type crashingTeam struct{ tools }
+
+func (c *crashingTeam) Run(ctx context.Context, command execx.Command) (string, error) {
+	if command.Name == "mendwire-team" {
+		panic("nobody thought of this")
+	}
+	return c.tools.Run(ctx, command)
+}
+
+// The team works in goroutines of its own, where nobody else catches a crash.
+func TestACrashInATeamStaysWithItsRepository(t *testing.T) {
+	t.Parallel()
+	origin := project(t)
+	got, dir := runWith(t, &tools{}, func(cfg *config.Config) {
+		cfg.Team.Enabled, cfg.Agent.Model = true, "llmgateway/m"
+		cfg.Repositories = append([]config.Repository{{Name: "acme/odd", Test: []string{needsNewCode}}}, cfg.Repositories...)
+	}, func(p *Pipeline) {
+		clone := p.CloneURL
+		p.CloneURL = func(name string) string { return cmp.Or(clone(name), origin) }
+		p.Agent.Runner, p.Agent.HTTP = &crashingTeam{}, httpx.New("test")
+	})
+	if got.Name != "acme/web" || got.Error != "" || len(got.Fixes) != 1 {
+		t.Errorf("the other repository lost its results: %+v", got)
+	}
+	saved, _ := bundle.Read(dir)
+	if crashed := saved.Repositories[0]; crashed.Error != "a crash of Mendwire: nobody thought of this" {
 		t.Errorf("the crash is in the results as %+v", crashed)
 	}
 }
