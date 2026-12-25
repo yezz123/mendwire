@@ -24,6 +24,7 @@ const (
 	armSingle            = "single"
 	armSingleNoNotes     = "single-no-notes"
 	armSingleGraph       = "single-graph"
+	armSingleGuides      = "single-guides"
 	armSingleKnowledge   = "single-knowledge"
 	armSingleFalseRegion = "single-false-region"
 	armTeam              = "team"
@@ -44,6 +45,8 @@ type arm struct {
 	team, memory bool
 	// graph lets the team, or the agent that works alone, ask a map of the code.
 	graph bool
+	// guides lets the agent read guides about kinds of vulnerabilities.
+	guides bool
 	// noNotes leaves out the notes of the answer file.
 	noNotes bool
 	// knowledge adds what the answer file says about the organization and the
@@ -63,6 +66,8 @@ func armNamed(name string) arm {
 		a.noNotes = true
 	case armSingleGraph:
 		a.graph = true
+	case armSingleGuides:
+		a.guides = true
 	case armSingleKnowledge:
 		a.knowledge = true
 	case armSingleFalseRegion:
@@ -430,7 +435,7 @@ func (r Runner) configFor(modelName string, a arm) config.Config {
 	cfg := r.Config
 	cfg.Triage.Model = modelName
 	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.team && a.graph, a.memory
-	cfg.Graph = a.graph && !a.team
+	cfg.Graph, cfg.Guides = a.graph && !a.team, a.guides
 	return cfg
 }
 
