@@ -239,7 +239,7 @@ func (r Repository) check(dir string) error {
 		}
 	}
 	for i, tool := range r.Weaknesses.Checked { // each one can get an issue
-		if tool != scanner.Gitleaks && tool != scanner.Zizmor || slices.Contains(r.Weaknesses.Checked[:i], tool) {
+		if !slices.Contains(scanner.OwnFiles, tool) || slices.Contains(r.Weaknesses.Checked[:i], tool) {
 			problems = append(problems, fmt.Errorf("unexpected tool %q", tool))
 		}
 	}

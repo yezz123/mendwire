@@ -3,20 +3,27 @@
 import type { Memory } from "mem0ai/oss";
 import { Client } from "pg";
 import { Refusal, type Settings, settings } from "./address.ts";
+import { type Place, score, share } from "./alike.ts";
 import { dimensions } from "./embed.ts";
 import { startMem0 } from "./memory.ts";
 import { merge, type Stored } from "./merge.ts";
-import type { Pushed, StoreAnswer, StoredFact, StoreRequest } from "./protocol.ts";
+import type { Pushed, Shared, StoreAnswer, StoredFact, StoreRequest } from "./protocol.ts";
 
 const connecting = 10_000; // milliseconds
 const idling = 120_000;
+const day = 86_400_000;
 
 /** Does what one request asks. */
 export async function store(request: StoreRequest): Promise<StoreAnswer> {
   const clock = new Clock(request.limits.seconds);
   const access = settings(request.address, request.ca);
   const client = await clock.watch(connect(access));
-  const answer = request.action === "pull" ? { pulled: await clock.watch(pull(client, request)) } : await push(client, access, request, clock);
+  const answer =
+    request.action === "pull"
+      ? { pulled: await clock.watch(pull(client, request)) }
+      : request.action === "share"
+        ? { shared: await clock.watch(compare(client, request, clock)) }
+        : await push(client, access, request, clock);
   await within(1000, client.end()).catch(() => {}); // only a goodbye
   return answer;
 }
@@ -34,7 +41,7 @@ class Clock {
   }
 
   watch<T>(work: Promise<T>): Promise<T> {
-    return within(this.left, work, "the work in the database took too long");
+    return within(this.left, work, tooLong);
   }
 }
 
@@ -44,7 +51,7 @@ async function pull(client: Client, { repositories }: StoreRequest): Promise<Sto
   const pulled = [];
   for (const { name } of repositories) {
     const facts = rows[0].stored ? await kept(client, name) : []; // there is no table before the first push
-    pulled.push({ name, facts: facts.map(({ id, ...fact }): StoredFact => fact) });
+    pulled.push({ name, facts: facts.map(({ id, since, ...fact }): StoredFact => fact) });
   }
   return pulled;
 }
@@ -55,7 +62,7 @@ async function kept(client: Client, repository: string): Promise<Stored[]> {
     "SELECT id, payload FROM mendwire.facts WHERE payload->>'user_id' = $1 ORDER BY payload->>'learned', payload->>'createdAt', id",
     [owner(repository)],
   );
-  return rows.map(({ id, payload: { kind, data, file, line, proof, learned } }) => ({ id, kind, text: data, file, line, proof, learned }));
+  return rows.map(({ id, payload: { kind, data, file, line, proof, link, learned, createdAt, since = createdAt } }) => ({ id, kind, text: data, file, line, proof, link, learned, since }));
 }
 
 /** GitHub does not tell upper from lower case in a name. */
@@ -75,13 +82,47 @@ async function push(client: Client, access: Settings, { limits, repositories, sc
   );
   const pushed: Pushed[] = [];
   try {
-    for (const { name, facts = [] } of repositories) {
-      pushed.push(await clock.watch(alone(client, clock, () => update(client, index, name, facts, limits))));
-    }
+    for (const repository of repositories) pushed.push(await clock.watch(alone(client, clock, () => update(client, index, repository, limits))));
+    return { pushed, expired };
   } catch (error) {
     return { pushed, expired, problem: problem(error) };
   }
-  return { pushed, expired };
+}
+
+/**
+ * Finds facts that several of these repositories have in common. It only reads: two
+ * facts that are alike can say the opposite, so a person has to decide. A new fact does
+ * not count yet, so that one bad run cannot fill the list at once.
+ *
+ * mem0 can only look for one text at a time, and in one repository. This is a single
+ * question to pgvector with the vectors that mem0 stored. All of them have the length 1,
+ * so that <#>, which is quicker than <=>, gives the same likeness. The turn to real[]
+ * and back makes the server unpack each vector once, and not again for each pair. The
+ * answer has at most one number for each fact and each other repository. It also has the
+ * facts with a single one like them, which can be a part of the group of that one.
+ */
+async function compare(client: Client, { repositories }: StoreRequest, { left }: Clock): Promise<Shared[]> {
+  const names = new Map(repositories.map(({ name }) => [owner(name), name]));
+  // With the usual 4 MB, the server reads the vectors from its disk for each pair.
+  await client.query(`SET statement_timeout = ${Math.ceil(left * 0.95)}; SET work_mem = '64MB'`);
+  const { rows } = await client.query(
+    `WITH fact AS MATERIALIZED (
+        SELECT row_number() OVER (ORDER BY coalesce(payload->>'since', payload->>'createdAt'), id)::int AS id,
+          payload->>'kind' AS kind, payload->>'data' AS text, payload->>'user_id' AS owner, vector::real[]::vector AS vector
+        FROM mendwire.facts
+        WHERE payload->>'user_id' = ANY($1) AND payload->>'kind' <> 'decision' AND coalesce(payload->>'since', payload->>'createdAt') <= $2
+      ), one AS MATERIALIZED (
+        SELECT * FROM fact WHERE NOT EXISTS (
+          SELECT FROM fact older WHERE older.owner = fact.owner AND older.kind = fact.kind AND older.id < fact.id AND older.vector <#> fact.vector <= $3
+        )
+      ), closest AS (
+        SELECT DISTINCT ON (a.id, b.owner) a.id, b.id AS other FROM one a JOIN one b ON a.kind = b.kind AND a.owner <> b.owner
+        WHERE a.vector <#> b.vector <= $3 ORDER BY a.id, b.owner, a.vector <#> b.vector, b.id
+      )
+      SELECT id, kind, text, owner, alike FROM one JOIN (SELECT id, array_agg(other) AS alike FROM closest GROUP BY id) more USING (id) ORDER BY id`,
+    [[...names.keys()], new Date(Date.now() - day).toISOString(), -score],
+  );
+  return share(rows.map(({ owner, ...fact }): Place => ({ ...fact, repository: names.get(owner)! })));
 }
 
 /**
@@ -106,8 +147,8 @@ async function alone<T>(client: Client, { left }: Clock, work: () => Promise<T>)
  * own, and each fact counts at once. What has to go is deleted last: a push that
  * breaks can leave a fact twice, but never loses one.
  */
-async function update(client: Client, index: Memory, name: string, facts: readonly StoredFact[], limits: StoreRequest["limits"]): Promise<Pushed> {
-  const { add, drop, ...numbers } = merge(await kept(client, name), facts, limits);
+async function update(client: Client, index: Memory, { name, facts = [], decided }: StoreRequest["repositories"][number], limits: StoreRequest["limits"]): Promise<Pushed> {
+  const { add, drop, ...numbers } = merge(await kept(client, name), facts, limits, decided);
   for (const { text, ...metadata } of add) {
     await index.add([{ role: "user", content: text }], {
       userId: owner(name),
@@ -161,6 +202,7 @@ async function within<T>(limit: number, work: Promise<T>, late = "the server of 
   return Promise.race([work, end]).finally(() => clearTimeout(timer));
 }
 
+const tooLong = "the work in the database took too long";
 const unknownAuthority = "nobody here knows who signed the certificate of the database's server: when it has an authority of its own, name the file with that certificate in MENDWIRE_MEMORY_CA";
 const unreachable = "the server of the database cannot be reached";
 const hungUp = "the server of the database ended the connection";
@@ -172,6 +214,7 @@ const meanings: Record<string, string> = {
   "3D000": "the server has no database with this name",
   "42501": "this user may not do that in the database",
   "55P03": "another push is at work in the database: try again later",
+  "57014": tooLong, // the limit of a statement
   "25P03": hungUp,
   "57P01": hungUp,
   "Connection terminated": hungUp,

@@ -92,8 +92,8 @@ func TestPostEvalOnCommentsOnAPullRequestAndMakesNothingElse(t *testing.T) {
 	if err := tracker.PostEvalOn(t.Context(), 7, "result"); err != nil {
 		t.Fatal(err)
 	}
-	if got := server.PullComments[7]; len(got) != 1 || got[0] != "result" {
-		t.Errorf("the comments on the pull request are %q", got)
+	if got := server.PullComments[7]; len(got) != 1 || got[0].Body != "result" {
+		t.Errorf("the comments on the pull request are %+v", got)
 	}
 	if len(server.Issues) != 0 || server.Writes != 1 {
 		t.Errorf("%d issues and %d writes, want none and one: no issue and no label", len(server.Issues), server.Writes)

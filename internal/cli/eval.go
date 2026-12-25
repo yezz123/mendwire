@@ -118,7 +118,7 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 func (a *App) evalHost() func(config.Config, string, []memory.Fact, *agent.Trace) agent.Host {
 	return func(cfg config.Config, folder string, plant []memory.Fact, trace *agent.Trace) agent.Host {
 		host := a.host(cfg)
-		host.Memory, host.Plant, host.Trace = folder, plant, trace
+		host.Memory, host.Decisions, host.Plant, host.Trace = folder, nil, plant, trace
 		return host
 	}
 }
@@ -140,7 +140,7 @@ func (a *App) evalClone(ctx context.Context, repository, commit, dir string) err
 func (a *App) evalSecrets(cfg config.Config) func(context.Context, config.Repository, string) ([]string, error) {
 	gitleaks := &scanner.Scanner{Runner: a.Runner, Config: config.Scanners{Gitleaks: true}}
 	return func(ctx context.Context, repository config.Repository, dir string) ([]string, error) {
-		found := gitleaks.Weaknesses(ctx, dir)
+		found := gitleaks.Weaknesses(ctx, dir, nil)
 		if !slices.Contains(found.Checked, scanner.Gitleaks) {
 			return nil, fmt.Errorf("nobody could look for secrets: %s", strings.Join(found.Problems, "; "))
 		}

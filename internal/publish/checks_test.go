@@ -37,15 +37,15 @@ func TestFailingChecksAreToldOnce(t *testing.T) {
 			}
 		}
 		comments := s.server.PullComments[1]
-		if len(comments) != 1 || !strings.Contains(comments[0], "](https://github.com/acme/web/job/1)") || strings.Contains(comments[0], "@octocat") {
-			t.Fatalf("comments = %q", comments)
+		if len(comments) != 1 || !strings.Contains(comments[0].Body, "](https://github.com/acme/web/job/1)") || strings.Contains(comments[0].Body, "@octocat") {
+			t.Fatalf("comments = %+v", comments)
 		}
-		if pull.Draft == noDrafts || strings.Contains(comments[0], "this is a draft") == noDrafts || text() != before {
-			t.Errorf("draft = %v, comment: %s", pull.Draft, comments[0])
+		if pull.Draft == noDrafts || strings.Contains(comments[0].Body, "this is a draft") == noDrafts || text() != before {
+			t.Errorf("draft = %v, comment: %s", pull.Draft, comments[0].Body)
 		}
 
 		if got := s.publish(s.news(item)); got.ChecksFail || pull.Draft || len(s.server.PullComments[1]) != 2 {
-			t.Errorf("after the checks pass: %+v, draft = %v, comments = %q", got, pull.Draft, s.server.PullComments[1])
+			t.Errorf("after the checks pass: %+v, draft = %v, comments = %+v", got, pull.Draft, s.server.PullComments[1])
 		}
 		if strings.Count(pull.Body, "A reviewer's note.") != 1 {
 			t.Errorf("the note is gone:\n%s", pull.Body)
@@ -69,8 +69,8 @@ func TestADraftForAnotherReasonStays(t *testing.T) {
 			s.publish(s.news(item, ci.Check{Name: "test"}))
 			s.publish(s.news(item))
 			comments := s.server.PullComments[1]
-			if len(comments) != 2 || strings.Contains(comments[0], "draft") || !s.server.Pulls[0].Draft {
-				t.Errorf("draft = %t, comments = %q", s.server.Pulls[0].Draft, comments)
+			if len(comments) != 2 || strings.Contains(comments[0].Body, "draft") || !s.server.Pulls[0].Draft {
+				t.Errorf("draft = %t, comments = %+v", s.server.Pulls[0].Draft, comments)
 			}
 		})
 	}
@@ -105,7 +105,7 @@ func TestACommentThatFailsIsWrittenLater(t *testing.T) {
 	s.want(s.publish(news), StatusFailed, "403")
 	s.server.Refuse = nil
 	if got := s.publish(news); got.Status != StatusUnchanged || !got.ChecksFail || len(s.server.PullComments[1]) != 1 {
-		t.Errorf("result = %+v, comments = %q", got, s.server.PullComments[1])
+		t.Errorf("result = %+v, comments = %+v", got, s.server.PullComments[1])
 	}
 }
 
@@ -118,8 +118,8 @@ func TestOnlyAnAgentThatRanTriedARepair(t *testing.T) {
 		news := s.news(item, ci.Check{Name: "test"})
 		news.Agent = &bundle.Agent{Attempts: attempts, Error: "the model cannot be used now"}
 		s.publish(news)
-		if comments := s.server.PullComments[1]; len(comments) != 1 || strings.Contains(comments[0], "An agent tried to repair it") != want {
-			t.Errorf("after %d attempts: comments = %q", attempts, comments)
+		if comments := s.server.PullComments[1]; len(comments) != 1 || strings.Contains(comments[0].Body, "An agent tried to repair it") != want {
+			t.Errorf("after %d attempts: comments = %+v", attempts, comments)
 		}
 	}
 }
@@ -159,8 +159,8 @@ func TestARepairIsANewVersion(t *testing.T) {
 	if !marker.Read(pull.Body, &record) || record.Repairs != 1 || record.Told != "" || record.Base == "" || record.Head == head || pull.Draft {
 		t.Errorf("record = %+v, draft = %v", record, pull.Draft)
 	}
-	if comments := s.server.PullComments[1]; len(comments) != 2 || !strings.Contains(comments[1], "> Moved to the new mode.") {
-		t.Errorf("comments = %q", comments)
+	if comments := s.server.PullComments[1]; len(comments) != 2 || !strings.Contains(comments[1].Body, "> Moved to the new mode.") {
+		t.Errorf("comments = %+v", comments)
 	}
 
 	s.change(func(dir string) { gittest.Write(t, dir, "package.json", `{"next":"2.0.0","mode":"newer"}`+"\n") })

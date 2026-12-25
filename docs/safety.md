@@ -27,7 +27,7 @@ It refuses all results when they list a repository twice, name a tool that Mendw
 
 The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
 
-A [team of agents](./team.md) can keep what it learned in [a database](./memory-database.md). That takes two more jobs, one before `run` and one after it, with the same idea: the job with project code never gets the address of the database, and nobody trusts what it hands over. The jobs with the address run no project code, and cannot write to GitHub.
+A [team of agents](./team.md) can keep what it learned in [a database](./memory-database.md). That takes two more jobs, one before `run` and one after it, with the same idea: the job with project code never gets the address of the database, and nobody trusts what it hands over. The jobs with the address run no project code, and cannot write to GitHub. What [people decided](./memory-database.md#what-people-decided) about pull requests goes from `publish` to the last job, so project code cannot invent a decision there.
 
 ### Files that it never changes
 
@@ -84,8 +84,8 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
 | ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
-| Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project |
-| Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files |
+| Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project, and what people wrote when they closed a pull request, with their login |
+| Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files, and what people wrote when they closed a pull request, with their login |
 
 Mendwire itself collects nothing about you. To keep the name of a package out of all requests, add it to `private_packages` in [the configuration](./configuration.md). Mendwire then does not check it.
 

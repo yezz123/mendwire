@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,6 +32,11 @@ const (
 	Gitleaks = "gitleaks"
 	Zizmor   = "zizmor"
 )
+
+// OwnFiles lists the tools that find problems in a project's own files. Each of
+// them has its own issue. Trivy also knows about vulnerable packages, and that
+// goes to the other findings.
+var OwnFiles = []string{Gitleaks, Zizmor, Trivy}
 
 const (
 	// timeout covers downloading an image the first time.
@@ -72,7 +78,7 @@ func (s *Scanner) Prepare(ctx context.Context, dir string) {
 	if s.failed = os.MkdirAll(dir, 0o750); s.failed != nil {
 		return
 	}
-	_, s.failed = s.run(ctx, Trivy, []string{"--volume", dir + ":" + cache}, "image", "--cache-dir", cache, "--download-db-only", "--skip-version-check", "--disable-telemetry")
+	_, s.failed = s.run(ctx, Trivy, nil, []string{"--volume", dir + ":" + cache}, "image", "--cache-dir", cache, "--download-db-only", "--skip-version-check", "--disable-telemetry")
 }
 
 // Vulnerabilities asks Trivy about the lockfiles in dir. It returns nil when
@@ -84,7 +90,7 @@ func (s *Scanner) Vulnerabilities(ctx context.Context, dir string, exclude []str
 	if s.failed != nil {
 		return nil, s.failed
 	}
-	report, err := s.offline(ctx, Trivy, dir, []string{"--volume", s.cacheDir + ":" + cache + ":ro"},
+	report, err := s.offline(ctx, Trivy, dir, nil, []string{"--volume", s.cacheDir + ":" + cache + ":ro"},
 		"fs", "--cache-dir", cache, "--cache-backend", "memory", "--skip-db-update", "--skip-java-db-update", "--offline-scan",
 		"--skip-version-check", "--disable-telemetry", "--scanners", "vuln", "--quiet", "--format", "json", checkout)
 	if err != nil {
@@ -97,8 +103,10 @@ func (s *Scanner) Vulnerabilities(ctx context.Context, dir string, exclude []str
 	return found.Without(func(path string) bool { return glob.MatchAny(exclude, path) }), nil
 }
 
-// Weaknesses looks for leaked secrets and unsafe workflows in dir.
-func (s *Scanner) Weaknesses(ctx context.Context, dir string) Weaknesses {
+// Weaknesses looks for problems in the project's own files in dir. A tool may
+// leave out the excluded files without saying so. What it found in them stays in
+// the result, until Exclude drops it.
+func (s *Scanner) Weaknesses(ctx context.Context, dir string, exclude []string) Weaknesses {
 	var result Weaknesses
 	if s == nil {
 		return result
@@ -106,35 +114,36 @@ func (s *Scanner) Weaknesses(ctx context.Context, dir string) Weaknesses {
 	for _, tool := range []struct {
 		name string
 		on   bool
-		look func(context.Context, string) ([]model.Weakness, error)
-	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Zizmor, s.Config.Zizmor, s.Workflows}} {
+		look func(context.Context, string, []string) ([]model.Weakness, error)
+	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Zizmor, s.Config.Zizmor, s.workflows}, {Trivy, s.Config.TrivyConfig, s.settings}} {
 		if !tool.on {
 			continue
 		}
-		found, err := tool.look(ctx, dir)
+		found, err := tool.look(ctx, dir, exclude)
+		result.Found = append(result.Found, found...)
 		if err != nil {
 			result.Problems = append(result.Problems, err.Error())
 			continue
 		}
 		result.Checked = append(result.Checked, tool.name)
-		result.Found = append(result.Found, found...)
 	}
 	slices.SortStableFunc(result.Found, model.CompareWeaknesses)
 	return result
 }
 
-// offline runs a tool on the checkout, without network.
-func (s *Scanner) offline(ctx context.Context, tool, dir string, options []string, args ...string) ([]byte, error) {
+// offline runs a tool on the checkout, without network. Its messages can go to a
+// writer too.
+func (s *Scanner) offline(ctx context.Context, tool, dir string, messages io.Writer, options []string, args ...string) ([]byte, error) {
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	return s.run(ctx, tool, append(options, "--network", "none", "--volume", absolute+":"+checkout+":ro"), args...)
+	return s.run(ctx, tool, messages, append(options, "--network", "none", "--volume", absolute+":"+checkout+":ro"), args...)
 }
 
 // run starts a container and returns what the tool writes to its standard
 // output. An error quotes the end of the tool's messages, never its report.
-func (s *Scanner) run(ctx context.Context, tool string, options []string, args ...string) ([]byte, error) {
+func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options []string, args ...string) ([]byte, error) {
 	if !s.Runner.Available("docker") {
 		return nil, fmt.Errorf("%s could not run: docker is not installed", tool)
 	}
@@ -145,7 +154,7 @@ func (s *Scanner) run(ctx context.Context, tool string, options []string, args .
 	}
 	report := &limited{}
 	messages, err := s.Runner.Run(ctx, execx.Command{
-		Name: "docker", Args: slices.Concat(command, options, []string{images[tool]}, args), Stdout: report, Timeout: timeout,
+		Name: "docker", Args: slices.Concat(command, options, []string{images[tool]}, args), Stdout: report, Stderr: log, Timeout: timeout,
 	})
 	if err == nil && report.full {
 		err = fmt.Errorf("its report is larger than %d MB", maxReport>>20)

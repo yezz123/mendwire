@@ -142,21 +142,28 @@ func (s *Server) removeLabel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
+	if number, _ := strconv.Atoi(r.PathValue("number")); number > len(s.Issues) {
+		since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+		young := slices.DeleteFunc(slices.Clone(s.PullComments[number]), func(comment github.Comment) bool { return comment.CreatedAt.Before(since) })
+		reply(w, http.StatusOK, page(w, r, young))
+		return
+	}
 	if issue := find(w, r, s.Issues); issue != nil {
 		reply(w, http.StatusOK, page(w, r, issue.Comments))
 	}
 }
 
 // createComment also writes on pull requests, which GitHub numbers like issues.
-// Here, a number above the last issue is one.
+// Here, a number above the last issue is one, as for listComments.
 func (s *Server) createComment(w http.ResponseWriter, r *http.Request) {
 	text := decode[struct{ Body string }](r).Body
 	if tooLong(w, "", text) {
 		return
 	}
 	if number, _ := strconv.Atoi(r.PathValue("number")); number > len(s.Issues) {
-		s.PullComments[number] = append(s.PullComments[number], text)
-		reply(w, http.StatusCreated, github.Comment{Body: text})
+		comment := github.Comment{Body: text, Association: "NONE", User: github.User{Type: "Bot"}}
+		s.PullComments[number] = append(s.PullComments[number], comment)
+		reply(w, http.StatusCreated, comment)
 		return
 	}
 	issue := find(w, r, s.Issues)

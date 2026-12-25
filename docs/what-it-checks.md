@@ -23,18 +23,42 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | --- | --- | --- |
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | the same |
+| <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | the same |
 | <Icon icon="file-code" /> Your code | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets and most unsafe workflows yourself. For three common mistakes in workflows, Mendwire can [propose the repair](./configuration.md#repairs-of-workflows), if you turn that on. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for the secrets of each project and one for its workflows, and they say what to do. [Trivy](https://trivy.dev) can also give a second opinion about vulnerable packages.
+You solve secrets and unsafe settings yourself. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these three in a project, and it says what to do. For three common mistakes in workflows, it can also [propose the repair](./configuration.md#repairs-of-workflows), if you turn that on.
+
+Trivy can also give a second opinion about vulnerable packages.
 
 ## Not yet
 
 Use another tool for these, because Mendwire does not find them:
 
 - <Icon icon="bug" /> **New mistakes in your own code,** such as an SQL injection or a missing access check. The agent only looks for ways to vulnerabilities that are already known.
-- <Icon icon="cloud" /> **Files for servers and clouds,** such as those of Terraform and Kubernetes.
 - <Icon icon="git-commit-vertical" /> **Secrets in older commits.** Only the current files are read.
-- <Icon icon="git-pull-request" /> **Secrets and workflows in a pull request.** `mendwire check` and [the GitHub Action](./action.md) only look for known vulnerabilities.
+- <Icon icon="git-pull-request" /> **Secrets and unsafe settings in a pull request.** `mendwire check` and [the GitHub Action](./action.md) only look for known vulnerabilities.
+
+## Files for servers and clouds
+
+With `trivy_config` in [`scanners`](./configuration.md#other-tools), Mendwire looks for unsafe settings, such as a storage that everybody can read or a container that runs as root. It reads the files of:
+
+- Terraform, and the plans that it writes as JSON
+- Kubernetes and Helm
+- Docker, only Dockerfiles
+- CloudFormation, Azure Resource Manager and Ansible
+
+It only reads files. It never asks a cloud or a cluster, so it cannot see what somebody changed there by hand. Some things stay unchecked:
+
+- **Modules and charts from other places.** Mendwire does not download them. A Helm chart whose dependencies are not in the repository cannot be read at all, and the run says so.
+- **A YAML file with a mistake.** Trivy does not take it for a Kubernetes file, and does not say so.
+
+If a file or a chart cannot be read, the run fails and names it. Correct it, or leave it out with [`exclude_paths`](./configuration.md).
+
+<Note>
+
+`trivy_config` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 ## Lockfiles
 

@@ -31,6 +31,7 @@ runs it together with Mendwire. `make test-memory` does that with a real Postgre
 | `src/memory.ts`, `src/embed.ts` | finds the facts from earlier runs that fit a task |
 | `src/store.ts` | the facts in the database |
 | `src/merge.ts` | decides which facts are new, and which ones they replace |
+| `src/alike.ts` | finds the facts that several repositories share |
 | `src/address.ts` | checks the address of the database, and says how to connect to it |
 | `src/graph.ts` | the graph of the code |
 | `roles/*.md` | what each agent is told |
@@ -42,11 +43,15 @@ Mendwire and this program send each other lines of JSON, over the standard input
 and output. Messages for people go to the standard error.
 
 The first line comes from Mendwire. It has the `version` of the protocol, which is
-4, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
+5, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
 `submit` (the tool that hands in an answer), `helpers`, `depth`, `facts` (what is
 known about the project; without a list, the team has no memory), `graph` and
 `scratch`. `src/protocol.ts` explains each of them. The program ends when it does
-not know the version.
+not know the version, so update `mendwire` and `mendwire-team` together.
+
+A fact has a `kind`, a `text`, and the `file` and `line` that show it. One of the kind
+`decision` has a `link` in their place: the pull request that a person closed. The
+program gets decisions, and can never `remember` one.
 
 After that, the program asks and Mendwire answers. Every request has an `id`, and
 its answer has the same one, so many can be open at once.
@@ -69,11 +74,22 @@ So a mistake here cannot get around those limits.
 ### The database
 
 With the argument `memory`, the program does one thing and ends. It reads one line,
-with the `version`, the `action` (`pull` or `push`), the `address` of the database,
+with the `version`, the `action` (`pull`, `push` or `share`), the `address` of the database,
 `ca` (the certificate of its own authority), `limits`, `repositories` and `scratch`.
 It writes one line, with what is known about each repository, or with the numbers of
 what it stored. When a push ends too early, that line also has the `problem`, and only
 the repositories that are done.
+
+A repository in a push can be `decided`. Then its facts hold all decisions about it, and
+the ones in the database become the same: a stored one that is missing goes. Without that,
+nobody could read them, and the stored ones stay.
+
+`share` lists the facts that several of the repositories have in common. Mendwire asks for
+it in a start of its own after a push, so nothing that goes wrong there can hurt what is
+stored. It changes nothing in the database. pgvector compares each fact that has been there
+for a day with those of all other repositories, and gives back only the closest one of
+each, because all pairs together once took more than 6 GB. `test/alike.test.ts` has the
+examples for the score.
 
 The address is only in that line. In the arguments or the environment, other
 programs could see it. Errors never show it: `pg` and mem0 print it at times, so in

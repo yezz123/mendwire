@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization` and `regions` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions` and `scanners.trivy_config` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -51,7 +51,7 @@ ignore:
     repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
-  - id: zizmor/artipacked # a rule of Gitleaks or zizmor
+  - id: zizmor/artipacked # a rule of Gitleaks, zizmor or Trivy
     path: .github/workflows/docs.yml # optional, only for such rules
     reason: This workflow has no secrets.
 
@@ -127,6 +127,7 @@ tracker:
 
 scanners:               # other tools for `mendwire run`; they need Docker
   trivy: false          # a second opinion about vulnerable packages
+  trivy_config: false   # unsafe settings of servers, containers and clouds
   gitleaks: false       # passwords and keys in the files
   zizmor: false         # unsafe GitHub Actions workflows
   fix_workflows: false  # draft pull requests for some of what zizmor finds
@@ -286,13 +287,14 @@ An issue that a person closes opens again only for something new: another projec
 
 `scanners` starts these tools in every `mendwire run`:
 
-| Tool | Finds | Its results |
-| --- | --- | --- |
-| [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
-| [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
-| [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
+| Option | Tool | Finds | Its results |
+| --- | --- | --- | --- |
+| `trivy` | [Trivy](https://trivy.dev) | vulnerable packages | join the findings of the other sources |
+| `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
+| `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
+| `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
 
-Gitleaks and zizmor also follow the settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
+The tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
 
 If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
 

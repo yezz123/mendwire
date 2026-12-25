@@ -70,9 +70,10 @@ type Config struct {
 
 // Scanners turns on other tools for `mendwire run`. They need Docker.
 type Scanners struct {
-	Trivy    bool `yaml:"trivy"`    // more about known vulnerabilities
-	Gitleaks bool `yaml:"gitleaks"` // secrets in the files
-	Zizmor   bool `yaml:"zizmor"`   // unsafe GitHub Actions workflows
+	Trivy       bool `yaml:"trivy"`        // more about known vulnerabilities
+	TrivyConfig bool `yaml:"trivy_config"` // unsafe settings of servers and clouds
+	Gitleaks    bool `yaml:"gitleaks"`     // secrets in the files
+	Zizmor      bool `yaml:"zizmor"`       // unsafe GitHub Actions workflows
 	// FixWorkflows lets Mendwire propose repairs of what zizmor finds. Without it,
 	// no change of Mendwire can touch a workflow.
 	FixWorkflows bool `yaml:"fix_workflows"`

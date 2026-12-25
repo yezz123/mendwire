@@ -26,10 +26,11 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
 | 🔑 **Secrets** | passwords and keys in your files | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
 | 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | `run` and [zizmor](https://docs.zizmor.sh) |
+| ☁️ **Servers and clouds** | unsafe settings in the files of Terraform, Kubernetes, Helm and Docker | the same | `run` and [Trivy](https://trivy.dev), newer than version 0.2.0 |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 
-**Not yet:** Mendwire does not search your own code for new mistakes, such as an SQL injection that nobody knows about. It does not check files for servers and clouds, such as those of Terraform and Kubernetes. And only `run` looks for secrets and unsafe workflows, not `check` or the GitHub Action.
+**Not yet:** Mendwire does not search your own code for new mistakes, such as an SQL injection that nobody knows about. And only `run` looks for secrets and unsafe settings, not `check` or the GitHub Action.
 
 ## Why Mendwire
 
@@ -37,7 +38,7 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 - **It shows what matters first.** Each vulnerability says whether attackers [already use it](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [how likely attacks are](https://www.first.org/epss/). An agent can also look whether it affects you, and shows the lines of your code behind its answer.
 - **It does the work, and tests it.** Your own package manager makes the update. When Mendwire looks after your repositories, your tests run before and after it.
 - **It reminds the right person.** When you turn on the issues, each serious problem gets one in a private repository, with an owner and a deadline.
-- **It is careful itself.** The job that installs and tests your projects cannot write to GitHub. Gitleaks and zizmor look at your files in containers without network. Mendwire never merges anything.
+- **It is careful itself.** The job that installs and tests your projects cannot write to GitHub. The other tools look at your files in containers without network. Mendwire never merges anything.
 - **AI is optional.** The agent is off until you turn it on, and works with [models from many providers](docs/agent.md).
 
 ## Quick start

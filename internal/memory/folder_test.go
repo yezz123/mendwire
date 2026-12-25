@@ -54,7 +54,7 @@ func TestAReviewCountsWhatItLeavesOut(t *testing.T) {
 	folder := t.TempDir()
 	facts := []Fact{learned("good", 1), learned("over", 90), learned("ahead", -2)}
 	facts = append(facts, slices.Repeat([]Fact{learned("many", 0)}, MaxFacts)...)
-	if err := write(path(folder, "acme/web"), file{version, "acme/web", facts}); err != nil {
+	if err := write(path(folder, "acme/web"), file{Version: version, Repository: "acme/web", Facts: facts}); err != nil {
 		t.Fatal(err)
 	}
 	got, left, err := Review(folder, "acme/web", today)
