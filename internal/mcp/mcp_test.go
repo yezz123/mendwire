@@ -240,7 +240,7 @@ func TestTheEnd(t *testing.T) {
 			t.Error(err)
 		}
 		if len(stopped) != maxCalls { // the others never had their turn
-			t.Errorf("%d calls ran at the same time, want %d", len(stopped), maxCalls)
+			t.Errorf("%d calls started, want %d", len(stopped), maxCalls)
 		}
 		if talk.out.Scan() {
 			t.Errorf("an answer after the end: %s", talk.out.Text())

@@ -262,22 +262,27 @@ func (s *session) call(ctx context.Context, id json.RawMessage, modern bool, giv
 		s.fail(id, codeParams, "this server has no such tool")
 		return
 	}
-	ctx, stop := context.WithCancel(ctx)
+	wanted, stop := context.WithCancel(ctx)
 	if problem := s.begin(id, stop); problem != "" {
 		stop()
 		s.fail(id, codeRequest, problem)
 		return
 	}
+	// At the end, the first calls that stop make room for others, which hear about it
+	// a moment later. So this looks at both.
+	over := func() bool { return ctx.Err() != nil || wanted.Err() != nil }
 	s.working.Go(func() {
 		defer stop()
 		text, err := "", error(nil)
 		select {
 		case s.turns <- struct{}{}:
-			text, err = s.Tools[index].Call(ctx, given.Arguments)
+			if !over() {
+				text, err = s.Tools[index].Call(wanted, given.Arguments)
+			}
 			<-s.turns
-		case <-ctx.Done():
+		case <-wanted.Done():
 		}
-		if waits := s.finish(id); !waits || ctx.Err() != nil { // the client cancelled the call, or is gone
+		if waits := s.finish(id); !waits || over() { // the client cancelled the call, or is gone
 			return
 		}
 		if err != nil {
