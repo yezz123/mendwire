@@ -233,13 +233,18 @@ type Activity struct {
 	Runs []Run `json:"runs"`
 	// Usage sums up all commands that the journal still has, by day.
 	Usage []Usage `json:"usage"`
+	// Weaknesses are the problems in the projects' own files, as far as anybody
+	// knows now. More says that some are left out.
+	Weaknesses []Weakness `json:"weaknesses"`
+	More       bool       `json:"more_weaknesses"`
 }
 
-// Run is a command without its log.
+// Run is a command without its log, and without what Weaknesses has.
 type Run struct {
 	journal.Run
-	Logs     []journal.LogLine `json:"logs,omitempty"`
-	Warnings int               `json:"warnings"` // messages that are more than information
+	Logs       []journal.LogLine  `json:"logs,omitempty"`
+	Weaknesses []journal.Weakness `json:"weaknesses,omitempty"`
+	Warnings   int                `json:"warnings"` // messages that are more than information
 }
 
 // Usage is what one model did on one day, for one kind of work.
@@ -285,6 +290,7 @@ func Summarize(version string, runs []journal.Run, zone *time.Location) Activity
 			summary.add(work, zone)
 		}
 	}
+	summary.Weaknesses, summary.More = weaknesses(runs)
 	slices.SortFunc(summary.Usage, func(a, b Usage) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Kind, b.Kind))
 	})

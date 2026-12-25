@@ -3,7 +3,7 @@
 
 import { resolve } from "node:path";
 
-import type { AccessItem, Activity, Agent, Answer, Blocker, DayUsage, Hub, LogLine, Run, Total, Update, Work } from "./lib/types";
+import type { AccessItem, Activity, Agent, Answer, Blocker, DayUsage, Hub, LogLine, Run, Total, Update, Weakness, Work } from "./lib/types";
 
 const now = Date.now();
 const before = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
@@ -57,7 +57,7 @@ const runs: Run[] = [
   run("r3", "run", 96, 21, {
     answers, updates, warnings: 2, total: total(118, 822_000, 604_000, 41_000, 2.31),
     repositories: [
-      { name: "acme/shop", findings: 12, urgent: 2, updates: 1, waiting: 0, postponed: 1, seconds: 512 },
+      { name: "acme/shop", findings: 12, urgent: 2, updates: 1, waiting: 0, postponed: 1, seconds: 512, weaknesses: 3 },
       { name: "acme/billing", findings: 5, urgent: 1, updates: 1, waiting: 2, postponed: 0, seconds: 405 },
       { name: "acme/legacy", findings: 0, urgent: 0, updates: 0, waiting: 0, postponed: 0, seconds: 3, error: "the repository has no lockfile that Mendwire can read" },
     ],
@@ -67,7 +67,7 @@ const runs: Run[] = [
       work({ work: 3, kind: "triage-vulnerability", repository: "acme/billing", subject: "yaml-lite", model: small, started: before(95), ended: before(93), total: total(12, 61_000, 40_000, 2_900, 0.08), agents: [agent("agent", total(12, 61_000, 40_000, 2_900, 0.08), 19, 93, "read_file")], maps: { answers: 6, failed: 0, characters: 7_100 } }),
     ],
   }),
-  run("r4", "check", 320, 0.4, { start: { command: "check", version: "0.4.0", project: "acme-web" }, repositories: [{ name: "acme-web", findings: 4, urgent: 1, updates: 0, waiting: 0, postponed: 0, seconds: 22 }] }),
+  run("r4", "check", 320, 0.4, { start: { command: "check", version: "0.4.0", project: "acme-web" }, repositories: [{ name: "acme-web", findings: 4, urgent: 1, updates: 0, waiting: 0, postponed: 0, seconds: 22, weaknesses: 1 }] }),
   run("r5", "digest", 1_510, 0.2),
   run("r6", "eval", 2_960, 34, { state: "stopped", total: total(80, 410_000, 220_000, 20_000, 1.4) }),
 ];
@@ -82,7 +82,14 @@ const usage: DayUsage[] = Array.from({ length: 30 }, (_, index) => {
   return [row(strong, "repair-update", 1.9, 620_000), row(small, "triage-vulnerability", 0.6, 910_000), ...(index > 17 ? [row(local, "triage-vulnerability", 0, 480_000)] : [])];
 }).flat();
 
-const activity: Activity = { version: "0.4.0", runs, usage };
+const weaknesses: Weakness[] = [
+  { repository: "acme/shop", tool: "gitleaks", rule: "generic-api-key", title: "looks like a secret: generic api key", file: "config/settings.py", line: 12, severity: "critical", run: "r3", seen: before(96) },
+  { repository: "acme/shop", tool: "gitleaks", rule: "private-key", title: "looks like a secret: private key", file: "deploy/old.pem", line: 1, severity: "critical", commit: "3f1c2ab90d7e4c55b1a6f0e2d8c94b7a61e0f3d2", run: "r3", seen: before(96) },
+  { repository: "acme-web", folder: "~/work/acme-web", tool: "zizmor", rule: "template-injection", title: "code injection via template expansion", file: ".github/workflows/release.yml", line: 24, severity: "high", url: "https://docs.zizmor.sh/audits/#template-injection", run: "r4", seen: before(320) },
+  { repository: "acme/shop", tool: "trivy", rule: "AWS-0107", title: "Security groups should not allow unrestricted ingress to SSH or RDP from any IP address", file: "infra/network.tf", line: 31, severity: "medium", url: "https://avd.aquasec.com/misconfig/aws-0107", run: "r3", seen: before(96) },
+];
+
+const activity: Activity = { version: "0.4.0", runs, usage, weaknesses, more_weaknesses: false };
 
 const link = "https://github.com/yezz123/mendwire";
 const hub: Hub = {
@@ -116,6 +123,8 @@ const access: AccessItem[] = [
 
 const blockers: Blocker[] = [
   { kind: "access", stops: true, title: "acme/legacy", text: "acme-dev cannot write to it", fix: "Ask an owner of acme for the right to push", link },
+  { kind: "files", stops: false, title: "acme/shop", text: "2 serious problems in the project's own files", fix: "Revoke each secret where it was made. The page Triage says where they are", run: "r3", since: before(96) },
+  { kind: "files", stops: false, title: "acme-web", text: "1 serious problem in the project's own files", fix: "Look at them on the page Triage", run: "r4", since: before(320) },
   { kind: "update", stops: false, title: "acme/web: old-parser 1.0.0", text: "the update breaks the project's tests", fix: "Make this update by hand, or let the agent repair it", run: "r3", since: before(75) },
   { kind: "triage", stops: false, title: "acme/billing", text: "2 questions without an answer", fix: "The next run asks again. If they stay, raise triage.max_budget_usd", run: "r3", since: before(75) },
   { kind: "pull request", stops: false, title: "acme/web#233", text: "Its checks fail: Update old-parser to 1.0.0", fix: "Read the log of the checks", link, since: before(4_100) },

@@ -72,9 +72,12 @@ export default function Runs() {
   );
 }
 
+const inOwnFiles = (run: Run) => (run.repositories ?? []).reduce((sum, one) => sum + (one.weaknesses ?? 0), 0);
+
 function summary(run: Run): string {
   const parts = [
     run.repositories?.length ? plural(run.repositories.length, "repository", "repositories") : "",
+    inOwnFiles(run) ? plural(inOwnFiles(run), "problem") : "",
     run.updates?.length ? plural(run.updates.length, "update") : "",
     run.pulls?.length ? plural(run.pulls.length, "pull request") : "",
     run.works?.length ? `${plural(run.works.length, "job")} for agents` : "",
@@ -96,7 +99,7 @@ function Details({ run }: { run: Run }) {
             </p>
             <p className="text-muted-foreground">
               {repository.error ||
-                `${plural(repository.findings, "vulnerability", "vulnerabilities")}, ${count(repository.urgent)} urgent, ${plural(repository.updates, "update")}${repository.waiting ? `, ${plural(repository.waiting, "question")} without an answer` : ""}${repository.postponed ? `, ${plural(repository.postponed, "update")} for the next run` : ""}`}
+                `${plural(repository.findings, "vulnerability", "vulnerabilities")}, ${count(repository.urgent)} urgent, ${plural(repository.updates, "update")}${repository.weaknesses ? `, ${plural(repository.weaknesses, "problem")} in its own files` : ""}${repository.waiting ? `, ${plural(repository.waiting, "question")} without an answer` : ""}${repository.postponed ? `, ${plural(repository.postponed, "update")} for the next run` : ""}`}
             </p>
             {repository.problems?.map((problem) => (
               <p key={problem} className="break-words text-warn">

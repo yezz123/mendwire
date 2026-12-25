@@ -64,7 +64,7 @@ describe("the journal", () => {
   test("only the last answer about a vulnerability counts, and the urgent ones come first", () => {
     const answer = (verdict: string, priority: string, vulnerability = "V-1"): Answer => ({ repository: "acme/web", package: "p", vulnerability, verdict, priority });
     const activity: Activity = {
-      version: "1", usage: [],
+      version: "1", usage: [], weaknesses: [], more_weaknesses: false,
       runs: [run({ id: "new", answers: [answer("not affected", "low"), answer("affected", "critical", "V-2")] }), run({ id: "old", answers: [answer("affected", "high")] })],
     };
     expect(answers(activity).map((one) => [one.vulnerability, one.verdict, one.run.id])).toEqual([["V-2", "affected", "new"], ["V-1", "not affected", "new"]]);
@@ -74,7 +74,7 @@ describe("the journal", () => {
       work: number, kind: "k", model: "m", runs: "agent", budget_usd: 0, state, started, total: total(0, 0), agents: null, maps: { answers: 0, failed: 0, characters: 0 },
     });
     const activity: Activity = {
-      version: "1", usage: [],
+      version: "1", usage: [], weaknesses: [], more_weaknesses: false,
       runs: [run({}), run({ works: [work(1, "running", "2026-12-01T10:00:00Z"), work(2, "finished", "2026-12-01T11:00:00Z"), work(3, "finished", "2026-12-01T12:00:00Z")] })],
     };
     expect(works(activity).map((one) => one.work)).toEqual([1, 3, 2]);

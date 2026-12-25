@@ -103,6 +103,48 @@ export default function Triage() {
         )}
       </Panel>
 
+      <Panel title="Problems in your own files" about="Secrets and unsafe settings, as the last checks found them. A secret itself is never here" flush>
+        {!data ? (
+          <Loading />
+        ) : data.weaknesses.length === 0 ? (
+          <Empty title="No problems that Mendwire knows of">
+            <Code text="Run `mendwire check --also secrets,workflows,infrastructure` in a project to look for them." />
+          </Empty>
+        ) : (
+          <Table label="Problems in your own files" head={["Severity", "Where", "Problem", "Repository", "When"]}>
+            {data.weaknesses.map((one, index) => (
+              <tr key={`${one.run}/${index}`}>
+                <td className={cell}>
+                  <Badge state={one.severity} />
+                </td>
+                <td className={`${cell} min-w-44 break-words`}>
+                  <p className="font-medium">
+                    {one.file}
+                    {one.line ? `:${one.line}` : ""}
+                  </p>
+                  {one.commit && <p className="text-muted-foreground">in the old commit {one.commit.slice(0, 10)}</p>}
+                </td>
+                <td className={`${cell} min-w-44`}>
+                  <p className="first-letter:uppercase">
+                    <Out href={one.url}>{one.title}</Out>
+                  </p>
+                  <p className="text-muted-foreground">
+                    {one.tool}/{one.rule}
+                  </p>
+                </td>
+                <td className={cell} title={one.folder}>
+                  {one.repository}
+                </td>
+                <td className={cell}>
+                  <Ago at={one.seen} className="text-muted-foreground" />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+      {data?.more_weaknesses && <p className="text-sm text-muted-foreground">There are more problems in your own files. The report of the command has all of them.</p>}
+
       <Panel title="Open issues" about="What the tracker follows on GitHub" flush>
         {!hub ? (
           <Loading />
