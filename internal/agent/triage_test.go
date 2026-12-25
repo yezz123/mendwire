@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
+	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -191,5 +193,82 @@ func TestAQuestionAboutCodeCanBeAnsweredAtOnce(t *testing.T) {
 	}
 	if first := (*bodies)[0]; !strings.Contains(first, "# Judge what a rule found in the code") || !strings.Contains(first, "check-injection") {
 		t.Errorf("the model got\n%s", first)
+	}
+}
+
+func TestTheLeadListsPlaces(t *testing.T) {
+	t.Parallel()
+	entry := in{"file": "a.py", "line": 1, "text": "old()", "name": "GET /", "who": "everybody"}
+	host, bodies := provider(t, calls(readTool, in{"path": "a.py"}), calls(submitTool, in{"entries": []in{entry}, "unread": []string{"lib"}}))
+	reply, err := (&Explorer{Reader{host}}).ListEntries(t.Context(), project(t), triage.EntryQuestion{Files: []string{"a.py"}}, 5)
+	want := triage.EntryReply{Entries: []triage.Entry{{File: "a.py", Line: 1, Text: "old()", Name: "GET /", Who: "everybody"}}, Unread: []string{"lib"}, CostUSD: 0.2}
+	if err != nil || !reflect.DeepEqual(reply, want) {
+		t.Fatalf("%+v, %v", reply, err)
+	}
+	if first := (*bodies)[0]; !strings.Contains(first, "# List where data from outside comes in") || strings.Contains(first, writeTool) || strings.Contains(first, editTool) {
+		t.Errorf("the model got\n%s", first)
+	}
+
+	// No list is not an empty list.
+	host, _ = provider(t, calls(readTool, in{"path": "a.py"}), calls(submitTool, in{"unread": []string{}}))
+	if reply, err := (&Explorer{Reader{host}}).ListEntries(t.Context(), project(t), triage.EntryQuestion{Files: []string{"a.py"}}, 1); err == nil {
+		t.Errorf("%+v", reply)
+	}
+}
+
+// Mendwire uses an answer again only while the files behind it are the same, so it has to
+// know which ones the agents have seen.
+func TestMendwireKnowsWhichFilesAnAgentOpened(t *testing.T) {
+	t.Parallel()
+	question := triage.CodeQuestion{File: "a.py", Places: []triage.Place{{Number: 1, Rule: "access/missing-check", Line: 1, Code: "1: old()"}}}
+	answer := in{"answers": []in{{"place": 1, "answer": "not sure", "reason": "It depends.", "proof": []in{}}}}
+	written, _ := json.Marshal(answer)
+	files := func() string {
+		dir := project(t)
+		gittest.Write(t, dir, "lib/b.py", "def old(): pass\n")
+		gittest.Write(t, dir, "c.py", "new()\n")
+		return dir
+	}
+	alone, _ := provider(t,
+		both(calls(readTool, in{"path": "./a.py"}), calls(readTool, in{"path": "missing.py"})), calls(searchTool, in{"text": "old"}), calls(submitTool, answer))
+	team, _ := teamHost(t, func(p *play) error {
+		p.turn(lead)
+		p.tool(lead, readTool, in{"path": "a.py"})
+		p.tool(lead, searchTool, in{"text": "old"})
+		p.turn(lead)
+		if reply := p.ask(teamRequest{Type: "finish", Arguments: string(written)}); reply.Error != "" {
+			return errors.New(reply.Error)
+		}
+		return nil
+	})
+	for name, host := range map[string]Host{"alone": alone, "a team": team} {
+		reply, err := (&Explorer{Reader{host}}).AskAboutCode(t.Context(), files(), question, 5)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, file := range []string{"a.py", "lib/b.py"} {
+			if !slices.ContainsFunc(reply.Files, func(opened string) bool { return filepath.Clean(opened) == file }) {
+				t.Errorf("%s: %s is missing in %q", name, file, reply.Files)
+			}
+		}
+		if slices.Contains(reply.Files, "c.py") || slices.Contains(reply.Files, "missing.py") {
+			t.Errorf("%s: opened %q", name, reply.Files)
+		}
+	}
+
+	runner := &fakeRunner{installed: true, output: `{"subtype":"success","structured_output":{"answers":[]}}`}
+	if reply, err := (&Explorer{Reader{host(runner, "k")}}).AskAboutCode(t.Context(), "/work", question, 5); err != nil || reply.Files != nil {
+		t.Errorf("Claude Code does not say what it opened: %q, %v", reply.Files, err)
+	}
+}
+
+// The entry alone says little, so an agent that has not looked at the project cannot know.
+func TestAnAnswerAboutAccessNeedsALook(t *testing.T) {
+	t.Parallel()
+	question := triage.CodeQuestion{File: "a.py", Places: []triage.Place{{Number: 1, Rule: "access/missing-check", Line: 1, Code: "1: old()"}}}
+	answer := calls(submitTool, in{"answers": []in{{"place": 1, "answer": "not sure", "reason": "It depends.", "proof": []in{}}}})
+	host, bodies := provider(t, answer, calls(readTool, in{"path": "a.py"}), answer)
+	if _, err := (&Explorer{Reader{host}}).AskAboutCode(t.Context(), project(t), question, 5); err != nil || len(*bodies) != 3 {
+		t.Errorf("%d turns, %v", len(*bodies), err)
 	}
 }

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sync"
 
+	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -53,13 +56,68 @@ func (r *Reader) DoubtCode(ctx context.Context, dir string, question triage.Seco
 	return r.judge(ctx, dir, skills.DoubtCode, question.CodeQuestion, question, budgetUSD)
 }
 
-// judge is answer, for a question about places in the code. The question holds the code
-// around them, so the agent may answer without opening a file.
+// Explorer answers questions about the places where data from outside comes in. Like a
+// Reader, it cannot change anything.
+type Explorer struct{ Reader }
+
+// ListEntries implements triage.EntryAsker.
+func (e *Explorer) ListEntries(ctx context.Context, dir string, question triage.EntryQuestion, budgetUSD float64) (triage.EntryReply, error) {
+	var reply triage.EntryReply
+	result, err := e.do(ctx, job{
+		model: e.Config.Triage.Model, dir: dir, repository: question.Repository, subject: "places where data comes in", skill: skills.ListEntries, data: question,
+		budgetUSD: budgetUSD, timeout: e.Config.Triage.Timeout, schema: entryForm,
+		accept: func(answer json.RawMessage) error {
+			var form struct {
+				Entries []triage.Entry `json:"entries"`
+				Unread  []string       `json:"unread"`
+			}
+			if err := json.Unmarshal(answer, &form); err != nil {
+				return err
+			}
+			if form.Entries == nil {
+				return errors.New("entries is missing; when there are none, hand in an empty list")
+			}
+			reply.Entries, reply.Unread = form.Entries, form.Unread
+			return nil
+		},
+	})
+	if err != nil {
+		reply = triage.EntryReply{}
+	}
+	reply.CostUSD = result.CostUSD
+	return reply, err
+}
+
+// AskAboutCode implements triage.CodeAsker for an entry.
+func (e *Explorer) AskAboutCode(ctx context.Context, dir string, question triage.CodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
+	return e.judge(ctx, dir, skills.CheckAccess, question, question, budgetUSD)
+}
+
+// DoubtCode implements triage.CodeDoubter for an entry.
+func (e *Explorer) DoubtCode(ctx context.Context, dir string, question triage.SecondCodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
+	return e.judge(ctx, dir, skills.DoubtAccess, question.CodeQuestion, question, budgetUSD)
+}
+
+// judge is answer, for a question about places in the code. When a rule found them, the
+// question holds enough of the code around them that the agent may answer without
+// opening a file. An entry is only the start of the way.
 func (r *Reader) judge(ctx context.Context, dir, skill string, question triage.CodeQuestion, data any, budgetUSD float64) (triage.CodeReply, error) {
-	reply := triage.CodeReply{}
+	reply := triage.CodeReply{Files: []string{}}
+	if model, err := r.Config.FindModel(r.Config.Triage.Model); err == nil && model.Provider.Name == config.Anthropic {
+		reply.Files = nil // Claude Code does not say which files it opens
+	}
+	var mu sync.Mutex // several agents of a team can work at the same time
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skill, data: data, shown: true,
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skill, data: data,
+		shown:     skill == skills.Judge || skill == skills.DoubtCode,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout, schema: codeForm,
+		opened: func(file string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if reply.Files != nil && !slices.Contains(reply.Files, file) {
+				reply.Files = append(reply.Files, file)
+			}
+		},
 		accept: func(answer json.RawMessage) error {
 			var form struct {
 				Answers []struct {
@@ -133,4 +191,11 @@ const (
 		`"reason":{"type":"string"},` +
 		`"proof":{"type":"array","items":{"type":"object","required":["file","line","text"],"properties":{` +
 		`"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}}}}}}}}}`
+
+	// entryForm is the list of the places where data from outside comes in.
+	entryForm = `{"type":"object","required":["entries","unread"],"properties":{"entries":{"type":"array","items":{` +
+		`"type":"object","required":["file","line","text","name","who"],"properties":{` +
+		`"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"},` +
+		`"name":{"type":"string"},"who":{"type":"string"}}}},` +
+		`"unread":{"type":"array","items":{"type":"string"}}}}`
 )

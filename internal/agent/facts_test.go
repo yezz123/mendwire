@@ -465,6 +465,10 @@ func TestASecondLookGetsNoFacts(t *testing.T) {
 			_, err := r.DoubtCode(t.Context(), project(t), triage.SecondCodeQuestion{Repository: "acme/web", File: "app.py"}, 5)
 			return err
 		},
+		"# Doubt that an access check is missing": func(r *Reader) error {
+			_, err := (&Explorer{*r}).DoubtCode(t.Context(), project(t), triage.SecondCodeQuestion{Repository: "acme/web", File: "app.py"}, 5)
+			return err
+		},
 	} {
 		var start teamStart
 		host, _ := teamHost(t, func(p *play) error {

@@ -40,28 +40,39 @@ func (r CodeRequest) second(claimed []*place) SecondCodeQuestion {
 	return question
 }
 
-// lookAgain lets a second agent doubt each "harmless". The other answers get no second
-// look: when they are wrong, a person loses some time, but a wrong "harmless" hides an
-// attack. Whatever goes wrong here, the answers stay, as in Triager.lookAgain.
-func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeRequest, answered []*place, budget float64, span *traces.Span) (cost float64) {
+// doubted is the answer about a place that a second agent tries to prove wrong. The
+// others get no second look. When a rule found the place, a wrong "real" costs a person
+// some time, but a wrong "harmless" hides an attack. An entry is the other way round: no
+// rule says that anything is wrong there, so only a proven mistake may take that time.
+func (i *place) doubted() CodeVerdict {
+	if i.entry() {
+		return Real
+	}
+	return Harmless
+}
+
+// lookAgain lets a second agent doubt the answers that need it. Whatever goes wrong
+// here, the answers stay, as in Triager.lookAgain.
+func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeRequest, answered []*place, budget float64, span *traces.Span) (cost float64, err error) {
 	if j.Doubter == nil {
-		return 0
+		return 0, nil
 	}
 	var claimed []*place
 	for _, item := range answered {
-		if item.judgement != nil && item.judgement.Verdict == Harmless {
+		if item.judgement != nil && item.judgement.Verdict == item.doubted() {
 			item.judgement.Second = &Second{} // until somebody has looked
 			claimed = append(claimed, item)
 		}
 	}
 	if len(claimed) == 0 || budget < LeastBudget || ctx.Err() != nil {
-		return 0
+		return 0, nil //nolint:nilerr // Judge.run says that somebody stopped it
 	}
 	reply, err := j.Doubter.DoubtCode(ctx, request.Dir, request.second(claimed), budget)
 	cost = reply.CostUSD
 	if err != nil {
-		return cost // each answer says that nobody looked, and the journal why
+		return cost, fmt.Errorf("nobody could look a second time: %w", err) // each answer says so too
 	}
+	opened(claimed, reply)
 	var disputed []*place
 	for i, item := range claimed {
 		if j.objects(project, item, i+1, reply, span) {
@@ -69,7 +80,7 @@ func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeReq
 		}
 	}
 	if len(disputed) == 0 {
-		return cost
+		return cost, nil
 	}
 	var last *CodeReply // without it, the first answers are the last word
 	if budget-cost >= LeastBudget && ctx.Err() == nil {
@@ -77,6 +88,7 @@ func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeReq
 		cost += reply.CostUSD
 		if err == nil {
 			last = &reply
+			opened(disputed, reply)
 		}
 	}
 	for i, item := range disputed {
@@ -88,7 +100,7 @@ func (j *Judge) lookAgain(ctx context.Context, project *Project, request CodeReq
 		}
 		item.settle(first)
 	}
-	return cost
+	return cost, nil
 }
 
 // objects takes over what the second agent says about the place with a number, and
@@ -125,16 +137,16 @@ func (j *Judge) objects(project *Project, item *place, number int, reply CodeRep
 	return true
 }
 
-// settle decides after a proven objection to "harmless". The last answer counts, but
-// "harmless" never stands against a proof of the opposite, as in Triager.settle.
+// settle decides after a proven objection. The last answer counts, but the first one
+// never stands against a proof of the opposite, as in Triager.settle.
 func (i *place) settle(first Judgement) {
 	last, second := i.judgement, *first.Second
 	switch {
 	case Verdict(last.Verdict) == second.Verdict:
 		second = Second{Verdict: second.Verdict, Before: Verdict(first.Verdict), Reason: first.Reason, Proof: first.Proof}
-	case last.Verdict == Harmless:
+	case last.Verdict == i.doubted():
+		last.Reason = report.Shorten(fmt.Sprintf("Two agents do not agree, and each has a proof. One says that this is %s: %s", last.Verdict, last.Reason), maxReason)
 		last.Verdict = Unclear
-		last.Reason = report.Shorten("Two agents do not agree, and each has a proof. One says that this is harmless: "+last.Reason, maxReason)
 	default:
 		second.Before = Verdict(first.Verdict)
 	}
