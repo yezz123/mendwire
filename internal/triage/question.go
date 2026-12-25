@@ -39,6 +39,9 @@ type Question struct {
 	Accepted []Accepted `json:",omitempty"`
 	// Earlier holds answers about the same package.
 	Earlier []Earlier `json:",omitempty"`
+	// Corrections holds what people wrote about answers that were wrong, here or in
+	// another project.
+	Corrections []Corrected `json:",omitempty"`
 	// Report is what a person wrote in an issue, with any logs.
 	Report string `json:",omitempty"`
 	// Refused says what was wrong with the agent's last answers.
@@ -107,7 +110,7 @@ func questionAbout(request Request, open, all []*topic) Question {
 	question := Question{
 		Repository: request.Repository, Package: component.Name, Ecosystem: component.Ecosystem,
 		Notes: request.Notes, Organization: request.Organization, Regions: request.Regions,
-		Accepted: request.acceptedIn(component), Report: request.Report,
+		Accepted: request.acceptedIn(component), Corrections: request.corrected(open), Report: request.Report,
 	}
 	for _, item := range open {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
