@@ -23,9 +23,9 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 | --- | --- | --- |
 | <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
 | <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | the same |
-| <Icon icon="file-code" /> Your code | [an agent](./agent.md) finds out whether your code reaches a known vulnerability, and proves it with lines of your code. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
+| <Icon icon="file-code" /> Your code | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-For secrets and workflows, you get one issue for each project, and you solve them yourself. The issue says how. [Trivy](https://trivy.dev) can also give a second opinion about vulnerable packages.
+You solve secrets and unsafe workflows yourself. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for the secrets of each project and one for its workflows, and they say what to do. [Trivy](https://trivy.dev) can also give a second opinion about vulnerable packages.
 
 ## Not yet
 
