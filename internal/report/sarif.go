@@ -62,7 +62,7 @@ type (
 		Level        string            `json:"level"`
 		Message      sarifText         `json:"message"`
 		Locations    []sarifLocation   `json:"locations"`
-		Fingerprints map[string]string `json:"partialFingerprints"`
+		Fingerprints map[string]string `json:"partialFingerprints,omitempty"`
 	}
 	sarifText struct {
 		Text string `json:"text"`
@@ -119,12 +119,12 @@ func SARIF(w io.Writer, report Report) error {
 				known[id] = true
 				rules = append(rules, newOwnRule(found))
 			}
-			file := path.Join(report.Folder, found.File)
-			hash := hashed(found.ID(), file)
-			copies[hash]++
+			// It has no fingerprint, so GitHub makes one from the text of the line. A
+			// number would move to the next problem when one is repaired, and an alert
+			// that somebody closed would hide it. A checksum here could give a secret away.
 			results = append(results, sarifResult{
 				RuleID: found.ID(), Level: sarifLevels[found.Severity].level, Message: sarifText{Shorten(Plain(found.Title), maxDescription)},
-				Locations: at(file, found.Line), Fingerprints: numbered(hash, copies[hash]),
+				Locations: at(path.Join(report.Folder, found.File), found.Line),
 			})
 		}
 	}
@@ -221,11 +221,7 @@ func attacks(advisory model.Advisory) string {
 // moves. The version is part of it: otherwise, an alert that somebody closed for
 // one version would hide another version in the same file.
 func fingerprint(finding model.Finding, file string) string {
-	return hashed(finding.Advisory.ID, finding.Component.Key(), file)
-}
-
-func hashed(parts ...string) string {
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{finding.Advisory.ID, finding.Component.Key(), file}, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
 

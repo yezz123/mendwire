@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,6 +59,16 @@ func TestWithout(t *testing.T) {
 		"a copy": {one, version{map[string]string{"0.py": "key = 'one'\n", "a.py": "x\nkey = 'one'\n"}, []model.Weakness{
 			secret("0.py", 1, 1), secret("a.py", 2, 2),
 		}}, 1},
+		"two on one line": {
+			version{map[string]string{"a.py": "one, two\n"}, []model.Weakness{secret("a.py", 1, 1), secret("a.py", 1, 1)}},
+			version{map[string]string{"a.py": "one, two\n"}, []model.Weakness{secret("a.py", 1, 1), secret("a.py", 1, 1), secret("a.py", 1, 1)}},
+			2,
+		},
+		"a line that is not there": {
+			version{one.files, []model.Weakness{secret("a.py", 9, 9), secret("a.py", -3, -2), secret("a.py", 0, 0)}},
+			version{one.files, []model.Weakness{secret("a.py", 9, 9), secret("a.py", -3, -2), secret("a.py", 0, 0)}},
+			0,
+		},
 		"a secret nobody can read": {version{nil, one.found}, version{nil, one.found}, 0},
 		"a link out of the project": {
 			version{map[string]string{"a.py": "-> outside"}, []model.Weakness{secret("a.py", 1, 1)}},
@@ -97,5 +108,17 @@ func TestWithout(t *testing.T) {
 				t.Errorf("left is %+v, want %+v", got.Found, tt.now.found[0])
 			}
 		})
+	}
+}
+
+// Thousands of problems can be on one long line, and the text can be a secret.
+func TestPlaceKeepsNoText(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte(strings.Repeat("key = 'one' ", 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if all := place(dir, []model.Weakness{{File: "a.py", Line: 1}}); len(all[0].text) != sha256.Size {
+		t.Errorf("it keeps %q", all[0].text)
 	}
 }
