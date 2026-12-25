@@ -211,7 +211,8 @@ type Triage struct {
 	// MaxBudgetUSD is the most that all questions of one run may cost together.
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
-	// SecondLook lets a second agent try to prove each answer wrong.
+	// SecondLook lets a second agent try to prove each answer wrong. It is off,
+	// because nobody has measured yet what it costs and how many mistakes it finds.
 	SecondLook bool `yaml:"second_look"`
 }
 
@@ -339,7 +340,6 @@ func Default() Config {
 			Model:        "claude-sonnet-5-6",
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
-			SecondLook:   true,
 		},
 		Graph:   true,
 		Guides:  true,

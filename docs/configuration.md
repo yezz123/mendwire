@@ -96,7 +96,7 @@ triage:                 # does a vulnerability affect the project?
   model: claude-sonnet-5-6
   max_budget_usd: 2     # per run, for all repositories together
   timeout: 10m          # per question
-  second_look: true     # let a second agent try to prove each answer wrong; see docs/how-it-works.md
+  second_look: false    # let a second agent try to prove each answer wrong; see docs/how-it-works.md
 
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md

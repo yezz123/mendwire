@@ -38,7 +38,7 @@ question: next
 - **A turn** shows what was new for the model, what it answered, and its reasoning if the provider passes that on. Many do not. Claude Code gives a summary of it.
 - **A tool** shows what the agent wanted from it, and what came out. For a new agent, that is also why it was needed.
 - **A check** shows whether Mendwire took the answer, or what was wrong with its proof.
-- **[The second look](./how-it-works.md#a-second-agent-doubts-each-answer)** is a job of its own. After it, you see what Mendwire kept of the doubt. When both sides have a proof, the first job follows once more.
+- **[The second look](./how-it-works.md#a-second-agent-doubts-each-answer)** is a job of its own, if you turn it on. After it, you see what Mendwire kept of the doubt. When both sides have a proof, the first job follows once more.
 - Work that broke down, ran out of money or was stopped is there as well, with the reason.
 
 It is off until you turn it on, and nothing else changes with it.

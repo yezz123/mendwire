@@ -74,7 +74,7 @@ The lead can note up to five facts for each job. A fact is one sentence with a l
 
 Mendwire can add [what people decided](./memory-database.md#what-people-decided): which of its pull requests they closed without merging, and why. No agent can note such a decision.
 
-[A second look](./how-it-works.md#a-second-agent-doubts-each-answer) gets no facts, because they can be from the team whose answer it doubts. Each agent of any other later job on the same repository gets up to eight facts and two decisions, those closest to its own task. A job that gets no facts gets no decisions either:
+[A second look](./how-it-works.md#a-second-agent-doubts-each-answer), if you turn it on, gets no facts, because they can be from the team whose answer it doubts. Each agent of any other later job on the same repository gets up to eight facts and two decisions, those closest to its own task. A job that gets no facts gets no decisions either:
 
 | Kind | What it is about |
 | --- | --- |

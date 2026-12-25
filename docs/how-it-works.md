@@ -37,7 +37,7 @@ If it affects the project, the official rating moves this a little: a critical o
 
 Vulnerabilities in development tools skip the agent and get no new issue, unless attackers use them. They still get updates.
 
-An answer is kept for 30 days, or 7 days for `not sure` and for one that [the second agent](#a-second-agent-doubts-each-answer) could not look at. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents, without the second look. A question about one package can cost up to $1. One that the agent cannot finish with that rests for 7 days, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
+An answer is kept for 30 days, or 7 days for `not sure` and for one that [a second agent](#a-second-agent-doubts-each-answer) should have looked at, but could not. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents, without the second look. A question about one package can cost up to $1. One that the agent cannot finish with that rests for 7 days, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
 
 ### A second agent doubts each answer
 
@@ -46,6 +46,13 @@ An answer is kept for 30 days, or 7 days for `not sure` and for one that [the se
 This is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 </Note>
+
+This is off until you turn it on, because it costs more and nobody has measured yet what it adds:
+
+```yaml
+triage:
+  second_look: true
+```
 
 After an answer has passed the check, a second agent gets it. It did not do the work, and its job is to prove the answer wrong. This is a rule in Mendwire, so no agent can leave it out.
 
@@ -60,9 +67,9 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 - **You see it** in the issue, in the output of `mendwire triage`, and as `second_look` in its JSON. A pull request and the summary of a run only show a doubt, a changed answer, or that nobody could look. When an answer changed, you see the first one with its reason and proof, so "affected" never goes away unseen.
 - **It costs more.** Every question needs a second job, and a dispute a third one. All of them share the $1 that a question may cost. Nobody has measured yet how much it adds, or how many mistakes it finds: the arm `single-second-look` of [the eval](./eval.md) does.
 - **It is no guarantee.** Both agents use the same model, and can make the same mistake.
-- An answer from before you had this keeps its time, and gets no second look until it ends.
+- An answer from before you turned this on keeps its time, and gets no second look until it ends.
 - Answers about [mistakes in your own code](./what-it-checks.md#let-an-agent-look-at-them) get none.
-- `second_look: false` under `triage` turns it off. `mendwire triage DIR` ignores that in a file that it only found in the project. `mendwire models test` never uses it, because it tests one model alone.
+- `mendwire triage DIR` ignores the setting in a file that it only found in the project, because whoever wrote that file does not pay. `mendwire models test` never uses a second agent, because it tests one model alone.
 
 ### What you decide
 

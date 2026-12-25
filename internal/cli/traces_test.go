@@ -13,7 +13,7 @@ import (
 func TestAPersonSeesTheStepsOfACommand(t *testing.T) {
 	t.Parallel()
 	dir := project(t, map[string]string{"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n"})
-	config := filepath.Join(project(t, map[string]string{"north.yml": "version: 1\nsources: {vendor: false}\nrepositories: [{name: acme/web}, {name: acme/api}]\n"}), "north.yml")
+	config := filepath.Join(project(t, map[string]string{"north.yml": "version: 1\nsources: {vendor: false}\nrepositories: [{name: acme/web}, {name: acme/api}]\ntriage: {second_look: true}\n"}), "north.yml")
 	service := tracestest.Start(t)
 	run := func(repositories string, args ...string) string {
 		t.Helper()
