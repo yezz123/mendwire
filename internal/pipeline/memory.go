@@ -28,9 +28,10 @@ const (
 
 // Memory remembers, between runs, which updates the agent could not solve, which
 // workarounds it wrote and what it answered about findings, and which commits
-// Gitleaks has read. Of a run that was stopped, it also keeps the changes by the
-// agent. It only saves money and time: losing it is harmless, and answers and
-// changes are checked again before they count.
+// Gitleaks has read. Of a run that was stopped, it also keeps the plan and the
+// changes by the agent that nobody has seen yet. It only saves money and time:
+// losing it is harmless, and answers and changes are checked again before they
+// count.
 type Memory struct {
 	path  string
 	mu    sync.Mutex
@@ -45,6 +46,7 @@ type memoryState struct {
 	Judgements  map[string]triage.Judgement `json:"judgements,omitempty"`
 	Histories   map[string]history          `json:"histories,omitempty"`
 	Works       map[string]work             `json:"works,omitempty"`
+	Plan        *savedPlan                  `json:"plan,omitempty"`
 }
 
 // work is a change by the agent in a run that has not ended yet, or was stopped.
@@ -128,6 +130,9 @@ func (m *Memory) Save() error {
 			delete(m.state.Works, key)
 		}
 	}
+	if m.state.Plan != nil && !m.within(m.state.Plan.Made, planAge) {
+		m.state.Plan = nil
+	}
 	if err := m.write(); err != nil {
 		return fmt.Errorf("the next run will ask the agent again, because its answers could not be saved: %w", err)
 	}
@@ -153,6 +158,14 @@ func (m *Memory) write() error {
 		_ = os.Remove(file.Name())
 	}
 	return err
+}
+
+// time also works without a memory.
+func (m *Memory) time() time.Time {
+	if m == nil {
+		return time.Now().UTC()
+	}
+	return m.now().UTC()
 }
 
 func (m *Memory) within(moment time.Time, limit time.Duration) bool {
@@ -257,6 +270,29 @@ func (m *Memory) finished(repository string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	maps.DeleteFunc(m.state.Works, func(key string, _ work) bool { return strings.HasPrefix(key, repository+" ") })
+}
+
+// plan returns the plan of a run that was stopped, or nil.
+func (m *Memory) plan() *savedPlan {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if saved := m.state.Plan; saved != nil && m.within(saved.Made, planAge) {
+		return saved
+	}
+	return nil
+}
+
+// keepPlan saves the plan of a run. Nil forgets it.
+func (m *Memory) keepPlan(saved *savedPlan) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state.Plan = saved
 }
 
 // Answer implements triage.Memory.

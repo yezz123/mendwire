@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -33,13 +34,21 @@ type visit struct {
 	closed []string // files that the agent must not see
 	waits  error    // why no agent may start
 	worker *worker  // makes the updates; nil until survey has read everything
+
+	// These are for a run with a plan.
+	surveyed bool                 // whether everything that needs no agent is done
+	broken   bool                 // whether a job failed, so that the others cannot go on
+	parts    map[string]plan.Part // of the packages
+	files    map[string]plan.Part // of the files with possible mistakes
 }
 
 // do takes one step, and keeps a crash of it to this project.
-func (v *visit) do(step func() error) {
+func (v *visit) do(step func() error) error {
 	started := time.Now()
-	v.err = cmp.Or(v.err, v.pipeline.survive(v.repository.Name, step))
+	err := v.pipeline.survive(v.repository.Name, step)
+	v.err = cmp.Or(v.err, err)
 	v.took += time.Since(started)
+	return err
 }
 
 // all does the whole work in the usual order.

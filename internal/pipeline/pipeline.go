@@ -41,6 +41,9 @@ type Pipeline struct {
 	Triager *triage.Triager
 	// Judge finds out which mistakes in the code are real. It may be nil.
 	Judge *triage.Judge
+	// Planner decides about the order of the work on all repositories. It may be
+	// nil, and does nothing without a Triager.
+	Planner Planner
 	// CloneURL returns the address of a repository.
 	CloneURL func(name string) string
 	// ReadToken returns the token for the repositories of an owner, or "" when
@@ -74,13 +77,20 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
 	visits := make([]*visit, len(p.Config.Repositories))
+	for i, repository := range p.Config.Repositories {
+		visits[i] = &visit{pipeline: p, repository: repository, dir: filepath.Join(work, strconv.Itoa(i)), bundleDir: dir}
+	}
 	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(visits))}
-	_ = parallel.Run(ctx, len(visits), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
-		visit := &visit{pipeline: p, repository: p.Config.Repositories[i], dir: filepath.Join(work, strconv.Itoa(i)), bundleDir: dir}
-		visit.do(func() error { return visit.all(ctx) })
-		result.Repositories[i], visits[i] = visit.finish(ctx.Err() != nil), visit
-		return nil // failures are recorded per repository
-	})
+	finish := func(i int, stopped bool) { result.Repositories[i] = visits[i].finish(stopped) }
+	if p.Planner != nil && p.Triager != nil {
+		result.Plan = p.planned(ctx, visits, finish)
+	} else {
+		_ = parallel.Run(ctx, len(visits), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
+			_ = visits[i].do(func() error { return visits[i].all(ctx) })
+			finish(i, ctx.Err() != nil)
+			return nil // failures are recorded per repository
+		})
+	}
 	result.FinishedAt = time.Now().UTC()
 	err = errors.Join(ctx.Err(), bundle.Write(dir, result))
 	if err == nil { // nobody may publish the results of a run that was stopped
@@ -172,7 +182,7 @@ func (p *Pipeline) Look(ctx context.Context, repositories []config.Repository, t
 	results := make([]bundle.Repository, 0, len(repositories))
 	for i, repository := range repositories {
 		visit := &visit{pipeline: p, repository: repository, dir: filepath.Join(work, strconv.Itoa(i))}
-		visit.do(func() error { return visit.look(ctx, text, covers) })
+		_ = visit.do(func() error { return visit.look(ctx, text, covers) })
 		results = append(results, visit.finish(ctx.Err() != nil))
 	}
 	return results, errors.Join(ctx.Err(), p.Memory.Save())
