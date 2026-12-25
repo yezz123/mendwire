@@ -165,6 +165,21 @@ func TestOnlyThePersonWithTheKeyGetsIn(t *testing.T) {
 	}
 }
 
+// A person steers the agents only in the terminal where they work. No page in a
+// browser can do it, not even the one with the key.
+func TestNoPageCanSteerAnything(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.get(s.first)
+	for _, path := range []string{"/", "/open", "/api/activity", "/api/runs/1", "/api/logs", "/api/access", "/api/github", "/api/blockers", "/api/jobs/1/approve", "/api/jobs/1/stop", "/app/new"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodConnect, "APPROVE"} {
+			if answer, _ := s.do(method, path, nil); answer.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s: %d", method, path, answer.StatusCode)
+			}
+		}
+	}
+}
+
 func TestThePage(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
