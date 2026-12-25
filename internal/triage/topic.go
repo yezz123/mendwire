@@ -26,6 +26,7 @@ type topic struct {
 	answer   *Answer
 	fresh    bool   // whether the answer is from this run and passed the checks
 	waits    string // why nobody asks about it today, although it has no answer
+	later    bool   // whether this request leaves it for another one
 	refused  string // why the agent's last answer did not count
 	state    State  // how the question ended, when it ended without an answer
 	problem  string // what went wrong

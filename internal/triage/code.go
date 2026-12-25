@@ -79,6 +79,9 @@ type Judged struct {
 	Waiting int `json:"waiting,omitempty"`
 	// Problems says why, when it is not only the cost limit.
 	Problems []string `json:"problems,omitempty"`
+	// Open lists the places that somebody can still ask about. It is for callers in
+	// the same process, like Result.Outcomes.
+	Open []model.Weakness `json:"-"`
 }
 
 // CodeRequest describes places in a project's own code.
@@ -88,6 +91,7 @@ type CodeRequest struct {
 	// These are as in Request.
 	Notes, Organization string
 	Closed              []string
+	Only                func(model.Weakness) bool
 }
 
 // CodeQuestion asks about places in one file.
@@ -183,7 +187,9 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 			problems[waits] = append(problems[waits], found.File)
 		}
 	}
-	groups := inFiles(places)
+	groups := inFiles(slices.DeleteFunc(slices.Clone(places), func(item *place) bool {
+		return request.Only != nil && !request.Only(item.found)
+	}))
 	var mu sync.Mutex
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
 		cost, err := j.ask(ctx, project, request, groups[i])
@@ -199,6 +205,9 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 	for _, item := range places {
 		if item.judgement == nil {
 			result.Waiting++
+			if item.key != "" {
+				result.Open = append(result.Open, item.found)
+			}
 			continue
 		}
 		result.Judgements = append(result.Judgements, *item.judgement)
@@ -309,7 +318,7 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		span.Set(traces.CameOut, judgements)
 		span.End(err)
 	}()
-	most := budget >= j.Budget.most()
+	most := budget >= j.Budget.Most()
 	for attempt := 1; ; attempt++ {
 		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(open), budget-cost)
 		cost += reply.CostUSD

@@ -88,6 +88,9 @@ type Request struct {
 	// Closed lists files with secrets, which the agent must not see. Mendwire
 	// still looks up proofs in them.
 	Closed []string
+	// Only says which findings to ask about now. The others keep the answers that
+	// are known, and wait without one. Nil asks about all of them.
+	Only func(model.Finding) bool
 }
 
 // Result holds the answers about one project.
@@ -124,6 +127,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		if request.Report == "" {
 			item.answer, item.waits = t.recall(project, request, item)
 		}
+		item.later = request.Only != nil && !request.Only(item.finding)
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
 	for _, item := range topics {
@@ -258,7 +262,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 // answer lets the agent answer a question, and tells it once what did not pass the
 // checks.
 func (t *Triager) answer(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64, span *traces.Span) (cost float64, err error) {
-	most := budget >= t.Budget.most()
+	most := budget >= t.Budget.Most()
 	for attempt := 1; ; attempt++ {
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
