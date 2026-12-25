@@ -92,7 +92,9 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"package of a rule":    {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
 		"repairs alone":        {"version: 1\nscanners: {fix_workflows: true}\n", "scanners.fix_workflows needs zizmor: true"},
 		"revoked elsewhere":    {revoked + "  - {repository: acme/api, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: repository must be one of repositories"},
-		"revoked anywhere":     {revoked + "  - {repository: acme/web, path: ./src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must look like"},
+		"revoked anywhere":     {revoked + "  - {repository: acme/web, path: ./src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
+		"revoked folder":       {revoked + "  - {repository: acme/web, path: src/, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
+		"revoked over lines":   {revoked + "  - {repository: acme/web, path: \"a\\nb.js\", line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
 		"revoked without line": {revoked + "  - {repository: acme/web, path: src/pay.js, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: line is required"},
 		"revoked sometime":     {revoked + "  - {repository: acme/web, path: src/pay.js, line: 3, commit: main, variable: PAY_KEY}\n", "revoked[0]: commit must be the whole hash"},
 		"revoked twice":        {revoked + "  - {repository: acme/web, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n  - {repository: Acme/Web, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY_2}\n", "revoked[1]: this place is listed twice"},
@@ -247,6 +249,30 @@ func FuzzSecondDocument(f *testing.F) {
 			t.Errorf("a second document goes unnoticed after %q", text)
 		}
 	})
+}
+
+// Somebody could write the secret itself into any field, and the log of a run keeps
+// what an error says.
+func TestAnErrorDoesNotQuoteARevokedSecret(t *testing.T) {
+	t.Parallel()
+	const secret = "Zx81-not-a-real-secret" // gitleaks:allow
+	entry := map[string]string{"repository": "acme/web", "path": "src/pay.js", "line": "3", "commit": strings.Repeat("c", 40), "variable": "PAY_KEY"}
+	for name := range entry {
+		var text strings.Builder
+		text.WriteString("version: 1\nmode: pull-request\nscanners: {gitleaks: true}\nrepositories: [{name: acme/web}]\nrevoked:\n  - {")
+		for other, value := range entry {
+			if other == name {
+				value = secret
+				if name == "path" {
+					value = "/" + secret
+				}
+			}
+			text.WriteString(other + ": " + value + ", ")
+		}
+		if _, err := Parse("mendwire.yml", []byte(text.String()+"}\n")); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
 }
 
 func TestRevokedSecretsNeedPullRequestsAndGitleaks(t *testing.T) {

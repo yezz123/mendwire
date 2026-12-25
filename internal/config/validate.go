@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/yezz123/mendwire/internal/model"
 )
@@ -106,17 +107,18 @@ var (
 	variablePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 )
 
-// checkRevoked never quotes a variable, because somebody could write the secret
+// checkRevoked quotes nothing of an entry, because somebody could write the secret
 // there.
 func (c Config) checkRevoked(p *problems) {
 	p.check(len(c.Revoked) == 0 || c.Scanners.Gitleaks, "revoked needs scanners.gitleaks, which finds the secrets")
 	seen := map[Revoked]bool{}
 	for i, revoked := range c.Revoked {
 		_, known := c.Repository(revoked.Repository)
-		p.check(known, "revoked[%d]: repository must be one of repositories, not %q", i, revoked.Repository)
-		p.checkPath(fmt.Sprintf("revoked[%d]: path", i), revoked.Path)
+		p.check(known, "revoked[%d]: repository must be one of repositories", i)
+		isFile := fs.ValidPath(revoked.Path) && revoked.Path != "." && !strings.ContainsFunc(revoked.Path, unicode.IsControl)
+		p.check(isFile, "revoked[%d]: path must be a file such as src/pay.js, without ./ at the start", i)
 		p.check(revoked.Line > 0, "revoked[%d]: line is required", i)
-		p.check(commitPattern.MatchString(revoked.Commit), "revoked[%d]: commit must be the whole hash that the issue names, not %q", i, revoked.Commit)
+		p.check(commitPattern.MatchString(revoked.Commit), "revoked[%d]: commit must be the whole hash that the issue names", i)
 		p.check(variablePattern.MatchString(revoked.Variable), "revoked[%d]: variable must be a name such as STRIPE_KEY, with letters, digits and _", i)
 		place := revoked
 		place.Repository, place.Variable = strings.ToLower(revoked.Repository), ""
