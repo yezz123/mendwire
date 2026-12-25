@@ -8,7 +8,7 @@ export const groups: { title: string; pages: Page[] }[] = [
     pages: [
       { path: "/", name: "Overview", about: "What Mendwire does on this computer", icon: LayoutDashboard },
       { path: "/blockers/", name: "Blockers", about: "What waits for you", icon: TriangleAlert },
-      { path: "/triage/", name: "Triage", about: "Which vulnerabilities affect your projects", icon: ListChecks },
+      { path: "/triage/", name: "Triage", about: "What is wrong in your projects, and what matters", icon: ListChecks },
       { path: "/pulls/", name: "Pull requests", about: "What is open on GitHub", icon: GitPullRequest },
     ],
   },

@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/dashboard"
 	"github.com/yezz123/mendwire/internal/journal"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/tui"
 )
 
@@ -124,6 +125,11 @@ func here() string {
 	if err != nil {
 		return "."
 	}
+	return fromHome(folder)
+}
+
+// fromHome shortens a path in the person's own folder.
+func fromHome(folder string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return folder
@@ -166,6 +172,9 @@ func startable(cfg config.Config, path, named string) []tui.Command {
 		{
 			Args: with("check"), Group: groupProject, Sign: "◎", Name: "Check",
 			About: "Look for known vulnerabilities in this folder.",
+		}, {
+			Args: with("check", "--also", strings.ReplaceAll(scanner.Names(), " ", "")), Group: groupProject, Sign: "◉", Name: "Check the files too",
+			About: "Also look for secrets and unsafe settings in the project's own files. This needs Docker.",
 		}, {
 			Args: with("fix", "--dry-run"), Group: groupProject, Sign: "◇", Name: "Show the updates",
 			About: "List the updates that would fix them, without making any.",

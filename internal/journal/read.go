@@ -46,6 +46,7 @@ type Run struct {
 	Total        Total        `json:"total"`
 	Works        []WorkState  `json:"works"`
 	Repositories []Repository `json:"repositories"`
+	Weaknesses   []Weakness   `json:"weaknesses"`
 	Answers      []Answer     `json:"answers"`
 	Updates      []Update     `json:"updates"`
 	Pulls        []Pull       `json:"pulls"`
@@ -185,7 +186,7 @@ func (p page) at(now time.Time) Run {
 // understand, such as a line that is only half there.
 func read(from io.Reader) (Run, error) {
 	run := Run{
-		State: Running, Works: []WorkState{}, Repositories: []Repository{}, Answers: []Answer{},
+		State: Running, Works: []WorkState{}, Repositories: []Repository{}, Weaknesses: []Weakness{}, Answers: []Answer{},
 		Updates: []Update{}, Pulls: []Pull{}, Logs: []LogLine{},
 	}
 	lines := bufio.NewScanner(from)
@@ -216,6 +217,8 @@ func (r *Run) take(entry Entry) {
 		r.Logs = append(r.Logs, LogLine{entry.Time, *entry.Log})
 	case entry.Repository != nil:
 		r.Repositories = append(r.Repositories, *entry.Repository)
+	case entry.Weakness != nil:
+		r.Weaknesses = append(r.Weaknesses, *entry.Weakness)
 	case entry.Answer != nil:
 		r.Answers = append(r.Answers, *entry.Answer)
 	case entry.Update != nil:

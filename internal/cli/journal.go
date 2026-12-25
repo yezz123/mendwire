@@ -47,13 +47,15 @@ func (a *App) checked(cfg config.Config, found bundle.Repository) {
 	entry := journal.Repository{
 		Name: found.Name, Commit: found.Commit, Findings: len(found.Scan.Findings), Urgent: pipeline.Urgent(cfg, found),
 		Waiting: found.Triage.Waiting, Later: found.Postponed, Seconds: found.Seconds, Error: found.Error,
-		Problems: slices.Concat(found.Scan.Problems, found.Weaknesses.Problems, found.Triage.Problems),
+		Problems:   slices.Concat(found.Scan.Problems, found.Weaknesses.Problems, found.Triage.Problems),
+		Weaknesses: len(found.Weaknesses.Found), Looked: found.Weaknesses.Checked,
 	}
 	for _, item := range found.Fixes {
 		if item.Patch != "" {
 			entry.Updates++
 		}
 	}
+	a.notes.Weaknesses(found.Name, found.Weaknesses.Found)
 	a.notes.Repository(entry)
 	a.decided(found.Name, triage.Decisions(found.Scan.Findings, found.Triage.Answers))
 	for _, item := range found.Fixes {

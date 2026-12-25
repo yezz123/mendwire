@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/githubtest"
+	"github.com/yezz123/mendwire/internal/scanner"
 )
 
 const (
@@ -81,7 +83,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	app := newApp(t)
 	tools := &fakeDocker{trivy: `{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Vulnerabilities":[
 		{"VulnerabilityID":"CVE-2026-7777","PkgName":"left-pad","InstalledVersion":"1.0.0","FixedVersion":"1.0.1","Title":"Only Trivy knows this","Severity":"CRITICAL"}]}]}`}
-	app.Runner = tools
+	app.Runner, app.Journal = tools, t.TempDir()
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
 	app.Endpoints.GitHub = hub.URL()
@@ -130,7 +132,19 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 		t.Errorf("states: %s and %s", titles["CVE-2026-7777 in left-pad (critical)"].State, secrets.State)
 	}
 
+	runs := journals(t, app)
+	first, last := runs[0], runs[len(runs)-2]
+	if got := first.Repositories[0]; !slices.Equal(slices.Sorted(slices.Values(got.Looked)), slices.Sorted(slices.Values(scanner.OwnFiles))) || got.Weaknesses != 4 || len(first.Weaknesses) != 4 || first.Weaknesses[0].Repository != "acme/web" {
+		t.Errorf("the journal has %+v, %+v", got, first.Weaknesses)
+	}
+	if got := last.Repositories[0]; !slices.Contains(got.Looked, scanner.Zizmor) || slices.Contains(got.Looked, scanner.Gitleaks) || slices.Contains(got.Looked, scanner.GitleaksHistory) {
+		t.Errorf("only gitleaks did not look at all files, and the journal has %+v", got)
+	}
+
 	written := []string{printed.String()}
+	for _, run := range runs {
+		written = append(written, read(t, filepath.Join(app.Journal, run.ID+".jsonl")))
+	}
 	for _, issue := range hub.Issues {
 		written = append(written, issue.Title, issue.Body)
 	}
