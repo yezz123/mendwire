@@ -54,6 +54,17 @@ func TestASecretLeavesTheCodeOnlyAfterAPersonRevokedIt(t *testing.T) {
 	secretWay(t, searcher{file: "pay.py", secret: secret}, secret)
 }
 
+// The columns of the real one are not where one expects them, and a new version
+// can change that.
+func TestRealSecretInTheCode(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("MENDWIRE_REAL_SCANNERS") == "" {
+		t.Skip("run make test-rules")
+	}
+	secretWay(t, execx.System{}, "sk_live_"+"4eC39HqLyjWDarjtT1zdp7dcX2b7Qm9T") // made up
+}
+
+// secretWay needs a runner that finds the secret in the third line of pay.py.
 func secretWay(t *testing.T, runner execx.Runner, secret string) {
 	t.Helper()
 	before := "import sys\n\nconnect(\"shop\", key=\"" + secret + "\")\n"

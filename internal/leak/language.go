@@ -236,6 +236,12 @@ func (l *language) literals(content []byte) ([]literal, error) {
 	return found, nil
 }
 
+// What can stand around a value, on the same line.
+var (
+	beforeValue = []string{"=", "(", ",", "[", ":", "+", "|", "&", "?", "return"}
+	afterValue  = []string{",", ")", "]", ";", "}", "+", "."}
+)
+
 // refuse says why the string at an index cannot become a variable, from what is
 // around it. It only allows what is a value for sure.
 func (l *language) refuse(content []byte, pieces []piece, index int) string {
@@ -255,13 +261,13 @@ func (l *language) refuse(content []byte, pieces []piece, index int) string {
 		return notValue
 	}
 	arrow := before == ">" && text(index-2) == "=" && pieces[index-2].end == pieces[index-1].start
-	if !arrow && before != "return" && (len(before) != 1 || !strings.Contains("=(,[:+|&?", before)) {
+	if !arrow && !slices.Contains(beforeValue, before) {
 		return notValue
 	}
 	if index+1 < len(pieces) {
 		next := pieces[index+1]
 		sameLine := !bytes.Contains(content[this.end:next.start], []byte("\n"))
-		if next.kind == quoted || sameLine && !strings.Contains(",)];}+.", text(index+1)) {
+		if next.kind == quoted || sameLine && !slices.Contains(afterValue, text(index+1)) {
 			return notValue
 		}
 	}

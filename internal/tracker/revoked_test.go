@@ -12,8 +12,8 @@ import (
 	"github.com/yezz123/mendwire/internal/scanner"
 )
 
-func leaked(file string, line int, secrets bundle.Secrets) bundle.Bundle {
-	found := model.Weakness{Tool: scanner.Gitleaks, Rule: "stripe-access-token", Title: "looks like a secret", File: file, Line: line, Severity: model.SeverityCritical}
+func leaked(file string, secrets bundle.Secrets) bundle.Bundle {
+	found := model.Weakness{Tool: scanner.Gitleaks, Rule: "stripe-access-token", Title: "looks like a secret", File: file, Line: 3, Severity: model.SeverityCritical}
 	return bundle.Bundle{Repositories: []bundle.Repository{{
 		Name: "acme/web", Commit: strings.Repeat("a", 40), Secrets: secrets,
 		Weaknesses: scanner.Weaknesses{Checked: []string{scanner.Gitleaks}, Found: []model.Weakness{found}},
@@ -38,14 +38,14 @@ func TestAnIssueAboutSecretsAsksWhetherTheyAreRevoked(t *testing.T) {
 		published []publish.Result
 		has, not  []string
 	}{
-		{"at first", leaked("src/pay.js", 3, bundle.Secrets{}), nil, []string{ask, entry}, []string{"A pull request", "cannot take"}},
-		{"with a pull request", leaked("src/pay.js", 3, places), []publish.Result{{Repository: "acme/web", Workflows: true, URL: "https://github.test/pull/2"}, {Repository: "acme/web", Secrets: true, URL: "https://github.test/pull/1"}}, []string{"[A pull request](https://github.test/pull/1) reads some of them from the environment. That does not end the leak"}, []string{ask, "pull/2"}},
-		{"closed", leaked("src/pay.js", 3, places), []publish.Result{{Repository: "acme/web", Secrets: true, URL: "https://github.test/pull/1", Closed: true}}, nil, []string{ask, "pull/1"}},
-		{"public", leaked("src/pay.js", 3, places), []publish.Result{{Repository: "acme/web", Secrets: true, Change: "| what | to write |\n"}}, []string{"### Read revoked secrets", "| what | to write |", "This does not end the leak"}, []string{ask}},
-		{"for a person", leaked("src/pay.js", 3, left("in <a> constant")), nil, []string{"cannot take these revoked secrets", "[src/pay.js:3](https://github.com/acme/web/blob/" + strings.Repeat("b", 40) + "/src/pay.js#L3): in &lt;a&gt; constant"}, []string{ask}},
-		{"another one", leaked("src/pay.js", 3, left(leak.Another)), nil, []string{ask, entry, "but another one is"}, nil},
-		{"another language", leaked("config.yml", 3, bundle.Secrets{}), nil, nil, []string{ask}},
-		{"a protected file", leaked(".github/a.js", 3, bundle.Secrets{}), nil, nil, []string{ask}},
+		{"at first", leaked("src/pay.js", bundle.Secrets{}), nil, []string{ask, entry}, []string{"A pull request", "cannot take"}},
+		{"with a pull request", leaked("src/pay.js", places), []publish.Result{{Repository: "acme/web", Workflows: true, URL: "https://github.test/pull/2"}, {Repository: "acme/web", Secrets: true, URL: "https://github.test/pull/1"}}, []string{"[A pull request](https://github.test/pull/1) reads some of them from the environment. That does not end the leak"}, []string{ask, "pull/2"}},
+		{"closed", leaked("src/pay.js", places), []publish.Result{{Repository: "acme/web", Secrets: true, URL: "https://github.test/pull/1", Closed: true}}, nil, []string{ask, "pull/1"}},
+		{"public", leaked("src/pay.js", places), []publish.Result{{Repository: "acme/web", Secrets: true, Change: "| what | to write |\n"}}, []string{"### Read revoked secrets", "| what | to write |", "This does not end the leak"}, []string{ask}},
+		{"for a person", leaked("src/pay.js", left("in <a> constant")), nil, []string{"cannot take these revoked secrets", "[src/pay.js:3](https://github.com/acme/web/blob/" + strings.Repeat("b", 40) + "/src/pay.js#L3): in &lt;a&gt; constant"}, []string{ask}},
+		{"another one", leaked("src/pay.js", left(leak.Another)), nil, []string{ask, entry, "but another one is"}, nil},
+		{"another language", leaked("config.yml", bundle.Secrets{}), nil, nil, []string{ask}},
+		{"a protected file", leaked(".github/a.js", bundle.Secrets{}), nil, nil, []string{ask}},
 	} {
 		sync(t, tracker, step.found, step.published...)
 		body := server.Issues[0].Body
@@ -62,7 +62,7 @@ func TestAnIssueAboutSecretsAsksWhetherTheyAreRevoked(t *testing.T) {
 	}
 
 	tracker.Config.Mode = config.ModeReport
-	sync(t, tracker, leaked("src/pay.js", 3, bundle.Secrets{}))
+	sync(t, tracker, leaked("src/pay.js", bundle.Secrets{}))
 	if body := server.Issues[0].Body; strings.Contains(body, ask) {
 		t.Errorf("Mendwire may not open pull requests, but the issue offers one:\n%s", body)
 	}
