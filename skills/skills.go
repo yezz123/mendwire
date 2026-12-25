@@ -37,7 +37,7 @@ func Text(name string) string {
 }
 
 // Guide is a short text about one kind of problem, which an agent reads only when
-// it needs it. The guides are based on skills of Cloudflare and Trail of Bits;
+// it needs it. Most guides are based on skills of Cloudflare and Trail of Bits;
 // guides/NOTICE.md has their licenses.
 type Guide struct {
 	Name string
@@ -56,13 +56,13 @@ var guides = map[string][]string{
 		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
 		"doubt-the-answer",
 	},
-	Judge:       {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
+	Judge:       {"check-injection", "check-browser-code", "check-sign-in-and-http", "check-ai-use", "doubt-the-answer"},
 	Repair:      {"find-every-case"},
 	Workaround:  {"find-every-case", "check-the-change"},
 	Review:      {"find-every-case", "check-the-change"},
-	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http"},
+	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http", "check-ai-use"},
 	RepairCode:  {"find-every-case", "check-the-change"},
-	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
+	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "check-ai-use", "doubt-the-answer"},
 }
 
 // Guides returns the guides for the work of a skill. They are part of the program,
