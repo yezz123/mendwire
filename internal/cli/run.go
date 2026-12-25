@@ -97,6 +97,9 @@ func (a *App) run(ctx context.Context, cfg config.Config, options runOptions) er
 			return fmt.Errorf("triage is on but cannot run: %w", err)
 		}
 		runner.Triager, runner.Judge = triager, a.judge(cfg, triager, memory)
+		if cfg.Plan.Enabled { // when it cannot work, the usual order counts
+			runner.Planner = &agent.Planner{Host: a.host(cfg)}
+		}
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {

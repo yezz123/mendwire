@@ -29,6 +29,9 @@ func (p *Planner) Ready() error { return p.alone().ready(p.Model()) }
 
 // Plan asks for a plan. It returns the cost also when it fails.
 func (p *Planner) Plan(ctx context.Context, offer plan.Offer, budgetUSD float64) (reply plan.Reply, costUSD float64, err error) {
+	if err := p.Ready(); err != nil {
+		return plan.Reply{}, 0, err
+	}
 	// A model that runs in Claude Code can always read files, so it gets a folder
 	// without any.
 	dir, err := os.MkdirTemp("", "mendwire-plan-")

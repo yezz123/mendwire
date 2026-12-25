@@ -54,6 +54,7 @@ const kinds: Record<string, string> = {
   "triage-vulnerability": "Triage",
   "second-look": "Second look",
   "judge-code": "Code",
+  "plan-run": "Plan",
   "repair-update": "Repair",
   "write-workaround": "Workaround",
 };

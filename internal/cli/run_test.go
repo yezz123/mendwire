@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +100,38 @@ type noDocker struct{ localTools }
 func (noDocker) Available(name string) bool { return name != "docker" }
 
 // The exit code is all that makes a workflow red.
+// The lead has a model of its own here, and gets only the key of that one.
+func TestARunWithALead(t *testing.T) {
+	t.Parallel()
+	const reply = `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"submit_answer",` +
+		`"arguments":"{\"why\":\"Two packages of a small shop.\",\"jobs\":[{\"job\":2,\"usd\":1,\"why\":\"Updates cost nothing.\"}],\"left_out\":[{\"job\":1,\"why\":\"Nobody can reach it.\"}]}"}}]}}],"usage":{"cost":0.1}}`
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = append(asked, r.Header.Get("Authorization")+string(body))
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer server.Close()
+
+	app := newApp(t)
+	app.Runner = fakeNPM{}
+	app.Endpoints.OSV = osv(t,
+		flaw{id: "GHSA-2", alias: "CVE-2026-2", summary: "a", ecosystem: "npm", name: "left-pad", version: "1.0.0", fixed: "1.0.1"},
+		flaw{id: "GHSA-3", alias: "CVE-2026-3", summary: "b", ecosystem: "npm", name: "tiny-pad", version: "1.0.0", fixed: "1.0.1"})
+	app.Endpoints.Clone = repository(t, map[string]string{
+		"package-lock.json": `{"packages":{"node_modules/left-pad":{"version":"1.0.0"},"node_modules/tiny-pad":{"version":"1.0.0"}}}`,
+	}) + "/"
+	app.Getenv = environment(map[string]string{"LEAD_KEY": "sk-lead", "WORK_KEY": "sk-work"})
+	path := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nproviders:\n  - {name: lead, url: '"+server.URL+"', key: LEAD_KEY}\n  - {name: work, url: '"+server.URL+"', key: WORK_KEY}\n"+
+		"triage: {mode: lead, model: work/m, max_budget_usd: 1.6}\nplan: {enabled: true, model: lead/m}\nrepositories: [{name: acme/web}]\n")
+	text := app.do(ExitOK, "run", "-c", path, "-o", filepath.Join(t.TempDir(), "results"))
+	contains(t, text, "### The plan of the run", "Two packages of a small shop.", "Planned by `lead/m` for $0.10.",
+		"| acme/web | updates | the lead | done |", "| acme/web | vulnerabilities, high or critical | the lead | left out | $0.00 |  | Nobody can reach it. |", "| `left-pad` | `1.0.1` | fixed |")
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "Bearer sk-lead") || strings.Contains(asked[0], "sk-work") {
+		t.Errorf("the models were asked %d times: %.300q", len(asked), asked)
+	}
+}
+
 func TestARunFailsWhenItCouldNotCheckEverything(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ lockfile, scanners string }{

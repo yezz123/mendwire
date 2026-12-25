@@ -76,6 +76,10 @@ func (a *App) checkAccess(ctx context.Context, keys *access.Keys, cfg config.Con
 	if cfg.Triage.Mode.Asks() {
 		needs = append(needs, access.Need{For: "triage", Model: cfg.Triage.Model, Problem: (&agent.Reader{Host: host}).Ready()})
 	}
+	if cfg.Plan.Enabled {
+		planner := &agent.Planner{Host: host}
+		needs = append(needs, access.Need{For: "the plan of a run", Model: planner.Model(), Problem: planner.Ready()})
+	}
 	if cfg.Agent.Enabled {
 		needs = append(needs, access.Need{For: "repairs", Model: cfg.Agent.Model, Problem: (&agent.Agent{Host: host}).Ready()})
 	}

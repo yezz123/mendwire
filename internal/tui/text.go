@@ -257,6 +257,8 @@ func kindName(kind string) string {
 		return "Second look"
 	case "judge-code":
 		return "Code"
+	case "plan-run":
+		return "Plan"
 	case "repair-update":
 		return "Repair"
 	case "write-workaround":
