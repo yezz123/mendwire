@@ -33,6 +33,7 @@ describe("texts", () => {
     expect(modelName("gateway/maker/model-x")).toBe("model-x");
     expect(modelName("")).toBe("unknown model");
     expect(kindName("repair-update")).toBe("Repair");
+    expect(kindName("second-look")).toBe("Second look");
     expect(kindName("something-new")).toBe("something-new");
     expect(compact(9_999)).toBe("9,999");
     expect(compact(1_250_000)).toBe("1.3M");

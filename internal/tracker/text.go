@@ -83,7 +83,7 @@ func (r *record) dropExposures() {
 // dropReasons leaves only the verdicts of the agent, and what they are about.
 func (r *record) dropReasons() {
 	for i := range r.Answers {
-		r.Answers[i].Reason, r.Answers[i].Proof = "", nil
+		r.Answers[i].Reason, r.Answers[i].Proof, r.Answers[i].Second = "", nil, nil
 	}
 }
 

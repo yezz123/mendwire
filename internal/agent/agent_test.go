@@ -141,9 +141,15 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			}
 		}
 	}
+	doubted := triage.SecondQuestion{Question: question, Answers: []triage.Claim{{Proof: []triage.Proof{{}}}}}
+	doubted.Regions, doubted.Refused = nil, nil // as triage asks it
 	for skill, start := range map[string]func(Host) error{
 		skills.Triage: func(h Host) error {
 			_, err := (&Reader{h}).Ask(t.Context(), update.Dir, question, 1)
+			return err
+		},
+		skills.SecondLook: func(h Host) error {
+			_, err := (&Reader{h}).Doubt(t.Context(), update.Dir, doubted, 1)
 			return err
 		},
 		skills.Judge: func(h Host) error {

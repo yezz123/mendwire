@@ -17,9 +17,21 @@ func (r *Reader) Ready() error { return r.ready(r.Config.Triage.Model) }
 
 // Ask implements triage.Asker.
 func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, budgetUSD float64) (triage.Reply, error) {
+	return r.answer(ctx, dir, skills.Triage, question, question, budgetUSD)
+}
+
+// Doubt implements triage.Doubter. It is a job of its own, so the second agent knows
+// nothing of how the first one came to its answers.
+func (r *Reader) Doubt(ctx context.Context, dir string, question triage.SecondQuestion, budgetUSD float64) (triage.Reply, error) {
+	return r.answer(ctx, dir, skills.SecondLook, question.Question, question, budgetUSD)
+}
+
+// answer has a question answered with the instructions of a skill. The data is what the
+// model gets of it.
+func (r *Reader) answer(ctx context.Context, dir, skill string, question triage.Question, data any, budgetUSD float64) (triage.Reply, error) {
 	var reply triage.Reply
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.Package, skill: skills.Triage, data: question,
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.Package, skill: skill, data: data,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		schema: schemaFor(question),
 		accept: takeAnswers(&reply),

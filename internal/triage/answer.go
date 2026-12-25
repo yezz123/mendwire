@@ -53,6 +53,9 @@ type Answer struct {
 	// Unfinished marks an entry in the memory that is no answer: the agent did
 	// not finish, so the question rests for a while.
 	Unfinished bool `json:"unfinished,omitempty"`
+	// Second is what a second agent says about the answer. It is nil when nobody
+	// was asked, as in answers from before there was a second look.
+	Second *Second `json:"second_look,omitempty"`
 }
 
 // Proof is something in the project that Mendwire can look up: a line of a
@@ -93,7 +96,10 @@ func (a Answer) Validate() error {
 	if err := validReason(a.Reason); err != nil {
 		return err
 	}
-	return validProof(a.Proof, a.Verdict)
+	if err := validProof(a.Proof, a.Verdict); err != nil {
+		return err
+	}
+	return a.Second.validate()
 }
 
 // validReason checks a text that people will read.

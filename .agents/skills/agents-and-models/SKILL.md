@@ -26,6 +26,7 @@ An instruction asks, and only code can make sure. So each of these has a check i
 | Rule | Where |
 | --- | --- |
 | a proof has to be a real line of the project | `internal/triage` |
+| a second agent tries to prove each new answer wrong | `internal/triage/second.go` |
 | the priority follows fixed rules | `internal/triage/priority.go` |
 | files that may hold secrets stay closed | `internal/agent/private.go` |
 | the cost, the turns and the time have limits | `internal/agent/loop.go`, `internal/triage/budget.go` |
@@ -35,7 +36,7 @@ Add a check first, and then the sentence in the instructions that helps a model 
 
 ## Change the instructions
 
-The folder `skills` holds what every model gets for the three jobs. `skills/skills_test.go` checks that the files:
+The folder `skills` holds what every model gets for each job. `skills/skills_test.go` checks that the files:
 
 - name no model, vendor or tool
 - stay under 1,000 words, because small models lose track
@@ -49,7 +50,7 @@ bin/mendwire models test llmgateway/glm-5.4
 
 ### Guides
 
-`skills/guides` holds short texts that the agent opens only when it needs one, so knowledge about one kind of vulnerability belongs there and not in the three files.
+`skills/guides` holds short texts that the agent opens only when it needs one, so knowledge about one kind of vulnerability belongs there and not in those files.
 
 - Stay under 500 words, and begin the description with "Use when". The model sees all descriptions in every request.
 - Name the guide in `skills/skills.go`, for the jobs that need it.

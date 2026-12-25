@@ -260,7 +260,7 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 	}
 	if o.configPath == "" { // whoever wrote the file does not pay, and starts no programs
 		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
-		cfg.Team, cfg.Guides = config.Default().Team, config.Default().Guides
+		cfg.Team, cfg.Guides, cfg.Triage.SecondLook = config.Default().Team, config.Default().Guides, config.Default().Triage.SecondLook
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {
@@ -346,6 +346,12 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		}
 		for _, exposure := range item.Exposure {
 			line("  ", exposure.String())
+		}
+		if item.Second != nil {
+			line("  ", item.SecondLook())
+			for _, proof := range item.Second.Proof {
+				line("  its proof: ", proof.String())
+			}
 		}
 		out.WriteString("\n")
 	}

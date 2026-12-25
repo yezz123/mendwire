@@ -68,7 +68,7 @@ func (a *App) decided(repository string, decisions []triage.Decided) {
 	for _, item := range decisions {
 		entry := journal.Answer{
 			Repository: repository, Vulnerability: item.Vulnerability, Package: item.Package, Ecosystem: item.Ecosystem, Versions: item.Versions,
-			Verdict: string(item.Verdict), Reach: string(item.Reach), Priority: item.Priority.String(), Reason: item.Reason,
+			Verdict: string(item.Verdict), Reach: string(item.Reach), Priority: item.Priority.String(), Reason: item.Said(),
 		}
 		for _, proof := range item.Proof {
 			entry.Proof = append(entry.Proof, proof.String())

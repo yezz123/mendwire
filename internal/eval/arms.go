@@ -25,6 +25,7 @@ const (
 	armSingleNoNotes     = "single-no-notes"
 	armSingleGraph       = "single-graph"
 	armSingleGuides      = "single-guides"
+	armSingleSecondLook  = "single-second-look"
 	armSingleKnowledge   = "single-knowledge"
 	armSingleFalseRegion = "single-false-region"
 	armTeam              = "team"
@@ -47,6 +48,8 @@ type arm struct {
 	graph bool
 	// guides lets the agent read guides about kinds of vulnerabilities.
 	guides bool
+	// secondLook lets a second agent doubt each answer.
+	secondLook bool
 	// noNotes leaves out the notes of the answer file.
 	noNotes bool
 	// knowledge adds what the answer file says about the organization and the
@@ -68,6 +71,8 @@ func armNamed(name string) arm {
 		a.graph = true
 	case armSingleGuides:
 		a.guides = true
+	case armSingleSecondLook:
+		a.secondLook = true
 	case armSingleKnowledge:
 		a.knowledge = true
 	case armSingleFalseRegion:
@@ -342,11 +347,14 @@ func (s *run) ask(ctx context.Context, t *target, modelName string, a arm, quest
 	var err error
 	alive := s.survive(t, func() {
 		host := s.Host(s.configFor(modelName, a), folder, plant, trace)
-		var asker triage.Asker = &agent.Reader{Host: host}
+		reader := &agent.Reader{Host: host}
+		triager := &triage.Triager{Asker: reader, Model: modelName, Budget: s.budget, Details: frozen(asked), Now: s.now, Unchecked: a.blind}
 		if a.blind {
-			asker = &agent.BlindReader{Host: host}
+			triager.Asker = &agent.BlindReader{Host: host}
 		}
-		triager := &triage.Triager{Asker: asker, Model: modelName, Budget: s.budget, Details: frozen(asked), Now: s.now, Unchecked: a.blind}
+		if a.secondLook {
+			triager.Doubter = reader
+		}
 		result, err = triager.Run(ctx, triage.Request{
 			Repository: t.repository.Name, Dir: at.dir, Findings: found, Closed: at.closed,
 			Notes: notes, Organization: organization, Regions: regions,
@@ -435,7 +443,7 @@ func (r Runner) configFor(modelName string, a arm) config.Config {
 	cfg := r.Config
 	cfg.Triage.Model = modelName
 	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.team && a.graph, a.memory
-	cfg.Graph, cfg.Guides = a.graph && !a.team, a.guides
+	cfg.Graph, cfg.Guides, cfg.Triage.SecondLook = a.graph && !a.team, a.guides, a.secondLook
 	return cfg
 }
 

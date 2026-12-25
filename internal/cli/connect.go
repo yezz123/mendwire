@@ -163,10 +163,14 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	if err := reader.Ready(); err != nil {
 		return nil, err
 	}
-	return &triage.Triager{
+	triager := &triage.Triager{
 		Asker: reader, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD),
 		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
-	}, nil
+	}
+	if cfg.Triage.SecondLook {
+		triager.Doubter = reader
+	}
+	return triager, nil
 }
 
 // judge makes what asks the same model about a project's own code. Both share the
