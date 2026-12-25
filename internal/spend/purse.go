@@ -101,7 +101,7 @@ func (p *Purse) Add(job Job) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.jobs = append(p.jobs, job)
+	p.jobs = append(p.jobs, job.tidy())
 	if job.Unknown && !p.allowance.Unlimited {
 		p.unpriced = job.Model
 	}

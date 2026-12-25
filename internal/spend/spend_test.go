@@ -250,6 +250,28 @@ func TestJobsFromAnotherProcessAreChecked(t *testing.T) {
 	}
 }
 
+// The results of a whole run are refused when one job in them is wrong, so a
+// strange name of a package must not get that far.
+func TestWhatAPurseWritesDownIsAlwaysAccepted(t *testing.T) {
+	t.Parallel()
+	purse := NewPurse(Allowance{Unlimited: true})
+	for _, job := range []Job{
+		{},
+		{Subject: strings.Repeat("ü", 400), Model: strings.Repeat("m", 301), Repository: "a\x00b\nc"},
+		{Subject: "a\xffb", USD: math.NaN(), Tokens: llm.Usage{Input: 5, Cached: 9, Output: -3}},
+		{USD: math.Inf(1), Tokens: llm.Usage{Input: 1 << 62, Cached: 1 << 61, Output: 1 << 62}},
+		{USD: -4},
+	} {
+		job.Kind = skills.Triage
+		purse.Add(job)
+	}
+	for _, job := range purse.Jobs() {
+		if err := job.Validate(); err != nil {
+			t.Errorf("%+v: %v", job, err)
+		}
+	}
+}
+
 func TestEveryKindHasAName(t *testing.T) {
 	t.Parallel()
 	kinds := []string{skills.Triage, skills.SecondLook, skills.Judge, skills.Repair, skills.Workaround, Eval}

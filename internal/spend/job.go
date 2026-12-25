@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/skills"
@@ -80,6 +81,32 @@ func (j Job) Validate() error {
 		return errors.New("a job has a number of tokens that cannot be one")
 	}
 	return nil
+}
+
+// tidy makes a job fit for Validate. Its subject can come from a file of a project,
+// and its numbers from a provider.
+func (j Job) tidy() Job {
+	name := func(text string) string {
+		text = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, strings.ToValidUTF8(text, ""))
+		for len(text) > maxName {
+			_, size := utf8.DecodeLastRuneInString(text)
+			text = text[:len(text)-size]
+		}
+		return text
+	}
+	count := func(tokens int) int { return min(max(0, tokens), maxTokens) }
+	j.Repository, j.Subject, j.Model = name(j.Repository), name(j.Subject), cmp.Or(name(j.Model), "unknown")
+	j.Tokens = llm.Usage{Input: count(j.Tokens.Input), Cached: min(count(j.Tokens.Cached), count(j.Tokens.Input)), Output: count(j.Tokens.Output)}
+	if !Amount(j.USD) {
+		j.USD = 0
+	}
+	j.USD = Round(j.USD)
+	return j
 }
 
 // Amount reports whether a number can be what a job or a run cost.
