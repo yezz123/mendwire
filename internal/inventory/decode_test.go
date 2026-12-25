@@ -90,6 +90,7 @@ func TestFilesWithAnOddShape(t *testing.T) {
 		"YAML, too many question marks":       {"compose.yaml", strings.Repeat("? ", 1_400_000)},
 		"YAML, a long key above many entries": {"pnpm-lock.yaml", strings.Repeat("k", 50_000) + ":\n" + strings.Repeat("- 1\n", 5000)},
 		"YAML, keys that belong to tags":      {"pnpm-lock.yaml", "x:\n" + lines(9_000, numbered("- !a\nkNEW:"))},
+		"YAML, tables that belong to tags":    {"compose.yaml", strings.Repeat("a:\n- a:\n  - a:\n    - a:\n      - !b\n", 1000)},
 		"YAML, copies that double":            {"compose.yaml", doubled(22) + "services: {web: *x22}"},
 		"YAML, too many words":                {"compose.yaml", "x: [" + strings.Repeat("1,", 1_500_001) + "]"},
 	} {
@@ -257,6 +258,7 @@ func FuzzYAMLShape(f *testing.F) {
 		"a: 1\nb\n c: 2\n\"d\n  e\": 3\n", "a:\n-\nb:\n-\nc:\n- d\n",
 		"a: !b\nc: !b\nd: !b\ne: 1\n", "a: [\nb: 1\nc: 2\n]\nd: {\n e: 1, f: [g: 1,\n h: 2\n]}\n", "a: &a b\n*a : 1\nc: 2\n",
 		"a:\n- !b\nc:\n- &d\ne:\n-\n", "&a b:\n- &c !d\n&e f:\n- g\n", "  |\n 0\n: 0:", "a: !b\n ? \nc: !d\n ? \ne: f\n",
+		"a:\n- a:\n  - !b\na:\n- a:\n  - 1\n",
 	} {
 		f.Add([]byte(text))
 	}
@@ -272,7 +274,9 @@ func FuzzYAMLShape(f *testing.F) {
 				continue // nothing but comments
 			}
 			levels, longest := yamlContent(document.Body)
-			if levels > 2*(shape.depth+shape.marks) || longest > shape.entries+shape.marks+shape.depth { // a list can start in the column of its key
+			// The library takes all lines below a tag without a value for its value,
+			// also those further to the left. So each mark can add the whole depth.
+			if levels > 2*(shape.depth*(shape.marks+1)+shape.marks) || longest > shape.entries+shape.marks+shape.depth { // a list can start in the column of its key
 				t.Errorf("%d levels and %d entries, but the shape is %d and %d, with %d marks", levels, longest, shape.depth, shape.entries, shape.marks)
 			}
 			ast.Walk(yamlPaths{&paths}, document.Body)

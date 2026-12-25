@@ -26,7 +26,7 @@ const (
 	maxTokens  = 3_000_000 // the words and signs of a YAML file
 	maxEntries = 50_000    // in one list or table
 	maxMarks   = 10_000    // the signs & ! * and ? in a YAML file
-	maxPaths   = 200 << 20 // letters in the paths of a YAML file
+	maxPaths   = 200 << 20 // letters in the paths of a YAML file; this also limits the levels that tags hide
 	maxCopies  = 1_000_000 // of values, made by the aliases
 )
 
@@ -156,7 +156,7 @@ func yamlTokens(data []byte) token.Tokens {
 type yamlShape struct {
 	depth   int         // how many lists and tables are within each other
 	entries int         // of the longest list or table; the documents count as a list
-	marks   int         // the signs & ! * and ?; each can hide another entry, or two levels
+	marks   int         // the signs & ! * and ?; each can hide another entry, or more levels: see maxPaths
 	paths   int         // the letters in the paths of all words and signs
 	levels  []yamlLevel // around the last word or sign
 }

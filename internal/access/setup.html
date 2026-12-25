@@ -13,6 +13,11 @@
   p, ul { margin: 0 0 1rem; color: var(--soft); text-wrap: pretty }
   ul { padding-left: 1.1rem }
   button, .button { display: inline-block; padding: .65rem 1.1rem; border: 0; border-radius: .6rem; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer }
+  section { display: flex; gap: 1rem; margin: 1.75rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid var(--line) }
+  section img { flex: none; border: 1px solid var(--line); border-radius: 50% }
+  section h2 { margin: 0 0 .25rem; font-size: 1rem; line-height: 1.4 }
+  section p { margin: 0; font-size: .9375rem }
+  p a { color: var(--brand); text-underline-offset: .15em }
   .back { margin: 1.25rem 0 0 } .back a { color: inherit }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
 </style>
@@ -23,7 +28,14 @@
   <p role="alert">{{.Problem}}</p>
   {{- else if .App}}
   <p>Its key is saved on this computer, where only your user can read it. One step is left: choose the repositories that it may open.</p>
-  <a class="button" href="{{.Install}}" rel="noreferrer">Choose repositories</a>
+  <a class="button" href="{{.Install}}" target="_blank" rel="noreferrer">Choose repositories</a>
+  <section>
+    <img src="{{.Logo}}" width="64" height="64" alt="The logo of Mendwire">
+    <div>
+      <h2>Give it the logo of Mendwire</h2>
+      <p>This is optional. GitHub only takes a logo from you. <a href="{{.Logo}}" download="mendwire.png">Download the logo</a>, open <a href="{{.Settings}}" target="_blank" rel="noreferrer">the settings of the app</a>, and upload it under Display information.</p>
+    </div>
+  </section>
   {{- if .Back}}
   <p class="back"><a href="{{.Back}}">Back to the dashboard</a></p>
   {{- end}}
