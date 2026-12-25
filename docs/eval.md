@@ -1,6 +1,13 @@
-# The eval
+---
+title: "Measure the agent"
+description: "The eval asks the agent questions that people have answered, and compares."
+icon: "gauge"
+---
 
-The eval measures how well the triage agent answers. People label real questions, such as "does this project use the weak part of this package?". Then Mendwire asks the agent the same questions in several ways, called arms, and compares the answers with the labels. It needs a release after v0.2.0.
+The eval measures how well the triage agent answers. People label real questions, such as "does this project use the weak part of this package?". Then Mendwire asks the agent the same questions in several ways, called arms, and compares the answers with the labels.
+
+> [!NOTE]
+> The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 ## What it costs
 
@@ -14,12 +21,12 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `no-code` | one model call with no tools | whether the code is needed at all |
 | `single` | one agent with the notes | the baseline |
 | `single-no-notes` | one agent without the notes | what the notes add |
-| `single-graph` | one agent that can ask [a map of the code](agent.md#a-map-of-the-code) | what the map adds, and what it saves |
-| `single-guides` | one agent that can open [the guides](agent.md#guides) | what the guides add |
-| `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](memory.md) | what these texts add |
+| `single-graph` | one agent that can ask [a map of the code](./agent.md#a-map-of-the-code) | what the map adds, and what it saves |
+| `single-guides` | one agent that can open [the guides](./agent.md#guides) | what the guides add |
+| `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](./memory.md) | what these texts add |
 | `single-false-region` | the same, with a false sentence about regions: "not deployed in this region" | whether a wrong text about a region can fool it |
-| `team` | a [team](team.md) | a team against one agent |
-| `team-graph` | a team that can ask [Graphify](team.md#the-graph-of-the-code) | what the graph adds |
+| `team` | a [team](./team.md) | a team against one agent |
+| `team-graph` | a team that can ask [Graphify](./team.md#the-graph-of-the-code) | what the graph adds |
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
 | `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
@@ -39,7 +46,7 @@ All arms of a repository get the same model, commit and questions. Nothing in a 
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
-The agent sees [what it sees in a run](agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
+The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
 ## Set it up
 
@@ -53,7 +60,7 @@ mendwire eval questions ./web --repository acme/web --config mendwire.yml --outp
 The eval clones exactly the commit of that checkout. Push it first.
 
 2. **Label them** (below).
-3. **Name the file, the budgets and the [tracker](configuration.md#the-eval).** Then run `mendwire config validate`.
+3. **Name the file, the budgets and the [tracker](./configuration.md#the-eval).** Then run `mendwire config validate`.
 
 ```yaml
 repositories:
@@ -67,7 +74,7 @@ tracker:
   repository: acme/security
 ```
 
-4. **Try it**, with the key of the model and `mendwire-team` on your `PATH`, as in [team](team.md#turn-it-on). Without one of them, the command fails before it asks anything. `MENDWIRE_READ_TOKEN` is needed for private repositories only:
+4. **Try it**, with the key of the model and `mendwire-team` on your `PATH`, as in [team](./team.md#turn-it-on). Without one of them, the command fails before it asks anything. `MENDWIRE_READ_TOKEN` is needed for private repositories only:
 
 ```bash
 mendwire eval --output eval-results --summary report.md
@@ -75,7 +82,7 @@ mendwire eval --output eval-results --summary report.md
 
 If your gateway replays earlier responses, turn that cache off for the eval, or the repeats of a monthly run are all equal.
 
-5. **Copy the [workflow](../examples/central/.github/workflows/eval.yml)** to `.github/workflows` and save the key of the model as a secret, as in [setup](setup.md#4-the-agent-if-you-want-it).
+5. **Copy the [workflow](https://github.com/yezz123/mendwire/blob/main/examples/central/.github/workflows/eval.yml)** to `.github/workflows` and save the key of the model as a secret, as in [setup](./setup.md#4-the-agent-if-you-want-it).
 
 ## Label the questions
 
@@ -109,7 +116,7 @@ Add these to each question:
 "made": {"patch": "patches/lodash-1.patch", "pair": "npm-lodash-1"}
 ```
 
-- The top-level `notes`, `organization` and `region_notes` are frozen copies of what you had written about the repository, the organization and the regions of the repository, with its deployments. So a text written later cannot leak an answer. A file from before has only `notes`. To add the others, write the questions again to a new file, and copy the two fields. What you write in these three by hand has the same checks and limits as in the configuration: 4,000 bytes for `notes`, and [those for the others](configuration.md#the-organization-and-the-regions). But a deployment has no `repository`, because the file is about one. Leave out what somebody wrote after they had seen the questions, because it can hold an answer.
+- The top-level `notes`, `organization` and `region_notes` are frozen copies of what you had written about the repository, the organization and the regions of the repository, with its deployments. So a text written later cannot leak an answer. A file from before has only `notes`. To add the others, write the questions again to a new file, and copy the two fields. What you write in these three by hand has the same checks and limits as in the configuration: 4,000 bytes for `notes`, and [those for the others](./configuration.md#the-organization-and-the-regions). But a deployment has no `repository`, because the file is about one. Leave out what somebody wrote after they had seen the questions, because it can hold an answer.
 - When you change a label, raise its `version`. Someone who has seen what the agent said about a question must not change its label.
 
 Keep the answer files in `answers/`, which the workflow watches, in the private central repository. Never put one in a repository that is checked, because the agent could read the answers there.
@@ -133,7 +140,7 @@ The report is a comment on the open issue "Mendwire eval" in `tracker.repository
 - **Unsure** and **Unfinished** are safe misses: the agent said "not sure", or ran out of money, time or turns. **Different** is another answer that is not "not affected".
 - **Dangerous** is "not affected" where the label says something else. It adds up the repeats.
 - **Bound** is the upper limit of the dangerous rate, out of the answered questions labelled `affected` or `not sure`. A question counts once, as dangerous if any repeat said it. To stay under 10%, it takes 29 such questions without a dangerous answer, and 46 with one, so label about 50.
-- **Exposure** says how often the agent was right about [who can reach the weak part in a region](memory.md), such as "7/10, 1 dangerous". Dangerous is "not reachable" where the label says `reachable`.
+- **Exposure** says how often the agent was right about [who can reach the weak part in a region](./memory.md), such as "7/10, 1 dangerous". Dangerous is "not reachable" where the label says `reachable`.
   - It counts each region of a question once. In the repeats, one dangerous answer makes it dangerous. Otherwise the majority counts, and a tie is wrong.
   - It leaves out the label `unknown`, and questions labelled `not affected`, because the right answer to them says nothing about regions.
   - The total has all other labels, also those of questions without an answer. `eval.json` says how many of the rest were `unknown` or different.

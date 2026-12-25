@@ -1,4 +1,8 @@
-# Configuration
+---
+title: "Configuration"
+description: "Every option in mendwire.yml, with its default, and every environment variable."
+icon: "settings"
+---
 
 Mendwire reads `mendwire.yml`. The central repository has one with `repositories`, and a project can have its own for `check` and `fix`. Only `version` is required. This finds typing mistakes:
 
@@ -6,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization` and `regions` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -82,7 +86,7 @@ providers:
 
 agent:
   enabled: false
-  model: claude-sonnet-5-6 # or llmgateway/glm-5.4; see docs/agent.md
+  model: claude-sonnet-5-6 # or llmgateway/glm-5.4; see "The AI agent"
   attempts: 2           # per update
   max_budget_usd: 2     # per attempt
   timeout: 15m
@@ -96,7 +100,7 @@ triage:                 # does a vulnerability affect the project?
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
-team:                   # several agents for one question or change; see docs/team.md
+team:                   # several agents for one question or change; see "A team of agents"
   enabled: false
   helpers: 6            # at most, for each question or change
   depth: 2              # levels of helpers; 1: no helper has helpers of its own
@@ -135,7 +139,7 @@ In a run, only such findings get an update or an issue. The [agent's answers](#t
 
 ### Only what a change adds
 
-`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
+`--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](./action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
 
 ```bash
 git worktree add ../before main
@@ -152,7 +156,7 @@ mendwire check --baseline ../before
 | `off` | There are none. |
 | `watch` | They are only in the summary of the run. |
 | `suggest` | They are also in the tracking issues, and in pull requests of private repositories. |
-| `lead` | They also decide what is fixed first. With `agent.enabled`, `mode: pull-request` and `test`, the agent may prepare a [workaround](how-it-works.md#workarounds). |
+| `lead` | They also decide what is fixed first. With `agent.enabled`, `mode: pull-request` and `test`, the agent may prepare a [workaround](./how-it-works.md#workarounds). |
 
 An answer never hides a vulnerability: one that is "not affected" still gets its update, only later. To accept it, add it to `ignore`. The tracking issue has the text to copy.
 
@@ -180,6 +184,9 @@ mendwire triage path/to/web --config mendwire.yml --repository acme/web
 In a private repository, the agent also gets the notes when it repairs an update or writes a workaround. In a public one it does not: everybody can read the pull request, and the agent could repeat them there. When GitHub does not say which one it is, for example because the token may not read it, the repository counts as public.
 
 ## The organization and the regions
+
+> [!NOTE]
+> This part is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 Some facts are about all projects, and some only about one place where they run. A region is any such place: a country, a data center, a cluster.
 
@@ -243,15 +250,18 @@ With regions, each answer of the [triage](#triage) also says whether an attacker
 
 When you change a region's text, or an entry about a repository, the agent looks at the open questions of that repository again, which costs money. A new `proof` asks nothing again, and neither does a new text about the organization, because it would do that for every repository.
 
-An issue shows the `id` or the sentence. The agent can also repeat any of these texts in the reason for its answer, which the issue shows, and in a private repository also in a pull request. So leave out what the readers of your issues and pull requests may not know. [The memory](memory.md) compares all that the agents know.
+An issue shows the `id` or the sentence. The agent can also repeat any of these texts in the reason for its answer, which the issue shows, and in a private repository also in a pull request. So leave out what the readers of your issues and pull requests may not know. [The memory](./memory.md) compares all that the agents know.
 
 ## The eval
 
-The [eval](eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
+> [!NOTE]
+> The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+The [eval](./eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
 With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
 
-`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
 Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
 
@@ -277,7 +287,7 @@ An issue that a person closes opens again only for something new: another projec
 
 Gitleaks and zizmor also follow the settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
 
-If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#other-tools) says how secrets stay secret.
+If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
 
 ## Environment variables
 
@@ -291,11 +301,11 @@ If a tool cannot run, the run fails and says so. [How it works](how-it-works.md#
 | `ANTHROPIC_API_KEY` | `run`, `triage`, `models test` | models from Anthropic |
 | `LLM_GATEWAY_API_KEY` | `run`, `triage`, `models test` | models whose name starts with `llmgateway/` |
 | your own, from `providers` | `run`, `triage`, `models`, `models test` | the models of that provider |
-| `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](team.md#what-it-remembers) keeps its facts, instead of the user's cache folder |
-| `MENDWIRE_MEMORY_READ_URL` | `memory pull` | the address of [the database](memory-database.md) with those facts, for a user who can only read; `run`, `fix`, `triage` and `eval` refuse to start when it is set |
+| `MENDWIRE_TEAM_MEMORY` | `run`, `triage` | the folder where [a team](./team.md#what-it-remembers) keeps its facts, instead of the user's cache folder |
+| `MENDWIRE_MEMORY_READ_URL` | `memory pull` | the address of [the database](./memory-database.md) with those facts, for a user who can only read; `run`, `fix`, `triage` and `eval` refuse to start when it is set |
 | `MENDWIRE_MEMORY_WRITE_URL` | `memory push` | the same, for a user who can write |
 | `MENDWIRE_MEMORY_CA` | `memory pull`, `memory push` | a file with the certificate of the database's own authority, if it has one |
-| `MENDWIRE_JOURNAL` | all commands that do work, except `memory` | the folder of [the journal](dashboard.md#the-journal), or `off` |
-| `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](dashboard.md#open-it) |
+| `MENDWIRE_JOURNAL` | all commands that do work, except `memory` | the folder of [the journal](./dashboard.md#the-journal), or `off` |
+| `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](./dashboard.md#open-it) |
 
-[Setup](setup.md) explains how to create the tokens.
+[Setup](./setup.md) explains how to create the tokens.

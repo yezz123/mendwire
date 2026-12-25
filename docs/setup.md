@@ -1,17 +1,22 @@
-# Setup
+---
+title: "Look after many repositories"
+sidebarTitle: "Many repositories"
+description: "One private repository checks all your others, keeps issues, and opens tested pull requests."
+icon: "boxes"
+---
 
-This page sets up Mendwire to look after many repositories. To check a single project, the [README](../README.md#quick-start) is enough.
+Do you only want to check one project? Then [this page](./check.md) is enough.
 
-Mendwire runs from one private repository. Create it and copy [the example](../examples/central) into it, with the folder `.github`. Keep it private, because its summaries and issues show which projects are vulnerable. This page calls it `acme/security`.
+Mendwire runs from one private repository. Create it and copy [the example](https://github.com/yezz123/mendwire/tree/main/examples/central) into it, with the folder `.github`. Keep it private, because its summaries and issues show which projects are vulnerable. This page calls it `acme/security`.
 
-Leave out `.github/workflows/eval.yml`. It is only for [the eval](eval.md), which measures the agent, and it fails until you have [set that up](eval.md#set-it-up).
+Leave out `.github/workflows/eval.yml`. It is only for [the eval](./eval.md), which measures the agent, and it fails until you have [set that up](./eval.md#set-it-up).
 
 | You want | You need |
 | --- | --- |
-| reports and issues | nothing |
-| pull requests | the secret `MENDWIRE_WRITE_TOKEN` |
-| private repositories | the secret `MENDWIRE_READ_TOKEN` |
-| the agent | the key of an AI model |
+| <Icon icon="file-text" /> reports and issues | nothing |
+| <Icon icon="git-pull-request" /> pull requests | the secret `MENDWIRE_WRITE_TOKEN` |
+| <Icon icon="lock" /> private repositories | the secret `MENDWIRE_READ_TOKEN` |
+| <Icon icon="bot" /> the agent | the key of an AI model |
 
 ## 1. Reports
 
@@ -19,7 +24,7 @@ List your repositories in `mendwire.yml`. If one of them is private, save [a tok
 
 ## 2. Tracking issues
 
-Set `tracker.repository` to this same repository. Mendwire then keeps one issue there for each vulnerability that [counts](configuration.md#what-counts), and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](configuration.md#owners-and-deadlines), who gets its new issues.
+Set `tracker.repository` to this same repository. Mendwire then keeps one issue there for each vulnerability that [counts](./configuration.md#what-counts), and posts a summary on Mondays. GitHub's built-in token is enough. Give each repository an [`owner`](./configuration.md#owners-and-deadlines), who gets its new issues.
 
 ## 3. Pull requests
 
@@ -50,11 +55,14 @@ repositories:
 
 Begin with the command that installs the packages: before each test run, Mendwire deletes all files that Git ignores.
 
-The pull requests are opened in your name. You can merge them, but not approve them. If the tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](../examples/central/.github/workflows/mendwire.yml).
+The pull requests are opened in your name. You can merge them, but not approve them. If the tests need more than Node.js, uv and Go, install it in the `run` job of [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central/.github/workflows/mendwire.yml).
 
 A run has almost two hours. After that it stops, and only the projects that are done by then get their updates. If yours need longer, raise both numbers behind `timeout-minutes` in that job. GitHub allows six hours.
 
 ### A GitHub App instead of tokens
+
+> [!NOTE]
+> `mendwire access` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
 
 A GitHub App belongs to you, reaches only the repositories that you choose, and gives out tokens that last an hour. Its pull requests come from the app, so you can also approve them. Mendwire makes one with you:
 
@@ -69,6 +77,9 @@ On your computer, `mendwire publish` now uses the app. `mendwire run` uses it to
 In a workflow, let [GitHub's own action](https://github.com/actions/create-github-app-token) make the token. Create a private key for the workflow on the app's settings page, and save it as a secret of `acme/security`. In the job `publish`, make a token from it, and give that to the step as `MENDWIRE_WRITE_TOKEN`. Keep the key out of the job `run`, where code from strangers runs. That job can take longer than such a token lasts, so give it `MENDWIRE_READ_TOKEN`.
 
 ### On your own computer
+
+> [!NOTE]
+> `mendwire access`, and the login of `gh` for `publish`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 ```bash
 mendwire access
@@ -86,7 +97,7 @@ Save [a second token](https://github.com/settings/personal-access-tokens/new?nam
 
 ## 4. The agent, if you want it
 
-[Choose a model](agent.md#choose-a-model), create a key with a low spending limit, and save it. For a model from Anthropic:
+[Choose a model](./agent.md#choose-a-model), create a key with a low spending limit, and save it. For a model from Anthropic:
 
 ```bash
 gh secret set ANTHROPIC_API_KEY --repo acme/security
@@ -101,7 +112,7 @@ agent:
   enabled: true   # repairs updates that break the tests
 ```
 
-Triage costs at most $2 in a run, and repairs at most $6 for each repository. [Configuration](configuration.md#triage) explains the modes.
+Triage costs at most $2 in a run, and repairs at most $6 for each repository. [Configuration](./configuration.md#triage) explains the modes.
 
 To try triage on your computer first, run this in a project. Without a key it uses the login of the `claude` command. No tool looks for secrets here, so the agent may read a file that holds one:
 

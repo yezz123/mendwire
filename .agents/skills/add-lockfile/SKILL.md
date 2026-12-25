@@ -61,4 +61,4 @@ For an update, also run `bin/mendwire fix` in a copy of a project, and look at t
 
 ## 5. Tell people
 
-Add the file to the table "What it understands" in `README.md`, under **Check**, and under **Fix** only when both work.
+Add the file to the table in `docs/what-it-checks.md`, under **Check**, and under **Fix** only when both work. `docs/fix.md` says which program an update needs.

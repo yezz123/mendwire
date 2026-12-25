@@ -5,7 +5,7 @@ This page is for the maintainers of Mendwire.
 ## Make a release
 
 1. Merge everything into `main`, and wait until CI is green.
-2. Name the new version in the README, in `docs/action.md` and in `examples`. The next step tells you where an old one is left.
+2. Name the new version in the README, in `docs/action.md` and in `examples`. Take out the notes in `docs` that say "newer than version", because this release has those parts. The next step tells you what is left.
 3. Run this in a clean checkout of `main`. It checks all of that, lists the changes and asks before it signs and pushes the tag:
 
 ```bash
@@ -60,3 +60,15 @@ People at Chocolatey review the first version by hand, so `choco install mendwir
 **Docker.** GitHub keeps a new image private. Open the [settings of the image](https://github.com/users/yezz123/packages/container/mendwire/settings) and change its visibility to public.
 
 **GitHub Marketplace.** GitHub has no API for the first listing. Open the newest [release](https://github.com/yezz123/mendwire/releases), choose **Edit**, tick **Publish this Action to the GitHub Marketplace**, and accept the agreement the first time. Pick the category **Security**, and save. Later releases should appear there by themselves; if one does not, edit it and tick the box again.
+
+**The website.** [Mintlify](https://mintlify.com) makes it from the folder `docs`, again after every change on `main`. All pages but this one and [Architecture](architecture.md) are on it.
+
+1. Create an account with the free plan, and choose this repository. In the [Git settings](https://app.mintlify.com/settings/project/git-settings), turn on that `docs.json` is in a subfolder, and enter `/docs`.
+2. Add the domain `mendwire.dev` under [Publishing](https://app.mintlify.com/settings/project/publishing). It shows two `TXT` records. Add them where the DNS of the domain is, and wait until both have a green check.
+3. Then add the `A` record that it shows, for the domain itself. HTTPS works some hours later.
+
+`docs.json` also sends `mendwire.dev/install.sh` and `mendwire.dev/install.ps1` to the scripts in this repository. See whether both work before a page names them:
+
+```bash
+curl -fsSL https://mendwire.dev/install.sh | head -n 3
+```
