@@ -96,7 +96,7 @@ func grouped(topics []*topic) [][]*topic {
 	var order []string
 	byPackage := map[string][]*topic{}
 	for _, item := range topics {
-		if item.answer != nil || item.waits != "" {
+		if item.answer != nil || item.waits != "" || item.later {
 			continue
 		}
 		name := item.finding.Component.Ecosystem + "\x00" + item.finding.Component.Name

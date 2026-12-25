@@ -48,7 +48,7 @@ func TestSkillsFollowTheOpenFormat(t *testing.T) {
 			t.Errorf("%s has %d words; small models lose track", entry.Name(), words)
 		}
 	}
-	if want := []string{Review, CheckAccess, DoubtAccess, DoubtCode, Judge, ListEntries, RepairCode, Repair, SecondLook, ShowMistake, Triage, Workaround}; !slices.Equal(names, want) {
+	if want := []string{Review, CheckAccess, DoubtAccess, DoubtCode, Judge, ListEntries, Plan, RepairCode, Repair, SecondLook, ShowMistake, Triage, Workaround}; !slices.Equal(names, want) {
 		t.Errorf("skills = %v, want %v", names, want)
 	}
 }
@@ -93,11 +93,16 @@ func TestGuidesNameTheirSourceAndStayShort(t *testing.T) {
 		if err := yaml.UnmarshalWithOptions([]byte(header), &from, yaml.Strict()); err != nil {
 			t.Fatalf("%s: %v", entry.Name(), err)
 		}
-		if from.Name != entry.Name() || from.Metadata.Author == "" || from.License == "" || from.License != licenses[from.Metadata.Source] {
+		if from.Name != entry.Name() || from.License == "" {
 			t.Errorf("%s has the header %+v", entry.Name(), from)
 		}
-		// The notice has to credit each guide, with the version that it is based on.
-		if !commit.MatchString(from.Metadata.Version) || !strings.Contains(string(notice), from.Metadata.Source+"/tree/"+from.Metadata.Version) ||
+		if own := from.Metadata == (source{}.Metadata); own { // the notice says so
+			if from.License != "MIT" || !strings.Contains(string(notice), "so has `"+entry.Name()+"`, which we wrote ourselves") {
+				t.Errorf("guides/NOTICE.md does not say that %s is ours", entry.Name())
+			}
+		} else if from.Metadata.Author == "" || from.License != licenses[from.Metadata.Source] ||
+			// The notice has to credit each guide, with the version that it is based on.
+			!commit.MatchString(from.Metadata.Version) || !strings.Contains(string(notice), from.Metadata.Source+"/tree/"+from.Metadata.Version) ||
 			!strings.Contains(string(notice), "`"+entry.Name()+"`") {
 			t.Errorf("guides/NOTICE.md does not name %s of %s", entry.Name(), from.Metadata.Version)
 		}

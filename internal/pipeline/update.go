@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/triage"
 )
 
 // worker prepares updates in one checkout, one after the other.
@@ -29,24 +30,41 @@ type worker struct {
 	repo       *gitx.Repo
 	fixer      *fix.Fixer
 	before     scan.Result
+	commit     string // what the checkout is at
 	bundleDir  string
 	closed     []string // files that the agent must not see
 	agentWaits bool     // because nobody knows which files these are
+	answers    []triage.Answer
 
 	// privacy is what GitHub said about the repository, asked at most once.
 	privacy struct{ asked, private bool }
 
 	testsBefore *testRun // without any update
-	agentRuns   int
+	agentRuns   int      // how often the agent has started
+	mostRuns    int      // how often it may start
+	handled     map[string]bool
 	// places is how many more updates may have a pull request, a new or an open
 	// one. The most urgent take them first. Updates that never work, or that a
 	// person declined, cannot hold up the rest.
 	places int
 }
 
+// seen reports whether the worker has looked at a plan already.
+func (w *worker) seen(plan fix.Plan) bool { return w.handled[w.patchFile(plan)] }
+
+func (w *worker) see(plans []fix.Plan) {
+	if w.handled == nil {
+		w.handled = map[string]bool{}
+	}
+	for _, plan := range plans {
+		w.handled[w.patchFile(plan)] = true
+	}
+}
+
 // updates handles the plans in order, until every place is taken. The rest
 // waits for a later run.
 func (w *worker) updates(ctx context.Context, plans []fix.Plan) (made []bundle.Fix, postponed int, err error) {
+	w.see(plans)
 	for i, plan := range plans {
 		if w.places <= 0 {
 			older, waiting, err := w.lookAfter(ctx, plans[i:])

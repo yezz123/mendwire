@@ -27,6 +27,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Steps | `scanner` | runs Trivy, Gitleaks, zizmor and Opengrep in containers |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
+| | `plan` | says which jobs a run has, and what the lead agent may decide about them |
 | | `workflow` | repairs unsafe settings in GitHub Actions workflows |
 | | `leak` | takes a revoked secret out of the code |
 | | `grade` | grades answers against what people labelled |
@@ -37,6 +38,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Data | `inventory` | reads projects and container filesystems |
 | | `source`, `scan` | ask the sources, and merge the answers |
 | | `report` | writes tables, JSON, Markdown and SARIF |
+| | `aiuse` | lists what a project uses AI for, and judges nothing |
 | | `config` | reads `mendwire.yml` |
 | | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |
@@ -69,8 +71,10 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | notice | something a person should look at; it never fails a check |
 | problem | something that could not be read, so the check is incomplete |
 | weakness | a problem in the project's own files, such as a leaked secret |
+| plan | in `fix`, the update of one package or runtime, everywhere in the project; in the package `plan`, the order in which a run does its jobs |
+| visit | the work on one repository in a run |
+| job, step | a part of a visit that a lead can move, such as its updates |
 | entry | a place where data from outside comes in, and who should be allowed to use it |
-| plan | the update of one package or runtime, everywhere in the project |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |

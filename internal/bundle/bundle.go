@@ -24,6 +24,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/spend"
@@ -47,6 +48,8 @@ type Bundle struct {
 	// those of a whole run.
 	Issue        int          `json:"issue,omitempty"`
 	Repositories []Repository `json:"repositories"`
+	// Plan says in which order a lead agent let the run work. It is nil without one.
+	Plan *plan.Record `json:"plan,omitempty"`
 	// Jobs lists what each job of a model cost.
 	Jobs []spend.Job `json:"jobs,omitempty"`
 }
@@ -59,19 +62,28 @@ func (b Bundle) CostUSD() float64 { return max(b.shown(), spend.Sum(b.Jobs)) }
 func (b Bundle) shown() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
-		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD)
+		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD) + CostOf(repository.Fixes)
 		if repository.Access != nil {
 			sum += max(0, repository.Access.CostUSD)
-		}
-		for _, item := range repository.Fixes {
-			if item.Agent != nil {
-				sum += max(0, item.Agent.CostUSD)
-			}
 		}
 		for _, repair := range repository.CodeRepairs {
 			if repair.Agent != nil {
 				sum += max(0, repair.Agent.CostUSD)
 			}
+		}
+	}
+	if b.Plan != nil {
+		sum += max(0, b.Plan.CostUSD)
+	}
+	return sum
+}
+
+// CostOf is what the agent cost in some updates.
+func CostOf(fixes []Fix) float64 {
+	sum := 0.0
+	for _, item := range fixes {
+		if item.Agent != nil {
+			sum += max(0, item.Agent.CostUSD)
 		}
 	}
 	return sum
@@ -251,10 +263,10 @@ var (
 )
 
 // PatchName returns the file name for the change that a plan makes.
-func PatchName(repository string, plan fix.Plan) string {
-	name := repository + "\x00" + plan.Ecosystem + "\x00" + plan.Name
-	if plan.Workaround {
-		name += "\x00" + plan.Findings[0].Advisory.ID
+func PatchName(repository string, update fix.Plan) string {
+	name := repository + "\x00" + update.Ecosystem + "\x00" + update.Name
+	if update.Workaround {
+		name += "\x00" + update.Findings[0].Advisory.ID
 	}
 	sum := sha256.Sum256([]byte(name))
 	return hex.EncodeToString(sum[:8]) + ".patch"
@@ -308,7 +320,7 @@ func Read(dir string) (Bundle, error) {
 	if bundle.Version != formatVersion {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
-	var problems []error
+	problems := []error{bundle.Plan.Check()}
 	if len(bundle.Jobs) > maxJobs {
 		problems = append(problems, fmt.Errorf("the bundle has %d jobs, and the limit is %d", len(bundle.Jobs), maxJobs))
 	}

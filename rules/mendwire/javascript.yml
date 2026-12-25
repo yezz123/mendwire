@@ -106,6 +106,105 @@ guarded: &guarded
                 ...
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
 
+# What a model writes: its answers, and what it hands to a tool. Strangers can have
+# a say in it: with a question, or with a page or a file that the model read.
+answer: &answer
+  pattern-either:
+    - pattern: $CLIENT.chat.completions.create(...)
+    - pattern: $CLIENT.chat.completions.parse(...)
+    - pattern: $CLIENT.responses.create(...)
+    - pattern: $CLIENT.responses.parse(...)
+    - pattern: "$CLIENT.messages.create({..., messages: $MESSAGES, ...}, ...)"
+    - pattern: "$CLIENT.messages.stream({..., messages: $MESSAGES, ...}, ...)"
+    - pattern: $MODEL.generateContent(...)
+    - pattern: $MODEL.generateContentStream(...)
+    - pattern: ollama.chat(...)
+    - pattern: ollama.generate(...)
+    - patterns: # Vercel AI SDK
+        - pattern: "$GENERATE({..., model: $MODEL, ...})"
+        - metavariable-regex: { metavariable: $GENERATE, regex: '^(generate|stream)(Text|Object)$' }
+    - patterns: # the same in the browser
+        - pattern: $USE(...)
+        - metavariable-regex: { metavariable: $USE, regex: '^use(Chat|Completion)$' }
+        - pattern-inside: |
+            import { $USE } from "=~/^(@ai-sdk[/]|ai([/]|$))/"
+            ...
+    - patterns: # many other libraries have a method with this name
+        - pattern: $CHAIN.invoke(...)
+        - pattern-inside: |
+            import "=~/^@?langchain/"
+            ...
+    - patterns: # a function that a model calls
+        - pattern-either:
+            - pattern-inside: "tool({..., execute: ($ARGUMENTS, ...) => { ... }, ...})"
+            - pattern-inside: "tool({..., execute: ($ARGUMENTS, ...) => $BODY, ...})"
+            - pattern-inside: $SERVER.tool(..., ($ARGUMENTS, ...) => { ... })
+            - pattern-inside: $SERVER.tool(..., ($ARGUMENTS, ...) => $BODY)
+            - pattern-inside: $SERVER.registerTool(..., ($ARGUMENTS, ...) => { ... })
+            - pattern-inside: $SERVER.registerTool(..., ($ARGUMENTS, ...) => $BODY)
+        - focus-metavariable: $ARGUMENTS
+
+# What a model is asked.
+question: &question
+  - pattern-either:
+      - pattern: "$CLIENT.chat.completions.$ASK({..., messages: $TEXT, ...}, ...)"
+      - pattern: "$CLIENT.messages.$ASK({..., messages: $TEXT, ...}, ...)"
+      - pattern: "$CLIENT.messages.$ASK({..., system: $TEXT, ...}, ...)"
+      - pattern: "$CLIENT.responses.$ASK({..., input: $TEXT, ...}, ...)"
+      - pattern: "$CLIENT.responses.$ASK({..., instructions: $TEXT, ...}, ...)"
+      - pattern: "$MODEL.generateContent({..., contents: $TEXT, ...}, ...)"
+      - pattern: "ollama.chat({..., messages: $TEXT, ...})"
+      - pattern: "ollama.generate({..., prompt: $TEXT, ...})"
+      - patterns:
+          - pattern-either:
+              - pattern: "$GENERATE({..., prompt: $TEXT, ...})"
+              - pattern: "$GENERATE({..., system: $TEXT, ...})"
+              - pattern: "$GENERATE({..., messages: $TEXT, ...})"
+          - metavariable-regex: { metavariable: $GENERATE, regex: '^(generate|stream)(Text|Object)$' }
+  - focus-metavariable: $TEXT
+
+# A list holds what somebody adds to it, and gives it to a function such as map.
+lists: &lists
+  - pattern: $LIST.push(..., $ITEM, ...)
+    from: $ITEM
+    to: $LIST
+  - pattern: $LIST.$EACH(($ITEM, ...) => $BODY)
+    from: $LIST
+    to: $ITEM
+  - pattern: $LIST.$EACH(($ITEM, ...) => { ... })
+    from: $LIST
+    to: $ITEM
+  - pattern: $LIST.$EACH(function ($ITEM, ...) { ... })
+    from: $LIST
+    to: $ITEM
+
+# A program wrote these from other files of the project. Following values through a
+# bundle of some MB takes each rule a minute, and finds nothing.
+written: &written
+  exclude:
+    - '**/dist/**/*.js'
+    - '**/dist/**/*.cjs'
+    - '**/dist/**/*.mjs'
+    - '**/out/**/*.js'
+    - '**/out/**/*.cjs'
+    - '**/out/**/*.mjs'
+    - '**/build/**/*.js'
+    - '**/build/**/*.cjs'
+    - '**/build/**/*.mjs'
+
+# A person said yes to this value.
+approved: &approved
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... $ASK($INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... $OBJECT.$ASK($INPUT, ...) ...>) { ... }
+            ...
+    - metavariable-regex: { metavariable: $ASK, regex: '(?i).*(approv|confirm|consent|ask_?(user|person|human)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -138,7 +237,7 @@ rules:
           - pattern: $TAG`...`
     pattern-sinks:
       - requires: BUILT
-        patterns:
+        patterns: &sql
           - pattern-either:
               - pattern: $DB.query($SQL, ...)
               - pattern: $DB.execute($SQL, ...)
@@ -196,7 +295,8 @@ rules:
       - *guarded
       - pattern: $LIBRARY.quote(...)
     pattern-sinks:
-      - patterns:
+      - &command
+        patterns:
           - pattern-either:
               - patterns:
                   - pattern-either:
@@ -243,7 +343,8 @@ rules:
       - *guarded
       - pattern: JSON.stringify(...)
     pattern-sinks:
-      - patterns:
+      - &code
+        patterns:
           - pattern-either:
               - pattern: eval($CODE)
               - pattern: new Function(..., $CODE)
@@ -454,7 +555,7 @@ rules:
           - pattern: $PURIFY.$SANITIZE(...)
           - metavariable-regex: { metavariable: $SANITIZE, regex: '(?i).*(sanitize|escape|encode).*' }
     pattern-sinks:
-      - patterns:
+      - patterns: &html
           - pattern-either:
               - pattern: $ELEMENT.innerHTML = $HTML
               - pattern: $ELEMENT.innerHTML += $HTML
@@ -557,3 +658,147 @@ rules:
     patterns:
       - pattern: $CRYPTO.createHash(...).update($PASSWORD, ...)
       - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase)$' }
+
+  - id: javascript-ai-answer-as-command
+    message: What an AI model writes is run as a command or as code, so whoever can write to the model can run something here.
+    metadata: { cwe: CWE-1426 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-propagators: *lists
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *approved
+      - pattern: $LIBRARY.quote(...)
+    pattern-sinks:
+      - *command
+      - *code
+
+  - id: javascript-ai-answer-as-sql
+    message: What an AI model writes is run as an SQL command, so whoever can write to the model can read or change the database.
+    metadata: { cwe: CWE-1426 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-propagators: *lists
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *approved
+      - patterns: # such as sql`...`, which keeps values apart
+          - pattern: $TAG`...`
+    pattern-sinks:
+      - patterns: *sql
+
+  - id: javascript-ai-answer-as-html
+    message: What an AI model writes goes into a page as HTML, so whoever can write to the model can run scripts in the browser of others.
+    metadata: { cwe: CWE-1426 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-propagators: *lists
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - patterns: *escaped
+      - patterns:
+          - pattern: $PURIFY.$SANITIZE(...)
+          - metavariable-regex: { metavariable: $SANITIZE, regex: '(?i).*(sanitize|escape|encode).*' }
+    pattern-sinks:
+      - patterns:
+          - patterns: *html
+          - pattern-not-inside: eval(...) # that is a command
+
+  - id: javascript-ai-prompt-injection
+    message: A page or an email of a stranger goes to an AI model that has tools, so the stranger can tell it what to do with them.
+    metadata: { cwe: CWE-1427 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios.get($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: got($URL, ...)
+          # The project chose this address, or the address is one of its own.
+          - metavariable-regex: { metavariable: $URL, regex: '^(?!["''/]|`[^$]*`$|`/|`\$\{[^}]*(?i:base|api|host|origin|env)|(?i:process\.env)).*' }
+      - patterns:
+          - pattern-either:
+              - pattern: $PAGE.content()
+              - pattern: $PAGE.innerText(...)
+              - pattern: $PAGE.textContent(...)
+          - metavariable-regex: { metavariable: $PAGE, regex: '^(this\.)?_?page$' }
+      - pattern: simpleParser(...) # an email
+      - pattern: $GMAIL.users.messages.get(...)
+    pattern-sanitizers: [*plain]
+    pattern-propagators: *lists
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "$OBJECT.$CALL({..., tools: $TOOLS, ...}, ...)"
+              - pattern: "$CALL({..., tools: $TOOLS, ...})"
+          - patterns: *question
+
+  - id: javascript-ai-key-in-prompt
+    message: A key or a password goes into the question for an AI model. The provider gets it, and the model can repeat it in an answer.
+    metadata: { cwe: CWE-201 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: process.env.$KEY
+              - pattern: import.meta.env.$KEY
+          - metavariable-regex: { metavariable: $KEY, regex: '(?i).*(api_?key|secret|password|passwd|private_?key|access_?key|_token)$' }
+    pattern-sanitizers: [*plain]
+    pattern-propagators: *lists
+    pattern-sinks: [patterns: *question]
+
+  - id: javascript-ai-records-in-prompt
+    message: Whole records of people go into the question for an AI model, also the parts that the question does not need.
+    metadata: { cwe: CWE-359 }
+    severity: INFO
+    languages: [javascript, typescript]
+    paths: *written
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.$PEOPLE.$READ(...) # Prisma
+              - pattern: $PEOPLE.$READ(...) # Mongoose
+          - pattern-not: "$DB.$PEOPLE.$READ({..., select: $FIELDS, ...})"
+          - metavariable-regex: { metavariable: $READ, regex: '^(findMany|findFirst|findUnique|findOne|findAll|findById|find)$' }
+          - metavariable-regex: { metavariable: $PEOPLE, regex: '(?i)^(user|customer|client|patient|employee|member|person|people|contact|subscriber|applicant)s?$' }
+      - patterns:
+          - pattern: $DB.$RUN("$SQL", ...)
+          - metavariable-regex: { metavariable: $RUN, regex: '^(query|execute|all|get|raw)$' }
+          - metavariable-regex: { metavariable: $SQL, regex: '(?is)^\s*select\s+(\w+\.)?\*\s+from\s+\W?(\w+\.)?(user|customer|client|patient|employee|member|person|people|contact|subscriber|applicant)s?\b' }
+    pattern-sanitizers:
+      - *plain
+      - patterns: # one part of a record
+          - pattern: $PERSON.$FIELD
+          - pattern-not-inside: $PERSON.$FIELD(...)
+          - metavariable-regex: { metavariable: $FIELD, regex: '^(?!rows$|content$|choices$|data$).*' }
+    pattern-propagators: *lists
+    pattern-sinks: [patterns: *question]

@@ -74,10 +74,10 @@ func (w *worker) repairKey(record proposal.Record) string {
 // canRepair reports whether the agent may work on an open pull request. Without
 // a place for it, the publisher would refuse the change.
 func (w *worker) canRepair(plan fix.Plan, record proposal.Record, log string) bool {
-	settings := w.pipeline.Config
+	key := w.repairKey(record)
+	_, saved := w.pipeline.Memory.work(key, w.commit)
 	return w.places >= 0 && w.agentReady() && log != "" && plan.Kind == model.KindPackage && !plan.Workaround &&
-		w.agentRuns < settings.Limits.AgentRuns && record.Repairs < settings.Agent.Attempts && !w.pipeline.Memory.gaveUp(w.repairKey(record)) &&
-		w.affords(plan)
+		record.Repairs < w.pipeline.Config.Agent.Attempts && (saved || w.agentRuns < w.mostRuns && !w.pipeline.Memory.gaveUp(key) && w.affords(plan))
 }
 
 // repair starts from what the pull request changes now, and shows the agent what
@@ -99,7 +99,16 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 	if err != nil {
 		return earlier, err
 	}
-	repaired, err := w.askAgent(ctx, earlier, before)
+	key := w.repairKey(record)
+	repaired, err := w.reuse(ctx, key, earlier, before)
+	if err == nil && repaired.Agent == nil {
+		if w.agentRuns >= w.mostRuns || w.pipeline.Memory.gaveUp(key) {
+			return repaired, errors.New("what the agent did in the last run does not work any more")
+		}
+		if repaired, err = w.askAgent(ctx, earlier, before); err == nil {
+			err = w.keep(key, repaired)
+		}
+	}
 	switch {
 	case err != nil:
 		return repaired, err

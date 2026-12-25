@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yezz123/mendwire/internal/aiuse"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 )
@@ -31,6 +32,9 @@ type Report struct {
 	// OwnFiles is what other tools found in the project's own files, or nil when
 	// nobody asked for it.
 	OwnFiles *OwnFiles `json:"own_files,omitempty"`
+	// AI lists what the project uses AI for, or is nil when nobody asked for it.
+	// Nothing in it counts.
+	AI *aiuse.List `json:"ai,omitempty"`
 	// Failing counts what fails the check, also in the project's own files.
 	Failing int `json:"failing"`
 	// Outcome says how the check ended: "passed", "failed", or "error" when nobody
@@ -74,6 +78,11 @@ func JSON(w io.Writer, report Report) error {
 		own := *report.OwnFiles
 		own.Checked, own.Found = append([]string{}, own.Checked...), append([]model.Weakness{}, own.Found...)
 		report.OwnFiles = &own
+	}
+	if report.AI != nil {
+		list := *report.AI
+		list.Uses = append([]aiuse.Use{}, list.Uses...)
+		report.AI = &list
 	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")

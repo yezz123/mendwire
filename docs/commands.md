@@ -47,6 +47,7 @@ Checks the project in `DIR`, or here. [Check a project](./check.md) explains the
 | `--allow-partial` | does not fail when a file or a source could not be read |
 | `--baseline DIR` | leaves out what an older version of the project has too |
 | `--also NAMES` | also looks for [`secrets`, `workflows`, `infrastructure` and `code`](./check.md#look-for-secrets-and-unsafe-settings) in the project's own files. This needs Docker |
+| `--ai` | also lists the providers, models, agents and tool servers that [the project uses](./check.md#see-what-uses-ai) |
 | `--rootfs DIR` | checks the software in this container filesystem, and not a project |
 | `--trivy-report FILE` | adds what Trivy found |
 | `-f`, `--format FORMAT` | what you see: `table`, `json`, `markdown` or `sarif` |
@@ -126,7 +127,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `--repository NAME` | looks only at this repository. You can repeat it |
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
-| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read |
+| `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read. When a run is stopped, it also keeps the plan and the changes by the agent for the next one |
 | `--corrections FILE` | tells the agent [which answers people corrected](./memory.md#when-an-answer-is-wrong). The file comes from [`mendwire corrections`](#corrections) |
 | `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/aiuse"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/glob"
@@ -34,6 +35,7 @@ type checkOptions struct {
 	baseline    string
 	failOn      string
 	also        []string // names of scanner.Kinds
+	ai          bool
 	// ignoreUnfixed is nil when the configuration decides.
 	ignoreUnfixed *bool
 	allowPartial  bool
@@ -51,12 +53,15 @@ func (a *App) checkCommand() *cobra.Command {
 			"what is installed in a container filesystem.\n\n" +
 			"With --also, other tools look for problems in the project's own files. They run in\n" +
 			"Docker, without network, and cannot change the project.\n\n" +
+			"With --ai, it also lists the providers, models, agents and tool servers that the\n" +
+			"project uses. Nothing in that list makes the check fail.\n\n" +
 			"Exit codes: 0 when nothing at or above --fail-on was found, 1 when something was,\n" +
 			"and 2 when the check could not finish. That includes a check that could not read\n" +
 			"the list of vulnerabilities that attackers use, because a finding on it always counts.",
 		Example: "  mendwire check\n" +
 			"  mendwire check --fail-on critical --output sarif=mendwire.sarif\n" +
 			"  mendwire check --also secrets,workflows\n" +
+			"  mendwire check --ai\n" +
 			"  mendwire check --trivy-report trivy.json\n" +
 			"  mendwire check --baseline ../before   # only what a change adds\n" +
 			"  mendwire check --rootfs /        # inside a docker build",
@@ -89,6 +94,7 @@ func (a *App) checkCommand() *cobra.Command {
 	flags.StringVar(&options.trivyReport, "trivy-report", "", "also read the findings in this report, written by trivy --format json")
 	flags.StringVar(&options.baseline, "baseline", "", "folder with an older version of the project: leave out what it has too")
 	flags.StringSliceVar(&options.also, "also", nil, "also look for problems in the project's own files: "+scanner.Names()+" (needs Docker)")
+	flags.BoolVar(&options.ai, "ai", false, "also list the providers, models, agents and tool servers that the project uses")
 	return command
 }
 
@@ -177,6 +183,9 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 	if len(options.also) > 0 && options.rootFS != "" {
 		return report.Report{}, errors.New("--also is about the files of a project, so it does not work with --rootfs")
 	}
+	if options.ai && options.rootFS != "" {
+		return report.Report{}, errors.New("--ai is about the files of a project, so it does not work with --rootfs")
+	}
 	target, folder, err := subject(options, a.Getenv("GITHUB_WORKSPACE"))
 	if err != nil {
 		return report.Report{}, err
@@ -200,6 +209,15 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		if err := ctx.Err(); err != nil {
 			return report.Report{}, err
 		}
+	}
+	if options.ai {
+		list, err := aiuse.Find(options.dir, a.leftOut(ctx, options.dir, cfg))
+		if err != nil {
+			return report.Report{}, err
+		}
+		checked.AI = &list
+		checked.Problems = slices.Concat(checked.Problems, list.Problems)
+		checked.Notices = slices.Concat(checked.Notices, list.Notices)
 	}
 	checked.Outcome = outcome(verdict(checked, options.allowPartial))
 	return checked, nil
@@ -303,10 +321,19 @@ func (a *App) tools(ctx context.Context, settings config.Scanners) (tools *scann
 	return tools, func() { _ = os.RemoveAll(work) }, nil
 }
 
-// weaknesses runs the tools on a folder. Unlike a clone, a folder on somebody's
-// computer has files that Git ignores, such as .env and installed packages. These
-// are not a part of the project.
+// weaknesses runs the tools on a folder.
 func (a *App) weaknesses(ctx context.Context, tools *scanner.Scanner, dir string, cfg config.Config) scanner.Weaknesses {
+	exclude := a.leftOut(ctx, dir, cfg)
+	found := tools.Weaknesses(ctx, dir, exclude)
+	found.Exclude(exclude)
+	found.Accept(cfg.IgnoredIn(""), time.Now())
+	return found
+}
+
+// leftOut returns what is not a part of the project in a folder. Unlike a clone, a
+// folder on somebody's computer has files that Git ignores, such as .env and
+// installed packages.
+func (a *App) leftOut(ctx context.Context, dir string, cfg config.Config) []string {
 	exclude := slices.Clone(cfg.ExcludePaths)
 	ignored, err := gitx.Open(a.Runner, dir).Ignored(ctx)
 	if err != nil {
@@ -317,10 +344,7 @@ func (a *App) weaknesses(ctx context.Context, tools *scanner.Scanner, dir string
 			exclude = append(exclude, file)
 		}
 	}
-	found := tools.Weaknesses(ctx, dir, exclude)
-	found.Exclude(exclude)
-	found.Accept(cfg.IgnoredIn(""), time.Now())
-	return found
+	return exclude
 }
 
 // checkConfig loads the configuration. The options win over it.

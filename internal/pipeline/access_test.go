@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -142,5 +143,50 @@ func TestTheLeadDoesNotGetWhatTheConfigurationLeavesOut(t *testing.T) {
 		if !slices.Equal(agents.files, tt.files) || len(got.Access.Mistakes()) != tt.places || agents.checked != tt.places {
 			t.Errorf("%s: files %q, %+v, problems %q", name, agents.files, got.Access, got.Access.Problems)
 		}
+	}
+}
+
+func TestALeadPlansTheSearchForAccessChecks(t *testing.T) {
+	t.Parallel()
+	agents := &explorers{}
+	planner := &planning{plan: func(offer plan.Offer) (plan.Reply, error) {
+		if offer.AccessUSD == nil || *offer.AccessUSD != 5 {
+			t.Errorf("the money for access checks is %v", offer.AccessUSD)
+		}
+		for _, job := range offer.Jobs {
+			if job.Kind == plan.Access && (job.EachUSD != 1 || job.MostUSD != 5 || job.Waiting != 1) {
+				t.Errorf("job = %+v", job)
+			}
+		}
+		named := numbers(t, offer)
+		return plan.Reply{Jobs: named("acme/web access", "acme/web questions rest"), LeftOut: named("acme/api access")}, nil
+	}}
+	// There is enough money for all questions, but nobody knows what the rest costs.
+	result := led{uses: map[string][]string{"acme/api": {"ui-1"}, "acme/web": {"ui-2"}}, money: 5, planner: planner, adjust: func(p *Pipeline) {
+		for _, repository := range p.Config.Repositories {
+			dir := p.CloneURL(repository.Name)
+			gittest.Write(t, dir, "src/orders.js", orderPage)
+			gittest.Write(t, dir, "src/store.js", orderStore)
+			gittest.Commit(t, dir)
+		}
+		p.Explorer = &triage.Explorer{Lead: agents, Judge: &triage.Judge{Asker: agents, Doubter: agents, Models: []string{"m"}, Budget: triage.NewBudget(5), Now: time.Now}}
+	}}.run(t, &asking{})
+
+	want := "acme/web access: lead, done\nacme/web questions rest: lead, done\nacme/api questions rest: usual, done\nacme/api access: lead, left out"
+	if got := steps(result.Plan); got != want {
+		t.Fatalf("the plan is\n%s\nwant\n%s", got, want)
+	}
+	if step := result.Plan.Steps[0]; step.LimitUSD != 1 || step.Result != "missing checks: 1" || step.CostUSD != result.Repositories[1].Access.CostUSD || step.CostUSD == 0 {
+		t.Errorf("step = %+v", step)
+	}
+	api, web := result.Repositories[0], result.Repositories[1]
+	if len(web.Access.Mistakes()) != 1 || !slices.Contains(web.Weaknesses.Checked, scanner.Access) {
+		t.Errorf("web: %+v", web.Access)
+	}
+	if api.Access == nil || api.Access.Complete() || slices.Contains(api.Weaknesses.Checked, scanner.Access) || !strings.Contains(accessText(api), "- all of the code\n") {
+		t.Errorf("nobody looked at the api, and the result has to say so: %+v", api.Access)
+	}
+	if text := planText(result.Plan); !strings.Contains(text, "| acme/api | missing access checks | the lead | left out |") {
+		t.Errorf("the summary is\n%s", text)
 	}
 }

@@ -107,6 +107,40 @@ type Judged struct {
 	Problems []string `json:"problems,omitempty"`
 	// Notes is as in Result.
 	Notes []string `json:"notes,omitempty"`
+	// Open lists the places that somebody can still ask about. It is for callers in
+	// the same process, like Result.Outcomes.
+	Open []model.Weakness `json:"-"`
+}
+
+// About returns the judgement about a place, or nil.
+func (j Judged) About(found model.Weakness) *Judgement {
+	for i := range j.Judgements {
+		if j.Judgements[i].about(found) {
+			return &j.Judgements[i]
+		}
+	}
+	return nil
+}
+
+// With adds what a later request about the same project found out, like
+// Result.With.
+func (j Judged) With(later Judged) Judged {
+	later.CostUSD += j.CostUSD
+	later.Problems, later.Notes = united(j.Problems, later.Problems), united(j.Notes, later.Notes)
+	if len(later.Judgements)+later.Waiting == 0 {
+		later.Judgements, later.Open, later.Waiting = j.Judgements, j.Open, j.Waiting
+		return later
+	}
+	for _, judgement := range j.Judgements {
+		if !slices.ContainsFunc(later.Judgements, func(newer Judgement) bool {
+			return newer.Rule == judgement.Rule && newer.File == judgement.File && newer.Line == judgement.Line
+		}) {
+			later.Judgements = append(later.Judgements, judgement)
+			later.Waiting--
+		}
+	}
+	later.Open = slices.DeleteFunc(later.Open, func(found model.Weakness) bool { return later.About(found) != nil })
+	return later
 }
 
 // CodeRequest describes places in a project's own code.
@@ -116,6 +150,7 @@ type CodeRequest struct {
 	// These are as in Request.
 	Notes, Organization string
 	Closed              []string
+	Only                func(model.Weakness) bool
 }
 
 // CodeQuestion asks about places in one file.
@@ -198,6 +233,9 @@ type place struct {
 	files     []string // that the agents opened for the answer, as in opened
 }
 
+// pressing is like that of a topic.
+func (p *place) pressing() bool { return p.found.Severity == model.SeverityCritical }
+
 // Run asks about as many places as the budget allows, the most severe first. When
 // the context ends, it returns what was answered until then.
 func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, err error) {
@@ -230,10 +268,13 @@ func (j *Judge) run(ctx context.Context, project *Project, request CodeRequest) 
 			problems[waits] = append(problems[waits], found.File)
 		}
 	}
-	groups := inFiles(places)
+	groups := inFiles(slices.DeleteFunc(slices.Clone(places), func(item *place) bool {
+		return request.Only != nil && !request.Only(item.found)
+	}))
 	var mu sync.Mutex
+	take := j.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := j.ask(ctx, project, request, groups[i])
+		cost, err := j.ask(ctx, project, request, groups[i], take(i, slices.ContainsFunc(groups[i], (*place).pressing)))
 		mu.Lock()
 		defer mu.Unlock()
 		result.CostUSD += cost
@@ -246,6 +287,9 @@ func (j *Judge) run(ctx context.Context, project *Project, request CodeRequest) 
 	for _, item := range places {
 		if item.judgement == nil {
 			result.Waiting++
+			if item.key != "" {
+				result.Open = append(result.Open, item.found)
+			}
 			continue
 		}
 		result.Judgements = append(result.Judgements, *item.judgement)
@@ -355,8 +399,7 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 
 // ask puts one question, and saves the answers after the second look, in the way of
 // Triager.ask.
-func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place) (cost float64, err error) {
-	budget := j.Budget.take(slices.ContainsFunc(open, func(item *place) bool { return item.found.Severity == model.SeverityCritical }))
+func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place, budget float64) (cost float64, err error) {
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}
@@ -395,7 +438,7 @@ func (j *Judge) answer(ctx context.Context, project *Project, request CodeReques
 	if len(open) == 0 { // only the second agent has to look
 		return 0, nil
 	}
-	most := budget >= j.Budget.most()
+	most := budget >= j.Budget.Most()
 	models := j.Models
 	for {
 		spent, by, err := j.askOne(ctx, project, request, open, models, budget-cost, most, span)

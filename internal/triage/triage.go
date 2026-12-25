@@ -99,6 +99,9 @@ type Request struct {
 	// Closed lists files with secrets, which the agent must not see. Mendwire
 	// still looks up proofs in them.
 	Closed []string
+	// Only says which findings to ask about now. The others keep the answers that
+	// are known, and wait without one. Nil asks about all of them.
+	Only func(model.Finding) bool
 }
 
 // Result holds the answers about one project.
@@ -115,6 +118,43 @@ type Result struct {
 	// are for callers in the same process, such as the eval, and stay out of
 	// saved results.
 	Outcomes []Outcome `json:"-"`
+}
+
+// With adds what a later request about the same project found out. Its answers
+// win, and the costs add up.
+func (r Result) With(later Result) Result {
+	later.CostUSD += r.CostUSD
+	later.Problems, later.Notes = united(r.Problems, later.Problems), united(r.Notes, later.Notes)
+	if len(later.Outcomes) == 0 { // it could not even look
+		later.Answers, later.Outcomes, later.Waiting = r.Answers, r.Outcomes, r.Waiting
+		return later
+	}
+	known := map[Outcome]bool{}
+	about := func(outcome Outcome) Outcome {
+		return Outcome{outcome.Vulnerability, outcome.Ecosystem, outcome.Package, "", ""}
+	}
+	for i, outcome := range later.Outcomes {
+		if outcome.State == Answered {
+			known[about(outcome)] = true
+			continue
+		}
+		before := slices.IndexFunc(r.Outcomes, func(earlier Outcome) bool { return about(earlier) == about(outcome) })
+		if outcome.State == NotAsked && outcome.Problem == "" && before >= 0 {
+			later.Outcomes[i] = r.Outcomes[before]
+		}
+	}
+	for _, answer := range r.Answers {
+		if !known[Outcome{answer.Vulnerability, answer.Ecosystem, answer.Package, "", ""}] {
+			later.Answers = append(later.Answers, answer)
+			later.Waiting--
+		}
+	}
+	return later
+}
+
+// united puts two lists of texts into one that names each of them once.
+func united(first, second []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(first, second))))
 }
 
 // Run answers what it can within the budget, the most urgent first. Findings in
@@ -137,6 +177,7 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		if request.Report == "" {
 			item.answer, item.waits = t.recall(project, request, item)
 		}
+		item.later = request.Only != nil && !request.Only(item.finding)
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
 	if request.Corrections.Problem != "" && len(topics) > 0 {
@@ -181,8 +222,9 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 	}
 	var mu sync.Mutex
+	take := t.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := t.ask(ctx, project, request, questions[i], groups[i])
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i, slices.ContainsFunc(groups[i], (*topic).pressing)))
 		mu.Lock()
 		defer mu.Unlock()
 		costUSD += cost
@@ -268,11 +310,11 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 	return nil, ""
 }
 
-// ask puts one question and checks the answers. What the agent cannot prove, it
-// is not sure about. What it cannot finish with as much money as any run can
-// give it rests for a while, because every run would pay for that again.
-func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
-	budget := t.Budget.take(slices.ContainsFunc(open, func(item *topic) bool { return Pressing(item.finding) }))
+// ask puts one question with the money for it, and checks the answers. What the
+// agent cannot prove, it is not sure about. What it cannot finish with as much money
+// as any run can give it rests for a while, because every run would pay for that
+// again.
+func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64) (cost float64, err error) {
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}
@@ -291,7 +333,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 // answer lets the agent answer a question. When it stays unsure, the next model can
 // try, with what is left of the money.
 func (t *Triager) answer(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64, span *traces.Span) (cost float64, err error) {
-	most := budget >= t.Budget.most()
+	most := budget >= t.Budget.Most()
 	question.Models = t.Models
 	for {
 		spent, by, err := t.askOne(ctx, project, request, question, open, budget-cost, most, span)

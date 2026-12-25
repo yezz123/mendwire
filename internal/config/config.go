@@ -59,6 +59,7 @@ type Config struct {
 	Providers []Provider `yaml:"providers"`
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
+	Plan      Plan       `yaml:"plan"`
 	// AccessChecks looks for mistakes that no rule describes.
 	AccessChecks AccessChecks `yaml:"access_checks"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
@@ -275,6 +276,18 @@ type Triage struct {
 	SecondLookModel string `yaml:"second_look_model"`
 }
 
+// Plan lets a lead agent decide in which order a whole run does its work, and how
+// much money each job gets.
+type Plan struct {
+	Enabled bool `yaml:"enabled"`
+	// Model is the one that plans. Without it, the triage model does.
+	Model string `yaml:"model"`
+	// MaxBudgetUSD is the most that planning may cost in one run. It is a part of
+	// the triage budget, so a plan never makes a run more expensive.
+	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
+	Timeout      time.Duration `yaml:"timeout"`
+}
+
 // AccessChecks lets agents look for places in the projects' own code that somebody can
 // use who should not. No rule can know that.
 type AccessChecks struct {
@@ -416,13 +429,13 @@ func Default() Config {
 			MaxQuestionUSD: 1,
 			Timeout:        10 * time.Minute,
 		},
+		Plan:         Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
 		AccessChecks: AccessChecks{MaxBudgetUSD: 5},
-
-		Graph:   true,
-		Guides:  true,
-		Team:    Team{Parallel: 3, Memory: true, Graph: true},
-		Eval:    Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
-		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
+		Graph:        true,
+		Guides:       true,
+		Team:         Team{Parallel: 3, Memory: true, Graph: true},
+		Eval:         Eval{MaxBudgetUSD: EvalBudgets{Weekly: 20, Monthly: 20, Change: 20}},
+		Tracker:      Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
 
@@ -446,6 +459,8 @@ type Eval struct {
 	Models []string `yaml:"models"`
 	// Arms are the ways to answer that are compared. Without any, DefaultEvalArms.
 	Arms []string `yaml:"arms"`
+	// Plan compares the plan of a lead agent with the usual order of a run.
+	Plan bool `yaml:"plan"`
 }
 
 // EvalBudgets is the most in dollars that a run of each kind may cost.

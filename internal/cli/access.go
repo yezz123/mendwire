@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yezz123/mendwire/internal/access"
+	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/github"
@@ -76,14 +77,21 @@ func (a *App) checkAccess(ctx context.Context, keys *access.Keys, cfg config.Con
 	if cfg.Triage.Mode.Asks() {
 		uses = append(uses, forTriage(cfg)...)
 	}
+	if cfg.Plan.Enabled {
+		uses = append(uses, forPlan(cfg)...)
+	}
 	if cfg.Agent.Enabled {
 		uses = append(uses, forRepairs(cfg)...)
 	}
 	untested := a.untested(cfg, uses)
 	var needs []access.Need
 	for _, one := range uses {
+		problem := host.CanUse(one.model)
+		if one.alone {
+			problem = (&agent.Planner{Host: host}).CanUse(one.model)
+		}
 		needs = append(needs, access.Need{
-			For: one.job, Model: one.model, Problem: host.CanUse(one.model),
+			For: one.job, Model: one.model, Problem: problem,
 			Untested: a.Tests != "" && a.Getenv("CI") == "" && slices.Contains(untested, one),
 		})
 	}

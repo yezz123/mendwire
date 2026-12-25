@@ -27,7 +27,7 @@ const Eval = "eval"
 // names says what the kinds of jobs are called, for people.
 var names = map[string]string{
 	skills.Triage: "Triage", skills.SecondLook: "Second look", skills.Judge: "Code", skills.DoubtCode: "Second look at code",
-	skills.Repair: "Repair", skills.Workaround: "Workaround", skills.Review: "Review", Eval: "Eval",
+	skills.Repair: "Repair", skills.Workaround: "Workaround", skills.Review: "Review", skills.Plan: "Plan", Eval: "Eval",
 	skills.ShowMistake: "Test for a mistake", skills.RepairCode: "Repair of code",
 	skills.ListEntries: "List of places", skills.CheckAccess: "Access checks", skills.DoubtAccess: "Second look at access checks",
 }

@@ -13,27 +13,27 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/proposal"
+	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
+// canWorkAround reports whether the agent may write workarounds. Without tests
+// nothing could show that such a change is harmless, so then there are none.
+func (w *worker) canWorkAround() bool {
+	return w.pipeline.Config.Triage.Mode.Leads() && w.agentReady() && len(w.repository.Test) > 0
+}
+
 // workarounds prepares temporary changes for urgent vulnerabilities that affect
 // the project and that no update resolves: there is none yet, or it failed.
-// Without tests nothing could show that such a change is harmless, so then
-// there are none.
-func (w *worker) workarounds(ctx context.Context, found bundle.Repository) ([]bundle.Fix, error) {
-	settings := w.pipeline.Config
-	if !settings.Triage.Mode.Leads() || !w.agentReady() || len(w.repository.Test) == 0 {
-		return nil, nil
-	}
-	var made []bundle.Fix
-	plans := workaroundPlans(found, settings.Threshold())
+func (w *worker) workarounds(ctx context.Context, answers []triage.Answer, plans []fix.Plan) (made []bundle.Fix, err error) {
+	w.see(plans)
 	for i, plan := range plans {
-		if w.places <= 0 || w.agentRuns >= settings.Limits.AgentRuns {
+		if w.places <= 0 || w.agentRuns >= w.mostRuns {
 			older, _, err := w.lookAfter(ctx, plans[i:])
 			return append(made, older...), err
 		}
-		result, err := w.workaround(ctx, plan, triage.Find(found.Triage.Answers, plan.Findings[0]))
+		result, err := w.workaround(ctx, plan, triage.Find(answers, plan.Findings[0]))
 		if err != nil {
 			return made, err
 		}
@@ -49,7 +49,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	if known.reason == "" {
 		known.reason = w.rests(ctx, plan)
 	}
-	if known.reason == "" && !w.affords(plan) {
+	if _, saved := w.pipeline.Memory.work(w.memoryKey(plan), w.commit); known.reason == "" && !saved && !w.affords(plan) {
 		known.reason = noMoney
 	}
 	if known.reason != "" {
@@ -66,7 +66,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 		w.pipeline.Memory.keepWorkaround(w.memoryKey(plan))
 		w.places--
 	}
-	return result, nil
+	return result, w.keep(w.memoryKey(plan), result)
 }
 
 // rests says why the agent leaves a workaround alone for now. One for a public
@@ -145,12 +145,16 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		return result, errors.New("the tests fail without any change, so they could not check a workaround")
 	}
 
+	if again, holds, err := w.reuseWorkaround(ctx, result); holds || err != nil {
+		return again, err
+	}
+
 	settings := w.pipeline.Config
 	record := bundle.Agent{Model: settings.Agent.Model}
 	result.Agent = &record
 	notes, organization, private := w.facts(ctx)
 	failure := ""
-	for record.Attempts < settings.Agent.Attempts && w.agentRuns < settings.Limits.AgentRuns {
+	for record.Attempts < settings.Agent.Attempts && w.agentRuns < w.mostRuns {
 		if err := w.repo.Reset(ctx); err != nil { // tests may have left files behind
 			return result, err
 		}
@@ -162,22 +166,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		if err != nil {
 			return result, err
 		}
-		// Check before the tests run: they may install what a lock file says.
-		files, err := w.repo.Changed(ctx)
-		if err != nil {
-			return result, err
-		}
-		if len(files) == 0 {
-			return result, fmt.Errorf("the agent found no safe workaround: %s", reply.Summary)
-		}
-		if err := onlyCode(plan, files); err != nil {
-			return result, err
-		}
-		result.Outcome = fix.Outcome{Status: fix.StatusWorkaround, Remaining: plan.Findings}
-		if err := w.record(ctx, &result); err != nil {
-			return result, err
-		}
-		if err := w.explained(result); err != nil {
+		if err := w.checkWorkaround(ctx, &result, reply.Summary); err != nil {
 			return result, err
 		}
 		if result.Tests.After == bundle.TestsPassed {
@@ -187,6 +176,49 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		failure = result.Tests.Output
 	}
 	return result, errors.New("the tests fail with the workaround")
+}
+
+// reuseWorkaround takes over what the agent wrote in a run that was stopped, and
+// reports whether it still holds.
+func (w *worker) reuseWorkaround(ctx context.Context, result bundle.Fix) (bundle.Fix, bool, error) {
+	saved, known := w.pipeline.Memory.work(w.memoryKey(result.Plan), w.commit)
+	if !known {
+		return result, false, nil
+	}
+	record := saved.again()
+	result.Agent = &record
+	err := w.takeOver(ctx, result.Plan, saved.Patch)
+	if err == nil {
+		err = w.checkWorkaround(ctx, &result, record.Summary)
+	}
+	if err == nil && result.Tests.After != bundle.TestsPassed {
+		err = errors.New("the tests fail with it")
+	}
+	if err != nil {
+		w.pipeline.Log.Warn("a saved workaround does not hold any more", "repository", w.repository.Name, "package", result.Plan.Name, "error", redact.Text(err.Error()))
+	}
+	return result, err == nil, ctx.Err()
+}
+
+// checkWorkaround looks at the change in the checkout, saves it and tests it. Reply
+// is the agent's last message.
+func (w *worker) checkWorkaround(ctx context.Context, result *bundle.Fix, reply string) error {
+	files, err := w.repo.Changed(ctx)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("the agent found no safe workaround: %s", reply)
+	}
+	// Check before the tests run: they may install what a lock file says.
+	if err := onlyCode(result.Plan, files); err != nil {
+		return err
+	}
+	result.Outcome = fix.Outcome{Status: fix.StatusWorkaround, Remaining: result.Plan.Findings}
+	if err := w.record(ctx, result); err != nil {
+		return err
+	}
+	return w.explained(*result)
 }
 
 // onlyCode refuses a workaround that touches more than the project's own code.

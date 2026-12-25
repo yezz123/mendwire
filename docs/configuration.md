@@ -109,6 +109,12 @@ triage:                 # does a vulnerability affect the project?
   second_look: false    # let a second agent try to prove each answer wrong, and each "harmless" about your own code; see docs/how-it-works.md
   second_look_model: "" # another model for that; empty: the one that answers
 
+plan:                   # a lead agent decides what a run does first; see "The plan of a run"
+  enabled: false        # needs triage
+  model: ""             # empty: the triage model
+  max_budget_usd: 0.5   # for all plans of a run, as a part of triage.max_budget_usd
+  timeout: 5m           # per plan
+
 access_checks:          # agents look for missing access checks; see "Access checks"
   enabled: false
   max_budget_usd: 5     # per run, for all repositories together; not a part of the limit for triage
@@ -132,6 +138,7 @@ eval:                   # only for repositories that have `answers`
     change: 20          # the run for a pull request that changes the agent
   models: []            # empty: what triage uses; or names, and "mix" for all its models together
   arms: []              # empty: the usual ones; see "The eval"
+  plan: false           # also compare the plan of a run with the usual order
 
 tracker:
   repository: ""        # for example acme/security; empty turns tracking off
@@ -195,6 +202,10 @@ A question is about one package with all its vulnerabilities, or about one file 
 
 `mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limits, but not raise them above $2 for a run and $1 for a question. A file that you name with `--config` can, and `--max-cost` for the run.
 
+## The plan of a run
+
+With `plan.enabled`, a lead agent decides in which order a run does its work, and which job gets which part of the money. It needs `triage.mode`, and is newer than version 0.3.0. [The plan of a run](./plan.md) explains what it can decide, and what no plan can change.
+
 ## Access checks
 
 <Note>
@@ -214,6 +225,7 @@ access_checks:
 ```
 
 - **It has a limit of its own,** so it takes no money from the questions about vulnerabilities. One question may cost as much as `triage.max_question_usd`. When half of the money is spent, the list of places waits for the next run, and the rest is for looking at those that are on it.
+- **A lead can share it out.** With [`plan.enabled`](#the-plan-of-a-run), a lead agent decides which repository comes first, and how much of the money each one gets.
 - **It uses the model of `triage`.** So `triage.mode` cannot be `off`.
 - **It never writes a public issue.** Mendwire refuses the configuration when `tracker.allow_public` is on, because such an issue would show strangers how to get in.
 - **The first run asks the most.** When the money is used up, the result names what is left, and the next run goes on there.
@@ -317,6 +329,8 @@ To allow more than $20, name the file: `mendwire eval --config mendwire.yml`. Wi
 In version 0.3.0 and before, all three limits are needed, and there is no `--max-cost`.
 
 `models` lists what to measure. `mix` stands for all models that triage uses, each in its own [job](./agent.md#a-model-for-each-job). Without the list, the eval measures what triage uses: `triage.model`, or the mix when you named others. Each model must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, [only some of them run](./eval.md#the-arms), because the others cost more or need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+
+`plan` also [compares the plan of a lead with the usual order](./eval.md#compare-the-plan-with-the-usual-order). It needs the arm `single`, and does nothing in a `change` run.
 
 Of the [other tools](#other-tools), the eval only uses `scanners.gitleaks`, to keep files with secrets closed as a run does. Your `ignore` entries for Gitleaks count here too.
 

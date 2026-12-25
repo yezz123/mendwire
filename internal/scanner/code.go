@@ -35,7 +35,7 @@ const (
 	// maxExclude keeps the command short enough for every system. What is over it
 	// is still left out of the result.
 	maxExclude = 500
-	// readingRule never finds anything. See rules/mendwire/reading.yml.
+	// Rules that start like this never find anything. See rules/mendwire/reading.yml.
 	readingRule = "reading"
 )
 
@@ -253,7 +253,7 @@ func CodeRule(name string) (title string, severity model.Severity, known bool) {
 		return "", 0, false
 	}
 	found, known := all[name]
-	return found.title, found.severity, known && name != readingRule
+	return found.title, found.severity, known && !strings.HasPrefix(name, readingRule)
 }
 
 // followInput has limits for each rule, in seconds and MiB. Without them, a
@@ -291,7 +291,7 @@ func readCode(report []byte, known map[string]rule) (found []model.Weakness, mis
 		if !ok {
 			return nil, false, fmt.Errorf("the report of %s names a rule that Mendwire does not know", Opengrep)
 		}
-		if result.Rule != readingRule {
+		if !strings.HasPrefix(result.Rule, readingRule) {
 			found = append(found, model.Weakness{
 				Tool: Opengrep, Rule: result.Rule, Title: rule.title, URL: rule.url, Severity: rule.severity,
 				File: inside(result.File), Line: result.Start.Line,

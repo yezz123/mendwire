@@ -150,6 +150,103 @@ guarded: &guarded
                 ...
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
 
+# What a model writes: its answers, and what it hands to a tool. Strangers can have
+# a say in it: with a question, or with a page or a file that the model read.
+answer: &answer
+  pattern-either:
+    - pattern: $CLIENT.chat.completions.create(...)
+    - pattern: $CLIENT.chat.completions.parse(...)
+    - pattern: $CLIENT.responses.create(...)
+    - pattern: $CLIENT.responses.parse(...)
+    - pattern: $CLIENT.messages.create(..., messages=$MESSAGES, ...) # Twilio has the same name
+    - pattern: $CLIENT.messages.create(**$OPTIONS)
+    - pattern: $CLIENT.messages.stream(..., messages=$MESSAGES, ...)
+    - pattern: $CLIENT.generate_content(...)
+    - pattern: $CLIENT.generate_content_stream(...)
+    - pattern: litellm.completion(...)
+    - pattern: litellm.acompletion(...)
+    - pattern: ollama.chat(...)
+    - pattern: ollama.generate(...)
+    - pattern: agents.Runner.run(...)
+    - pattern: agents.Runner.run_sync(...)
+    - patterns: # many other libraries have a method with this name
+        - pattern: $CHAIN.$INVOKE(...)
+        - metavariable-regex: { metavariable: $INVOKE, regex: '^a?invoke$' }
+        - pattern-inside: |
+            from $LIBRARY import $NAME
+            ...
+        - metavariable-regex: { metavariable: $LIBRARY, regex: '^lang(chain|graph)' }
+    - patterns: # a function that a model calls
+        - pattern-either:
+            - pattern-inside: |
+                @$TOOL
+                def $NAME(..., $ARGUMENT, ...):
+                    ...
+            - pattern-inside: |
+                @$TOOL(...)
+                def $NAME(..., $ARGUMENT, ...):
+                    ...
+        # A number cannot carry a command.
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: int, ...):
+                ...
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: int = $DEFAULT, ...):
+                ...
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: float, ...):
+                ...
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: float = $DEFAULT, ...):
+                ...
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: bool, ...):
+                ...
+        - pattern-not-inside: |
+            def $NAME(..., $ARGUMENT: bool = $DEFAULT, ...):
+                ...
+        - metavariable-regex: { metavariable: $TOOL, regex: '^(.+\.)?(tool|function_tool|tool_plain|call_tool)$' }
+        - focus-metavariable: $ARGUMENT
+
+# What a model is asked.
+question: &question
+  - pattern-either:
+      - pattern: $CLIENT.chat.completions.$ASK(..., messages=$TEXT, ...)
+      - pattern: $CLIENT.messages.$ASK(..., messages=$TEXT, ...)
+      - pattern: $CLIENT.messages.$ASK(..., system=$TEXT, ...)
+      - pattern: $CLIENT.responses.$ASK(..., input=$TEXT, ...)
+      - pattern: $CLIENT.responses.$ASK(..., instructions=$TEXT, ...)
+      - pattern: $CLIENT.generate_content(..., contents=$TEXT, ...)
+      - pattern: litellm.completion(..., messages=$TEXT, ...)
+      - pattern: litellm.acompletion(..., messages=$TEXT, ...)
+      - pattern: ollama.chat(..., messages=$TEXT, ...)
+      - pattern: ollama.generate(..., prompt=$TEXT, ...)
+  - focus-metavariable: $TEXT
+
+# A list holds what somebody adds to it.
+lists: &lists
+  - pattern: $LIST.append($ITEM)
+    from: $ITEM
+    to: $LIST
+  - pattern: $LIST.extend($ITEM)
+    from: $ITEM
+    to: $LIST
+
+# A person said yes to this value.
+approved: &approved
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if <... $ASK($INPUT, ...) ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... $OBJECT.$ASK($INPUT, ...) ...>:
+                ...
+            ...
+    - metavariable-regex: { metavariable: $ASK, regex: '(?i).*(approv|confirm|consent|ask_(user|person|human)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -177,7 +274,7 @@ rules:
       - pattern: $COLUMN.like(...)
       - pattern: $COLUMN.ilike(...)
       - pattern: $COLUMN.in_(...)
-    pattern-sinks:
+    pattern-sinks: &sql
       - patterns:
           - pattern-either:
               - pattern: $DB.execute($SQL, ...)
@@ -209,7 +306,8 @@ rules:
       - *guarded
       - pattern: shlex.quote(...)
     pattern-sinks:
-      - patterns:
+      - &command
+        patterns:
           - pattern-either:
               - pattern: os.system($COMMAND)
               - pattern: os.popen($COMMAND, ...)
@@ -231,7 +329,8 @@ rules:
     pattern-sources: [*input]
     pattern-sanitizers: [*plain]
     pattern-sinks:
-      - patterns:
+      - &code
+        patterns:
           - pattern-either:
               - pattern: eval($CODE, ...)
               - pattern: exec($CODE, ...)
@@ -418,7 +517,7 @@ rules:
           - pattern: $DB.$RUN(...)
           - metavariable-regex: { metavariable: $RUN, regex: '^(execute|query|search|search_s|select|filter|find|findall|fetchone|fetchall|xpath)$' }
     pattern-sinks:
-      - patterns:
+      - patterns: &html
           - pattern-either:
               - pattern: markupsafe.Markup($HTML)
               - pattern: flask.Markup($HTML)
@@ -574,3 +673,151 @@ rules:
           import flask
           ...
       - pattern: $APP.run(..., debug=True, ...)
+
+  - id: python-ai-answer-as-command
+    message: What an AI model writes is run as a command or as code, so whoever can write to the model can run something here.
+    metadata: { cwe: CWE-1426 }
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *approved
+      - pattern: shlex.quote(...)
+    pattern-sinks:
+      - *command
+      - *code
+      - patterns:
+          - pattern: subprocess.$RUN(shlex.split($COMMAND, ...), ...)
+          - focus-metavariable: $COMMAND
+
+  - id: python-ai-answer-as-sql
+    message: What an AI model writes is run as an SQL command, so whoever can write to the model can read or change the database.
+    metadata: { cwe: CWE-1426 }
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *approved
+      - patterns: # this runs something else than SQL
+          - pattern: $ANY
+          - pattern-inside: $EXECUTOR.execute(...)
+          - metavariable-regex: { metavariable: $EXECUTOR, regex: '(?i).*(executor|shell|sandbox|runner|process|terminal)$' }
+    pattern-sinks: *sql
+
+  - id: python-ai-answer-as-html
+    message: What an AI model writes goes into a page as HTML, so whoever can write to the model can run scripts in the browser of others.
+    metadata: { cwe: CWE-1426 }
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources: [*answer]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: html.escape(...)
+      - pattern: markupsafe.escape(...)
+      - pattern: escape(...)
+      - pattern: json.dumps(...)
+      - patterns: # what a project calls its own
+          - pattern: $CLEAN(...)
+          - metavariable-regex: { metavariable: $CLEAN, regex: '(?i).*(escape|sanitize|bleach|nh3|clean_html|purify)' }
+    pattern-sinks:
+      - patterns: *html
+      - patterns:
+          - pattern: $PAGE.markdown($HTML, ..., unsafe_allow_html=True, ...)
+          - focus-metavariable: $HTML
+
+  - id: python-ai-prompt-injection
+    message: A page or an email of a stranger goes to an AI model that has tools, so the stranger can tell it what to do with them.
+    metadata: { cwe: CWE-1427 }
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$GET($URL, ...)
+              - pattern: httpx.$GET($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+          # A fixed address is the choice of the project.
+          - pattern-not: requests.$GET("...", ...)
+          - pattern-not: httpx.$GET("...", ...)
+          - pattern-not: urllib.request.urlopen("...", ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $PAGE.content()
+              - pattern: $PAGE.inner_text(...)
+              - pattern: $PAGE.text_content(...)
+          - metavariable-regex: { metavariable: $PAGE, regex: '^(self\.)?_?page$' }
+      - pattern: email.message_from_bytes(...)
+      - pattern: email.message_from_string(...)
+      - pattern: $GMAIL.users().messages().get(...)
+    pattern-sanitizers: [*plain]
+    pattern-propagators: *lists
+    pattern-sinks:
+      - patterns:
+          - pattern: $OBJECT.$CALL(..., tools=$TOOLS, ...)
+          - patterns: *question
+
+  - id: python-ai-key-in-prompt
+    message: A key or a password goes into the question for an AI model. The provider gets it, and the model can repeat it in an answer.
+    metadata: { cwe: CWE-201 }
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: os.environ["$KEY"]
+              - pattern: os.environ.get("$KEY", ...)
+              - pattern: os.getenv("$KEY", ...)
+          - metavariable-regex: { metavariable: $KEY, regex: '(?i).*(api_?key|secret|password|passwd|private_?key|access_?key|_token)$' }
+    pattern-sanitizers: [*plain]
+    pattern-propagators: *lists
+    pattern-sinks: [patterns: *question]
+
+  - id: python-ai-records-in-prompt
+    message: Whole records of people go into the question for an AI model, also the parts that the question does not need.
+    metadata: { cwe: CWE-359 }
+    severity: INFO
+    languages: [python]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $PEOPLE.objects.$READ(...)
+              - pattern: $PEOPLE.query.$READ(...)
+              - pattern: $DB.query($PEOPLE).$READ(...)
+          - metavariable-regex: { metavariable: $READ, regex: '^(all|get|filter|first|one|filter_by)$' }
+          - metavariable-regex: { metavariable: $PEOPLE, regex: '(?i)^(.*\.)?(user|customer|client|patient|employee|member|person|people|contact|subscriber|applicant)s?$' }
+      - patterns:
+          - pattern: $DB.$RUN("$SQL", ...)
+          - metavariable-regex: { metavariable: $RUN, regex: '^(execute|fetch|fetchrow|fetchall|fetchone|query|read_sql)$' }
+          - metavariable-regex: { metavariable: $SQL, regex: '(?is)^\s*select\s+(\w+\.)?\*\s+from\s+\W?(\w+\.)?(user|customer|client|patient|employee|member|person|people|contact|subscriber|applicant)s?\b' }
+    pattern-sanitizers:
+      - *plain
+      - pattern: $PEOPLE.count(...)
+      - pattern: $PEOPLE.values(...)
+      - pattern: $PEOPLE.values_list(...)
+      - pattern: $PEOPLE.exists(...)
+      - patterns: # one part of a record
+          - pattern: $PERSON.$FIELD
+          - pattern-not-inside: $PERSON.$FIELD(...)
+          - metavariable-regex: { metavariable: $FIELD, regex: '^(?!objects|query|__dict__|content|choices|data$).*' }
+    pattern-propagators: *lists
+    pattern-sinks: [patterns: *question]

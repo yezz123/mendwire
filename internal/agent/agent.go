@@ -190,7 +190,7 @@ func (h Host) inTurn(ctx context.Context, work job, choose func(config.Model) (n
 		runs, do := choose(model)
 		result, err := h.record(ctx, runs, model, work, do)
 		spent += result.CostUSD
-		result.CostUSD, result.Model, result.Notes = spent, model.String(), notes
+		result.CostUSD, result.Model, result.Notes = spent, name, notes // Model.String can be shorter
 		if err == nil {
 			return result, nil
 		}
@@ -377,6 +377,9 @@ type Task struct {
 	Outcome fix.Outcome
 	// Failure is the output of the command that failed.
 	Failure string
+	// Answers says how the vulnerabilities affect the project, as far as that is
+	// known. The lines in them show where the project uses the package.
+	Answers []triage.Answer
 	// Notes and Organization hold facts that people wrote down about the project
 	// and about all projects.
 	Notes, Organization string
@@ -393,11 +396,16 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 	type vulnerability struct {
 		ID, Summary, Severity, Installed, FixedIn, File string
 	}
+	type effect struct {
+		Vulnerability, Answer, Reason string
+		Where                         []triage.Proof `json:",omitempty"`
+	}
 	const maxListed = 20
 	data := struct {
 		Package, Ecosystem, UpdateTo string
 		Files                        []string
 		Vulnerabilities              []vulnerability
+		HowTheyAffectTheProject      []effect `json:",omitempty"`
 		StillVulnerable              []string
 		CommandsRun                  []string
 		UpdateProblem                string
@@ -416,6 +424,9 @@ func (a *Agent) Run(ctx context.Context, task Task) (Result, error) {
 			finding.Advisory.ID, finding.Advisory.Summary, finding.Advisory.Severity.String(),
 			finding.Component.Version, finding.FixedVersion, finding.Component.Path,
 		})
+	}
+	for _, answer := range task.Answers[:min(len(task.Answers), maxListed)] {
+		data.HowTheyAffectTheProject = append(data.HowTheyAffectTheProject, effect{answer.Vulnerability, string(answer.Verdict), answer.Reason, answer.Proof})
 	}
 	for _, finding := range task.Outcome.Remaining[:min(len(task.Outcome.Remaining), maxListed)] {
 		data.StillVulnerable = append(data.StillVulnerable, finding.Component.String()+" in "+finding.Component.Path)

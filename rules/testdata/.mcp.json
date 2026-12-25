@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    // ruleid: agent-tool-in-any-version
+    "files": { "command": "npx", "args": ["-y", "@acme/files", "/srv"] },
+    // ruleid: agent-tool-in-any-version
+    "newest": { "type": "stdio", "command": "npx", "args": ["@acme/files@latest"], "env": { "LEVEL": "info" } },
+    // ruleid: agent-tool-in-any-version
+    "windows": { "command": "cmd", "args": ["/c", "npx", "-y", "@acme/files@^1.2.3"] },
+    // ruleid: agent-tool-in-any-version
+    "database": { "command": "uvx", "args": ["--from", "acme-db>=1", "acme-db", "--read-only"] },
+    // ruleid: agent-tool-in-any-version
+    "image": { "command": "docker", "args": ["run", "-i", "--rm", "-v", "/srv:/srv", "ghcr.io/acme/tools:latest"] },
+    // ok: agent-tool-in-any-version
+    "fixed": { "command": "npx", "args": ["-y", "@acme/files@1.2.3", "/srv"] },
+    // ok: agent-tool-in-any-version
+    "fixed-database": { "command": "uvx", "args": ["--from", "acme-db==1.2.3", "acme-db"] },
+    // ok: agent-tool-in-any-version
+    "fixed-image": { "command": "docker", "args": ["run", "-i", "-e", "LEVEL=info", "ghcr.io/acme/tools:1.2.3"] },
+    // ok: agent-tool-in-any-version
+    "own": { "command": "node", "args": ["tools/server.js"] },
+    // ok: agent-tool-in-any-version
+    "own-folder": { "command": "npx", "args": ["./tools/server"] },
+    // ok: agent-tool-in-any-version
+    "elsewhere": { "type": "http", "url": "https://mcp.acme.example" }
+  }
+}

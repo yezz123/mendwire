@@ -338,3 +338,16 @@ func TestMore(t *testing.T) {
 		t.Errorf("new findings = %+v", got)
 	}
 }
+
+func TestThePlanSaysWhatCameOfReviews(t *testing.T) {
+	t.Parallel()
+	made := []bundle.Fix{
+		{Skipped: "a pull request is open"},
+		{Skipped: "the agent answered", Review: &bundle.Review{Patch: "one.patch"}},
+		{Skipped: "the agent answered", Review: &bundle.Review{Answer: "It is needed."}},
+		{Skipped: "the agent answered", Review: &bundle.Review{Problem: "the tests fail"}},
+	}
+	if got, want := changesOf(made, 0), "answers to reviews: 2, known already: 1, without a result: 1"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

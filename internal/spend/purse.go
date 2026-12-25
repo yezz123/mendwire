@@ -73,6 +73,16 @@ func (p *Purse) available(urgent bool) float64 {
 	return min(p.left, p.usual)
 }
 
+// Left returns what jobs that are not urgent could get now.
+func (p *Purse) Left() float64 {
+	if !p.Limited() {
+		return math.Inf(1)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return max(0, p.available(false))
+}
+
 // Has reports whether a job could get this much now.
 func (p *Purse) Has(usd float64, urgent bool) bool {
 	if !p.Limited() {

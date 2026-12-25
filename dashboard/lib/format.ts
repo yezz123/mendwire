@@ -60,6 +60,7 @@ const kinds: Record<string, string> = {
   "second-look": "Second look",
   "judge-code": "Code",
   "doubt-code": "Second look",
+  "plan-run": "Plan",
   "repair-update": "Repair",
   "write-workaround": "Workaround",
   "answer-review": "Review",

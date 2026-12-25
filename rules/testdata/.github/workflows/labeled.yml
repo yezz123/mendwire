@@ -1,0 +1,11 @@
+on:
+  pull_request_target:
+    types: [labeled]
+permissions:
+  contents: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Review this change."

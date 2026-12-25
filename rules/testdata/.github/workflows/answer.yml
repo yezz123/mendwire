@@ -1,0 +1,79 @@
+# Everybody can start this one.
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  all:
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - uses: actions/checkout@v6
+      # ok: agent-for-strangers
+      - uses: anthropics/claude-code-action@v1
+        with:
+          prompt: Answer this issue.
+      # ruleid: agent-for-strangers
+      - uses: google-github-actions/run-gemini-cli@v0
+        with:
+          prompt: Answer this issue.
+      - name: Open the door
+        # ruleid: agent-for-strangers
+        uses: anthropics/claude-code-action@v1
+        with:
+          allowed_non_write_users: "*"
+          prompt: Answer this issue.
+      # ruleid: agent-for-strangers
+      - uses: openai/codex-action@v1
+        with:
+          prompt: Answer this issue.
+          allow-users: "*"
+      - name: On its own
+        # ruleid: agent-for-strangers
+        run: |
+          npm install --global agent
+          codex exec "Answer this issue."
+      # ok: agent-for-strangers
+      - run: echo "claude is not started here"
+  members:
+    if: contains(fromJSON('["OWNER", "MEMBER"]'), github.event.issue.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Answer this issue."
+  reads:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Answer this issue."
+  asks:
+    runs-on: ubuntu-latest
+    steps:
+      - if: github.actor == 'octocat'
+        # ok: agent-for-strangers
+        run: claude -p "Answer this issue."
+  reads-too:
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Answer this issue."
+    permissions:
+      contents: read
+  members-too:
+    runs-on: ubuntu-latest
+    steps:
+      # ok: agent-for-strangers
+      - run: claude -p "Answer this issue."
+    if: github.event.comment.user.login == 'octocat'
+  writes:
+    runs-on: ubuntu-latest
+    steps:
+      # ruleid: agent-for-strangers
+      - run: npx -y @openai/codex exec "Answer this issue."
+    permissions:
+      contents: write

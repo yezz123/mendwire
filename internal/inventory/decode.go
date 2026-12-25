@@ -46,6 +46,9 @@ func jsonText(value json.RawMessage) string {
 	return text
 }
 
+// DecodeTOML reads a TOML file that a stranger could have written.
+func DecodeTOML(data []byte, into any) error { return decodeTOML(data, into) }
+
 // decodeTOML reads a TOML file into a value with names for JSON. The library also
 // takes "Version" for "version", and leaves it to chance which one counts.
 func decodeTOML(data []byte, into any) error {

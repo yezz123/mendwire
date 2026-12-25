@@ -1,0 +1,6 @@
+{
+  "servers": {
+    // ok: agent-tool-in-any-version
+    "files": { "command": "npx", "args": ["-y", "@acme/files"] }
+  }
+}

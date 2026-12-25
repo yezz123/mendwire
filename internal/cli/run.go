@@ -63,7 +63,7 @@ func (a *App) runCommand() *cobra.Command {
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results")
 	flags.StringVar(&options.summary, "summary", "", "also write a Markdown summary to this file")
-	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, and which commits Gitleaks has read")
+	flags.StringVar(&options.memory, "memory", "", "file that remembers what the agent answered and which updates it could not solve, so that it does not pay twice, which commits Gitleaks has read, and the work of a run that was stopped")
 	flags.StringVar(&options.corrections, "corrections", "", "file of mendwire corrections, with what people wrote about wrong answers of the agent")
 	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp)
 	flags.StringArrayVar(&options.only, "repository", nil, "only handle this configured repository (repeatable)")
@@ -122,6 +122,12 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 			return bundle.Bundle{}, fmt.Errorf("triage is on but cannot run: %w", err)
 		}
 		runner.Triager, runner.Judge = triager, a.judge(cfg, triager, memory)
+		if cfg.Plan.Enabled { // when it cannot work, the usual order counts
+			runner.Planner = &agent.Planner{Host: a.host(cfg)}
+			if cfg.Plan.Model != "" { // the others are the models of triage
+				a.warnUntested(cfg, forPlan(cfg))
+			}
+		}
 		if cfg.AccessChecks.Enabled {
 			budget, err := a.budget(cfg.AccessChecks.MaxBudgetUSD, cfg.Triage.MaxQuestionUSD)
 			if err != nil {

@@ -113,6 +113,7 @@ agent:
 | `triage.backup`, `agent.backup` | The next model of the list takes over when the provider of the one before is down, refuses the key or does not know the model. |
 | `triage.backup_when_not_sure` | The next model also gets a question when the answer is `not sure`, has no good proof, or never came. This costs more, so it is off until you turn it on. |
 | `triage.second_look_model` | Tries to prove the answers wrong. Without it, the model that answers does this too, and can make the same mistake twice. When it cannot be used, the models that answer take its place. |
+| `plan.model` | Makes [the plan of a run](./plan.md). Without it, the triage model does, and `triage.backup` takes over for it. A plan model of its own has no backup: when it cannot be used, the run keeps its usual order. |
 | `team.helpers_model` | Runs every agent of [a team](./team.md) but the lead. When its provider is down, the lead's model takes its place. |
 
 - **The limits stay the same.** All models share what a question, a repair, a run and [the month](#a-limit-for-each-month) may cost. When a question has used up its money, no other model gets it.
@@ -133,9 +134,12 @@ Nobody has measured yet which mix is worth its price. [The eval](./eval.md#compa
 - for a mistake in your own code, the rule, and up to 12 lines before and after the place. For its repair, also your test commands, and what the tests said
 - for [missing access checks](./what-it-checks.md#missing-access-checks), the names of all files with code, and then one place after the other, with the lines around it
 - your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs, workarounds and reviews, it only gets them in a private repository
+- for the repair of an update, what triage found out about its vulnerabilities, with the lines that prove it. Like the notes, only in a private repository, and only when `triage.mode` is `suggest` or `lead`
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
 - for [a review](./how-it-works.md#when-you-want-something-else), what people who may push have asked for, without their names, and what the pull request changes
+
+The lead that [plans a run](./plan.md) sees no code at all.
 
 ## What it may cost
 
@@ -143,6 +147,7 @@ You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what 
 
 - The last request can go a little over a limit, because its cost is only known afterwards.
 - When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
+- When a run is stopped, the file of [`--memory`](./commands.md#run) keeps the answers and the changes that are paid for. The next run tests the changes again, and does not pay twice.
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
 - A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days. The same goes for a repair of its own code.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
@@ -222,6 +227,8 @@ Models that run in Claude Code read files in their own way, and do not use the m
 
 ## Several agents
 
+[A lead agent](./plan.md) can decide what a run does first. This is off by default.
+
 One agent does each job alone, unless you turn on [a team](./team.md): then it can create other agents, within the same limits for money and time.
 
 ## The instructions
@@ -232,6 +239,7 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | --- | --- |
 | [triage-vulnerability](https://github.com/yezz123/mendwire/blob/main/skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
 | [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
+| [plan-run](https://github.com/yezz123/mendwire/blob/main/skills/plan-run/SKILL.md) | what a run does first, and which job gets which money |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [doubt-code](https://github.com/yezz123/mendwire/blob/main/skills/doubt-code/SKILL.md) | is it wrong that a place in your own code is harmless |
 | [list-entries](https://github.com/yezz123/mendwire/blob/main/skills/list-entries/SKILL.md) | where data from outside comes in, and who should be allowed to use each place |
@@ -254,6 +262,7 @@ Some questions need more knowledge than these files have room for. So the agent 
 | [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code, tests for a mistake | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
 | [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code, tests for a mistake | script injection, prototype pollution, messages between pages |
 | [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, missing access checks, tests for a mistake | tokens, sign-in, access rules, headers, caches |
+| [check-ai-use](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-ai-use/SKILL.md) | your own code, tests for a mistake | what a model writes, orders in a text, agents and tools with too many rights |
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
 | [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code, missing access checks | trying to prove an answer wrong before handing it in |
@@ -261,12 +270,12 @@ Some questions need more knowledge than these files have room for. So the agent 
 | [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews, repairs of your own code | looking for gaps in a finished change |
 
 - **They work with every model**, for one agent, for [a team](./team.md) and in Claude Code.
-- **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage and 120 to 140 to one of a change. A guide has 370 to 500 tokens. These numbers count four characters for a token.
+- **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage, 240 to one about your own code, and 120 to 140 to one of a change. A guide has 370 to 620 tokens. These numbers count four characters for a token.
 - **They are texts, not programs.** They hold no script and give the agent no new rights. A guide does not count as having looked at the project, and proves nothing.
 - **A project cannot bring its own.** The guides are part of Mendwire. `mendwire triage DIR` also ignores the option `guides` in a file that it only found in the project.
 - `guides: false` turns them off. The arm `single-guides` of the [eval](./eval.md) measures what they add. Nobody has measured that yet.
 
-They are based on the skills of [Cloudflare](https://github.com/cloudflare/security-audit-skill) and [Trail of Bits](https://github.com/trailofbits/skills), at one exact version each, and were shortened and written again for this job. They [keep the license of their source](https://github.com/yezz123/mendwire/blob/main/skills/guides/NOTICE.md): MIT for those of Cloudflare, and CC BY-SA 4.0 for those of Trail of Bits.
+We wrote `check-ai-use` ourselves. The others are based on the skills of [Cloudflare](https://github.com/cloudflare/security-audit-skill) and [Trail of Bits](https://github.com/trailofbits/skills), at one exact version each, and were shortened and written again for this job. They [keep the license of their source](https://github.com/yezz123/mendwire/blob/main/skills/guides/NOTICE.md): MIT for those of Cloudflare, and CC BY-SA 4.0 for those of Trail of Bits.
 
 To add one, write a `SKILL.md` in a new folder of `skills/guides`, name it in `skills/skills.go` and in the notice, and stay under 500 words. Read the source yourself first, because its text steers the agent.
 
