@@ -63,5 +63,7 @@ const kinds: Record<string, string> = {
   "repair-update": "Repair",
   "write-workaround": "Workaround",
   "answer-review": "Review",
+  "show-mistake": "Test for a mistake",
+  "repair-code": "Repair of code",
 };
 export const kindName = (kind: string) => kinds[kind] ?? kind;

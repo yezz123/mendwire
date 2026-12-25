@@ -5,7 +5,14 @@ description: "Choose an AI model, set what it may cost, and see what it can read
 icon: "bot"
 ---
 
-The agent does four jobs: it finds out whether a vulnerability affects a project, it says whether [a mistake in your own code](./what-it-checks.md#let-an-agent-look-at-them) is real, it repairs an update that does not work, and it writes temporary workarounds. You choose which AI model does them.
+The agent does these jobs:
+
+- It finds out whether a vulnerability affects a project.
+- It says whether [a mistake in your own code](./what-it-checks.md#let-an-agent-look-at-them) is real, and can [repair it](./configuration.md#repairs-of-your-own-code).
+- It repairs an update that does not work.
+- It writes temporary workarounds.
+
+You choose which AI model does them.
 
 ## Choose a model
 
@@ -50,7 +57,7 @@ Then see which answers of another model are different, or with `--team` those of
 mendwire triage path/to/project --expect answers.json --model llmgateway/glm-5.4
 ```
 
-A new `triage.model` answers everything again, within the cost limit.
+A new `triage.model` answers everything again, within the cost limit. An answer of a model in [`triage.backup`](#a-model-for-each-job) stays.
 
 ## Add your own provider
 
@@ -79,11 +86,50 @@ providers:
 
 Whoever runs the model receives the code that the agent reads.
 
+## A model for each job
+
+<Note>
+
+These settings are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
+
+One model can do everything. But you can also take a cheap one for the first try, a strong one for what stays open, and a different one for [the second look](./how-it-works.md#a-second-agent-doubts-each-answer):
+
+```yaml
+triage:
+  model: llmgateway/glm-5.4
+  backup: [claude-sonnet-5-6]              # takes over when a provider fails
+  backup_when_not_sure: true               # also when an answer stays open
+  second_look: true
+  second_look_model: openai/gpt-6.3-astra  # doubts the answers
+agent:
+  model: claude-sonnet-5-6
+  backup: [llmgateway/glm-5.4]
+```
+
+| Setting | Who does what |
+| --- | --- |
+| `triage.backup`, `agent.backup` | The next model of the list takes over when the provider of the one before is down, refuses the key or does not know the model. |
+| `triage.backup_when_not_sure` | The next model also gets a question when the answer is `not sure`, has no good proof, or never came. This costs more, so it is off until you turn it on. |
+| `triage.second_look_model` | Tries to prove the answers wrong. Without it, the model that answers does this too, and can make the same mistake twice. When it cannot be used, the models that answer take its place. |
+| `team.helpers_model` | Runs every agent of [a team](./team.md) but the lead. When its provider is down, the lead's model takes its place. |
+
+- **The limits stay the same.** All models share what a question, a repair, a run and [the month](#a-limit-for-each-month) may cost. When a question has used up its money, no other model gets it.
+- **Each model gets the whole time limit.** A provider that is down usually says so at once. One that takes a question and never answers can use up the time and the money of that question.
+- **A repair only changes hands before it has begun.** After the first answer of a model, half a change can be in the files, so nobody takes over in the middle.
+- **You see who answered.** Each answer has the name of its model in the JSON, and in the issue about a vulnerability. When several models gave answers, `mendwire triage` and the issue about your own code name them too. It also says which model could not be used and why, and so does the summary of a run.
+- **All of them have to be ready.** When a key is missing, `run` and `triage` stop before they ask anything, and say which one. `mendwire access` shows every model with its jobs.
+- **Test each of them** with `mendwire models test`. On your own computer, Mendwire remembers what passed, and warns about a model in `mendwire.yml` that never did. In CI there is no warning, because each machine there is new.
+- **The code goes to the provider of every model that you name.** So only you can write this list: `mendwire triage DIR` ignores it in a file that it only found in the project.
+
+Nobody has measured yet which mix is worth its price. [The eval](./eval.md#compare-several-models) can compare yours with a single model.
+
 ## What the agent sees
 
 - the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](./eval.md) you can turn on [Gitleaks](./configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
-- for a mistake in your own code, the rule, and up to 12 lines before and after the place
+- for a mistake in your own code, the rule, and up to 12 lines before and after the place. For its repair, also your test commands, and what the tests said
 - your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs, workarounds and reviews, it only gets them in a private repository
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
@@ -96,7 +142,7 @@ You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what 
 - The last request can go a little over a limit, because its cost is only known afterwards.
 - When the agent runs out of time, or the system stops it, nobody knows what it spent. Then the whole limit counts, unless the model costs nothing.
 - An update that the agent could not repair rests for 7 days, and so does a question that it could not finish. A model that cannot be used now starts no pause.
-- A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days.
+- A workaround for a public repository has no pull request that a later run could find, so the agent writes a new one after 30 days. The same goes for a repair of its own code.
 - When GitHub refuses a pull request, the work of the agent is not lost yet: solve the problem, and run the job `publish` again within 8 hours. What a newer run has changed since then stays as it is. Look twice at a pull request that opens this late: the problem may be solved by then.
 
 ### A limit for each month
@@ -137,7 +183,7 @@ The amounts come from the job that also runs the code of your projects. [Hostile
 
 `publish` keeps an issue in the tracker about the costs, also without a limit. `mendwire costs` prints the same text. For this month and the last one, it shows:
 
-- the costs and the tokens by repository, by kind of job and by model, and how much of the input the provider still knew from an earlier request, which is cheaper
+- the costs and the tokens by repository, by kind of job and by model, where the helpers of a team belong to the job of their lead, and how much of the input the provider still knew from an earlier request, which is cheaper
 - the five most expensive jobs
 - what the money brought: what an answer and a repaired update cost on average, and how much went into work that was thrown away
 
@@ -189,6 +235,8 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
 | [answer-review](https://github.com/yezz123/mendwire/blob/main/skills/answer-review/SKILL.md) | people [want something else](./how-it-works.md#when-you-want-something-else) in a pull request |
+| [show-mistake](https://github.com/yezz123/mendwire/blob/main/skills/show-mistake/SKILL.md) | a test that fails because of a mistake in your own code |
+| [repair-code](https://github.com/yezz123/mendwire/blob/main/skills/repair-code/SKILL.md) | the change that repairs this mistake |
 
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
@@ -198,14 +246,14 @@ Some questions need more knowledge than these files have room for. So the agent 
 
 | Guide | For | Helps with |
 | --- | --- | --- |
-| [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
-| [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code | script injection, prototype pollution, messages between pages |
-| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code | tokens, sign-in, access rules, headers, caches |
+| [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code, tests for a mistake | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
+| [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code, tests for a mistake | script injection, prototype pollution, messages between pages |
+| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, tests for a mistake | tokens, sign-in, access rules, headers, caches |
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
 | [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code | trying to prove an answer wrong before handing it in |
 | [find-every-case](https://github.com/yezz123/mendwire/blob/main/skills/guides/find-every-case/SKILL.md) | repairs, workarounds, reviews | finding all places with the same cause |
-| [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews | looking for gaps in a finished change |
+| [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, reviews, repairs of your own code | looking for gaps in a finished change |
 
 - **They work with every model**, for one agent, for [a team](./team.md) and in Claude Code.
 - **They cost little until one is opened.** The agent only sees a list of names, which adds about 270 tokens to each request of a triage and 120 to 140 to one of a change. A guide has 370 to 500 tokens. These numbers count four characters for a token.

@@ -13,30 +13,44 @@ import (
 type Reader struct{ Host }
 
 // Ready explains why the reader cannot run, or returns nil.
-func (r *Reader) Ready() error { return r.ready(r.Config.Triage.Model) }
+func (r *Reader) Ready() error {
+	names := r.Config.Triage.Models()
+	if r.Config.Triage.SecondLook {
+		names = r.Config.Triage.SecondModels() // they are among these
+	}
+	return r.readyAll(names)
+}
+
+// asked returns who answers a question, or without anybody the triage models.
+func (r *Reader) asked(names []string) []string {
+	if len(names) > 0 {
+		return names
+	}
+	return r.Config.Triage.Models()
+}
 
 // Ask implements triage.Asker.
 func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, budgetUSD float64) (triage.Reply, error) {
-	return r.answer(ctx, dir, skills.Triage, question, question, budgetUSD)
+	return r.answer(ctx, dir, skills.Triage, r.asked(question.Models), question, question, budgetUSD)
 }
 
 // Doubt implements triage.Doubter. It is a job of its own, so the second agent knows
 // nothing of how the first one came to its answers.
 func (r *Reader) Doubt(ctx context.Context, dir string, question triage.SecondQuestion, budgetUSD float64) (triage.Reply, error) {
-	return r.answer(ctx, dir, skills.SecondLook, question.Question, question, budgetUSD)
+	return r.answer(ctx, dir, skills.SecondLook, r.Config.Triage.SecondModels(), question.Question, question, budgetUSD)
 }
 
 // answer has a question answered with the instructions of a skill. The data is what the
 // model gets of it.
-func (r *Reader) answer(ctx context.Context, dir, skill string, question triage.Question, data any, budgetUSD float64) (triage.Reply, error) {
+func (r *Reader) answer(ctx context.Context, dir, skill string, models []string, question triage.Question, data any, budgetUSD float64) (triage.Reply, error) {
 	var reply triage.Reply
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.Package, skill: skill, data: data,
+		models: models, dir: dir, repository: question.Repository, subject: question.Package, skill: skill, data: data,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout,
 		schema: schemaFor(question),
 		accept: takeAnswers(&reply),
 	})
-	reply.CostUSD = result.CostUSD
+	reply.CostUSD, reply.Model, reply.Notes = result.CostUSD, result.Model, result.Notes
 	if err != nil {
 		reply.Answers = nil
 	}
@@ -45,20 +59,20 @@ func (r *Reader) answer(ctx context.Context, dir, skill string, question triage.
 
 // AskAboutCode implements triage.CodeAsker.
 func (r *Reader) AskAboutCode(ctx context.Context, dir string, question triage.CodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
-	return r.judge(ctx, dir, skills.Judge, question, question, budgetUSD)
+	return r.judge(ctx, dir, skills.Judge, r.asked(question.Models), question, question, budgetUSD)
 }
 
 // DoubtCode implements triage.CodeDoubter. Like Doubt, it is a job of its own.
 func (r *Reader) DoubtCode(ctx context.Context, dir string, question triage.SecondCodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
-	return r.judge(ctx, dir, skills.DoubtCode, question.CodeQuestion, question, budgetUSD)
+	return r.judge(ctx, dir, skills.DoubtCode, r.Config.Triage.SecondModels(), question.CodeQuestion, question, budgetUSD)
 }
 
 // judge is answer, for a question about places in the code. The question holds the code
 // around them, so the agent may answer without opening a file.
-func (r *Reader) judge(ctx context.Context, dir, skill string, question triage.CodeQuestion, data any, budgetUSD float64) (triage.CodeReply, error) {
+func (r *Reader) judge(ctx context.Context, dir, skill string, models []string, question triage.CodeQuestion, data any, budgetUSD float64) (triage.CodeReply, error) {
 	reply := triage.CodeReply{}
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skill, data: data, shown: true,
+		models: models, dir: dir, repository: question.Repository, subject: question.File, skill: skill, data: data, shown: true,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout, schema: codeForm,
 		accept: func(answer json.RawMessage) error {
 			var form struct {
@@ -80,7 +94,7 @@ func (r *Reader) judge(ctx context.Context, dir, skill string, question triage.C
 			return nil
 		},
 	})
-	reply.CostUSD = result.CostUSD
+	reply.CostUSD, reply.Model, reply.Notes = result.CostUSD, result.Model, result.Notes
 	if err != nil {
 		reply.Judgements = nil
 	}

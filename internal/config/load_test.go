@@ -68,7 +68,7 @@ ignore:
 	if want := []Watch{{"acme/sdk", "npm", []string{"@acme/*"}}}; !reflect.DeepEqual(got.Watch, want) {
 		t.Errorf("watch = %+v", got.Watch)
 	}
-	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute, ReviewRounds: 3}); got.Agent != want {
+	if want := (Agent{Enabled: true, Model: "claude-sonnet-5-6", Attempts: 1, MaxBudgetUSD: 2, Timeout: 15 * time.Minute, ReviewRounds: 3}); !reflect.DeepEqual(got.Agent, want) {
 		t.Errorf("agent = %+v", got.Agent)
 	}
 }
@@ -91,6 +91,8 @@ func TestParseRejectsMistakes(t *testing.T) {
 		"blank id":             {"version: 1\nignore: [{id: ' ', reason: x}]\n", "id is required"},
 		"package of a rule":    {"version: 1\nignore: [{id: zizmor/artipacked, package: docs, reason: x}]\n", "ignore[0]: package only works for a vulnerability"},
 		"repairs alone":        {"version: 1\nscanners: {fix_workflows: true}\n", "scanners.fix_workflows needs zizmor: true"},
+		"code alone":           {"version: 1\nscanners: {fix_code: true}\n", "scanners.fix_code needs opengrep: true"},
+		"code, two runs":       {"version: 1\nscanners: {opengrep: true, fix_code: true}\nagent: {enabled: true}\ntriage: {mode: suggest}\nlimits: {agent_runs: 1}\n", "scanners.fix_code needs limits.agent_runs of 2"},
 		"revoked elsewhere":    {revoked + "  - {repository: acme/api, path: src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: repository must be one of repositories"},
 		"revoked anywhere":     {revoked + "  - {repository: acme/web, path: ./src/pay.js, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},
 		"revoked folder":       {revoked + "  - {repository: acme/web, path: src/, line: 3, commit: cccccccccccccccccccccccccccccccccccccccc, variable: PAY_KEY}\n", "revoked[0]: path must be a file"},

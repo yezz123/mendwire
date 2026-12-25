@@ -259,6 +259,9 @@ func TestACommitDoesNotMoveTheStart(t *testing.T) {
 	}
 	gittest.Write(t, repo.Dir, "test.txt", "made by a test\n")
 	gittest.Commit(t, repo.Dir)
+	if files, err := repo.Added(ctx); err != nil || !slices.Equal(files, []string{"new.txt", "test.txt"}) {
+		t.Errorf("new files %v, %v", files, err)
+	}
 	if files, err := repo.Changed(ctx); err != nil || !slices.Equal(files, []string{"a.txt", "new.txt", "test.txt"}) {
 		t.Errorf("changed = %q, %v", files, err)
 	}
@@ -660,13 +663,15 @@ func TestFileAtAnOlderCommit(t *testing.T) {
 		problem      string
 	}{
 		"another file":   {first, "c.txt", 100, "does not have a file c.txt"},
+		"with a space":   {first, "c d.txt", 100, "does not have a file c d.txt"},
 		"a large file":   {first, "a.txt", 3, "larger than"},
 		"two names":      {first, "a.txt\n" + first + ":a.txt", 100, "is not the name of a file"},
 		"no such commit": {strings.Repeat("ab", 20), "a.txt", 100, "git fetch"},
 		"a name of one":  {"HEAD~1", "a.txt", 100, "is not a full commit hash"},
 		"an option":      {"--upload-pack=x", "a.txt", 100, "is not a full commit hash"},
 	} {
-		if got, err := repo.FileAt(context.Background(), url, "", tt.commit, tt.file, tt.limit); err == nil || !strings.Contains(err.Error(), tt.problem) {
+		got, err := repo.FileAt(context.Background(), url, "", tt.commit, tt.file, tt.limit)
+		if err == nil || !strings.Contains(err.Error(), tt.problem) || strings.Contains(err.Error(), "strconv") {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yezz123/mendwire/internal/marker"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/workflow"
 )
@@ -36,7 +37,7 @@ func repairMessage(done []repaired) string {
 
 // describeRepairs writes the text of the pull request. The names of files,
 // actions and tags come from outside.
-func describeRepairs(repository, commit string, done []repaired, record batchRecord) (string, error) {
+func describeRepairs(repository, commit string, done []repaired, record proposal.Batch) (string, error) {
 	of := func(rule string) []repaired {
 		return slices.DeleteFunc(slices.Clone(done), func(r repaired) bool { return r.Rule != rule })
 	}

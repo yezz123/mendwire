@@ -186,6 +186,10 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	made, err := worker.workarounds(ctx, found)
 	found.Fixes = append(found.Fixes, made...)
+	if err != nil {
+		return found, err
+	}
+	found.CodeRepairs, err = worker.repairCode(ctx, found)
 	return found, err
 }
 

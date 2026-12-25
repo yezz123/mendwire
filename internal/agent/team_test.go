@@ -288,7 +288,7 @@ func TestACrashInATeamReachesTheCaller(t *testing.T) {
 		func() {
 			defer func() { caught = recover() }()
 			_, err := host.do(t.Context(), job{
-				model: host.Config.Triage.Model, dir: project(t), skill: skills.Triage, data: question(), budgetUSD: 5, schema: `{"type":"object"}`, accept: tt.accept,
+				models: host.Config.Triage.Models(), dir: project(t), skill: skills.Triage, data: question(), budgetUSD: 5, schema: `{"type":"object"}`, accept: tt.accept,
 			})
 			t.Errorf("%s: no crash, but %v", name, err)
 		}()
@@ -341,7 +341,7 @@ func TestHelpersLeaveTimeForTheLead(t *testing.T) {
 		{lead, 9 * time.Minute, ""},
 	} {
 		before := len(*bodies)
-		team := newTeam(host.client(model), model, job{budgetUSD: 5}, nil, 3, func(error) {})
+		team := newTeam(voice{host.client(model), model}, job{budgetUSD: 5}, nil, 3, func(error) {})
 		team.started, team.timeout = time.Now().Add(-tt.spent), 10*time.Minute
 		got := team.answer(t.Context(), teamRequest{Type: "model", Agent: tt.agent, Messages: []llm.Message{llm.User("go")}}).Error
 		if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) || (len(*bodies) > before) != (tt.want == "") {

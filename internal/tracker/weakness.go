@@ -37,6 +37,8 @@ type weaknessRecord struct {
 	judged triage.Judged
 	// Pull is the address of the open pull request that repairs some of them.
 	Pull string `json:"pull,omitempty"`
+	// Repairs are for some of the mistakes in the project's own code.
+	Repairs []codeRepair `json:"repairs,omitempty"`
 	// revoked is about the secrets that a person revoked. It is not saved either.
 	revoked revoked
 	// Project names no component and no path, because the issue is about all of
@@ -83,12 +85,12 @@ func (r weaknessRecord) words() words {
 	case scanner.GitleaksHistory:
 		return words{
 			"Gitleaks", "Secrets in old commits",
-			fmt.Sprintf("%s in older commits of %s look like passwords, keys or tokens. They are no longer in the current files, but everybody who can read the repository can still find them.", report.Count(count, "text"), repository), oldSecretAdvice,
+			fmt.Sprintf("Older commits of %s have %s that can be a password, a key or a token. That is no longer in the current files, but everybody who can read the repository can still find it.", repository, report.Count(count, "text")), oldSecretAdvice,
 		}
 	default:
 		return words{
 			"Gitleaks", "Leaked secrets",
-			fmt.Sprintf("%s in the files of %s look like passwords, keys or tokens.", report.Count(count, "text"), repository), secretAdvice,
+			fmt.Sprintf("The files of %s have %s that can be a password, a key or a token.", repository, report.Count(count, "text")), secretAdvice,
 		}
 	}
 }
@@ -144,6 +146,13 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 			var earlier *weaknessIssue
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
+			}
+			if tool == scanner.Opengrep {
+				var before []codeRepair
+				if earlier != nil {
+					before = earlier.state.Repairs
+				}
+				next.Repairs = codeRepairs(repository.Name, next.Found, published, before)
 			}
 			if earlier != nil && earlier.state.Project.changedSince(results.StartedAt, done.now) {
 				continue // a newer run knows better
@@ -254,10 +263,10 @@ func (r weaknessRecord) hasNew(issue weaknessRecord) bool {
 func (r weaknessRecord) count() int { return max(r.Count, len(r.Found)) }
 
 const (
-	secretAdvice = "This issue does not show them. For each real one:\n\n" +
+	secretAdvice = "This issue never shows a value. For each real one:\n\n" +
 		"1. Revoke it where it was made, and create a new one. Deleting the line is not enough, because Git keeps the old version.\n" +
 		"2. Keep the new one out of the code, for example in a secret of the repository.\n"
-	oldSecretAdvice = "This issue does not show them. For each real one:\n\n" +
+	oldSecretAdvice = "This issue never shows a value. For each real one:\n\n" +
 		"1. Revoke it where it was made. Rewriting the history is not enough, because there can be copies of it.\n" +
 		"2. Then accept it as shown below, because it stays in the old commits.\n"
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
@@ -283,8 +292,20 @@ func (r weaknessRecord) textAfter(earlier *weaknessIssue) (string, error) {
 	return r.write()
 }
 
-// write puts everything into one text, with as much of the record as fits.
+// write puts everything into one text, with as much of the record as fits. When
+// even that is too long, the changes are only in the results of the run.
 func (r weaknessRecord) write() (string, error) {
+	text, err := r.fit()
+	if errors.Is(err, errLong) && r.size() > 0 {
+		r.Repairs = slices.DeleteFunc(slices.Clone(r.Repairs), func(repair codeRepair) bool { return repair.Change != "" })
+		return r.fit()
+	}
+	return text, err
+}
+
+var errLong = errors.New("the names of the files are too long for an issue")
+
+func (r weaknessRecord) fit() (string, error) {
 	visible, all := r.text(), kinds(r.Found)
 	r.Count = len(r.Found)
 	for room := len(all); ; room /= 2 {
@@ -294,7 +315,7 @@ func (r weaknessRecord) write() (string, error) {
 			return text, err
 		}
 		if room == 0 {
-			return "", errors.New("the names of the files are too long for an issue")
+			return "", errLong
 		}
 	}
 }
@@ -303,7 +324,7 @@ func (r weaknessRecord) write() (string, error) {
 func (r weaknessRecord) table() string {
 	shown := r.Found
 	table := report.Weaknesses(r.Project.Repository, r.Commit, shown)
-	for len(table) > maxList {
+	for len(table) > maxList-r.size() {
 		shown = shown[:len(shown)/2]
 		table = report.Weaknesses(r.Project.Repository, r.Commit, shown)
 	}
@@ -339,7 +360,7 @@ func (r weaknessRecord) text() string {
 		out.WriteString("\nAn agent read the code around these places. It can be wrong, so it only helps you to start with the right ones:\n\n" + answers)
 	}
 	if r.Project.open() {
-		out.WriteString(r.revokedText())
+		out.WriteString(r.repairText() + r.revokedText())
 		first := r.Found[0]
 		fmt.Fprintf(&out, "\nIf one of them is fine, add this to `mendwire.yml` in a pull request:\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
 			quote(first.ID()), quoteFile(first.File), quote(r.Project.Repository))

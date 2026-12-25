@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,12 +42,30 @@ const (
 //go:embed opengrep.Dockerfile
 var opengrepImage string
 
-// notChecked lists the files that Opengrep leaves out: code of others, code that
-// a program wrote, and tests, which do on purpose what a rule warns of.
-var notChecked = []string{
-	"node_modules", "vendor", "*.min.js", "*.blade.php",
+// Opengrep leaves out code of others, code that a program wrote, and tests, which
+// do on purpose what a rule warns of.
+var foreign = []string{"node_modules", "vendor", "*.min.js", "*.blade.php"}
+
+var tests = []string{
 	"test", "tests", "__tests__", "spec", "specs", "e2e", "testdata", "fixtures", "__mocks__",
 	"*.test.*", "*.spec.*", "*_test.go", "test_*.py", "*_test.py", "*Test.java", "*Tests.java", "*Test.php", "*_spec.rb", "*_test.rb", "*Tests.cs",
+}
+
+// IsTest reports whether a file or one of its folders has the name of a test.
+func IsTest(file string) bool { return named(tests, file) }
+
+// LeavesOut reports whether Opengrep does not look at a file because of its name.
+func LeavesOut(file string) bool { return named(foreign, file) || IsTest(file) }
+
+// named does the same as the option --exclude: each pattern is about one part of a
+// path.
+func named(patterns []string, file string) bool {
+	return slices.ContainsFunc(strings.Split(file, "/"), func(part string) bool {
+		return slices.ContainsFunc(patterns, func(pattern string) bool {
+			matches, err := path.Match(pattern, part)
+			return err == nil && matches
+		})
+	})
 }
 
 // rule is what Mendwire says about a finding of a rule. It comes from the rule
@@ -63,11 +82,11 @@ var codeRules = sync.OnceValues(func() (map[string]rule, error) { return readRul
 
 func readRules(files fs.FS) (map[string]rule, error) {
 	known := map[string]rule{}
-	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || filepath.Ext(path) != ".yml" {
+	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(name) != ".yml" {
 			return err
 		}
-		text, err := fs.ReadFile(files, path)
+		text, err := fs.ReadFile(files, name)
 		if err != nil {
 			return err
 		}
@@ -84,18 +103,18 @@ func readRules(files fs.FS) (map[string]rule, error) {
 			} `yaml:"rules"`
 		}
 		if err := yaml.Unmarshal(text, &file); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", name, err)
 		}
 		for _, entry := range file.Rules {
 			if _, twice := known[entry.ID]; twice || entry.ID == "" || entry.ID == Unread {
-				return fmt.Errorf("%s: the name %q is missing or taken", path, entry.ID)
+				return fmt.Errorf("%s: the name %q is missing or taken", name, entry.ID)
 			}
 			next := rule{title: cmp.Or(entry.Metadata.Title, strings.TrimSpace(entry.Message))}
 			if number := weaknessNumber.FindStringSubmatch(fmt.Sprint(entry.Metadata.CWE)); number != nil {
 				next.url = "https://cwe.mitre.org/data/definitions/" + number[1] + ".html"
 			}
 			if next.severity, err = ruleSeverity(entry.Severity, entry.Metadata.Severity); err != nil {
-				return fmt.Errorf("%s: %s: %w", path, entry.ID, err)
+				return fmt.Errorf("%s: %s: %w", name, entry.ID, err)
 			}
 			known[entry.ID] = next
 		}
@@ -165,7 +184,7 @@ func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]mod
 		"--disable-nosem", "--no-git-ignore", "--x-ignore-semgrepignore-files",
 		"--jobs", "4", "--timeout", "10", "--max-target-bytes", "0",
 	}
-	for _, name := range notChecked {
+	for _, name := range slices.Concat(foreign, tests) {
 		args = append(args, "--exclude", name)
 	}
 	// Installed packages in a folder with another name would take minutes. The
@@ -203,9 +222,38 @@ func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]mod
 	found = append(found, alone...)
 	slices.SortFunc(found, model.CompareWeaknesses)
 	return slices.Compact(found), []model.Notice{{
-		Title:  "Opengrep could not follow all input from file to file",
+		Title:  notFollowed,
 		Detail: "The project is too large for that, or too unusual. Each file was still checked on its own, so only a mistake that spans several files can be missing.",
 	}}, nil
+}
+
+// notFollowed is the title of the notice about a less thorough look.
+const notFollowed = "Opengrep could not follow all input from file to file"
+
+// Followed reports whether Opengrep looked as thoroughly as it can.
+func (w *Weaknesses) Followed() bool {
+	return !slices.ContainsFunc(w.Notices, func(notice model.Notice) bool { return notice.Title == notFollowed })
+}
+
+// Code looks for mistakes in the code again, after a change. It fails when the look
+// is less thorough, because a mistake that it does not find could still be there.
+func (s *Scanner) Code(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+	found, notices, err := s.code(ctx, dir, exclude)
+	if err == nil && len(notices) > 0 {
+		err = fmt.Errorf("%s could not follow all input from file to file", Opengrep)
+	}
+	return found, err
+}
+
+// CodeRule returns what a rule for mistakes in code finds, and whether Mendwire has
+// one with this name.
+func CodeRule(name string) (title string, severity model.Severity, known bool) {
+	all, err := codeRules()
+	if err != nil {
+		return "", 0, false
+	}
+	found, known := all[name]
+	return found.title, found.severity, known && name != readingRule
 }
 
 // followInput has limits for each rule, in seconds and MiB. Without them, a

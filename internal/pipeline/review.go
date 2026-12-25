@@ -189,7 +189,7 @@ func (p *Pipeline) secretFiles(ctx context.Context, repository config.Repository
 }
 
 const (
-	maxChange     = 60_000 // characters of all patches together
+	maxPatches    = 60_000 // characters of all patches together
 	maxFileChange = 12_000
 )
 
@@ -200,7 +200,7 @@ func (w *worker) changeOf(ctx context.Context, pull github.PullRequest) (change 
 	size := 0
 	for _, file := range files {
 		file.Patch = redact.Text(file.Patch)
-		if file.Patch == "" || len(file.Patch) > maxFileChange || size+len(file.Patch) > maxChange || slices.Contains(w.closed, file.Name) {
+		if file.Patch == "" || len(file.Patch) > maxFileChange || size+len(file.Patch) > maxPatches || slices.Contains(w.closed, file.Name) {
 			leftOut = append(leftOut, file.Name)
 			continue
 		}

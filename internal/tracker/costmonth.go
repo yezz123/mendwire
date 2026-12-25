@@ -85,16 +85,26 @@ func (c *costRecord) explain(made spend.Report, at, now time.Time) {
 }
 
 func (m *costMonth) add(made spend.Report) {
+	last := -1 // where the job is to which the next helpers belong
 	for _, job := range made.Jobs {
 		row := costRow{Jobs: 1, USD: job.USD, Tokens: job.Tokens}
+		if job.Helpers {
+			row.Jobs = 0 // it is a part of the job before it
+		}
 		if job.Unknown {
 			row.Unknown = 1
 		}
 		m.Repositories = addRow(m.Repositories, cmp.Or(job.Repository, "no repository"), row)
 		m.Kinds = addRow(m.Kinds, job.Kind, row)
 		m.Models = addRow(m.Models, job.Model, row)
+		if job.Helpers && last >= 0 {
+			whole := &m.Top[last]
+			whole.USD, whole.Unknown = spend.Round(whole.USD+job.USD), whole.Unknown || job.Unknown
+			whole.Tokens.Add(job.Tokens)
+			continue
+		}
 		job.Subject, job.Model = shortName(job.Subject), shortName(job.Model)
-		m.Top = append(m.Top, job)
+		last, m.Top = len(m.Top), append(m.Top, job)
 	}
 	slices.SortStableFunc(m.Top, func(a, b spend.Job) int {
 		return cmp.Or(cmp.Compare(b.USD, a.USD), cmp.Compare(b.Tokens.Input+b.Tokens.Output, a.Tokens.Input+a.Tokens.Output))
