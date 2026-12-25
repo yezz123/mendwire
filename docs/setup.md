@@ -79,6 +79,19 @@ On your computer, `mendwire publish` now uses the app. `mendwire run` uses it to
 
 In a workflow, let [GitHub's own action](https://github.com/actions/create-github-app-token) make the token. Create a private key for the workflow on the app's settings page, and save it as a secret of `acme/security`. In the job `publish`, make a token from it, and give that to the step as `MENDWIRE_WRITE_TOKEN`. Keep the key out of the job `run`, where code from strangers runs. That job can take longer than such a token lasts, so give it `MENDWIRE_READ_TOKEN`.
 
+### Repairs of workflows
+
+With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also changes files in `.github/workflows`. GitHub has a permission of its own for that. Without it, these pull requests fail, and all others still work. Add it to the key that you use:
+
+| Key | What to do |
+| --- | --- |
+| a new GitHub App | `mendwire access create-app --workflows` |
+| a GitHub App that you have | On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**, and **Edit** the app. For an organization, begin in its settings. Under **Permissions & events**, **Repository permissions**, set **Workflows** to **Read and write**, and save. Then accept the new permission: open **Settings**, **Applications**, **Configure**, and review the request there |
+| `MENDWIRE_WRITE_TOKEN` | [create a new token](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write&workflows=write), or set **Workflows** to **Read and write** in the old one |
+| the login of `gh` | `gh auth refresh --scopes workflow` |
+
+`mendwire access` says whether it worked. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
+
 ### On your own computer
 
 <Note>

@@ -25,7 +25,7 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 | 🐳 **Containers** | known vulnerabilities in what is installed in an image | tells you, and can stop the build | `check --rootfs` |
 | 🧠 **Your code** | whether it reaches a known vulnerability, with the lines behind the answer | sets the priority. If there is no update, `run` can write a temporary workaround | `triage`, `run` and an AI model |
 | 🔑 **Secrets** | passwords and keys in your files | says where, and never shows the secret. It can keep an issue for them | `run` and [Gitleaks](https://gitleaks.io) |
-| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them | `run` and [zizmor](https://docs.zizmor.sh) |
+| 🚦 **Workflows** | settings in GitHub Actions that attackers can use | says where, and links to an explanation of each. It can keep an issue for them, and [propose repairs](docs/configuration.md#repairs-of-workflows) for three common mistakes | `run` and [zizmor](https://docs.zizmor.sh) |
 
 [What it checks](docs/what-it-checks.md) lists every language, file and image.
 

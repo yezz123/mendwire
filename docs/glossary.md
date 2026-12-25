@@ -19,7 +19,7 @@ icon: "book-a"
 | GHSA | the number that GitHub gives a vulnerability |
 | Guide | a page about one kind of vulnerability, which the agent [opens when it needs it](./agent.md#guides) |
 | Lockfile | a file with the exact version of every package, such as `package-lock.json` |
-| Protected file | a file that Mendwire [never changes](./safety.md#files-that-it-never-changes) in a pull request |
+| Protected file | a file that no update may [change](./safety.md#files-that-it-never-changes). For workflows, there is [an exception](./safety.md#the-exception-for-workflows) that you can turn on |
 | Runtime | the program that runs your code, such as Node.js or Python |
 | SARIF | a file format for the results of security tools |
 | Secret | a password, a key or a token that nobody else may know |
