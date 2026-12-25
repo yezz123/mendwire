@@ -14,10 +14,10 @@ import (
 func Put(folder, repository string, facts []Fact, now time.Time) (int, error) {
 	using.Lock()
 	defer using.Unlock()
-	if facts = usable(facts, now); len(facts) == 0 {
+	if facts = usable(facts, repository, now); len(facts) == 0 {
 		return 0, nil
 	}
-	return len(facts), write(path(folder, repository), file{version, repository, facts})
+	return len(facts), write(path(folder, repository), file{Version: version, Repository: repository, Facts: facts})
 }
 
 // Others counts what a folder holds besides the files of these repositories.

@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	// version changes when an older Mendwire would not understand the file. It is
-	// also in the file's name, so that two versions never replace each other's.
+	// version changes when an older Mendwire could not read the file. It is also in
+	// the file's name, so that two versions never replace each other's. A new kind of
+	// fact does not change it: an older Mendwire leaves out what it does not know, and
+	// drops it from the file when it saves a fact of its own.
 	version = 1
 	maxFile = 4 << 20 // bytes, more than the most facts need
 )
@@ -26,7 +28,9 @@ const (
 type file struct {
 	Version    int    `json:"version"`
 	Repository string `json:"repository"`
-	Facts      []Fact `json:"facts"`
+	// Decided says that the decisions are all there are, because somebody asked GitHub.
+	Decided bool   `json:"decided,omitempty"`
+	Facts   []Fact `json:"facts"`
 }
 
 // using lets one team of this process read or write at a time. Several work on
@@ -55,31 +59,40 @@ func Review(folder, repository string, now time.Time) (facts []Fact, left int, e
 }
 
 func load(folder, repository string, now time.Time) (facts []Fact, left int, err error) {
-	saved, err := read(path(folder, repository))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	saved, err := open(folder, repository)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
-	case err != nil:
-		return nil, 0, err
-	case saved.Version != version:
-		return nil, 0, fmt.Errorf("%w: it has the version %d, and not %d", errUnusable, saved.Version, version)
-	case key(saved.Repository) != key(repository):
-		return nil, 0, fmt.Errorf("%w: it is about another repository", errUnusable)
 	}
-	facts = usable(saved.Facts, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	facts = usable(saved.Facts, repository, now)
 	return facts, len(saved.Facts) - len(facts), nil
 }
 
-// usable returns the facts in the right form that are not too old, the oldest
-// first, and no more than the memory keeps.
-func usable(facts []Fact, now time.Time) []Fact {
+// open reads the file of a repository, and makes sure that it is one.
+func open(folder, repository string) (file, error) {
+	saved, err := read(path(folder, repository))
+	switch {
+	case err != nil:
+		return file{}, err
+	case saved.Version != version:
+		return file{}, fmt.Errorf("%w: it has the version %d, and not %d", errUnusable, saved.Version, version)
+	case key(saved.Repository) != key(repository):
+		return file{}, fmt.Errorf("%w: it is about another repository", errUnusable)
+	}
+	return saved, nil
+}
+
+// usable returns the facts in the right form that can be about the repository and are
+// not too old, the oldest first, and no more than the memory keeps.
+func usable(facts []Fact, repository string, now time.Time) []Fact {
 	var good []Fact
 	for _, fact := range facts {
-		if fact, err := fact.Clean(); err == nil && fact.lives(now) {
+		if fact, err := fact.Clean(); err == nil && fact.fits(repository) && fact.lives(now) {
 			good = append(good, fact)
 		}
 	}
-	slices.SortStableFunc(good, func(a, b Fact) int { return cmp.Compare(a.Learned, b.Learned) })
 	return newest(good)
 }
 
@@ -105,21 +118,33 @@ func read(name string) (file, error) {
 	return saved, nil
 }
 
-// Save adds facts that were learned today to those of a repository. It reads the
-// file again, because another team may have saved in the meantime. It replaces a
-// file of no use, but leaves one alone that it cannot read.
+// Save adds facts that were learned today to those of a repository.
 func Save(folder, repository string, learned []Fact, now time.Time) error {
+	learned = slices.Clone(learned)
+	for i := range learned {
+		learned[i].Learned = now.UTC().Format(time.DateOnly)
+	}
+	return change(folder, repository, now, func(saved *file) {
+		for _, fact := range learned {
+			saved.Facts = Add(saved.Facts, fact)
+		}
+	})
+}
+
+// change reads the file again, because another team may have saved in the meantime.
+// It replaces a file of no use, but leaves one alone that it cannot read.
+func change(folder, repository string, now time.Time, work func(*file)) error {
 	using.Lock()
 	defer using.Unlock()
-	facts, _, err := load(folder, repository, now)
-	if err != nil && !errors.Is(err, errUnusable) {
+	saved, err := open(folder, repository)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errUnusable) {
 		return err
 	}
-	for _, fact := range learned {
-		fact.Learned = now.UTC().Format(time.DateOnly)
-		facts = Add(facts, fact)
-	}
-	return write(path(folder, repository), file{version, repository, newest(facts)})
+	saved.Version, saved.Repository = version, repository
+	saved.Facts = usable(saved.Facts, repository, now)
+	work(&saved)
+	saved.Facts = newest(saved.Facts)
+	return write(path(folder, repository), saved)
 }
 
 // write replaces the file in one step, so that nobody reads half of it.
@@ -147,8 +172,18 @@ func write(name string, content file) (err error) {
 	return os.Rename(beside.Name(), name)
 }
 
-// newest leaves out the oldest facts, when there are too many.
-func newest(facts []Fact) []Fact { return facts[max(0, len(facts)-MaxFacts):] }
+// newest sorts the facts, the oldest first, and leaves out the oldest when there are
+// too many. Decisions have room of their own, or a run with many facts would push
+// them out.
+func newest(facts []Fact) []Fact {
+	slices.SortStableFunc(facts, func(a, b Fact) int { return cmp.Compare(a.Learned, b.Learned) })
+	decisions := len(facts) - len(slices.DeleteFunc(slices.Clone(facts), isDecision))
+	over := map[bool]int{true: decisions - MaxDecisions, false: len(facts) - decisions - MaxFacts}
+	return slices.DeleteFunc(facts, func(fact Fact) bool {
+		over[isDecision(fact)]--
+		return over[isDecision(fact)] >= 0
+	})
+}
 
 // path returns the file for a repository. Its name is made of the repository's
 // name, but no name from outside becomes a path.

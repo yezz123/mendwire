@@ -87,6 +87,15 @@ func Escape(text string) string {
 	return issue.ReplaceAllString(markdownEscapes.Replace(Plain(text)), "$1\u200b$2")
 }
 
+// address matches the starts of the addresses that GitHub turns into links by itself.
+var address = regexp.MustCompile(`(?i)(:)(//)|\b(www)(\.)`)
+
+// EscapeLinks is Escape for a text that must not lead anywhere either, because nobody
+// has checked where its author sends people.
+func EscapeLinks(text string) string {
+	return address.ReplaceAllString(Escape(text), "$1$3\u200b$2$4")
+}
+
 // skip matches the words in a commit message that stop workflows of GitHub.
 var skip = regexp.MustCompile(`(?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]`)
 

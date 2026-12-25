@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,13 +17,15 @@ import (
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/journal"
+	"github.com/yezz123/mendwire/internal/memory"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/publish"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
 func (a *App) publishCommand() *cobra.Command {
-	var configPath, input string
+	var configPath, input, folder string
 	var issue int
 	command := &cobra.Command{
 		Use:   "publish",
@@ -31,7 +36,9 @@ func (a *App) publishCommand() *cobra.Command {
 			"Pull requests need a personal access token in " + writeTokenVariable + ". For the issues,\n" +
 			"the GITHUB_TOKEN that GitHub gives every workflow is enough. On your own computer, the\n" +
 			"GitHub App of `mendwire access create-app` or the login of gh works as well.\n\n" +
-			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.",
+			"With --issue it only answers that issue, from the results of `mendwire triage --issue`.\n" +
+			"With --memory it also writes down which of its pull requests people closed without\n" +
+			"merging, and why, for `mendwire memory push`.",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			cfg, err := centralConfig(configPath, nil)
@@ -41,12 +48,14 @@ func (a *App) publishCommand() *cobra.Command {
 			if issue != 0 {
 				return a.reply(command.Context(), cfg, input, issue)
 			}
-			return a.publish(command.Context(), cfg, input)
+			return a.publish(command.Context(), cfg, input, folder)
 		},
 	}
 	command.Flags().StringVarP(&configPath, "config", "c", "", "configuration file (default: mendwire.yml here)")
 	command.Flags().StringVarP(&input, "input", "i", defaultResults, "folder with the results of a run")
 	command.Flags().Var((*issueNumber)(&issue), "issue", "only answer this issue in tracker.repository")
+	command.Flags().StringVar(&folder, "memory", "", "also write what people decided about pull requests to this folder")
+	command.MarkFlagsMutuallyExclusive("issue", "memory")
 	return command
 }
 
@@ -82,7 +91,13 @@ func readResults(cfg config.Config, input string) (bundle.Bundle, error) {
 	return results, nil
 }
 
-func (a *App) publish(ctx context.Context, cfg config.Config, input string) error {
+func (a *App) publish(ctx context.Context, cfg config.Config, input, folder string) error {
+	if folder != "" { // the next job takes it, whatever happens here
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			a.logger().Warn("there is no place for what people decided", "error", err)
+			folder = ""
+		}
+	}
 	results, err := readResults(cfg, input)
 	if err != nil {
 		return err
@@ -116,6 +131,9 @@ func (a *App) publish(ctx context.Context, cfg config.Config, input string) erro
 		if err := a.track(ctx, cfg, results, published); err != nil {
 			problems = append(problems, fmt.Errorf("tracker: %w", err))
 		}
+	}
+	if folder != "" && cfg.Mode == config.ModePullRequest {
+		a.writeDecisions(ctx, cfg, folder, decisionTime)
 	}
 	if len(problems) > 0 { // the agent's work in them was paid for
 		problems = append(problems, fmt.Errorf("the same results can be published again within %d hours after the run", int(maxAge.Hours())))
@@ -161,6 +179,66 @@ func (a *App) publishUpdates(ctx context.Context, cfg config.Config, input strin
 		problems = append(problems, fmt.Errorf("no pull requests were opened for %s, because %s is not set; docs/setup.md explains how to create it", strings.Join(closed, ", "), writeTokenVariable))
 	}
 	return published, errors.Join(problems...)
+}
+
+// decisionTime is for all repositories together. What did not fit, a later run finds,
+// as long as a pull request was closed in the last 90 days.
+const decisionTime = 2 * time.Minute
+
+// writeDecisions writes down what people decided about pull requests, as facts of
+// their repositories. Without a file about a repository, what is known about it stays,
+// so it writes none when it could not read everything. It comes last, and what fails
+// is only a warning: nobody should miss an issue because of it.
+func (a *App) writeDecisions(ctx context.Context, cfg config.Config, folder string, limit time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	log := a.logger()
+	publishers := map[string]*publish.Publisher{} // by owner
+	var repositories []string
+	for _, repository := range cfg.Repositories {
+		owner, _, _ := strings.Cut(repository.Name, "/")
+		if _, known := publishers[owner]; !known {
+			key, err := a.keys().Write(ctx, owner)
+			if err == nil && key.Token == "" {
+				err = fmt.Errorf("%s is not set", writeTokenVariable)
+			}
+			if err != nil {
+				log.Warn("could not ask what people decided", "owner", owner, "error", err)
+				publishers[owner] = nil
+				continue
+			}
+			publishers[owner] = &publish.Publisher{GitHub: a.github(key.Token)}
+		}
+		if publishers[owner] != nil {
+			repositories = append(repositories, repository.Name)
+		}
+	}
+	// In the order of the configuration, the last ones could miss their turn each time.
+	rand.Shuffle(len(repositories), func(i, j int) {
+		repositories[i], repositories[j] = repositories[j], repositories[i]
+	})
+	var found, late atomic.Int64
+	_ = parallel.Run(ctx, len(repositories), 4, func(ctx context.Context, i int) error {
+		name, now := repositories[i], time.Now()
+		owner, _, _ := strings.Cut(name, "/")
+		decisions, err := publishers[owner].Decisions(ctx, name, now)
+		if err == nil {
+			err = memory.Decide(folder, name, decisions, now)
+		}
+		switch {
+		case err == nil:
+			found.Add(int64(len(decisions)))
+		case ctx.Err() != nil:
+			late.Add(1)
+		default:
+			log.Warn("could not write down what people decided", "repository", name, "error", err)
+		}
+		return nil // so that the others go on
+	})
+	if late.Load() > 0 {
+		log.Warn("there was no time to read all that people decided", "repositories", late.Load())
+	}
+	fmt.Fprintf(a.Stdout, "Decisions of people about pull requests: %d.\n", found.Load())
 }
 
 func (a *App) track(ctx context.Context, cfg config.Config, results bundle.Bundle, published []publish.Result) error {

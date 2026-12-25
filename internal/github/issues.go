@@ -81,10 +81,9 @@ type Comment struct {
 	ID   int64  `json:"id"`
 	Body string `json:"body"`
 	// Association is what the author is to the repository, such as "MEMBER".
-	Association string `json:"author_association"`
-	User        struct {
-		Type string `json:"type"`
-	} `json:"user"`
+	Association string    `json:"author_association"`
+	User        User      `json:"user"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // Trusted reports whether an app, or somebody who belongs to the repository,
@@ -96,6 +95,12 @@ func (c Comment) Trusted() bool {
 // Comments returns the comments on an issue, oldest first.
 func (c *Client) Comments(ctx context.Context, repository string, number int) ([]Comment, error) {
 	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", nil)
+}
+
+// CommentsSince returns those that were written or changed since a moment.
+func (c *Client) CommentsSince(ctx context.Context, repository string, number int, since time.Time) ([]Comment, error) {
+	query := url.Values{"since": {since.UTC().Format(time.RFC3339)}}
+	return list[Comment](ctx, c, "/repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", query)
 }
 
 // CreateComment writes a comment.

@@ -2,7 +2,9 @@
 
 This is [the usual example](../central) with a [team of agents](../../docs/team.md)
 that keeps what it learned in a Postgres with pgvector.
-[A memory in a database](../../docs/memory-database.md) explains every step. In short:
+It also remembers which pull requests people closed, and why.
+[A memory in a database](../../docs/memory-database.md) explains every step. Keep the
+repository private: the summary of a run can show facts about your projects. In short:
 
 1. Copy `../central`, and put this workflow in the place of its `mendwire.yml` in
    `.github/workflows`.

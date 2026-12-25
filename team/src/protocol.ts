@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 4;
+export const version = 5;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -13,16 +13,24 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 
-/** What a fact can be about. It decides which agents get the fact. */
+/** What a fact of an agent can be about. */
 export const kinds = ["entry", "data", "style", "test"] as const;
-export type Kind = (typeof kinds)[number];
+/**
+ * What any fact can be about. It decides which agents get the fact. Only Mendwire
+ * states a decision, which is about a pull request that a person closed.
+ */
+export const allKinds = [...kinds, "decision"] as const;
+export type Kind = (typeof allKinds)[number];
 
-/** Something that an earlier team learned about the project. Its line is there today. */
+/** Something that is known about the project from before. */
 export interface Fact {
   kind: Kind;
   text: string;
-  file: string;
-  line: number;
+  /** The line that shows it, which is there today. A decision has none. */
+  file?: string;
+  line?: number;
+  /** The address of the pull request behind a decision. */
+  link?: string;
 }
 
 /** The first line, which says what to do. */
@@ -64,26 +72,30 @@ export interface Reply {
 /** A fact as Mendwire keeps it. */
 export interface StoredFact extends Fact {
   /** Stands for the line of code that shows it, which nobody keeps. */
-  proof: string;
-  /** The day on which an agent stated it, such as 2026-12-24. */
+  proof?: string;
+  /** The day on which an agent stated it or a person decided it, such as 2026-12-24. */
   learned: string;
 }
 
 /** The only line that Mendwire sends when it starts this program with the argument "memory". */
 export interface StoreRequest {
   version: number;
-  action: "pull" | "push";
+  action: "pull" | "push" | "share";
   /** The address of the database, with its user and password. Nobody may ever see it. */
   address: string;
   /** The certificate of the server's own authority, when no public one signed for it. */
   ca?: string;
   /**
    * How many facts about one repository a push can add, how many are kept, and for
-   * how many days. The whole work has this many seconds.
+   * how many days. Decisions come on top. The whole work has this many seconds.
    */
   limits: { added: number; kept: number; days: number; seconds: number };
-  /** The facts are only there for a push, the oldest first. */
-  repositories: { name: string; facts?: StoredFact[] }[];
+  /**
+   * The facts are only there for a push, the oldest first. When it is decided, they
+   * hold all decisions about the repository. Otherwise nobody knows them, and those in
+   * the database stay.
+   */
+  repositories: { name: string; facts?: StoredFact[]; decided?: boolean }[];
   scratch: string;
 }
 
@@ -96,8 +108,16 @@ export interface Pushed {
   known: number;
   /** New ones over the limit of a push. */
   dropped: number;
-  /** The oldest facts, which had to make room. */
+  /** The oldest facts, which had to make room, and the decisions that are no longer true. */
   removed: number;
+}
+
+/** A fact that several repositories have in common, as far as likeness can tell. */
+export interface Shared {
+  kind: Kind;
+  /** The one of a repository. Those of the others are alike. */
+  text: string;
+  repositories: string[];
 }
 
 /** The only line that this program answers. */
@@ -109,6 +129,8 @@ export interface StoreAnswer {
   expired?: number;
   /** Why the push ended before all repositories were done. */
   problem?: string;
+  /** For people. Nothing in the database changes because of it. */
+  shared?: Shared[];
 }
 
 /** A way to ask Mendwire. Tests put their own in its place. */

@@ -23,7 +23,7 @@ icon: "terminal"
 
 <Note>
 
-`access`, `dashboard`, `eval`, `memory` and `tui` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`access`, `dashboard`, `eval`, `memory` and `tui`, and the option `--memory` of `publish`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
@@ -125,6 +125,7 @@ Opens pull requests and keeps the issues, from the results of `run`. It runs no 
 | --- | --- |
 | `-i`, `--input DIR` | the folder with the results |
 | `--issue NUMBER` | only answers this issue, from the results of `triage --issue` |
+| `--memory DIR` | also writes down which of its pull requests people closed without merging, [and why](./memory-database.md#what-people-decided), for `memory push` |
 
 ## digest
 
@@ -144,12 +145,13 @@ mendwire memory pull --output DIR
 mendwire memory push --input DIR
 ```
 
-`pull` gets the facts of a team of agents from [your database](./memory-database.md), and `push` stores new ones.
+`pull` gets the facts of a team of agents from [your database](./memory-database.md), and `push` stores new ones. `push` also looks for [facts that repositories share](./memory-database.md#facts-that-repositories-share).
 
 | Option | What it does |
 | --- | --- |
 | `-o`, `--output DIR` | for `pull`: a new folder for the facts |
 | `-i`, `--input DIR` | for `push`: the folder with the facts |
+| `--decisions DIR` | for `push`: the folder that `publish --memory` wrote. Without it, the decisions in the database stay as they are |
 | `--repository NAME` | only this repository. You can repeat it |
 | `--summary FILE` | also writes a summary as Markdown |
 
