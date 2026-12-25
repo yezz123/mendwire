@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/steer"
 )
@@ -173,6 +174,17 @@ func money(dollars float64) string {
 		return fmt.Sprintf("$%.4f", dollars)
 	}
 	return "$" + commas(fmt.Sprintf("%.2f", dollars))
+}
+
+// paid is like money, and says when nobody knows the price of a model.
+func paid(total journal.Total) string {
+	switch {
+	case !total.Unknown:
+		return money(total.CostUSD)
+	case total.CostUSD > 0:
+		return money(total.CostUSD) + "+"
+	}
+	return "unknown"
 }
 
 func commas(number string) string {

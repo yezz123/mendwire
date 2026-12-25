@@ -215,7 +215,7 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
 		budget, err := money.allowed(ctx, t.Steer, steer.Job{
 			Kind: steer.Question, Repository: request.Repository, Subject: questions[i].Package, MostUSD: float64(asked[questions[i].Package]) * t.Budget.Most(),
-		}, i)
+		}, i, slices.ContainsFunc(groups[i], (*topic).pressing))
 		if err != nil { // the overview of the run says so
 			for _, item := range groups[i] {
 				item.state, item.problem = NotAsked, err.Error()

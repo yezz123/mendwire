@@ -193,7 +193,7 @@ func (r Runner) Ready() error {
 // repository, and the others go on. It fails only before it asks anything: when
 // an answer file cannot be read, or when no question is for this kind of run.
 func (r Runner) Run(ctx context.Context) (grade.Results, error) {
-	limit, err := r.maxCost()
+	limit, err := MaxCost(r.Config, r.Kind)
 	if err != nil {
 		return grade.Results{}, err
 	}
@@ -248,15 +248,15 @@ func (r Runner) Run(ctx context.Context) (grade.Results, error) {
 	return results, nil
 }
 
-// maxCost returns what a run of this kind may spend.
-func (r Runner) maxCost() (float64, error) {
-	budgets := r.Config.Eval.MaxBudgetUSD
-	limit, known := map[Kind]float64{Weekly: budgets.Weekly, Monthly: budgets.Monthly, Change: budgets.Change}[r.Kind]
+// MaxCost returns what an eval of a kind may spend.
+func MaxCost(cfg config.Config, kind Kind) (float64, error) {
+	budgets := cfg.Eval.MaxBudgetUSD
+	limit, known := map[Kind]float64{Weekly: budgets.Weekly, Monthly: budgets.Monthly, Change: budgets.Change}[kind]
 	switch {
 	case !known:
-		return 0, fmt.Errorf("%q is no kind of eval: use %s, %s or %s", r.Kind, Weekly, Monthly, Change)
+		return 0, fmt.Errorf("%q is no kind of eval: use %s, %s or %s", kind, Weekly, Monthly, Change)
 	case limit <= 0:
-		return 0, fmt.Errorf("eval.max_budget_usd.%s must be positive", r.Kind)
+		return 0, fmt.Errorf("eval.max_budget_usd.%s must be positive", kind)
 	}
 	return limit, nil
 }

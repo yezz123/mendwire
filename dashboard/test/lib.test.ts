@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ago, compact, dayName, duration, kindName, modelName, money } from "../lib/format";
+import { ago, compact, cost, dayName, duration, kindName, modelName, money } from "../lib/format";
 import type { Activity, Answer, DayUsage, Run, Total } from "../lib/types";
 import { answers, between, byDay, colors, lastDays, modelColors, others, sum, tokens, works } from "../lib/usage";
 
@@ -16,6 +16,9 @@ describe("texts", () => {
     expect(money(0)).toBe("$0.00");
     expect(money(0.0042)).toBe("$0.0042");
     expect(money(12.345)).toBe("$12.35");
+    expect(cost({ cost_usd: 0 })).toBe("$0.00");
+    expect(cost({ cost_usd: 0, unknown: true })).toBe("unknown");
+    expect(cost({ cost_usd: 1.5, unknown: true })).toBe("$1.50+");
   });
   test("times", () => {
     expect(duration(4_200)).toBe("4 s");

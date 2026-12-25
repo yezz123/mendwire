@@ -23,16 +23,17 @@ import (
 	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
-// rated is a source that knows how bad each package is. Attackers use those whose
+// byName is a source that knows how bad each package is. Attackers use those whose
 // name begins with "hot".
-type rated struct{}
+type byName struct{}
 
-func (rated) Name() string { return "rated" }
+func (byName) Name() string { return "names" }
 
-func (rated) Find(_ context.Context, components []model.Component) (source.Result, error) {
+func (byName) Find(_ context.Context, components []model.Component) (source.Result, error) {
 	var result source.Result
 	for _, component := range components {
 		if component.Version != "1.0.0" {
@@ -159,7 +160,7 @@ func (r led) start(t *testing.T, ctx context.Context, asker triage.Asker) (bundl
 	}
 	fake := &tools{claude: r.claude, npm: npm}
 	pipeline := &Pipeline{
-		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{rated{}}}, Runner: fake,
+		Config: cfg, Engine: &scan.Engine{Sources: []source.Source{byName{}}}, Runner: fake,
 		Agent:    &agent.Agent{Config: cfg, Runner: fake, Getenv: func(string) string { return "test" }},
 		Triager:  &triage.Triager{Asker: asker, Budget: triage.NewBudget(r.money), Now: time.Now},
 		CloneURL: func(name string) string { return origins[name] },
@@ -551,5 +552,41 @@ func TestALongPlanOffersTheMostUrgent(t *testing.T) {
 	last := offer.Jobs[len(offer.Jobs)-1]
 	if len(offer.Jobs) != maxOffered || last.Part != plan.Serious || last.Number != maxOffered || offer.Jobs[0].Repository != "acme/0" {
 		t.Errorf("%d jobs, and the last one is %+v", len(offer.Jobs), last)
+	}
+}
+
+// A plan pays from the money of the month too, and hears how much that is.
+func TestAPlanKeepsToTheMoneyOfTheMonth(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		allowance spend.Allowance
+		offers    int
+		month     float64
+	}{
+		"no limit": {spend.Allowance{Unlimited: true}, 1, -1}, "some": {spend.Allowance{USD: 1, Usual: 1}, 1, 0.5}, "only for urgent ones": {spend.Allowance{USD: 1}, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			purse := spend.NewPurse(tt.allowance)
+			planner := &planning{}
+			planner.plan = func(offer plan.Offer) (plan.Reply, error) {
+				named := numbers(t, offer)
+				return plan.Reply{Why: "As it is.", Jobs: named("acme/api questions serious", "acme/web questions serious", "acme/api questions rest", "acme/web questions rest")}, nil
+			}
+			result := led{uses: twoProjects, money: 3, planner: planner, adjust: func(p *Pipeline) { p.Triager.Budget.Purse = purse }}.run(t, &asking{})
+			if len(planner.offers) != tt.offers {
+				t.Fatalf("%d plans, %+v", len(planner.offers), result.Plan)
+			}
+			if tt.offers == 0 {
+				if !strings.Contains(result.Plan.Note, "too little money was left for it") {
+					t.Errorf("note = %q", result.Plan.Note)
+				}
+				return
+			}
+			switch month := planner.offers[0].MonthUSD; {
+			case month == nil && tt.month >= 0, month != nil && (tt.month < 0 || *month != tt.month || planner.offers[0].MoneyUSD != tt.month):
+				t.Errorf("the lead hears %v of the month and $%.2f", month, planner.offers[0].MoneyUSD)
+			}
+		})
 	}
 }

@@ -77,6 +77,7 @@ organization:           # facts about all projects; see "The organization and th
 limits:
   pull_requests: 5      # per repository, the most urgent first; older ones stay open
   agent_runs: 3         # per repository and run
+  # monthly_usd: 50     # for all that the agent does in a month; see docs/agent.md
   parallel: 4           # repositories at once
   test_timeout: 15m     # per command
 

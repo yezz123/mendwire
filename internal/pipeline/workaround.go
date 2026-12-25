@@ -51,7 +51,9 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 		known.reason = w.rests(ctx, plan)
 	}
 	if _, saved := w.pipeline.Memory.work(w.memoryKey(plan), w.commit); known.reason == "" && !saved {
-		if err := w.allow(ctx, steer.Workaround, plan.Name+"/"+plan.Findings[0].Advisory.ID); err != nil {
+		if !w.affords(plan) {
+			known.reason = "too little is left of this month's money for AI, so the agent did not start"
+		} else if err := w.allow(ctx, steer.Workaround, plan.Name+"/"+plan.Findings[0].Advisory.ID); err != nil {
 			known.reason = err.Error()
 		}
 	}
@@ -163,7 +165,7 @@ func (w *worker) tryWorkaround(ctx context.Context, plan fix.Plan, answer *triag
 		}
 		reply, err := w.pipeline.Agent.Workaround(ctx, agent.WorkaroundTask{
 			Repository: w.repository.Name, Dir: w.repo.Dir, Closed: w.closed, Plan: plan, Answer: *answer, Failure: failure,
-			Notes: notes, Organization: organization, PrivateRepository: private,
+			Notes: notes, Organization: organization, PrivateRepository: private, Urgent: pressing(plan),
 		})
 		w.count(&record, reply, err)
 		if err != nil {

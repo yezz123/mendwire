@@ -245,12 +245,13 @@ func (w *Work) Tool(tool Tool) {
 	}
 }
 
-// End writes down how the work ended.
-func (w *Work) End(costUSD float64, problem error) {
+// End writes down how the work ended. The cost is unknown when the model has no
+// price.
+func (w *Work) End(costUSD float64, unknown bool, problem error) {
 	if w == nil {
 		return
 	}
-	done := Done{Work: w.id, CostUSD: costUSD}
+	done := Done{Work: w.id, CostUSD: costUSD, Unknown: unknown}
 	if problem != nil {
 		done.Error = problem.Error()
 	}

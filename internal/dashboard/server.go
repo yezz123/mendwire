@@ -314,9 +314,7 @@ func (a *Activity) add(work journal.WorkState, zone *time.Location) {
 	}
 	usage := &a.Usage[index]
 	usage.Works++
-	usage.Total.Turns += work.Total.Turns
-	usage.Total.Usage.Add(work.Total.Usage)
-	usage.Total.CostUSD += work.Total.CostUSD
+	usage.Total.Add(work.Total)
 }
 
 func (s *Server) run(w http.ResponseWriter, r *http.Request) {

@@ -25,6 +25,7 @@ import (
 	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
@@ -34,6 +35,7 @@ const (
 	resultFile    = "result.json"
 	maxResultSize = 256 << 20
 	maxPatchSize  = 32 << 20
+	maxJobs       = 100_000 // far more than a run can pay for
 )
 
 // Bundle is the outcome of one run.
@@ -49,10 +51,16 @@ type Bundle struct {
 	Plan *plan.Record `json:"plan,omitempty"`
 	// Held lists the jobs of agents that a person stopped, or that got no yes.
 	Held []steer.Held `json:"held,omitempty"`
+	// Jobs lists what each job of a model cost.
+	Jobs []spend.Job `json:"jobs,omitempty"`
 }
 
-// CostUSD is what the agent cost in the whole run.
-func (b Bundle) CostUSD() float64 {
+// CostUSD is what the agent cost in the whole run. The jobs also have what was
+// spent on a repository whose results got lost.
+func (b Bundle) CostUSD() float64 { return max(b.shown(), spend.Sum(b.Jobs)) }
+
+// shown is what the results of the repositories say about the cost.
+func (b Bundle) shown() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
 		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD) + CostOf(repository.Fixes)
@@ -72,6 +80,35 @@ func CostOf(fixes []Fix) float64 {
 		}
 	}
 	return sum
+}
+
+// Spent says what the run cost and what came out of that.
+func (b Bundle) Spent() spend.Report {
+	made := spend.Report{At: b.StartedAt, USD: b.CostUSD(), Jobs: b.Jobs}
+	began := b.StartedAt.Truncate(time.Second) // as in the answers
+	for _, repository := range b.Repositories {
+		for _, answer := range repository.Triage.Answers {
+			if !answer.Asked.Before(began) { // it is not from an earlier run
+				made.Answers++
+			}
+		}
+		for _, judgement := range repository.Judged.Judgements {
+			if !judgement.Asked.Before(began) {
+				made.Answers++
+			}
+		}
+		for _, item := range repository.Fixes {
+			switch {
+			case item.Agent == nil:
+			case item.Agent.Changed && item.Patch != "":
+				made.Repairs++
+			default:
+				made.LostRepairs++
+				made.LostUSD += max(0, item.Agent.CostUSD)
+			}
+		}
+	}
+	return made
 }
 
 // Repository is the outcome for one project.
@@ -233,6 +270,12 @@ func Read(dir string) (Bundle, error) {
 	problems := []error{bundle.Plan.Check()}
 	for _, held := range bundle.Held {
 		problems = append(problems, held.Check())
+	}
+	if len(bundle.Jobs) > maxJobs {
+		problems = append(problems, fmt.Errorf("the bundle has %d jobs, and the limit is %d", len(bundle.Jobs), maxJobs))
+	}
+	for _, job := range bundle.Jobs[:min(len(bundle.Jobs), maxJobs)] {
+		problems = append(problems, job.Validate())
 	}
 	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {

@@ -96,6 +96,9 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 		})
 	}
 	result.FinishedAt, result.Held = time.Now().UTC(), p.Steer.Held()
+	if p.Agent != nil { // everything that asks a model shares its purse
+		result.Jobs = p.Agent.Purse.Jobs()
+	}
 	err = errors.Join(ctx.Err(), bundle.Write(dir, result))
 	if err == nil { // nobody may publish the results of a run that was stopped
 		for _, visit := range visits {

@@ -70,6 +70,28 @@ scanners.gitleaks_history needs scanners.gitleaks, to know which secrets are in 
 	}
 }
 
+// A limit that is not a number would hold nothing back.
+func TestTheLimitForAMonthIsAnAmount(t *testing.T) {
+	t.Parallel()
+	const tracker = "tracker: {repository: acme/security}\n"
+	const wrong = "mendwire.yml: limits.monthly_usd must be more than 0; leave it out to have no limit, and turn agent and triage off to spend nothing"
+	for text, want := range map[string]string{
+		tracker:                                 "<nil>",
+		tracker + "limits: {monthly_usd: 50}":   "<nil>",
+		tracker + "limits: {monthly_usd: 0.5}":  "<nil>",
+		tracker + "limits: {monthly_usd: 0}":    wrong,
+		tracker + "limits: {monthly_usd: -1}":   wrong,
+		tracker + "limits: {monthly_usd: .nan}": wrong,
+		tracker + "limits: {monthly_usd: .inf}": wrong,
+		"limits: {monthly_usd: 50}":             "mendwire.yml: limits.monthly_usd needs tracker.repository, because an issue there counts what was spent",
+	} {
+		_, err := Parse("mendwire.yml", []byte("version: 1\n"+text+"\n"))
+		if got := fmt.Sprint(err); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", text, got, want)
+		}
+	}
+}
+
 func TestATeamNeedsAModelWithItsProvider(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{

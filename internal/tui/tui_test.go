@@ -530,6 +530,7 @@ func TestWords(t *testing.T) {
 	for got, want := range map[string]string{
 		ago(before(0.1), noon): "just now", ago(before(5), noon): "5 min ago", ago(before(300), noon): "5 h ago",
 		ago(before(24*60), noon): "1 day ago", ago(before(3*24*60), noon): "3 days ago", ago(time.Time{}, noon): "",
+		paid(journal.Total{CostUSD: 1.5}): "$1.50", paid(journal.Total{CostUSD: 1.5, Unknown: true}): "$1.50+", paid(journal.Total{Unknown: true}): "unknown",
 		money(0): "$0.00", money(0.004): "$0.0040", money(0.08): "$0.08", money(1234.5): "$1,234.50",
 		compact(999): "999", compact(1_500): "1,500", compact(15_400): "15.4K", compact(2_000_000): "2M",
 	} {

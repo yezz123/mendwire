@@ -5,7 +5,8 @@
 export type State = "running" | "finished" | "failed" | "stopped";
 
 export type Usage = { input: number; cached: number; output: number };
-export type Total = { turns: number; usage: Usage; cost_usd: number };
+/** The cost is unknown when a model has no price. Then the work cost more than cost_usd. */
+export type Total = { turns: number; usage: Usage; cost_usd: number; unknown?: boolean };
 
 export type Agent = { name: string; total: Total; tools: number; last?: string; seen: string };
 

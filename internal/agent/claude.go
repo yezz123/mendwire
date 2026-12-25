@@ -191,7 +191,7 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 	if reply.crashed() {
 		result.CostUSD = work.budgetUSD
 	}
-	work.notes.Turn(journal.Turn{Agent: lead, Turns: reply.Turns, Usage: reply.usage(), CostUSD: reply.Cost, Seconds: time.Since(started).Seconds()})
+	work.turn(journal.Turn{Agent: lead, Turns: reply.Turns, Usage: reply.usage(), CostUSD: reply.Cost, Seconds: time.Since(started).Seconds()})
 	err = cmp.Or(reply.problem(), err)
 	switch {
 	case err != nil:

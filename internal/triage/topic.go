@@ -32,6 +32,9 @@ type topic struct {
 	problem  string // what went wrong
 }
 
+// pressing reports whether the question may use the money for urgent ones.
+func (t *topic) pressing() bool { return Pressing(t.finding) }
+
 func (t *topic) key(repository string) string {
 	return strings.Join([]string{repository, t.finding.Component.Ecosystem, t.finding.Component.Name, t.finding.Advisory.ID}, " ")
 }

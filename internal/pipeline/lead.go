@@ -281,9 +281,15 @@ func (l *lead) look(ctx context.Context) {
 	}
 	budget.Spend(leastPlan, money, func(dollars float64) float64 {
 		offer.MoneyUSD = budget.Left()
+		month := budget.Purse.Left()
+		if budget.Purse.Limited() {
+			offer.MonthUSD = &month
+		}
 		for i := range offer.Jobs {
 			if job := &offer.Jobs[i]; job.Kind == plan.Questions || job.Kind == plan.Code {
 				job.MostUSD = min(job.MostUSD, offer.MoneyUSD)
+			} else {
+				job.MostUSD = min(job.MostUSD, month)
 			}
 		}
 		cost = dollars // if it crashes, nobody knows better

@@ -67,7 +67,28 @@ A GitHub App belongs to you, reaches only the repositories that you choose, and 
 mendwire access create-app
 ```
 
-This opens a page that leads to GitHub's form, which is filled in already. You confirm it there, and then choose the repositories. Add `--org acme` for an organization. The app is private, has no webhook, and asks for this: read and write for contents, pull requests and issues, and read for actions. Its key is saved in the settings folder of your user, and never in a repository. Anybody who can read your files can use it.
+This opens a page that leads to GitHub's form, which is filled in already. You confirm it there, and then choose the repositories. Add `--org acme` for an organization. For the account `acme`, the app is called `mendwire - acme`. You can change that in the form. GitHub allows 34 characters, so Mendwire cuts a long name.
+
+The app is private, has no webhook, and asks for this:
+
+| Permission | Level | What Mendwire does with it |
+| --- | --- | --- |
+| Metadata | read | finds the repositories. Every app has it |
+| Contents | read and write | reads the code, and writes the branches of its pull requests |
+| Pull requests | read and write | opens and updates its pull requests |
+| Issues | read and write | keeps the issues of [the tracker](#2-tracking-issues) |
+| Actions | read | reads the logs of failed checks |
+| Workflows | read and write | [repairs workflows](#repairs-of-workflows), if you turn that on. `--workflows=false` leaves it out |
+
+Its key is saved in the settings folder of your user, and never in a repository. Anybody who can read your files can use it.
+
+GitHub takes the logo of an app only from a person. The last page has the logo of Mendwire to download, and a link to the settings of the app. Upload it there, under **Display information**.
+
+<Note>
+
+The logo and this kind of name are newer than version 0.3.0. The permission for workflows is, too: in version 0.3.0, only `create-app --workflows` asks for it.
+
+</Note>
 
 On your computer, `mendwire publish` now uses the app. `mendwire run` uses it too, with a token that can only read.
 
@@ -79,12 +100,12 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also c
 
 | Key | What to do |
 | --- | --- |
-| a new GitHub App | `mendwire access create-app --workflows` |
+| a new GitHub App | `mendwire access create-app` asks for it |
 | a GitHub App that you have | On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**, and **Edit** the app. For an organization, begin in its settings. Under **Permissions & events**, **Repository permissions**, set **Workflows** to **Read and write**, and save. Then accept the new permission: open **Settings**, **Applications**, **Configure**, and review the request there |
 | `MENDWIRE_WRITE_TOKEN` | [create a new token](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write&workflows=write), or set **Workflows** to **Read and write** in the old one |
 | the login of `gh` | `gh auth refresh --scopes workflow` |
 
-`mendwire access` says whether it worked. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
+`mendwire access` says whether it worked. For a GitHub App, it also says which of the two steps is missing, and links to it. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
 
 ### On your own computer
 
@@ -126,6 +147,84 @@ To try triage on your computer first, run this in a project. Without a key it us
 ```bash
 mendwire triage --max-cost 1
 ```
+
+### A limit for each month
+
+<Note>
+
+This limit is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+Name the most that all runs together may spend in a month:
+
+```yaml
+limits:
+  monthly_usd: 50
+```
+
+A run cannot see what the others have spent, because its token must not reach your issues. So the workflow needs one job more, before the job `run`:
+
+```yaml
+  # Sets a part of the month's money aside for this run. It can write to the
+  # issues, and runs no code of your projects.
+  reserve:
+    if: github.event.schedule != '41 6 * * 1' # the same as in the job run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      allowance: ${{ steps.money.outputs.allowance }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yezz123/mendwire/setup@v0.3.0 # the same version as in the other jobs
+      - id: money
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only used when the issues are in another repository.
+          MENDWIRE_WRITE_TOKEN: ${{ secrets.MENDWIRE_WRITE_TOKEN }}
+        run: |
+          allowance=$(mendwire costs reserve --for run)
+          echo "allowance=$allowance" >> "$GITHUB_OUTPUT"
+```
+
+The jobs `run` and `publish` get what it printed:
+
+```yaml
+  run:
+    needs: reserve
+    # Also when nobody could set money aside. Then the run does without the agent.
+    if: ${{ !cancelled() && github.event.schedule != '41 6 * * 1' }}
+    # In the step that calls mendwire run:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: >-
+          exec mendwire run --allowance "$ALLOWANCE" --output "$RUNNER_TEMP/results"
+          --memory "$RUNNER_TEMP/memory.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [reserve, run]
+    # In the step that calls mendwire publish:
+        env:
+          ALLOWANCE: ${{ needs.reserve.outputs.allowance || 'missing' }}
+        run: mendwire publish --allowance "$ALLOWANCE" --input "$RUNNER_TEMP/results"
+```
+
+Keep the other lines of these jobs, also those under `env`. The other workflows need the same, with other names:
+
+| Workflow | `--for` | The job that asks the agent | The job that publishes |
+| --- | --- | --- | --- |
+| `mendwire.yml` | `run` | `run` | `publish` |
+| `triage.yml` | `issue` | `look` | `answer` |
+| `eval.yml` | `eval-weekly`, `eval-monthly` or `eval-change`, as in `--run` | `eval` | `eval-report` |
+
+Until a workflow has the job, its agent does no work, and each run says so.
+
+[What it may cost](./agent.md#a-limit-for-each-month) explains the rules, and what to do after a run that was stopped.
 
 ## Working with the pull requests
 
