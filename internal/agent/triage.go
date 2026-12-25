@@ -35,7 +35,7 @@ func (r *Reader) Ask(ctx context.Context, dir string, question triage.Question, 
 func (r *Reader) AskAboutCode(ctx context.Context, dir string, question triage.CodeQuestion, budgetUSD float64) (triage.CodeReply, error) {
 	reply := triage.CodeReply{}
 	result, err := r.do(ctx, job{
-		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skills.Judge, data: question,
+		model: r.Config.Triage.Model, dir: dir, repository: question.Repository, subject: question.File, skill: skills.Judge, data: question, shown: true,
 		budgetUSD: budgetUSD, timeout: r.Config.Triage.Timeout, schema: codeForm,
 		accept: func(answer json.RawMessage) error {
 			var form struct {

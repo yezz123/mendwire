@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -165,5 +166,30 @@ func TestReaderJudgesCode(t *testing.T) {
 		if err == nil || reply.Judgements != nil || reply.CostUSD != 0.25 {
 			t.Errorf("%s: %+v, %v", name, reply, err)
 		}
+	}
+}
+
+// The question holds the code, so a model does not have to read it once more.
+func TestAQuestionAboutCodeCanBeAnsweredAtOnce(t *testing.T) {
+	t.Parallel()
+	question := triage.CodeQuestion{File: "a.py", Places: []triage.Place{{Number: 1, Rule: "opengrep/a", Line: 1, Code: "1: old()"}}}
+	answer := in{"answers": []in{{"place": 1, "answer": "real", "reason": "It is used.", "proof": []in{{"file": "a.py", "line": 1, "text": "old()"}}}}}
+	written, _ := json.Marshal(answer)
+	alone, bodies := provider(t, calls(submitTool, answer))
+	team, _ := teamHost(t, func(p *play) error {
+		p.turn(lead)
+		if reply := p.ask(teamRequest{Type: "finish", Arguments: string(written)}); reply.Error != "" {
+			return errors.New(reply.Error)
+		}
+		return nil
+	})
+	for name, host := range map[string]Host{"alone": alone, "a team": team} {
+		reply, err := (&Reader{host}).AskAboutCode(t.Context(), project(t), question, 5)
+		if err != nil || len(reply.Judgements) != 1 || reply.Judgements[1].Verdict != triage.Real || reply.CostUSD != 0.1 {
+			t.Errorf("%s: %+v, %v", name, reply, err)
+		}
+	}
+	if first := (*bodies)[0]; !strings.Contains(first, "# Judge what a rule found in the code") || !strings.Contains(first, "check-injection") {
+		t.Errorf("the model got\n%s", first)
 	}
 }

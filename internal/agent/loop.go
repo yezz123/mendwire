@@ -196,7 +196,7 @@ func (h Host) client(model config.Model) *llm.Client {
 
 // start prepares the tools and the first messages.
 func (h Host) start(model config.Model, work job, root *os.Root) *session {
-	s := &session{work: work, space: &workspace{root: root, edit: work.edit}, guides: h.shelf(work)}
+	s := &session{work: work, space: &workspace{root: root, edit: work.edit}, guides: h.shelf(work), looked: work.shown}
 	s.ending = "When you are done, write your last message without using a tool."
 	tools := s.space.tools()
 	note := toolNote
