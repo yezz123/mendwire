@@ -25,6 +25,8 @@ Only a bundle goes from `run` to `publish`. `internal/layers_test.go` fails when
 - Each new field in the bundle needs a check in `publish` or in `internal/bundle`: its size, its form, and whether it fits the configuration.
 - Text from a bundle ends up in titles, commits and issues. Titles and commits can hold commands for GitHub, such as `[skip ci]`, and texts can mention people or close issues.
 
+**The journal of a workflow.** The job that writes it also runs project code. The dashboard shows what is in there, and nothing acts on it. Mendwire writes it only in a private repository.
+
 **Protected files.** `internal/bundle/protect.go` lists files that no update may touch, because they take effect before anybody reads the change. When a CI service, an editor, an agent or a package manager gets a new file of that kind, add it. Names only leave the list for a very good reason.
 
 **Programs.** Start them with `internal/execx`. It gives them a small list of variables, a time limit and limited output. To pass a key, name it in `Env` of that one command, and only when the program belongs to the service that the key is for. Arguments are visible to every other program on the computer, so nothing secret goes there.
