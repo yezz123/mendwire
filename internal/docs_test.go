@@ -120,8 +120,11 @@ var (
 	unslug  = regexp.MustCompile(`[^\p{L}\p{N} _-]`)
 )
 
+var onGitHub = []string{"Icon", "Note", "Tip"}
+
 // The website reads every page as MDX, where a stray "<" or "{" breaks it.
-// GitHub shows the same files, and knows no part but Icon, which it leaves out.
+// GitHub shows the same files. It leaves out the tags in onGitHub, and keeps the
+// text between them.
 func TestThePagesWorkOnTheWebsite(t *testing.T) {
 	t.Parallel()
 	for _, name := range docs(t) {
@@ -143,7 +146,7 @@ func TestThePagesWorkOnTheWebsite(t *testing.T) {
 			}
 			text := prose(body)
 			for _, match := range tag.FindAllStringSubmatch(text, -1) {
-				if path.Ext(name) == ".md" && (match[1] != "Icon" || match[2] == "") {
+				if path.Ext(name) == ".md" && (!slices.Contains(onGitHub, match[1]) || match[1] == "Icon" && match[2] == "") {
 					t.Errorf("GitHub cannot show %s", match[0])
 				}
 			}
@@ -155,6 +158,12 @@ func TestThePagesWorkOnTheWebsite(t *testing.T) {
 			for line := range strings.Lines(tag.ReplaceAllString(text, "")) {
 				if strings.ContainsAny(line, "<{}") {
 					t.Errorf("the website cannot read this line outside of code: %s", line)
+				}
+				if strings.HasPrefix(line, "> [!") {
+					t.Errorf("the website shows this as it is, so use <Note> or <Tip>: %s", line)
+				}
+				if strings.Contains(line, `| "`) || strings.HasPrefix(line, "#") && strings.ContainsAny(line, `"'`) {
+					t.Errorf("the website can turn this quote the wrong way: %s", line)
 				}
 				if strings.HasPrefix(line, "# ") {
 					t.Errorf("the title is shown already: %s", line)

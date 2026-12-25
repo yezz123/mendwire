@@ -21,8 +21,11 @@ icon: "terminal"
 | <Icon icon="settings" /> [`config validate`](#config-validate) | finds mistakes in `mendwire.yml` |
 | <Icon icon="package-check" /> `version` | prints the version |
 
-> [!NOTE]
-> `access`, `dashboard`, `eval`, `memory` and `tui` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+<Note>
+
+`access`, `dashboard`, `eval`, `memory` and `tui` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
 
 Most commands read `mendwire.yml` in the folder where you are. `-c` or `--config` names another file.
 
@@ -176,7 +179,7 @@ Creates [a GitHub App of your own](./setup.md#a-github-app-instead-of-tokens). Y
 mendwire tui
 ```
 
-Shows [the same as the dashboard](./dashboard.md#in-a-terminal) in your terminal, and starts the other commands with keys. `mendwire ui` is the same. It needs a terminal, so a script gets an error and exit code 2.
+Shows [what Mendwire does](./terminal.md) in your terminal, and starts the other commands with keys. `mendwire ui` is the same. It needs a terminal, so a script gets an error and exit code 2.
 
 | Option | What it does |
 | --- | --- |

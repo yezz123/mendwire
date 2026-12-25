@@ -36,7 +36,7 @@ make release VERSION=0.2.0-rc.1
 It gets files and images under its own name. Homebrew, Chocolatey, the install commands and the image `latest` stay at the last full version. To install it, name it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | MENDWIRE_VERSION=0.2.0-rc.1 sh
+curl -fsSL https://mendwire.dev/install.sh | MENDWIRE_VERSION=0.2.0-rc.1 sh
 ```
 
 ## Set up once
@@ -67,7 +67,7 @@ People at Chocolatey review the first version by hand, so `choco install mendwir
 2. Add the domain `mendwire.dev` under [Publishing](https://app.mintlify.com/settings/project/publishing). It shows two `TXT` records. Add them where the DNS of the domain is, and wait until both have a green check.
 3. Then add the `A` record that it shows, for the domain itself. HTTPS works some hours later.
 
-`docs.json` also sends `mendwire.dev/install.sh` and `mendwire.dev/install.ps1` to the scripts in this repository. See whether both work before a page names them:
+`docs.json` also sends `mendwire.dev/install.sh` and `mendwire.dev/install.ps1` to the scripts in this repository. The install commands in the README and in `docs` use these addresses. Try one after you change the domain or `docs.json`:
 
 ```bash
 curl -fsSL https://mendwire.dev/install.sh | head -n 3

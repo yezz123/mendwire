@@ -6,8 +6,11 @@ icon: "gauge"
 
 The eval measures how well the triage agent answers. People label real questions, such as "does this project use the weak part of this package?". Then Mendwire asks the agent the same questions in several ways, called arms, and compares the answers with the labels.
 
-> [!NOTE]
-> The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+<Note>
+
+The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 ## What it costs
 

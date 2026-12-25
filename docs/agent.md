@@ -99,8 +99,11 @@ You set the limits in [mendwire.yml](./configuration.md). Mendwire adds up what 
 
 ## A map of the code
 
-> [!NOTE]
-> The map is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+<Note>
+
+The map is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 Every turn sends the whole conversation again, so what an agent reads early is sent many times. That is why an agent can read only some lines of a file. And with [Graphify](https://github.com/Graphify-Labs/graphify) installed, it can ask a map which lines those are: which functions a file has, and what calls them.
 

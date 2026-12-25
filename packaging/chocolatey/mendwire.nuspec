@@ -10,7 +10,7 @@
     <projectUrl>https://github.com/yezz123/mendwire</projectUrl>
     <projectSourceUrl>https://github.com/yezz123/mendwire</projectSourceUrl>
     <packageSourceUrl>https://github.com/yezz123/mendwire/tree/main/packaging/chocolatey</packageSourceUrl>
-    <docsUrl>https://github.com/yezz123/mendwire/tree/main/docs</docsUrl>
+    <docsUrl>https://mendwire.dev</docsUrl>
     <bugTrackerUrl>https://github.com/yezz123/mendwire/issues</bugTrackerUrl>
     <releaseNotes>https://github.com/yezz123/mendwire/releases/tag/v@VERSION@</releaseNotes>
     <licenseUrl>https://github.com/yezz123/mendwire/blob/main/LICENSE</licenseUrl>

@@ -6,8 +6,11 @@ icon: "users"
 
 Normally one agent does each job alone. With a team, that agent becomes the lead: it still does simple jobs by itself, but it can ask for helpers when a job has parts that do not depend on each other, or when an answer needs a second look. This is off until you turn it on.
 
-> [!NOTE]
-> The program for a team is not part of a release yet. The first step below shows how to build it.
+<Note>
+
+The program for a team is not part of a release yet. The first step below shows how to build it.
+
+</Note>
 
 ## Turn it on
 

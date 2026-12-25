@@ -22,7 +22,7 @@ For bash, write `~/.bashrc` in place of `~/.zshrc`. Then open a new terminal.
 
 ## Check
 
-### "Dependencies are not locked"
+### Dependencies are not locked
 
 There is no lockfile, so nobody knows the exact versions. Let your package manager make one, and commit it. For npm:
 
@@ -30,7 +30,7 @@ There is no lockfile, so nobody knows the exact versions. Let your package manag
 npm install --package-lock-only
 ```
 
-### "The check is incomplete", or exit code 2
+### The check is incomplete, or exit code 2
 
 Mendwire could not read a file or reach a source. The text says which. Look at your network, and try again. To pass anyway, add `--allow-partial`. Then a vulnerability can be missing in the report.
 
@@ -52,11 +52,11 @@ Docker repeats a step only when your image changes, but new vulnerabilities appe
 
 ## Fix
 
-### "… is not installed"
+### A package manager is not installed
 
 Mendwire needs [the package manager of your project](./fix.md#what-you-need). Install it, and try again.
 
-### "Mendwire cannot update this file"
+### Mendwire cannot update this file
 
 It can check this kind of file, but not change it. [What it checks](./what-it-checks.md) has the list. Update the package by hand, and check again.
 

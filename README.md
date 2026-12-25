@@ -12,7 +12,7 @@
 
 Mendwire finds vulnerable dependencies, runtimes and container images, updates them, and tests the result. Use it on your computer, in pull requests, in a docker build, or to look after many repositories at once. A person always decides what gets merged.
 
-[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Dashboard](#see-what-it-does) · [Docker](#check-inside-a-docker-build) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Install](#install) · [Pull requests](#check-every-pull-request) · [Many repositories](#look-after-many-repositories) · [Dashboard](#see-what-it-does) · [Docker](#check-inside-a-docker-build) · [Documentation](https://mendwire.dev)
 
 ## Why Mendwire
 
@@ -60,13 +60,13 @@ mendwire fix
 Without a package manager, on macOS and Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh | sh
+curl -fsSL https://mendwire.dev/install.sh | sh
 ```
 
 And on Windows:
 
 ```powershell
-irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
+irm https://mendwire.dev/install.ps1 | iex
 ```
 
 Both scripts compare the checksum of the download and need no administrator. [Install](docs/install.md) shows how to choose a version, update and remove Mendwire.
@@ -132,7 +132,7 @@ You can also open the pull requests from your own computer. Mendwire then uses t
   <img src="docs/terminal/overview-light.webp" alt="Mendwire in a terminal: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.">
 </picture>
 
-You can start the other commands there, too. What changes something or costs money asks you first. Press `?` to see all keys. Scripts and workflows do not need it: every command works the same without it.
+You can start the other commands there, too. What changes something or costs money asks you first. Press `?` to see all keys. Scripts and workflows do not need it: every command works the same without it. [In your terminal](docs/terminal.md) explains the pages and keys.
 
 If you like a browser more, press `d`, or run `mendwire dashboard`:
 
@@ -165,6 +165,8 @@ It looks at exact versions, so a dependency without a lockfile is listed as not 
 
 ## Documentation
 
+Read it on [mendwire.dev](https://mendwire.dev), or here:
+
 | Page | Read it to |
 | --- | --- |
 | **Start** | |
@@ -175,7 +177,8 @@ It looks at exact versions, so a dependency without a lockfile is listed as not 
 | [GitHub Action](docs/action.md) | check every pull request, and use the result |
 | [Many repositories](docs/setup.md) | look after all your projects, step by step |
 | [Docker](docs/docker.md) | check images, during a build or later |
-| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you |
+| [In your terminal](docs/terminal.md) | watch the work and start commands, with keys |
+| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you, in your browser |
 | **Add an AI agent** | |
 | [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
 | [A team of agents](docs/team.md) | let several agents work on one question or change |

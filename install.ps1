@@ -1,6 +1,6 @@
 # Installs mendwire on Windows, for the current user:
 #
-#   irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
+#   irm https://mendwire.dev/install.ps1 | iex
 #
 # It downloads a release from GitHub, compares the SHA-256 checksum, copies one
 # file, and adds its folder to your PATH. It needs no administrator.
