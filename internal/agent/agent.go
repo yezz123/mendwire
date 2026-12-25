@@ -147,6 +147,9 @@ type job struct {
 	// them the answer is a text.
 	schema string
 	accept func(answer json.RawMessage) error
+	// opened hears about each file that the model saw a part of. Only Mendwire's own
+	// tools tell, so nobody knows it of Claude Code. It may be nil.
+	opened func(file string)
 	by     config.Model  // the one of the models that works now
 	notes  *journal.Work // may be nil
 	steps  *steps        // may be nil
@@ -180,6 +183,7 @@ var kindOf = map[string]steer.Kind{
 	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code, skills.DoubtCode: steer.SecondLook,
 	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
 	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode, skills.Review: steer.Review,
+	skills.ListEntries: steer.Access, skills.CheckAccess: steer.Access, skills.DoubtAccess: steer.SecondLook,
 }
 
 // inTurn gives the work to the first of its models, and to the next one when a

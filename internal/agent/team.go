@@ -187,7 +187,7 @@ func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart
 		// unless GitHub said that the repository is private. So it reads no facts.
 		// Nor does a second look: the facts can be from those whom it has to doubt.
 		start.Facts = []memory.Fact{}
-		if (!t.work.edit || t.work.private) && t.work.skill != skills.SecondLook && t.work.skill != skills.DoubtCode {
+		if (!t.work.edit || t.work.private) && !skills.Doubts(t.work.skill) {
 			start.Facts = h.recall(ctx, t.space, t.project)
 		}
 		if t.work.edit { // a line that it quotes may never be merged

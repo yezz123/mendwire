@@ -140,6 +140,14 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 				a.warnUntested(cfg, forPlan(cfg))
 			}
 		}
+		if cfg.AccessChecks.Enabled {
+			budget, err := a.budget(cfg.AccessChecks.MaxBudgetUSD, cfg.Triage.MaxQuestionUSD)
+			if err != nil {
+				return bundle.Bundle{}, fmt.Errorf("access_checks is on but cannot run: %w", err)
+			}
+			runner.Explorer = a.explorer(cfg, budget)
+			runner.Explorer.Memory, runner.Explorer.Judge.Memory = memory, memory
+		}
 		switch {
 		case options.corrections != "": // before any code of a project runs, which could change the file
 			runner.Corrections = triage.LoadCorrections(options.corrections)

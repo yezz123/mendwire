@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/parallel"
@@ -45,6 +46,8 @@ type Pipeline struct {
 	// Planner decides about the order of the work on all repositories. It may be
 	// nil, and does nothing without a Triager.
 	Planner Planner
+	// Explorer looks for missing access checks, which no rule can find. It may be nil.
+	Explorer *triage.Explorer
 	// Corrections is what people wrote about earlier answers.
 	Corrections triage.Corrections
 	// CloneURL returns the address of a repository.
@@ -140,6 +143,16 @@ func (p *Pipeline) remove(dir string) {
 	if err := os.RemoveAll(dir); err != nil {
 		p.Log.Warn("could not delete a checkout", "error", err)
 	}
+}
+
+// Exploration adds to a request what the configuration leaves out and accepts.
+func Exploration(cfg config.Config, repository config.Repository, request triage.ExploreRequest) triage.ExploreRequest {
+	accepted, excluded := cfg.IgnoredIn(repository.Name), cfg.Reading(repository).Exclude
+	request.Skip = func(file string) bool { return scanner.LeavesOut(file) || glob.MatchAny(excluded, file) }
+	request.Accepted = func(place model.Weakness) bool {
+		return slices.ContainsFunc(accepted, func(entry config.Ignore) bool { return entry.Covers(place, time.Now()) })
+	}
+	return request
 }
 
 // Urgent counts the findings of a repository that need action.

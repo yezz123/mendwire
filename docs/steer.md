@@ -34,6 +34,7 @@ ask_first:
 | --- | --- |
 | `question` | find out which vulnerabilities of a package affect a project |
 | `code` | judge [the mistakes in one file](./what-it-checks.md#let-an-agent-look-at-them) of your own code |
+| `access` | look for [missing access checks](./what-it-checks.md#missing-access-checks) in a repository. One yes covers the whole search |
 | `repair` | repair an update that breaks the tests |
 | `workaround` | write a temporary change, when no update helps |
 | `repair-code` | write a test and [a repair](./configuration.md#repairs-of-your-own-code) for a mistake in one file of your own code |

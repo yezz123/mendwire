@@ -266,7 +266,7 @@ func kindName(kind string) string {
 	switch kind {
 	case "triage-vulnerability", string(steer.Question):
 		return "Triage"
-	case "second-look", "doubt-code":
+	case "second-look", "doubt-code", "doubt-access":
 		return "Second look"
 	case "judge-code":
 		return "Code"
@@ -282,6 +282,10 @@ func kindName(kind string) string {
 		return "Test for a mistake"
 	case "repair-code":
 		return "Repair of code"
+	case "list-entries":
+		return "List of places"
+	case "check-access":
+		return "Access checks"
 	}
 	return kind
 }

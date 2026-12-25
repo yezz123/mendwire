@@ -154,7 +154,7 @@ func TestJobsThatNeedAYes(t *testing.T) {
 	app := newApp(t)
 	path := settings(t, "version: 1\nask_first: {jobs: [repair]}\nrepositories: [{name: acme/web}]\n")
 	for approval, want := range map[string]string{
-		"repairs": `--approve: "repairs" names no job. Write "all", or one of question, code, repair, workaround, repair-code, review, plan`, "all,repair:next": `"repair:next" names no repository`,
+		"repairs": `--approve: "repairs" names no job. Write "all", or one of question, code, access, repair, workaround, repair-code, review, plan`, "all,repair:next": `"repair:next" names no repository`,
 	} {
 		contains(t, app.do(ExitError, "run", "-c", path, "--approve", approval), want)
 	}

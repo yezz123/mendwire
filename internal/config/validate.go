@@ -69,6 +69,7 @@ func (c Config) Validate() error {
 	c.checkTriage(&found)
 	c.checkPlan(&found)
 	c.checkAskFirst(&found)
+	c.checkAccess(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
 	found.check(c.Scanners.Zizmor || !c.Scanners.FixWorkflows, "scanners.fix_workflows needs zizmor: true, because zizmor finds what there is to fix")
@@ -220,6 +221,15 @@ func (c Config) checkAskFirst(p *problems) {
 	}
 	p.check(c.AskFirst.AboveUSD >= 0, "ask_first.above_usd must not be negative") // YAML knows .nan, which is not even that
 	p.check(c.AskFirst.Wait > 0, "ask_first.wait must be positive")
+}
+
+func (c Config) checkAccess(p *problems) {
+	if !c.AccessChecks.Enabled {
+		return
+	}
+	p.check(c.Triage.Mode.Asks(), "access_checks.enabled needs triage.mode watch, suggest or lead, because the agents use its model, and it says where their answers appear")
+	p.check(c.AccessChecks.MaxBudgetUSD > 0, "access_checks.max_budget_usd must be positive")
+	p.check(!c.Tracker.AllowPublic, "access_checks.enabled does not work with tracker.allow_public, because an issue about a missing check shows strangers how to get in")
 }
 
 // backups names the models of a list that takes over.

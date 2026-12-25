@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/agent"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
@@ -37,6 +38,7 @@ type triageOptions struct {
 	memory     string
 	output     string
 	code       bool
+	access     bool
 	allowance  string
 }
 
@@ -55,10 +57,15 @@ func (a *App) triageCommand() *cobra.Command {
 			"What only development tools use is left out, unless attackers use the vulnerability or\n" +
 			"you name it with --id or --package.\n" +
 			"With --code, the model also judges the mistakes in the project's own code that the\n" +
-			"rules of `mendwire check --also code` find. This needs Docker.",
+			"rules of `mendwire check --also code` find. This needs Docker.\n" +
+			"With --access-checks, agents list the places where data from outside comes in, and\n" +
+			"look for one that somebody can use who should not. No rule can find that. A second\n" +
+			"agent tries to prove each mistake wrong. This asks many questions, so it can cost all\n" +
+			"of --max-cost.",
 		Example: "  mendwire triage --package starlette\n" +
 			"  mendwire triage --id CVE-2026-48710 --format json\n" +
 			"  mendwire triage --code\n" +
+			"  mendwire triage --access-checks --id access/missing-check --max-cost 5\n" +
 			"  mendwire triage --model llmgateway/glm-5.4\n" +
 			"  mendwire triage --model llmgateway/glm-5.4 --team\n" +
 			"  mendwire triage --expect answers.json      # compare with answers a person wrote\n" +
@@ -96,6 +103,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.BoolVar(&options.code, "code", false, "also judge what the rules of `check --also code` find in the project's own code")
+	flags.BoolVar(&options.access, "access-checks", false, "also look for missing access checks in the project's own code, which no rule can find")
 	flags.StringVarP(&options.format, "format", "f", "text", "text or json")
 	flags.StringVar(&options.repository, "repository", "", "DIR is a checkout of this configured repository: use its ignore entries, and what people wrote about it, its regions and the organization")
 	flags.StringVar(&options.expect, "expect", "", "file with the right answers, in the format of --format json; fails when the agent's answers differ")
@@ -103,10 +111,10 @@ func (a *App) triageCommand() *cobra.Command {
 	flags.StringVar(&options.memory, "memory", "", "file that remembers the answers, for --issue")
 	flags.StringVarP(&options.output, "output", "o", defaultResults, "folder for the results, for --issue")
 	flags.StringVar(&options.allowance, "allowance", "", allowanceHelp+"; for --issue")
-	for _, name := range []string{"repository", "expect", "package", "id", "format", "code"} {
+	for _, name := range []string{"repository", "expect", "package", "id", "format", "code", "access-checks"} {
 		command.MarkFlagsMutuallyExclusive("issue", name)
 	}
-	for _, name := range []string{"package", "id", "code"} { // the file with the answers says what to ask
+	for _, name := range []string{"package", "id", "code", "access-checks"} { // the file with the answers says what to ask
 		command.MarkFlagsMutuallyExclusive("expect", name)
 	}
 	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: triage.max_budget_usd; without --config, a project can only lower it)")
@@ -119,6 +127,8 @@ type triageReport struct {
 	Waiting  int              `json:"waiting"`
 	// Code is about the project's own code.
 	Code []triage.Judgement `json:"code,omitempty"`
+	// Access is about missing access checks.
+	Access *triage.Explored `json:"access,omitempty"`
 	// Note says why the agent was not asked about something.
 	Note     string   `json:"note,omitempty"`
 	Problems []string `json:"problems,omitempty"`
@@ -134,6 +144,11 @@ func (r triageReport) mixed() bool {
 	}
 	for _, item := range r.Code {
 		models[item.Model] = true
+	}
+	if r.Access != nil {
+		for _, item := range r.Access.Judgements {
+			models[item.Model] = true
+		}
 	}
 	return len(models) > 1
 }
@@ -216,7 +231,23 @@ func (a *App) askAgent(ctx context.Context, options triageOptions) (triageReport
 	if options.code {
 		err = a.askAboutCode(ctx, a.judge(cfg, triager, nil), options, cfg, request, &answered)
 	}
+	if options.access && err == nil {
+		err = a.askAboutAccess(ctx, a.explorer(cfg, triager.Budget), cfg, repository, request, &answered)
+	}
 	return answered, err
+}
+
+// askAboutAccess looks for missing access checks with the money that is left.
+func (a *App) askAboutAccess(ctx context.Context, explorer *triage.Explorer, cfg config.Config, repository config.Repository, request triage.Request, answered *triageReport) error {
+	explored, err := explorer.Run(ctx, pipeline.Exploration(cfg, repository, triage.ExploreRequest{
+		Repository: request.Repository, Dir: request.Dir, Notes: request.Notes, Organization: request.Organization,
+	}))
+	answered.Access = &explored
+	answered.CostUSD += explored.CostUSD
+	answered.Waiting += len(explored.Waiting())
+	answered.Problems = slices.Concat(answered.Problems, explored.Problems)
+	answered.Replaced = append(answered.Replaced, explored.Notes...)
+	return err
 }
 
 // askAboutCode adds the answers about the project's own code.
@@ -299,6 +330,7 @@ func (o triageOptions) apply(cfg *config.Config) {
 		*cfg = cfg.Only(o.model)
 	}
 	cfg.Team.Enabled = cfg.Team.Enabled || o.team
+	cfg.AccessChecks.Enabled = o.access // it is a question of the command here, and not of the file
 	if o.maxCost != nil {
 		cfg.Triage.MaxBudgetUSD = *o.maxCost
 	}
@@ -386,8 +418,8 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
 	}
-	for _, item := range answered.Code {
-		line(strings.ToUpper(string(item.Verdict))+"  ", fmt.Sprintf("%s in %s:%d", item.Rule, item.File, item.Line))
+	inCode := func(title string, item triage.Judgement) {
+		line(title+"  ", fmt.Sprintf("%s in %s:%d", item.Rule, item.File, item.Line))
 		line("  ", item.Reason)
 		for _, proof := range item.Proof {
 			line("  proof: ", proof.String())
@@ -395,6 +427,14 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		by(item.Model)
 		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
+	}
+	for _, item := range answered.Code {
+		inCode(strings.ToUpper(string(item.Verdict)), item)
+	}
+	answeredPlaces := 0
+	if answered.Access != nil {
+		answeredPlaces = len(answered.Access.Entries) - len(answered.Access.Waiting())
+		writeExplored(line, inCode, *answered.Access)
 	}
 	for _, problem := range answered.Problems {
 		line("problem: ", problem)
@@ -405,7 +445,34 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 	if answered.Note != "" {
 		line("", answered.Note)
 	}
-	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings)+len(answered.Code), answered.Waiting, answered.CostUSD)
+	fmt.Fprintf(&out, "%d answered, %d not answered. Cost: $%.2f.\n", len(answered.Findings)+len(answered.Code)+answeredPlaces, answered.Waiting, answered.CostUSD)
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+// writeExplored shows each place where data from outside comes in, with what the agents
+// say, and what nobody has looked at.
+func writeExplored(line func(start, text string), answer func(title string, item triage.Judgement), explored triage.Explored) {
+	titles := map[triage.CodeVerdict]string{triage.Real: "MISSING CHECK", triage.Unclear: "NOT SURE", triage.Harmless: "NO MISSING CHECK"}
+	for _, entry := range explored.Entries {
+		if judgement := explored.Of(entry); judgement != nil {
+			line("", fmt.Sprintf("%s, for %s", entry.Name, entry.Who))
+			answer(titles[judgement.Verdict], *judgement)
+		}
+	}
+	for _, entry := range explored.Waiting() {
+		line("nobody has finished looking at: ", fmt.Sprintf("%s in %s:%d", entry.Name, entry.File, entry.Line))
+	}
+	for _, name := range explored.Unread {
+		if name == "." {
+			name = "all of the code"
+		}
+		line("nobody has read to look for places: ", name)
+	}
+	if explored.Accepted > 0 {
+		line("", fmt.Sprintf("The configuration accepts %s.", report.Count(explored.Accepted, "place")))
+	}
+	if len(explored.Entries)+len(explored.Unread)+explored.Accepted == 0 {
+		line("", "The agents found no place where data from outside comes in.")
+	}
 }

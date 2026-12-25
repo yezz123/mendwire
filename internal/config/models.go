@@ -46,6 +46,10 @@ func inTurn(first string, others ...string) []string {
 	return all
 }
 
+// SecondLooks reports whether a second agent doubts any answer. A missing access check
+// always gets that second look.
+func (c Config) SecondLooks() bool { return c.Triage.SecondLook || c.AccessChecks.Enabled }
+
 // Mixes reports whether triage uses more than one model.
 func (c Config) Mixes() bool {
 	return len(c.Triage.Backup) > 0 || c.Triage.SecondLookModel != "" || c.Team.HelpersModel != ""
@@ -85,7 +89,7 @@ type setting struct{ option, model string }
 func (c Config) triageModels() []setting {
 	all := []setting{{"triage.model", c.Triage.Model}}
 	all = append(all, backups("triage", c.Triage.Backup)...)
-	if c.Triage.SecondLook && c.Triage.SecondLookModel != "" {
+	if c.SecondLooks() && c.Triage.SecondLookModel != "" {
 		all = append(all, setting{"triage.second_look_model", c.Triage.SecondLookModel})
 	}
 	return all

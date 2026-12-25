@@ -137,7 +137,8 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 	}
 	update.Notes, update.Organization, update.Answers = "notes", "organization", []triage.Answer{{Vulnerability: "CVE-1"}}
 	code := triage.CodeQuestion{Repository: "acme/web", Models: who, File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
-	for _, asked := range []any{question, code} {
+	entries := triage.EntryQuestion{Repository: "acme/web", Models: who, Files: []string{"shop.py"}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
+	for _, asked := range []any{question, code, entries} {
 		for field, value := range reflect.ValueOf(asked).Fields() {
 			if value.IsZero() {
 				t.Errorf("this test leaves out %s", field.Name)
@@ -146,7 +147,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 	}
 	month := 3.0
 	offer := plan.Offer{
-		MoneyUSD: 2, MonthUSD: &month, PersonSays: []string{"the shop first"}, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
+		MoneyUSD: 2, AccessUSD: &month, MonthUSD: &month, PersonSays: []string{"the shop first"}, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
 		Jobs: []plan.Offered{{Number: 1}}, Done: []plan.Done{{Repository: "acme/web"}},
 	}
 	doubted := triage.SecondQuestion{Question: question, Answers: []triage.Claim{{Proof: []triage.Proof{{}}}}}
@@ -174,6 +175,18 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			_, err := (&Reader{h}).DoubtCode(t.Context(), update.Dir, doubtedCode, 1)
 			return err
 		},
+		skills.ListEntries: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).ListEntries(t.Context(), update.Dir, entries, 1)
+			return err
+		},
+		skills.CheckAccess: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).AskAboutCode(t.Context(), update.Dir, code, 1)
+			return err
+		},
+		skills.DoubtAccess: func(h Host) error {
+			_, err := (&Explorer{Reader{h}}).DoubtCode(t.Context(), update.Dir, doubtedCode, 1)
+			return err
+		},
 		skills.Repair: func(h Host) error {
 			_, err := (&Agent{h}).Run(t.Context(), update)
 			return err
@@ -198,7 +211,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 	} {
-		runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}]}}`}
+		runner := &fakeRunner{installed: true, output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}],"entries":[]}}`}
 		if err := start(host(runner, "k")); err != nil {
 			t.Fatal(err)
 		}

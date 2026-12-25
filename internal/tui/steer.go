@@ -109,6 +109,8 @@ func wants(one steer.Seen) string {
 		return fmt.Sprintf("An agent reads the code of %s, to find out which vulnerabilities of %s affect it.", where, one.Subject)
 	case steer.Code:
 		return fmt.Sprintf("An agent reads the code of %s, to find out which mistakes in %s are real.", where, one.Subject)
+	case steer.Access:
+		return fmt.Sprintf("Agents read the code of %s, to find what strangers can use because a check is missing.", where)
 	case steer.Repair:
 		return fmt.Sprintf("An agent changes the code of %s in a copy, so that it works with the update of %s. The tests check the change, and nothing goes to GitHub.", where, one.Subject)
 	case steer.Workaround:

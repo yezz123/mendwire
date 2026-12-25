@@ -159,6 +159,21 @@ func (j job) used(agent string, call llm.Call, output string) {
 		name, target = call.Name, cmp.Or(about.Path, about.Files, about.Name)
 	}
 	j.notes.Tool(journal.Tool{Agent: agent, Name: name, Target: target, Characters: len(output), Failed: strings.HasPrefix(output, failed)})
+	if j.opened == nil || strings.HasPrefix(output, failed) {
+		return
+	}
+	switch call.Name {
+	case readTool, outlineTool:
+		j.opened(target)
+	case searchTool, callersTool: // each line of the output starts with its file
+		for line := range strings.Lines(output) {
+			file, _, found := strings.Cut(line, ":")
+			if !found {
+				file, _, _ = strings.Cut(strings.TrimSpace(line), " ")
+			}
+			j.opened(strings.TrimSpace(file))
+		}
+	}
 }
 
 // meaning says what a failed request means for the work.

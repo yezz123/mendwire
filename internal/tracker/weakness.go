@@ -35,6 +35,11 @@ type weaknessRecord struct {
 	Count int              `json:"count,omitempty"`
 	// judged is what the agent says about them. It is not saved in the issue.
 	judged triage.Judged
+	// explored is what the agents say about missing access checks, and earlier are the
+	// files in which a former run found one, and at which nobody has looked again. They
+	// are not saved either.
+	explored triage.Explored
+	earlier  []string
 	// Pull is the address of the open pull request that repairs some of them.
 	Pull string `json:"pull,omitempty"`
 	// Repairs are for some of the mistakes in the project's own code.
@@ -77,6 +82,11 @@ func (r weaknessRecord) words() words {
 			"Opengrep", "Unsafe code",
 			fmt.Sprintf("The code of %s has %s that can be a mistake.", repository, report.Count(count, "place")), codeAdvice,
 		}
+	case scanner.Access:
+		return words{
+			"AI agents", "Missing access checks",
+			fmt.Sprintf("In the code of %s, somebody can use %s who should not.", repository, report.Count(count, "place")), accessAdvice,
+		}
 	case scanner.Trivy:
 		return words{
 			"Trivy", "Unsafe server settings",
@@ -116,7 +126,7 @@ func (t *Tracker) weaknessIssues(ctx context.Context) ([]weaknessIssue, error) {
 // weaknessTasks prepares these issues. A tool that could not finish changes
 // nothing.
 func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, results bundle.Bundle, published []publish.Result, done *progress) ([]task, error) {
-	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(r.Weaknesses.Checked) > 0 }) {
+	if !slices.ContainsFunc(results.Repositories, func(r bundle.Repository) bool { return len(t.checksIn(r)) > 0 }) {
 		return nil, nil
 	}
 	if err := t.GitHub.EnsureLabel(ctx, t.Config.Tracker.Repository, weaknessLabel, labelColor, "A problem in a project's own files, found by Mendwire"); err != nil {
@@ -124,7 +134,7 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 	}
 	var tasks []task
 	for _, repository := range results.Repositories {
-		for _, tool := range repository.Weaknesses.Checked {
+		for _, tool := range t.checksIn(repository) {
 			next := foundBy(tool, repository, done.now)
 			if tool == scanner.Opengrep && t.Config.Triage.Mode.Shows() {
 				next.judged = repository.Judged
@@ -147,6 +157,12 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 			if index := slices.IndexFunc(known, func(k weaknessIssue) bool { return k.state.key() == next.key() }); index >= 0 {
 				earlier = &known[index]
 			}
+			if tool == scanner.Access {
+				var news bool
+				if next, news = next.explore(*repository.Access, earlier); !news {
+					continue
+				}
+			}
 			if tool == scanner.Opengrep {
 				var before []codeRepair
 				if earlier != nil {
@@ -163,6 +179,35 @@ func (t *Tracker) weaknessTasks(ctx context.Context, known []weaknessIssue, resu
 		}
 	}
 	return tasks, nil
+}
+
+// checksIn returns the checks of a repository that can change an issue. The one for
+// access also can when it is not complete, because it often needs several runs. The
+// configuration decides whether it counts, and not the results.
+func (t *Tracker) checksIn(repository bundle.Repository) []string {
+	checks := slices.DeleteFunc(slices.Clone(repository.Weaknesses.Checked), func(tool string) bool { return tool == scanner.Access })
+	if repository.Access != nil && t.Config.AccessChecks.Enabled && t.Config.Triage.Mode.Shows() {
+		checks = append(checks, scanner.Access)
+	}
+	return checks
+}
+
+// explore adds what the agents say about missing access checks. What a former run found
+// stays when nobody has looked at that file again. There are no news when the run cannot
+// say more than the issue does.
+func (r weaknessRecord) explore(explored triage.Explored, issue *weaknessIssue) (next weaknessRecord, news bool) {
+	r.explored = explored
+	if issue == nil || !issue.state.Project.open() || explored.Complete() {
+		return r, true
+	}
+	unknown := explored.Unknown()
+	for _, before := range issue.state.Found {
+		if unknown(before.File) && !slices.ContainsFunc(r.Found, func(found model.Weakness) bool { return found.File == before.File }) {
+			r.Found, r.earlier = append(r.Found, before), append(r.earlier, before.File)
+			r.Project.Priority = max(r.Project.Priority, before.Severity)
+		}
+	}
+	return r, len(r.Found) > 0 || issue.state.More == 0 // it could not name all of them
 }
 
 // foundBy starts a new record with what one tool found in a repository.
@@ -272,6 +317,9 @@ const (
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
 	codeAdvice     = "A rule found them, and a rule can be wrong. So look at each one: follow what a stranger can send from the start to this line. " +
 		"If nothing on the way makes it harmless, correct the code. Each name links to an explanation of the problem.\n"
+	accessAdvice = "No rule describes such a mistake. One agent followed the way of the data through the code, and a second one could not prove it wrong. Both can still be wrong, so walk the same way: the last column names its lines. " +
+		"Then add the check that is missing, and a test in which the wrong person asks.\n\n" +
+		"Is somebody allowed to use one of them after all? Write that into the notes of the project, and the agents look again.\n"
 	settingAdvice = "They can let strangers read data, or give an attacker more power than needed. Each name links to an explanation, and to how to fix it.\n"
 )
 
@@ -353,7 +401,10 @@ func (r weaknessRecord) text() string {
 	default:
 		fmt.Fprintf(&out, "\n%s repairs some of them. Read it before you merge it.\n", report.Link("A pull request", r.Pull))
 	}
-	if len(r.Found) > 0 {
+	switch {
+	case r.Tool == scanner.Access:
+		out.WriteString(r.accessText())
+	case len(r.Found) > 0:
 		out.WriteString("\n" + r.table())
 	}
 	if answers := r.judged.Table(r.Project.Repository, r.Commit, r.Found, maxList/4); answers != "" {
@@ -362,10 +413,35 @@ func (r weaknessRecord) text() string {
 	if r.Project.open() {
 		out.WriteString(r.repairText() + r.revokedText())
 		first := r.Found[0]
-		fmt.Fprintf(&out, "\nIf one of them is fine, add this to `mendwire.yml` in a pull request:\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
-			quote(first.ID()), quoteFile(first.File), quote(r.Project.Repository))
+		advice := "If one of them is fine, add this to `mendwire.yml` in a pull request:"
+		if first.Tool == scanner.Access { // an entry knows a file, and not one of its places
+			advice = "Is every place in a file fine, also one that somebody adds later? Then add this to `mendwire.yml` in a pull request, and nobody looks at that file again:"
+		}
+		fmt.Fprintf(&out, "\n%s\n\n```yaml\nignore:\n  - id: %s\n    path: %s\n    repository: %s\n    reason: \"\"\n```\n",
+			advice, quote(first.ID()), quoteFile(first.File), quote(r.Project.Repository))
 	}
 	fmt.Fprintf(&out, "\nFound by %s. Mendwire updates this issue and closes it when nothing urgent is left.\n", words.tool)
+	return out.String()
+}
+
+// accessText lists the missing access checks with their proofs, and what nobody has
+// looked at.
+func (r weaknessRecord) accessText() string {
+	var out strings.Builder
+	repository := r.Project.Repository
+	if table := r.explored.Table(repository, r.Commit, maxList/2); table != "" {
+		out.WriteString("\n" + table)
+	}
+	if len(r.earlier) > 0 {
+		var files []string
+		for _, file := range r.earlier {
+			files = append(files, report.Link(file, report.FileURL(repository, r.Commit, file, 0)))
+		}
+		fmt.Fprintf(&out, "\nAn earlier run found one in these files, and nobody has finished looking at them again: %s.\n", report.Some(files, 10))
+	}
+	if rest := r.explored.Rest(repository, r.Commit, 10); rest != "" {
+		out.WriteString("\n" + rest)
+	}
 	return out.String()
 }
 

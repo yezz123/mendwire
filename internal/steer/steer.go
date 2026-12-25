@@ -26,6 +26,7 @@ type Kind string
 const (
 	Question   Kind = "question"   // find out which vulnerabilities of a package affect a project
 	Code       Kind = "code"       // judge the mistakes in one file
+	Access     Kind = "access"     // look for missing access checks in a project
 	Repair     Kind = "repair"     // repair an update that breaks something
 	Workaround Kind = "workaround" // write a temporary change
 	Review     Kind = "review"     // do what people ask for in an open pull request
@@ -38,7 +39,7 @@ const (
 )
 
 // Kinds are those that can wait for a yes.
-var Kinds = []Kind{Question, Code, Repair, Workaround, RepairCode, Review, Plan}
+var Kinds = []Kind{Question, Code, Access, Repair, Workaround, RepairCode, Review, Plan}
 
 // Job is one piece of work for an agent.
 type Job struct {

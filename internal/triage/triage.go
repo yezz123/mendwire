@@ -127,7 +127,7 @@ type Result struct {
 // win, and the costs add up.
 func (r Result) With(later Result) Result {
 	later.CostUSD += r.CostUSD
-	later.Problems, later.Notes = together(r.Problems, later.Problems), together(r.Notes, later.Notes)
+	later.Problems, later.Notes = united(r.Problems, later.Problems), united(r.Notes, later.Notes)
 	if len(later.Outcomes) == 0 { // it could not even look
 		later.Answers, later.Outcomes, later.Waiting = r.Answers, r.Outcomes, r.Waiting
 		return later
@@ -155,8 +155,8 @@ func (r Result) With(later Result) Result {
 	return later
 }
 
-// together puts two lists of texts into one that names each of them once.
-func together(first, second []string) []string {
+// united puts two lists of texts into one that names each of them once.
+func united(first, second []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(first, second))))
 }
 

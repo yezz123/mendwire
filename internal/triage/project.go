@@ -2,6 +2,8 @@ package triage
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -70,14 +72,16 @@ type Project struct {
 	root   *os.Root
 	closed map[string]closedFile
 
-	once sync.Once
-	code []codeFile
-	err  error
+	once  sync.Once
+	code  []codeFile
+	large []string // files that are too large to look at
+	err   error
 }
 
 type codeFile struct {
 	name string
 	text []byte // squeezed
+	sum  string // of the text as it is
 }
 
 // Open returns the project in dir. The files with secrets stay closed for models
@@ -177,18 +181,47 @@ func (p *Project) absent(text string) error {
 	if len(wanted) < 4 {
 		return fmt.Errorf("the search text %q is too short to mean anything", text)
 	}
-	if p.once.Do(func() { p.code, p.err = p.read() }); p.err != nil {
-		return p.err
+	code, err := p.own()
+	if err != nil {
+		return err
 	}
-	if len(p.code) == 0 {
+	if len(code) == 0 {
 		return errors.New("the project has no code to search")
 	}
-	for _, file := range p.code {
+	for _, file := range code {
 		if names(file.text, wanted) {
 			return fmt.Errorf("the search for %q does find something, in %s", text, file.name)
 		}
 	}
 	return nil
+}
+
+// own returns the project's own code, which is read once.
+func (p *Project) own() ([]codeFile, error) {
+	p.once.Do(func() { p.code, p.err = p.read() })
+	return p.code, p.err
+}
+
+// sums returns a checksum of each file with code that is open for models.
+func (p *Project) sums() (map[string]string, error) {
+	code, err := p.own()
+	if err != nil {
+		return nil, err
+	}
+	sums := make(map[string]string, len(code))
+	for _, file := range code {
+		if _, closed := p.closed[file.name]; !closed {
+			sums[file.name] = file.sum
+		}
+	}
+	return sums, nil
+}
+
+// checksum is short, because the memory keeps one for each file. It is still too long
+// for somebody who wants to make a file that has the one of another.
+func checksum(text []byte) string {
+	sum := sha256.Sum256(text)
+	return base64.RawStdEncoding.EncodeToString(sum[:16])
 }
 
 // read loads the project's own code.
@@ -212,6 +245,7 @@ func (p *Project) read() ([]codeFile, error) {
 			return err
 		}
 		if info.Size() > MaxFile {
+			p.large = append(p.large, name)
 			return nil
 		}
 		data, err := p.load(name)
@@ -224,7 +258,7 @@ func (p *Project) read() ([]codeFile, error) {
 		if size += len(data); size > maxCode {
 			return errors.New("the project is too large to search")
 		}
-		code = append(code, codeFile{name, squeeze(data)})
+		code = append(code, codeFile{name, squeeze(data), checksum(data)})
 		return nil
 	})
 	return code, err

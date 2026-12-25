@@ -74,6 +74,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | visit | the work on one repository in a run |
 | job, step | a part of a visit that a lead can move, such as its updates |
 | held | a job of an agent that got no yes, or that a person stopped |
+| entry | a place where data from outside comes in, and who should be allowed to use it |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -165,6 +166,9 @@ func (v *visit) steps() []*step {
 			add(plan.Code, part, len(places), describePlaces(places))
 		}
 	}
+	if v.pipeline.Explorer != nil && v.waits == nil {
+		add(plan.Access, "", 1, nil)
+	}
 	changes("")
 	// An answer about the code can call one more mistake real.
 	if repairs := v.repairs(); repairs.waiting > 0 || v.repairsCode() && len(v.found.Judged.Open) > 0 {
@@ -233,6 +237,9 @@ func (v *visit) take(ctx context.Context, s *step) error {
 		if s.free {
 			return nil
 		}
+		if s.Kind == plan.Access {
+			return v.pipeline.Explorer.Judge.Budget.Share(s.LimitUSD)
+		}
 		return v.pipeline.Triager.Budget.Share(s.LimitUSD)
 	}
 	if s.Kind.Changes() {
@@ -250,6 +257,9 @@ func (v *visit) take(ctx context.Context, s *step) error {
 		v.judge(ctx, budget(), func(found model.Weakness) bool { return v.files[found.File] == s.Part })
 		s.CostUSD = v.found.Judged.CostUSD - before.Judged.CostUSD
 		s.Result = v.judgements(before.Judged.Open, s.Part)
+	case plan.Access:
+		v.explore(ctx, budget())
+		s.CostUSD, s.Result = v.found.Access.CostUSD, explorationOf(*v.found.Access)
 	case plan.Updates, plan.Workarounds:
 		if s.Kind == plan.Updates {
 			err = v.update(ctx, v.mine(s.Part))
@@ -318,6 +328,16 @@ func (v *visit) judgements(asked []model.Weakness, part plan.Part) string {
 		found[said]++
 	}
 	return counts([]string{string(triage.Real), string(triage.Harmless), string(triage.Unclear), "no answer"}, found)
+}
+
+func explorationOf(explored triage.Explored) string {
+	found := map[string]int{"places that nobody looked at": len(explored.Waiting()), "files or folders that nobody read": len(explored.Unread)}
+	for _, entry := range explored.Entries {
+		if judgement := explored.Of(entry); judgement != nil {
+			found[map[triage.CodeVerdict]string{triage.Real: "missing checks", triage.Harmless: "fine", triage.Unclear: "not sure"}[judgement.Verdict]]++
+		}
+	}
+	return cmp.Or(counts([]string{"missing checks", "fine", "not sure", "places that nobody looked at", "files or folders that nobody read"}, found), "no place where data comes in")
 }
 
 func changesOf(made []bundle.Fix, postponed int) string {
