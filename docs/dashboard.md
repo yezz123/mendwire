@@ -71,6 +71,7 @@ The first start of the dashboard turns on a journal, and `mendwire tui` asks if 
 
 - **What is in it:** names of repositories, packages and files, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, so treat the journal like the code itself.
 - **What is not:** prompts, lines of your code, and keys. `mendwire memory` writes nothing into it, because it holds the address of [a database](memory-database.md).
+- **What an eval leaves out:** the packages, the files and why something failed, because people who tune the agent should not see the [held-out questions](eval.md). The repositories, the models, the tokens and the costs stay. The terminal still says why something failed, but not for a held-out question.
 - **Where it is:** in the folder `mendwire/journal` in your user's cache folder. Only your user can read it. Nothing sends it anywhere.
 - **How long it stays:** 90 days, and never more than 1,000 commands.
 

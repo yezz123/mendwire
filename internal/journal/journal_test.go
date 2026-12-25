@@ -111,6 +111,54 @@ func TestJournalKeepsNoKeys(t *testing.T) {
 	}
 }
 
+// An eval asks questions that stay hidden from people who read the journal.
+func TestJournalOfNumbersDoesNotSayWhatTheWorkIsAbout(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	j, err := Open(folder, Start{Command: "eval", NumbersOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "left-pad"
+	work := j.Begin(Job{Kind: "triage", Repository: "acme/web", Subject: secret, Model: "m", Runs: "agent", BudgetUSD: 2})
+	work.Turn(Turn{Agent: "lead", Usage: llm.Usage{Input: 100, Output: 10}, CostUSD: 0.25})
+	work.Tool(Tool{Agent: "lead", Name: "read_file", Target: secret + ".js", Characters: 40})
+	work.Turn(Turn{Agent: "lead", Error: "refused: " + secret})
+	work.End(0.25, errors.New("refused: "+secret))
+	j.Begin(Job{Kind: "triage", Subject: secret}).End(0, nil)
+	j.Repository(Repository{Name: "acme/web", Problems: []string{secret}})
+	j.Answer(Answer{Package: secret})
+	j.Update(Update{Package: secret})
+	j.Pull(Pull{Package: secret})
+	slog.New(j.Handler()).Warn("no answer", "repository", "acme/web", "model", "m", "arm", "single", "question", secret, "error", secret, "problems", []string{secret})
+	if err := j.Close(2, errors.New("question "+secret+" is broken")); err != nil {
+		t.Fatal(err)
+	}
+
+	names, _ := files(folder)
+	written, err := os.ReadFile(filepath.Join(folder, names[0]))
+	if err != nil || strings.Contains(string(written), secret) {
+		t.Errorf("%v\n%s", err, written)
+	}
+	run := only(t, folder, time.Now())
+	if run.State != Failed || run.Error != noReason || len(run.Works) != 2 || len(run.Repositories)+len(run.Answers)+len(run.Updates)+len(run.Pulls) != 0 {
+		t.Fatalf("%+v", run)
+	}
+	if want := (Total{Turns: 2, Usage: llm.Usage{Input: 100, Output: 10}, CostUSD: 0.25}); run.Total != want {
+		t.Errorf("total %+v, want %+v", run.Total, want)
+	}
+	first := run.Works[0]
+	if first.State != Failed || first.Error != noReason || first.Repository != "acme/web" || first.Model != "m" || first.BudgetUSD != 2 || first.Agents[0].Last != "read_file" {
+		t.Errorf("%+v", first)
+	}
+	if second := run.Works[1]; second.State != Finished || second.Error != "" {
+		t.Errorf("%+v", second)
+	}
+	if want := []Value{{"repository", "acme/web"}, {"model", "m"}, {"arm", "single"}}; !slices.Equal(run.Logs[0].Values, want) || run.Logs[0].Message != "no answer" {
+		t.Errorf("%+v", run.Logs[0])
+	}
+}
+
 func TestJournalThatIsOffDoesNothing(t *testing.T) {
 	t.Parallel()
 	j, err := Open("", Start{})
