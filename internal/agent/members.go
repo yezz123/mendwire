@@ -37,7 +37,6 @@ type team struct {
 	lead     voice
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
-	asked    bool                    // whether a person wants to stop it
 	started  time.Time
 	timeout  time.Duration // for the whole work
 	project  string        // its name or its folder, which the facts are kept under
@@ -104,7 +103,6 @@ func (t *team) stopWhenAsked(ctx context.Context) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.asked = true
 	for ctx.Err() == nil && t.running > 0 {
 		t.changed.Wait()
 	}
@@ -203,7 +201,8 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 	full := func() bool {
 		return t.running >= t.parallel || t.result.CostUSD+float64(t.running+1)*t.largest > limit
 	}
-	for ctx.Err() == nil && (t.asked || t.running > 0 && full()) {
+	// After a stop nothing begins any more, and the context ends with the last request.
+	for ctx.Err() == nil && (steer.WasAsked(ctx) || t.running > 0 && full()) {
 		t.changed.Wait()
 	}
 	near := m.turns >= maxTurns-closingTurns || t.result.CostUSD+2*m.last >= limit || size(request.Messages) > maxTalk

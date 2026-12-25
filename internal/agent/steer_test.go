@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
@@ -65,6 +66,30 @@ func TestAPersonStopsAnAgent(t *testing.T) {
 		if held := host.Steer.Held(); len(held) != 1 || held[0].Why != steer.Stopped || held[0].CostUSD != reply.CostUSD || len(host.Steer.Jobs()) != 0 {
 			t.Errorf("%s: held %+v", name, held)
 		}
+	}
+}
+
+// The last answer can come before anything else in Mendwire has noticed the stop.
+func TestATeamBeginsNothingAfterAStop(t *testing.T) {
+	t.Parallel()
+	host, _ := provider(t, "")
+	model, err := host.Config.FindModel(host.Config.Triage.Model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := steer.New(true)
+	ctx, end := control.Begin(t.Context(), steer.Job{Kind: steer.Question}, 0)
+	defer end(0, nil)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	team := newTeam(voice{host.client(model), model}, job{budgetUSD: 5}, nil, 3, cancel)
+	defer context.AfterFunc(ctx, team.wake)()
+	if !control.Stop(control.Jobs()[0].ID) {
+		t.Fatal("the job is not there")
+	}
+	time.AfterFunc(10*time.Millisecond, func() { cancel(steer.ErrStopped) })
+	if _, err := team.admit(ctx, teamRequest{Agent: lead}); !errors.Is(err, steer.ErrStopped) || team.running != 0 {
+		t.Errorf("%d requests began after the stop, %v", team.running, err)
 	}
 }
 
