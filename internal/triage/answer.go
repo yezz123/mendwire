@@ -23,6 +23,8 @@ const (
 	NotSure     Verdict = "not sure"
 )
 
+var verdicts = []Verdict{Affected, NotAffected, NotSure}
+
 // Reach says how hard it is for an attacker to get to the vulnerable code.
 type Reach string
 
@@ -88,7 +90,7 @@ const (
 // saved, because the file could have been changed.
 func (a Answer) Validate() error {
 	switch {
-	case !slices.Contains([]Verdict{Affected, NotAffected, NotSure}, a.Verdict):
+	case !slices.Contains(verdicts, a.Verdict):
 		return fmt.Errorf("the answer must be %q, %q or %q, not %q", Affected, NotAffected, NotSure, a.Verdict)
 	case !slices.Contains([]Reach{"", ReachEasy, ReachHard, ReachUnknown}, a.Reach):
 		return fmt.Errorf("reach must be %q, %q or %q, not %q", ReachEasy, ReachHard, ReachUnknown, a.Reach)
@@ -99,7 +101,7 @@ func (a Answer) Validate() error {
 	if err := validProof(a.Proof, a.Verdict); err != nil {
 		return err
 	}
-	return a.Second.validate()
+	return a.Second.validate(verdicts...)
 }
 
 // validReason checks a text that people will read.

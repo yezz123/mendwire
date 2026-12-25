@@ -25,6 +25,7 @@ const (
 	SecondLook  = "second-look"
 	ShowMistake = "show-mistake"
 	RepairCode  = "repair-code"
+	DoubtCode   = "doubt-code"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -59,6 +60,7 @@ var guides = map[string][]string{
 	Workaround:  {"find-every-case", "check-the-change"},
 	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http"},
 	RepairCode:  {"find-every-case", "check-the-change"},
+	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 }
 
 // Guides returns the guides for the work of a skill. They are part of the program,
