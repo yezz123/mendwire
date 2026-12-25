@@ -103,6 +103,9 @@ func (r Request) basis(item *topic) string {
 	for _, accepted := range r.acceptedIn(item.finding.Component) {
 		facts = append(facts, accepted.Vulnerability, accepted.Reason)
 	}
+	for _, c := range r.corrections(samePackage, item.finding) {
+		facts = append(facts, "correction", c.Vulnerability, string(c.Verdict), c.Reason)
+	}
 	// The text about the organization is left out on purpose: one edit of it would
 	// ask, and pay for, every open question of every repository again. So is where
 	// somebody saw that something is public, because a line there moves easily.

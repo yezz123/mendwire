@@ -29,7 +29,10 @@ type File struct {
 	// made, like Notes. Only the arms that measure them show them to an agent.
 	Organization string        `json:"organization,omitempty"`
 	RegionNotes  []RegionNotes `json:"region_notes,omitempty"`
-	Questions    []Question    `json:"questions"`
+	// Corrections is what people wrote about other answers. Only the arm that measures
+	// them shows them to an agent.
+	Corrections []Correction `json:"corrections,omitempty"`
+	Questions   []Question   `json:"questions"`
 }
 
 // Question is one vulnerability in one package, with the advisory as it was
@@ -138,6 +141,11 @@ func (f File) Validate(labelled bool) error {
 	var problems []error
 	if err := config.CheckFrozen(f.Notes, f.Organization, f.KnownRegions()); err != nil {
 		problems = append(problems, err)
+	}
+	for i, c := range f.Corrections {
+		if err := f.checkCorrection(c); err != nil {
+			problems = append(problems, fmt.Errorf("corrections[%d]: %w", i, err))
+		}
 	}
 	ids := map[string]bool{}
 	groups := map[string]Question{}

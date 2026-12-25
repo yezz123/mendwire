@@ -111,7 +111,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return refuseEmpty(command.Flags())
 	}
 	addGroup(root, "For one project:", a.checkCommand(), a.triageCommand(), a.fixCommand())
-	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand(), a.costsCommand(), a.memoryCommand())
+	addGroup(root, "For many repositories:", a.runCommand(), a.publishCommand(), a.digestCommand(), a.costsCommand(), a.correctionsCommand(), a.memoryCommand())
 	root.AddCommand(a.tuiCommand(), a.accessCommand(), a.dashboardCommand(), a.modelsCommand(), a.configCommand(), a.versionCommand(), a.actionCommand(), a.evalCommand())
 
 	code, err := a.exit(root.ExecuteContext(ctx))

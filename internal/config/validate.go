@@ -271,9 +271,10 @@ func (c Config) checkEval(p *problems) {
 		return
 	}
 	budgets := c.Eval.MaxBudgetUSD
-	p.check(budgets.Weekly > 0, "eval.max_budget_usd.weekly must be positive")
-	p.check(budgets.Monthly > 0, "eval.max_budget_usd.monthly must be positive")
-	p.check(budgets.Change > 0, "eval.max_budget_usd.change must be positive")
+	amount := func(limit float64) bool { return limit > 0 && !math.IsInf(limit, 0) } // YAML knows .inf, which limits nothing
+	p.check(amount(budgets.Weekly), "eval.max_budget_usd.weekly must be an amount above 0")
+	p.check(amount(budgets.Monthly), "eval.max_budget_usd.monthly must be an amount above 0")
+	p.check(amount(budgets.Change), "eval.max_budget_usd.change must be an amount above 0")
 	seen := map[string]bool{}
 	for i, arm := range c.Eval.Arms {
 		p.check(slices.Contains(EvalArms, arm), "eval.arms[%d]: %q is not an arm; use one of %s", i, arm, strings.Join(EvalArms, ", "))

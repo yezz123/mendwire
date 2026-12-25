@@ -85,6 +85,11 @@ type Request struct {
 	// again. Regions says where the project runs, and a change does.
 	Organization string
 	Regions      []Region
+	// Corrections holds what people wrote about answers. A new one about a package of
+	// this project asks about that package again. One about another project is only for
+	// questions that are asked anyway, because it would else ask, and pay, in every
+	// project.
+	Corrections Corrections
 	// Asked says that a person wants to know about these findings, so the ones
 	// in development tools count too.
 	Asked bool
@@ -175,6 +180,9 @@ func (t *Triager) Run(ctx context.Context, request Request) (result Result, err 
 		item.later = request.Only != nil && !request.Only(item.finding)
 	}
 	result.CostUSD, result.Problems = t.askAll(ctx, project, request, topics)
+	if request.Corrections.Problem != "" && len(topics) > 0 {
+		result.Problems = append(result.Problems, request.Corrections.Problem)
+	}
 	result.Notes = notesOf(topics)
 	for _, item := range topics {
 		result.Outcomes = append(result.Outcomes, item.outcome())
@@ -289,6 +297,9 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 	}
 	saved.Exposure = saved.CheckedExposure(request.Regions)
 	saved.Second = saved.Second.still(project)
+	if request.allows(item.finding, saved.Verdict) != nil {
+		return nil, ""
+	}
 	checked, err := project.verify(saved, item.text(), item.files())
 	switch {
 	case err == nil:
@@ -533,6 +544,9 @@ func (t *Triager) check(project *Project, request Request, item *topic, replies 
 	t.complete(&answer, request, item, by)
 	if t.Unchecked {
 		return answer, nil
+	}
+	if err := request.allows(item.finding, answer.Verdict); err != nil {
+		return Answer{}, err
 	}
 	return project.verify(answer, item.text(), item.files())
 }

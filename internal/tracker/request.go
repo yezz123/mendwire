@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,8 +35,9 @@ type Request struct {
 	// Repositories lists the configured projects that the issue is about.
 	Repositories []string
 
-	own   *tracked // the issue, when it is Mendwire's own about a vulnerability
-	reply *github.Comment
+	own    *tracked // the issue, when it is Mendwire's own about a vulnerability
+	unread error    // why nobody knows all that people corrected in it
+	reply  *github.Comment
 }
 
 // replyRecord marks the comment that holds the agent's answer.
@@ -67,6 +69,9 @@ func (t *Tracker) Request(ctx context.Context, number int) (Request, error) {
 	switch {
 	case issue.Has(IssueLabel) && marker.Read(issue.Body, &state) && state.ID != "":
 		t.spell(&state)
+		var corrected []Correction
+		corrected, request.unread = t.judged(ctx, comments)
+		state.attach(corrected, request.unread)
 		request.IDs, request.own = append(request.IDs, state.ID), &tracked{issue, state}
 	case issue.Has(weaknessLabel) && marker.Read(issue.Body, &aboutFiles):
 		state.Places = []place{{Repository: aboutFiles.Project.Repository}}
@@ -199,7 +204,7 @@ func (t *Tracker) Refresh(ctx context.Context, request Request, results bundle.B
 	followIDs(map[string]*github.Issue{}, records, results)
 	t.merge(records, results, nil, done.now)
 	t.checkExposures(records, late)
-	return t.syncVulnerability(ctx, &own.issue, own.state, done)
+	return errors.Join(request.unread, t.syncVulnerability(ctx, &own.issue, own.state, done))
 }
 
 // keepAnswers stores what the agent has found out for a person. A run that began
@@ -234,7 +239,7 @@ func reply(results []bundle.Repository) string {
 		for _, item := range decided {
 			advisory := item.Finding.Advisory
 			answers = append(answers, fmt.Sprintf("## %s in %s: priority %s\n\nBecause %s.\n\n%s\n", report.Link(advisory.ID, advisory.URL), report.Code(item.Package), item.Priority,
-				report.Escape(item.Why), describe(answer{repository.Name, repository.Commit, item.Answer})))
+				report.Escape(item.Why), describe(answer{repository.Name, repository.Commit, item.Answer}, false)))
 		}
 		waiting += repository.Triage.Waiting
 		for _, problem := range slices.Concat(optional(repository.Error), repository.Scan.Problems, repository.Triage.Problems) {

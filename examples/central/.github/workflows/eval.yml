@@ -69,10 +69,10 @@ jobs:
           # larger one, and everything else is the weekly run.
           EVAL_RUN: ${{ github.event_name == 'pull_request' && 'change' || github.event.schedule == '47 4 1 * *' && 'monthly' || 'weekly' }}
         # With exec, Mendwire hears when GitHub stops it, and can still save what it
-        # has.
+        # has. Without --config, mendwire.yml could not allow more than $20.
         run: >-
           exec timeout --foreground --signal=INT 320m mendwire eval --run "$EVAL_RUN"
-          --output "$RUNNER_TEMP/eval" --summary "$GITHUB_STEP_SUMMARY"
+          --config mendwire.yml --output "$RUNNER_TEMP/eval" --summary "$GITHUB_STEP_SUMMARY"
       # The step above also fails on a timeout, but the file is still good.
       - id: results
         if: ${{ !cancelled() }}

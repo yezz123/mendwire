@@ -13,6 +13,7 @@ icon: "terminal"
 | <Icon icon="bot" /> [`triage`](#triage) | asks an agent which vulnerabilities affect the project |
 | <Icon icon="sparkles" /> [`models`](#models) | lists and tests AI models |
 | <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
+| <Icon icon="message-square" /> [`corrections`](#corrections) | lists the answers of the agent that people corrected |
 | <Icon icon="coins" /> [`costs`](#costs-reserve-settle) | shows what the agent cost, and keeps to a limit for each month |
 | <Icon icon="database" /> [`memory`](#memory) | keeps what a team of agents learned in a database |
 | <Icon icon="key-round" /> [`access`](#access) | shows what Mendwire can reach on GitHub, and what is missing |
@@ -24,7 +25,7 @@ icon: "terminal"
 
 <Note>
 
-`costs` and the option `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+`corrections`, `costs`, and the options `--corrections` and `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 
@@ -116,6 +117,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
 | `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read. When a run is stopped, it also keeps the plan and the changes by the agent for the next one |
+| `--corrections FILE` | tells the agent [which answers people corrected](./memory.md#when-an-answer-is-wrong). The file comes from [`mendwire corrections`](#corrections) |
 | `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
 
 ## publish
@@ -140,6 +142,21 @@ mendwire digest
 ```
 
 Prints what is open, what is late and what was solved in the last week. `--post` writes it into an issue.
+
+## corrections
+
+```bash
+mendwire corrections
+mendwire corrections --output corrections.json
+```
+
+Lists [the answers of the agent that people corrected](./memory.md#when-an-answer-is-wrong) in the issues: what is right, why, who said it, until when it counts, and what the agent had said. Below are the comments that do not count, with the reason. It only reads, and needs [`tracker.repository`](./configuration.md) and a token for its issues.
+
+| Option | Effect |
+| --- | --- |
+| `--output FILE`, `-o` | also writes those that count to a file, for `mendwire run --corrections` |
+
+It fails when it could not read everything. The file then holds what it could read, and says that something is missing.
 
 ## costs reserve settle
 
@@ -252,6 +269,7 @@ These commands belong to [the eval](./eval.md):
 | `-o`, `--output` | `questions`, `eval` | the new file with the questions, or the folder for `eval.json` |
 | `--run NAME` | `eval` | `weekly`, `monthly` or `change` |
 | `--summary FILE` | `eval` | also writes the report as Markdown |
+| `--max-cost DOLLARS` | `eval` | the most that this run may spend, 20 when neither you nor `mendwire.yml` say it; newer than version 0.3.0 |
 | `--allowance TEXT` | `eval`, `report` | what the eval may spend of [the month's money](#costs-reserve-settle), and for `report` the same text |
 | `-i`, `--input DIR` | `report` | the folder with `eval.json` |
 | `--pull-request NUMBER` | `report` | comments on this pull request, and makes no issue |

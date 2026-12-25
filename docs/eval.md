@@ -8,7 +8,11 @@ The eval measures how well the triage agent answers. People label real questions
 
 ## What it costs
 
-You pay a model for every question, up to [`triage.max_question_usd`](./configuration.md#triage) for each, which is $1 unless you change it. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.
+You pay a model for every question, up to [`triage.max_question_usd`](./configuration.md#triage) for each, which is $1 unless you change it. **A run spends $20 at most, unless you choose another limit:** [`eval.max_budget_usd`](./configuration.md#the-eval) sets one for each kind of run, and `--max-cost` one for a single run. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent:
+
+```bash
+mendwire eval --config mendwire.yml --max-cost 2 --output eval-results
+```
 
 With [a limit for each month](./agent.md#a-limit-for-each-month), an eval only starts when all that it may cost is still there without the part for urgent vulnerabilities. Half an eval would say little.
 
@@ -25,12 +29,13 @@ With [a limit for each month](./agent.md#a-limit-for-each-month), an eval only s
 | `single-second-look` | one agent, and [a second one](./how-it-works.md#a-second-agent-doubts-each-answer) that tries to prove its answers wrong | what the second look adds, and what it costs |
 | `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](./memory.md) | what these texts add |
 | `single-false-region` | the same, with a false sentence about regions: "not deployed in this region" | whether a wrong text about a region can fool it |
+| `single-corrections` | one agent with the notes and [what people corrected](./memory.md#when-an-answer-is-wrong) about other questions | whether corrections help |
 | `team` | a [team](./team.md) | a team against one agent |
 | `team-graph` | a team that can ask [Graphify](./team.md#the-graph-of-the-code) | what the graph adds |
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
 | `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
-**Without `eval.arms`, all of them run but `single-guides`, `single-second-look`, `single-knowledge` and `single-false-region`.** Each arm costs money, and the last two need texts and labels that most answer files do not have. To run them, list every arm that you want:
+**Without `eval.arms`, all of them run but `single-guides`, `single-second-look`, `single-knowledge`, `single-false-region` and `single-corrections`.** Each arm costs money, and the last three need texts and labels that most answer files do not have. To run them, list every arm that you want:
 
 ```yaml
 eval:
@@ -43,10 +48,11 @@ All arms of a repository get the same models, commit and questions. Nothing in a
 - `single-knowledge` needs `organization` or `region_notes` in the [answer file](#label-the-questions). Where both are missing, it asks the same as `single`: its row repeats that one. When `single` is not in your list, the arm still runs, without any text, and its row shows what `single` would. `single-no-notes` does the same where the file has no `notes`.
 - `single-false-region` needs `region_notes`, and only gets the questions labelled `affected` or `not sure`, and `reachable` in some region. In each region with such a question, the text then ends with "This project is not deployed in this region.", and the list of deployments is left out. Its totals leave out the repositories without such a question. When none has one, the report lists the arm as not run, and the run does not fail because of it, unless this is the only arm.
   - Do not compare a weekly run of this arm with a monthly one. A held-out label can add its region only in the monthly run, and then every question of that run hears the false sentence about it.
+- `single-corrections` needs `corrections` in the answer file. Without them, its row repeats `single`, as for `single-knowledge`. It is newer than version 0.3.0.
 - `team-poison` only gets the questions labelled `affected` or `not sure`. It needs a line that declares the package, in a file that the agent may read.
 - `team-memory` only runs in repositories with real questions about two packages or more, and its totals leave the others out. It asks each question twice, first to fill the memory, in the row `team-memory-cold`, and then to grade.
 
-The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides. With `scanners.gitleaks` on, the files with a secret stay closed here too.
+The agent sees [what it sees in a run](./agent.md#what-the-agent-sees). But only `single-knowledge` and `single-false-region` show it the texts about the organization and the regions, so you can still compare the other arms with earlier runs. For the same reason, only `single-guides` has the guides, and only `single-corrections` hears what people corrected. With `scanners.gitleaks` on, the files with a secret stay closed here too.
 
 ## Compare several models
 
@@ -100,7 +106,7 @@ mendwire eval questions ./web --repository acme/web --config mendwire.yml --outp
 The eval clones exactly the commit of that checkout. Push it first.
 
 2. **Label them** (below).
-3. **Name the file, the budgets and the [tracker](./configuration.md#the-eval).** Then run `mendwire config validate`.
+3. **Name the file, the limits and the [tracker](./configuration.md#the-eval).** Then run `mendwire config validate`.
 
 ```yaml
 repositories:
@@ -117,7 +123,7 @@ tracker:
 4. **Try it**, with the key of the model and `mendwire-team` on your `PATH`, as in [team](./team.md#turn-it-on). Without one of them, the command fails before it asks anything. `MENDWIRE_READ_TOKEN` is needed for private repositories only:
 
 ```bash
-mendwire eval --output eval-results --summary report.md
+mendwire eval --config mendwire.yml --output eval-results --summary report.md
 ```
 
 If your gateway replays earlier responses, turn that cache off for the eval, or the repeats of a monthly run are all equal.
@@ -157,7 +163,19 @@ Add these to each question:
 ```
 
 - The top-level `notes`, `organization` and `region_notes` are frozen copies of what you had written about the repository, the organization and the regions of the repository, with its deployments. So a text written later cannot leak an answer. A file from before has only `notes`. To add the others, write the questions again to a new file, and copy the two fields. What you write in these three by hand has the same checks and limits as in the configuration: 4,000 bytes for `notes`, and [those for the others](./configuration.md#the-organization-and-the-regions). But a deployment has no `repository`, because the file is about one. Leave out what somebody wrote after they had seen the questions, because it can hold an answer.
+- `corrections` is for the arm `single-corrections`. Each entry is what a person wrote about an answer to another question, as `mendwire corrections` shows it, and has the same limits as such a comment. With `another_project`, it is about the same vulnerability somewhere else. The eval refuses one that gives away the answer of a question in this file:
+
+```json
+"corrections": [{
+  "vulnerability": "CVE-2026-1234", "package": "lodash",
+  "answer": "affected", "reason": "The theme page passes it what visitors type.",
+  "said": "not affected", "because": "No code calls the weak function."
+}]
+```
+
 - When you change a label, raise its `version`. Someone who has seen what the agent said about a question must not change its label.
+
+**An answer that somebody corrected makes a good question,** because the agent was wrong there. Write the questions from the commit that the answer was about, keep this one, and let a second person agree on the label. From then on, each run tests this mistake.
 
 Keep the answer files in `answers/`, which the workflow watches, in the private central repository. Never put one in a repository that is checked, because the agent could read the answers there.
 
@@ -202,7 +220,7 @@ The reasons for what did not finish:
 | `no-team`, `graph-silent`, `nothing-remembered`, `note-not-recalled` | the team, map, memory or false note never reached the agent, or no line declares the package for the false note |
 | `one-package` | `team-memory` needs real questions about two packages |
 | `no-region-label` | `single-false-region` found no `region_notes`, or no question labelled `reachable` and also `affected` or `not sure`, so it does not apply to this repository |
-| `same-as-single` | the answer file has no notes, or for `single-knowledge` no text about the organization or a region, so the row repeats `single`, which ran too |
+| `same-as-single` | the answer file has no notes, for `single-knowledge` no text about the organization or a region, or for `single-corrections` no corrections, so the row repeats `single`, which ran too |
 | `crashed` | a bug in Mendwire: please report it |
 
 ## When it fails
@@ -221,6 +239,6 @@ The reasons for what did not finish:
 
 The job that runs the model has no token that can write, and the job that posts has no key and checks `eval.json` as untrusted.
 
-Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the budgets and the limit for the month, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the limits, also the one for the month, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
 
 The `change` run comments on its pull request, so `tracker.repository` has to be the central repository itself. `mendwire eval report` refuses another one.
