@@ -8,7 +8,7 @@ The code does not say everything. So the agents know three more things:
 
 | | The organization | A region | A repository |
 | --- | --- | --- | --- |
-| **For example** | "every service is behind our login" | "the shop is open to all visitors here" | "uploads come in through `POST /files`" |
+| **For example** | every service is behind our login | the shop is open to all visitors here | uploads come in through `POST /files` |
 | **Who writes it** | people | people. A tool of yours can make the list of deployments | people write the notes. [A team](./team.md#what-it-remembers) of agents learns facts, each with a line of the code |
 | **Where it lives** | in a file beside `mendwire.yml`, so it can be reviewed | in files beside `mendwire.yml` | the notes in a file beside `mendwire.yml`, the facts of a team in [its memory](./team.md#what-it-remembers), which a workflow can keep in [a database](./memory-database.md) |
 | **Who reads it** | every agent, about every repository | triage, about the repositories that run there | every agent that works on this repository |
@@ -19,8 +19,11 @@ An agent that changes the code of a public repository gets none of the texts fro
 
 [Configuration](./configuration.md#the-organization-and-the-regions) explains the files.
 
-> [!NOTE]
-> What you write about the organization and the regions is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+<Note>
+
+What you write about the organization and the regions is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 ## What it can never change
 

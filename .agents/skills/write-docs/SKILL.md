@@ -31,6 +31,8 @@ They are for people who use Mendwire, on GitHub and on [mendwire.dev](https://me
 - **A new page** starts with a title, a description and an icon from [Lucide](https://lucide.dev/icons), has no heading of the first level, and gets its place in `docs/docs.json`.
 - **A link** to another page starts with `./`, such as `./check.md#read-the-report`. A link to a file outside `docs` is the full address on GitHub.
 - **Outside of code,** `<`, `{` and HTML comments break the website. `<Icon icon="wrench" />` works, and GitHub leaves it out.
+- **A note** is text between `<Note>` and `</Note>`, or `<Tip>` and `</Tip>`, each on a line of its own with an empty line around it. The website does not know the notes of GitHub, which start with `[!NOTE]`.
+- **No quotes** in a heading, or at the start of a cell in a table. The website turns some of them the wrong way.
 - **In no release yet?** Say "newer than version" with the number of the last release, as the other pages do. `make release` stops until somebody takes the note out.
 - **Explain a thing once,** and link to it from everywhere else.
 

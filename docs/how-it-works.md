@@ -43,7 +43,7 @@ An answer is kept for 30 days, or 7 days for `not sure`. Mendwire asks again ear
 
 **Ask again.** Write what you know in a comment, or in an issue of your own, and add the label `triage`. The agent answers in a comment. With `suggest` or `lead`, the priority in Mendwire's own issue changes too. If a run has changed the issue in the meantime, that happens in the next run. The text of its own issues is written again in each run, so notes only stay in comments. Leave secrets out: Mendwire hides only common kinds of keys.
 
-## When the project's CI fails
+## When the CI of the project fails
 
 Mendwire reads the result of GitHub Actions on its open pull requests, and leaves out jobs that also fail without the update. For the others, the agent gets the end of the log and repairs the update. If that does not help, or the agent is off, the pull request becomes a draft, and a comment says which checks fail. It waits while a workflow still runs, on the pull request or for the first time on the base commit, and while nothing fails but a workflow was cancelled or needs an approval.
 

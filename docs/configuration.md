@@ -185,8 +185,11 @@ In a private repository, the agent also gets the notes when it repairs an update
 
 ## The organization and the regions
 
-> [!NOTE]
-> This part is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+<Note>
+
+This part is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 Some facts are about all projects, and some only about one place where they run. A region is any such place: a country, a data center, a cluster.
 
@@ -254,8 +257,11 @@ An issue shows the `id` or the sentence. The agent can also repeat any of these 
 
 ## The eval
 
-> [!NOTE]
-> The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+<Note>
+
+The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
 
 The [eval](./eval.md) measures how well the agent answers. It runs for each repository that names an `answers` file, and costs money. Keep that file next to `mendwire.yml`, like the notes. Loading `mendwire.yml` only checks that the file is there, and the eval reads it.
 
