@@ -137,7 +137,7 @@ For LLM Gateway, the name is `LLM_GATEWAY_API_KEY`. Then turn on one job or both
 triage:
   mode: watch     # finds out what affects you; later suggest, then lead
 agent:
-  enabled: true   # repairs updates that break the tests
+  enabled: true   # repairs updates that break the tests, and your own code if you want
 ```
 
 Triage costs at most $2 in a run, and repairs at most $6 for each repository. [Configuration](./configuration.md#triage) explains the modes.

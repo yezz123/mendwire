@@ -94,6 +94,7 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		left("The agent has not looked at", repository.Judged.Waiting, "place"),
 		workflowList(repository),
 		secretList(repository),
+		codeList(repository),
 		triageTable(repository),
 		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
 		updateTable(repository.Fixes),
@@ -212,6 +213,32 @@ func secretList(repository bundle.Repository) string {
 		if more := len(left) - limit; more > 0 {
 			fmt.Fprintf(&out, "- and %s\n", report.Count(more, "more secret"))
 		}
+	}
+	return out.String()
+}
+
+// codeList says which mistakes in the code the agent has repaired, and why the
+// others have no repair.
+func codeList(repository bundle.Repository) string {
+	const limit = 50
+	if len(repository.CodeRepairs) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("Repairs of real mistakes in the code:\n\n")
+	for _, repair := range repository.CodeRepairs[:min(len(repository.CodeRepairs), limit)] {
+		says := "ready. A new test fails without it, all tests pass with it, and Opengrep no longer finds the mistake"
+		if repair.Patch == "" {
+			says = report.Escape(report.Shorten(repair.Skipped, 300))
+		}
+		fmt.Fprintf(&out, "- %s in %s: %s", report.Code(repair.Rule), report.Link(fmt.Sprintf("%s:%d", repair.File, repair.Lines[0]), report.FileURL(repository.Name, repository.Commit, repair.File, repair.Lines[0])), strings.TrimSuffix(says, "."))
+		if repair.Agent != nil {
+			fmt.Fprintf(&out, " (the agent ran %s for $%.2f)", report.Count(repair.Agent.Attempts, "time"), repair.Agent.CostUSD)
+		}
+		out.WriteString("\n")
+	}
+	if more := len(repository.CodeRepairs) - limit; more > 0 {
+		fmt.Fprintf(&out, "- and %s\n", report.Count(more, "more mistake"))
 	}
 	return out.String()
 }

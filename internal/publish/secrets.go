@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/leak"
+	"github.com/yezz123/mendwire/internal/proposal"
 )
 
 // secretBranch holds the change for all revoked secrets of a repository.
@@ -32,15 +33,15 @@ type replaced struct {
 // request would show attackers where to look, so there the result says what to
 // write.
 func (p *Publisher) ReplaceSecrets(ctx context.Context, results bundle.Bundle) ([]Result, error) {
-	return p.eachRepository(ctx, results, func(configured config.Repository, repository bundle.Repository) *Result {
+	return p.eachRepository(ctx, results, func(configured config.Repository, repository bundle.Repository) []Result {
 		if len(repository.Secrets.Changes) == 0 {
 			return nil
 		}
-		result := &Result{Package: "secrets", Secrets: true}
-		if err := p.replaceSecrets(ctx, results.StartedAt, configured, repository.Secrets.Changes, result); err != nil {
+		result := Result{Package: "secrets", Secrets: true}
+		if err := p.replaceSecrets(ctx, results.StartedAt, configured, repository.Secrets.Changes, &result); err != nil {
 			result.Status, result.Reason = StatusFailed, err.Error()
 		}
-		return result
+		return []Result{result}
 	})
 }
 
@@ -54,7 +55,7 @@ func (p *Publisher) replaceSecrets(ctx context.Context, started time.Time, repos
 		commit, base, done, err := p.withoutSecrets(ctx, repository, entries, changes)
 		return batched{
 			commit: commit, base: base, title: secretTitle(done), repairs: countSecrets(done),
-			describe: func(record batchRecord) (string, error) {
+			describe: func(record proposal.Batch) (string, error) {
 				return describeSecrets(repository.Name, commit.Parent, done, record)
 			},
 		}, err

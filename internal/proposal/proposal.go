@@ -249,12 +249,14 @@ var unsafeInBranch = regexp.MustCompile(`[^a-z0-9._-]+`)
 // Branch returns the branch for an update. It does not depend on the version,
 // so a newer fix updates the open pull request.
 func Branch(plan fix.Plan) string {
-	clean := func(text string) string {
-		text = strings.Trim(unsafeInBranch.ReplaceAllString(strings.ToLower(text), "-"), "-.")
-		return strings.ReplaceAll(text, "..", "-")
-	}
 	if plan.Workaround {
 		return "mendwire/workaround/" + clean(plan.Name) + "/" + clean(plan.Findings[0].Advisory.ID)
 	}
 	return "mendwire/" + clean(plan.Ecosystem) + "/" + clean(plan.Name)
+}
+
+// clean makes a text safe for the name of a branch.
+func clean(text string) string {
+	text = strings.Trim(unsafeInBranch.ReplaceAllString(strings.ToLower(text), "-"), "-.")
+	return strings.ReplaceAll(text, "..", "-")
 }
