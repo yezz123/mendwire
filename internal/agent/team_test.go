@@ -159,8 +159,8 @@ func TestATeamAnswers(t *testing.T) {
 	if read != "1\told()\n" || early != notLooked {
 		t.Errorf("read %q, then %q", read, early)
 	}
-	if start.Version != 5 || start.Graph != dir || len(start.Changes) > 0 ||
-		start.Helpers != 6 || start.Depth != 2 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, read_guide, search_files" ||
+	if start.Version != 6 || start.Graph != dir || len(start.Changes) > 0 ||
+		start.Helpers != 0 || start.Depth != 0 || start.Submit.Name != submitTool || names(start.Tools) != "list_files, read_file, read_guide, search_files" ||
 		!strings.HasPrefix(start.Skill, "# Triage a vulnerability") || !strings.HasPrefix(start.Task, "# The task\n") {
 		t.Errorf("the program got %+v", start)
 	}
@@ -273,6 +273,34 @@ func TestHelpersLeaveMoneyForTheLead(t *testing.T) {
 	reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 1.05)
 	if err != nil || !strings.Contains(problem, "cost limit of $0.84") || turns != 9 || reply.CostUSD > 1.01 {
 		t.Errorf("$%v after %d turns of the helper, %q, %v", reply.CostUSD, turns, problem, err)
+	}
+}
+
+// A lead waits for the agents that it created. Without this, many of them could
+// use up the time, and nobody would hand in an answer.
+func TestHelpersLeaveTimeForTheLead(t *testing.T) {
+	t.Parallel()
+	host, bodies := provider(t, says("ok"))
+	model, err := host.Config.FindModel(host.Config.Triage.Model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		agent string
+		spent time.Duration
+		want  string
+	}{
+		{"reader-1", 7 * time.Minute, ""},
+		{"reader-1", 9 * time.Minute, "out of time after 8m0s"},
+		{lead, 9 * time.Minute, ""},
+	} {
+		before := len(*bodies)
+		team := newTeam(host.client(model), model, job{budgetUSD: 5}, nil, 3, func(error) {})
+		team.started, team.timeout = time.Now().Add(-tt.spent), 10*time.Minute
+		got := team.answer(t.Context(), teamRequest{Type: "model", Agent: tt.agent, Messages: []llm.Message{llm.User("go")}}).Error
+		if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) || (len(*bodies) > before) != (tt.want == "") {
+			t.Errorf("%s after %s: %q, and %d requests", tt.agent, tt.spent, got, len(*bodies)-before)
+		}
 	}
 }
 
@@ -454,7 +482,7 @@ func TestTheTraceSeesTheTeam(t *testing.T) {
 		p.ask(teamRequest{Type: "model", Agent: lead, Messages: []llm.Message{llm.System("You lead."), llm.User(p.start.Task)}, Tools: p.start.Tools})
 		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "graph_callers", Text: "old() <- a.py:1"})
 		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "graph_path", Text: "error: no such symbol"})
-		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "ask_helper", Text: "error: not a graph"})
+		p.ask(teamRequest{Type: "output", Agent: lead, Tool: "create_agent", Text: "error: not a graph"})
 		p.turn("investigate-1")
 		p.tool(lead, readTool, in{"path": "a.py"})
 		p.turn(lead)

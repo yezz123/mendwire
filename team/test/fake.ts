@@ -11,8 +11,8 @@ export function start(changes: Partial<Start> = {}): Start {
     tools: [spec("search_files"), spec("read_file")],
     changes: [],
     submit: spec("submit_answer"),
-    helpers: 6,
-    depth: 2,
+    helpers: 0,
+    depth: 0,
     scratch: "/nowhere",
     ...changes,
   };
@@ -33,7 +33,12 @@ export function uses(...tools: [string, unknown][]): Message {
   };
 }
 
-export const asks = (role: string, request: string): [string, unknown] => ["ask_helper", { role, request }];
+/** Creates an agent. The number after its name counts all agents of the team. */
+export const creates = (name: string, request: string, more: Record<string, unknown> = {}): [string, unknown] => [
+  "create_agent",
+  { name, instructions: `You are ${name}.`, request, ...more },
+];
+export const asks = (name: string, request: string): [string, unknown] => ["ask_agent", { name, request }];
 export const submits: [string, unknown] = ["submit_answer", { answers: [] }];
 
 type Model = Extract<Request, { type: "model" }>;
@@ -71,7 +76,7 @@ export class Mendwire implements Link {
       case "tool":
         return { id: 0, output: `${request.name} of ${request.agent}: ${request.arguments}` };
       case "output":
-        return { id: 0, output: `[checked] ${request.text}` };
+        return { id: 0, output: request.text.includes("too long") ? "error: there is no room left for this" : `[checked] ${request.text}` };
       case "finish": {
         const error = this.#finish.shift();
         return error ? { id: 0, error } : { id: 0 };

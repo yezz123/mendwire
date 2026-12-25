@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 5;
+export const version = 6;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -45,6 +45,7 @@ export interface Start {
   changes: string[];
   /** Hands in the answer. Without it, the lead's last message is the answer. */
   submit?: ToolSpec;
+  /** How many agents the team can create, and how many levels of them. 0 is no limit. */
   helpers: number;
   depth: number;
   /** What is known about the project. Without a list, the team has no memory. */

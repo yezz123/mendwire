@@ -23,7 +23,7 @@ test("the model gets its answers back as they were", async () => {
 
   const [first, second] = mendwire.of("lead");
   expect(first!.messages.map((message) => message.role)).toEqual(["system", "user"]);
-  expect(first!.tools!.map((tool) => tool.name)).toEqual(["search_files", "read_file", "ask_helper", "submit_answer"]);
+  expect(first!.tools!.map((tool) => tool.name)).toEqual(["search_files", "read_file", "create_agent", "ask_agent", "submit_answer"]);
   expect(second!.tools).toBeUndefined(); // Mendwire knows them
   expect(second!.messages.slice(0, 2)).toEqual(first!.messages);
   expect(second!.messages[2]).toEqual(signed);

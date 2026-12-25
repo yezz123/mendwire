@@ -70,7 +70,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | proposal | the newest pull request for an update |
 | bundle | the results that the `run` job hands to the `publish` job |
 | answer | what the agent found out about one vulnerability in one package |
-| team | several agents with one job: a lead, and the helpers that it asks for |
+| team | several agents with one job: a lead, and the agents that it creates |
 | memory | the agent's answers, and what it could not solve; it only saves money |
 | decision | in `memory`: that a person closed a pull request of Mendwire without merging it, and why |
 | map | what calls what in a project's code, as far as Graphify can tell |

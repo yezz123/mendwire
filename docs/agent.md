@@ -135,7 +135,7 @@ Models that run in Claude Code read files in their own way, and do not use the m
 
 ## Several agents
 
-One agent does each job alone, unless you turn on [a team](./team.md): then it can ask for helpers, within the same limits.
+One agent does each job alone, unless you turn on [a team](./team.md): then it can create other agents, within the same limits for money and time.
 
 ## The instructions
 

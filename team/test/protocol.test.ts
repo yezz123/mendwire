@@ -29,5 +29,5 @@ test("a start line of version 2 makes the program stop and name both versions", 
   const [code, error] = await Promise.all([run.exited, new Response(run.stderr).text()]);
   expect(code).toBe(1);
   expect(error).toContain(`speaks version ${version}, and Mendwire version 2`);
-  expect(version).toBe(5);
+  expect(version).toBe(6);
 });
