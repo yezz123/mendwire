@@ -30,6 +30,7 @@ type App struct {
 	URL   string `json:"html_url"`
 	Owner struct {
 		Login string `json:"login"`
+		Type  string `json:"type,omitempty"` // "User" or "Organization"
 	} `json:"owner"`
 	Key string `json:"pem"`
 }
@@ -107,6 +108,17 @@ func (a App) Sign(now time.Time) (string, error) {
 		return "", fmt.Errorf("sign for the GitHub App: %w", err)
 	}
 	return text + "." + encode(signature), nil
+}
+
+// App returns what GitHub knows about an app now, and what the app may ask for.
+// The client needs a token that the app signed. The key is not in the answer.
+func (c *Client) App(ctx context.Context) (App, Permissions, error) {
+	var found struct {
+		App
+		Permissions Permissions `json:"permissions"`
+	}
+	err := c.call(ctx, http.MethodGet, "/app", nil, nil, &found)
+	return found.App, found.Permissions, err
 }
 
 // Installation is an account that lets an app into its repositories.

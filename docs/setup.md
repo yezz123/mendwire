@@ -67,7 +67,28 @@ A GitHub App belongs to you, reaches only the repositories that you choose, and 
 mendwire access create-app
 ```
 
-This opens a page that leads to GitHub's form, which is filled in already. You confirm it there, and then choose the repositories. Add `--org acme` for an organization. The app is private, has no webhook, and asks for this: read and write for contents, pull requests and issues, and read for actions. Its key is saved in the settings folder of your user, and never in a repository. Anybody who can read your files can use it.
+This opens a page that leads to GitHub's form, which is filled in already. You confirm it there, and then choose the repositories. Add `--org acme` for an organization. For the account `acme`, the app is called `mendwire - acme`. You can change that in the form. GitHub allows 34 characters, so Mendwire cuts a long name.
+
+The app is private, has no webhook, and asks for this:
+
+| Permission | Level | What Mendwire does with it |
+| --- | --- | --- |
+| Metadata | read | finds the repositories. Every app has it |
+| Contents | read and write | reads the code, and writes the branches of its pull requests |
+| Pull requests | read and write | opens and updates its pull requests |
+| Issues | read and write | keeps the issues of [the tracker](#2-tracking-issues) |
+| Actions | read | reads the logs of failed checks |
+| Workflows | read and write | [repairs workflows](#repairs-of-workflows), if you turn that on. `--workflows=false` leaves it out |
+
+Its key is saved in the settings folder of your user, and never in a repository. Anybody who can read your files can use it.
+
+GitHub takes the logo of an app only from a person. The last page has the logo of Mendwire to download, and a link to the settings of the app. Upload it there, under **Display information**.
+
+<Note>
+
+The logo and this kind of name are newer than version 0.3.0. The permission for workflows is, too: in version 0.3.0, only `create-app --workflows` asks for it.
+
+</Note>
 
 On your computer, `mendwire publish` now uses the app. `mendwire run` uses it too, with a token that can only read.
 
@@ -79,12 +100,12 @@ With [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendwire also c
 
 | Key | What to do |
 | --- | --- |
-| a new GitHub App | `mendwire access create-app --workflows` |
+| a new GitHub App | `mendwire access create-app` asks for it |
 | a GitHub App that you have | On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**, and **Edit** the app. For an organization, begin in its settings. Under **Permissions & events**, **Repository permissions**, set **Workflows** to **Read and write**, and save. Then accept the new permission: open **Settings**, **Applications**, **Configure**, and review the request there |
 | `MENDWIRE_WRITE_TOKEN` | [create a new token](https://github.com/settings/personal-access-tokens/new?name=Mendwire&description=Opens+pull+requests+with+security+updates&expires_in=90&contents=write&pull_requests=write&workflows=write), or set **Workflows** to **Read and write** in the old one |
 | the login of `gh` | `gh auth refresh --scopes workflow` |
 
-`mendwire access` says whether it worked. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
+`mendwire access` says whether it worked. For a GitHub App, it also says which of the two steps is missing, and links to it. For some tokens GitHub does not tell, and then it says so, and you have to look at the settings of the token. The built-in `GITHUB_TOKEN` of a workflow can never change workflows. [Safety and privacy](./safety.md#the-exception-for-workflows) says what the permission allows.
 
 ### On your own computer
 
