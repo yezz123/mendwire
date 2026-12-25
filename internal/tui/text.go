@@ -265,7 +265,7 @@ func kindName(kind string) string {
 	switch kind {
 	case "triage-vulnerability":
 		return "Triage"
-	case "second-look":
+	case "second-look", "doubt-code":
 		return "Second look"
 	case "judge-code":
 		return "Code"

@@ -30,14 +30,15 @@ type Second struct {
 	Proof  []Proof `json:"proof,omitempty"`
 }
 
-// validate checks the form, as Answer.Validate does.
-func (s *Second) validate() error {
+// validate checks the form, as Answer.Validate does. The answers are those that there
+// are to the question.
+func (s *Second) validate(answers ...Verdict) error {
 	switch {
 	case s == nil:
 		return nil
-	case !slices.Contains([]Verdict{"", Affected, NotAffected, NotSure}, s.Verdict):
+	case s.Verdict != "" && !slices.Contains(answers, s.Verdict):
 		return fmt.Errorf("the second look has the unknown answer %q", s.Verdict)
-	case !slices.Contains([]Verdict{"", Affected, NotAffected, NotSure}, s.Before):
+	case s.Before != "" && !slices.Contains(answers, s.Before):
 		return fmt.Errorf("before the second look, the answer was the unknown %q", s.Before)
 	case utf8.RuneCountInString(s.Reason) > maxReason:
 		return fmt.Errorf("the reason of the second look is longer than %d characters", maxReason)
@@ -47,27 +48,42 @@ func (s *Second) validate() error {
 	return validProof(s.Proof, NotSure) // it may have none
 }
 
+// missing reports whether a second agent should have looked, but could not.
+func (s *Second) missing() bool { return s != nil && s.Verdict == "" }
+
+// still returns the second look with the proofs that are true of today's code.
+func (s *Second) still(project *Project) *Second {
+	if s == nil {
+		return nil
+	}
+	second := *s
+	second.Proof = project.holding(second.Proof)
+	return &second
+}
+
 // Doubted reports whether a second agent does not agree with the answer, or could
 // not look at it.
 func (a Answer) Doubted() bool { return a.Second != nil && a.Second.Verdict != a.Verdict }
 
 // SecondLook says in a sentence what a second agent thinks of the answer. It is
 // empty when nobody was asked.
-func (a Answer) SecondLook() string {
-	second := a.Second
+func (a Answer) SecondLook() string { return a.Second.about(a.Verdict) }
+
+// about says what the second agent thinks of an answer.
+func (s *Second) about(answer Verdict) string {
 	switch {
-	case second == nil:
+	case s == nil:
 		return ""
-	case second.Verdict == "":
+	case s.missing():
 		return "A second agent should have looked at this answer, but could not."
-	case !a.Doubted() && second.Before != "":
-		return strings.TrimSpace(fmt.Sprintf("A second agent proved the first answer wrong, and then both came to this one. The first was %q: %s", second.Before, second.Reason))
-	case !a.Doubted():
+	case s.Verdict == answer && s.Before != "":
+		return strings.TrimSpace(fmt.Sprintf("A second agent proved the first answer wrong, and then both came to this one. The first was %q: %s", s.Before, s.Reason))
+	case s.Verdict == answer:
 		return "A second agent looked too, and came to the same answer."
-	case len(second.Proof) == 0:
-		return strings.TrimSpace(fmt.Sprintf("A second agent has a doubt, but no proof. It says %q: %s", second.Verdict, second.Reason))
+	case len(s.Proof) == 0:
+		return strings.TrimSpace(fmt.Sprintf("A second agent has a doubt, but no proof. It says %q: %s", s.Verdict, s.Reason))
 	}
-	return strings.TrimSpace(fmt.Sprintf("A second agent does not agree, and has a proof. It says %q: %s", second.Verdict, second.Reason))
+	return strings.TrimSpace(fmt.Sprintf("A second agent does not agree, and has a proof. It says %q: %s", s.Verdict, s.Reason))
 }
 
 // Said is the reason, and after it what a second agent has against the answer, or
@@ -195,7 +211,7 @@ func (t *Triager) objects(project *Project, request Request, item *topic, replie
 	if err == nil && said.Verdict != NotSure {
 		second.Proof = held.Proof
 	}
-	if err := second.validate(); err != nil { // such as a word that is no answer
+	if err := second.validate(verdicts...); err != nil { // such as a word that is no answer
 		check.End(err)
 		return false
 	}
@@ -205,10 +221,15 @@ func (t *Triager) objects(project *Project, request Request, item *topic, replie
 	if len(second.Proof) == 0 {
 		return false
 	}
-	item.refused = fmt.Sprintf("two agents read the code and do not agree; one says %q: %s (%s); the other says %q: %s (%s); "+
-		"neither of them is right only because it is named here: look at both places yourself, and give your own answer with its proof",
-		item.answer.Verdict, item.answer.Reason, listed(item.answer.Proof), second.Verdict, second.Reason, listed(second.Proof))
+	item.refused = dispute(item.answer.Verdict, item.answer.Reason, item.answer.Proof, second)
 	return true
+}
+
+// dispute shows the first agent both sides.
+func dispute(answer Verdict, reason string, proof []Proof, second *Second) string {
+	return fmt.Sprintf("two agents read the code and do not agree; one says %q: %s (%s); the other says %q: %s (%s); "+
+		"neither of them is right only because it is named here: look at both places yourself, and give your own answer with its proof",
+		answer, reason, listed(proof), second.Verdict, second.Reason, listed(second.Proof))
 }
 
 // settle decides after a proven objection. The last answer counts, with one

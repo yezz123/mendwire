@@ -24,6 +24,7 @@ const (
 	Judge      = "judge-code"
 	SecondLook = "second-look"
 	Review     = "answer-review"
+	DoubtCode  = "doubt-code"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -54,6 +55,7 @@ var guides = map[string][]string{
 		"doubt-the-answer",
 	},
 	Judge:      {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
+	DoubtCode:  {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 	Repair:     {"find-every-case"},
 	Workaround: {"find-every-case", "check-the-change"},
 	Review:     {"find-every-case", "check-the-change"},

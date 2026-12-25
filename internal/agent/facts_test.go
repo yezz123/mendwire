@@ -459,20 +459,31 @@ func TestAReadingJobGetsFactsInEveryRepository(t *testing.T) {
 // gave it, a moment ago.
 func TestASecondLookGetsNoFacts(t *testing.T) {
 	t.Parallel()
-	var start teamStart
-	host, _ := teamHost(t, func(p *play) error {
-		start = p.start
-		p.look()
-		return p.done()
-	})
-	store(t, host, "acme/web", time.Now(), called)
 	asked := question()
 	asked.Repository = "acme/web"
-	if _, err := (&Reader{host}).Doubt(t.Context(), project(t), triage.SecondQuestion{Question: asked}, 5); err != nil {
-		t.Fatal(err)
-	}
-	if start.Facts == nil || len(start.Facts) > 0 || !strings.Contains(start.Skill, "Look at an answer a second time") {
-		t.Errorf("the program got the facts %q", textsOf(start.Facts))
+	for title, doubt := range map[string]func(*Reader) error{
+		"# Look at an answer a second time": func(r *Reader) error {
+			_, err := r.Doubt(t.Context(), project(t), triage.SecondQuestion{Question: asked}, 5)
+			return err
+		},
+		"# Doubt that a place in the code is harmless": func(r *Reader) error {
+			_, err := r.DoubtCode(t.Context(), project(t), triage.SecondCodeQuestion{Repository: "acme/web", File: "app.py"}, 5)
+			return err
+		},
+	} {
+		var start teamStart
+		host, _ := teamHost(t, func(p *play) error {
+			start = p.start
+			p.look()
+			return p.done()
+		})
+		store(t, host, "acme/web", time.Now(), called)
+		if err := doubt(&Reader{host}); err != nil {
+			t.Fatal(err)
+		}
+		if start.Facts == nil || len(start.Facts) > 0 || !strings.Contains(start.Skill, title) {
+			t.Errorf("%s: the program got the facts %q", title, textsOf(start.Facts))
+		}
 	}
 }
 
