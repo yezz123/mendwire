@@ -27,6 +27,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | Steps | `scanner` | runs Trivy, Gitleaks, zizmor and Opengrep in containers |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
+| | `plan` | says which jobs a run has, and what the lead agent may decide about them |
 | | `workflow` | repairs unsafe settings in GitHub Actions workflows |
 | | `leak` | takes a revoked secret out of the code |
 | | `grade` | grades answers against what people labelled |

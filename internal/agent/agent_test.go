@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
@@ -141,6 +142,10 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			}
 		}
 	}
+	offer := plan.Offer{
+		MoneyUSD: 2, AtOnce: 4, Organization: "organization", Projects: []plan.Project{{Name: "acme/web"}},
+		Jobs: []plan.Offered{{Number: 1}}, Done: []plan.Done{{Repository: "acme/web"}},
+	}
 	doubted := triage.SecondQuestion{Question: question, Answers: []triage.Claim{{Proof: []triage.Proof{{}}}}}
 	doubted.Regions, doubted.Refused = nil, nil // as triage asks it
 	for skill, start := range map[string]func(Host) error{
@@ -156,6 +161,10 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			_, err := (&Reader{h}).AskAboutCode(t.Context(), update.Dir, code, 1)
 			return err
 		},
+		skills.Plan: func(h Host) error {
+			_, _, err := (&Planner{h}).Plan(t.Context(), offer, 1)
+			return err
+		},
 		skills.Repair: func(h Host) error {
 			_, err := (&Agent{h}).Run(t.Context(), update)
 			return err
@@ -165,7 +174,7 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 			return err
 		},
 	} {
-		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[]}}`}
+		runner := &fakeRunner{output: `{"subtype":"success","result":"Done.","structured_output":{"answers":[],"jobs":[{"job":1}]}}`}
 		if err := start(host(runner, "k")); err != nil {
 			t.Fatal(err)
 		}

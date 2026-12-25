@@ -23,6 +23,7 @@ const (
 	Workaround = "write-workaround"
 	Judge      = "judge-code"
 	SecondLook = "second-look"
+	Plan       = "plan-run"
 )
 
 // Text returns the instructions of a skill, without the header that programs

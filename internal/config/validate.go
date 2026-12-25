@@ -65,6 +65,7 @@ func (c Config) Validate() error {
 	c.checkProviders(&found)
 	c.checkAgent(&found)
 	c.checkTriage(&found)
+	c.checkPlan(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
 	found.check(c.Scanners.Zizmor || !c.Scanners.FixWorkflows, "scanners.fix_workflows needs zizmor: true, because zizmor finds what there is to fix")
@@ -184,6 +185,20 @@ func (c Config) checkTriage(p *problems) {
 	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
 	p.check(c.Triage.MaxQuestionUSD > 0, "triage.max_question_usd must be positive")
 	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
+}
+
+func (c Config) checkPlan(p *problems) {
+	if !c.Plan.Enabled {
+		return
+	}
+	p.check(c.Triage.Mode.Asks(), "plan.enabled needs triage.mode to be on: without questions, there is no money to share")
+	if c.Plan.Model != "" {
+		_, err := c.FindModel(c.Plan.Model)
+		p.check(err == nil, "plan.model: %v", err)
+	}
+	p.check(c.Plan.MaxBudgetUSD > 0, "plan.max_budget_usd must be positive")
+	p.check(!(c.Plan.MaxBudgetUSD > c.Triage.MaxBudgetUSD), "plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that")
+	p.check(c.Plan.Timeout > 0, "plan.timeout must be positive")
 }
 
 func (c Config) checkTeam(p *problems) {

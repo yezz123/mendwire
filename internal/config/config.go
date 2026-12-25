@@ -59,6 +59,7 @@ type Config struct {
 	Providers []Provider `yaml:"providers"`
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
+	Plan      Plan       `yaml:"plan"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
 	// installed. A team has a setting of its own.
 	Graph bool `yaml:"graph"`
@@ -243,6 +244,18 @@ type Triage struct {
 	SecondLook bool `yaml:"second_look"`
 }
 
+// Plan lets a lead agent decide in which order a whole run does its work, and how
+// much money each job gets.
+type Plan struct {
+	Enabled bool `yaml:"enabled"`
+	// Model is the one that plans. Without it, the triage model does.
+	Model string `yaml:"model"`
+	// MaxBudgetUSD is the most that planning may cost in one run. It is a part of
+	// the triage budget, so a plan never makes a run more expensive.
+	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
+	Timeout      time.Duration `yaml:"timeout"`
+}
+
 // TriageMode says how much the agent's answers count.
 type TriageMode string
 
@@ -369,6 +382,7 @@ func Default() Config {
 			MaxQuestionUSD: 1,
 			Timeout:        10 * time.Minute,
 		},
+		Plan:    Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
 		Graph:   true,
 		Guides:  true,
 		Team:    Team{Parallel: 3, Memory: true, Graph: true},
