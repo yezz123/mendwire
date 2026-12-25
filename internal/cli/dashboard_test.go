@@ -16,7 +16,7 @@ import (
 
 func TestDashboard(t *testing.T) {
 	t.Parallel()
-	page := project(t, map[string]string{"mendwire.json": `{"protocol":1}`, "index.html": "the page"})
+	page := project(t, map[string]string{"mendwire.json": `{"protocol":2}`, "index.html": "the page"})
 	folder := filepath.Join(t.TempDir(), "journal")
 	app, out := newApp(t), &screen{more: make(chan struct{}, 9)}
 	app.Stdout, app.Journal = out, folder

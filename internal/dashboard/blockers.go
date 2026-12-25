@@ -45,8 +45,11 @@ const (
 const patience = 7 * 24 * time.Hour
 
 // Blockers finds everything that waits for a person. The runs are the newest
-// first, and only the last word on each thing counts.
+// first, and only the last word on each thing counts. The page tells people to act
+// on it, so the journals of workflows do not count: the code of a project can
+// write into them. GitHub itself says which workflow failed.
 func Blockers(runs []journal.Run, items []access.Item, hub Hub, now time.Time) []Blocker {
+	runs, _ = split(runs)
 	blockers := []Blocker{}
 	for _, item := range items {
 		if item.Blocks() {

@@ -18,10 +18,22 @@ type Weakness struct {
 	Folder string    `json:"folder,omitempty"`
 	Run    string    `json:"run"`
 	Seen   time.Time `json:"seen"`
+	// Place is as in journal.Run.
+	Place *journal.Place `json:"place,omitempty"`
 }
 
-// maxWeaknesses is how many the page and the terminal get.
+// maxWeaknesses is how many the page and the terminal get, from this computer and
+// from workflows.
 const maxWeaknesses = 500
+
+// allWeaknesses returns those that the commands of this computer know, and then
+// those from workflows. Neither can say that one of the other is old.
+func allWeaknesses(runs []journal.Run) (found []Weakness, cut bool) {
+	here, there := split(runs)
+	found, cut = weaknesses(here)
+	more, also := weaknesses(there)
+	return append(found, more...), cut || also
+}
 
 // weaknesses returns what is wrong in the files of each project now, the most
 // severe first, and whether some are left out. The runs are the newest first. What
@@ -47,7 +59,7 @@ func weaknesses(runs []journal.Run) (found []Weakness, cut bool) {
 			if !strings.HasPrefix(one.URL, "https://") { // the page makes links from them
 				one.URL = ""
 			}
-			found = append(found, Weakness{one, folders[one.Repository], run.ID, run.Started})
+			found = append(found, Weakness{one, folders[one.Repository], run.ID, run.Started, run.Place})
 		}
 		for _, repository := range run.Repositories {
 			left := listed[repository.Name] > 0 && repository.Weaknesses > listed[repository.Name]
