@@ -23,6 +23,7 @@ const (
 	Workaround = "write-workaround"
 	Judge      = "judge-code"
 	SecondLook = "second-look"
+	DoubtCode  = "doubt-code"
 	Plan       = "plan-run"
 )
 
@@ -54,6 +55,7 @@ var guides = map[string][]string{
 		"doubt-the-answer",
 	},
 	Judge:      {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
+	DoubtCode:  {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 	Repair:     {"find-every-case"},
 	Workaround: {"find-every-case", "check-the-change"},
 }

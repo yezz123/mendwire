@@ -102,7 +102,7 @@ triage:                 # does a vulnerability affect the project?
   max_budget_usd: 2     # per run, for all repositories together
   max_question_usd: 1   # per question, with every attempt; at least 0.30
   timeout: 10m          # per question
-  second_look: false    # let a second agent try to prove each answer wrong; see docs/how-it-works.md
+  second_look: false    # let a second agent try to prove each answer wrong, and each "harmless" about your own code; see docs/how-it-works.md
 
 plan:                   # a lead agent decides what a run does first; see "The plan of a run"
   enabled: false        # needs triage
