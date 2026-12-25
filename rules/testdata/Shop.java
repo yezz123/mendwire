@@ -116,10 +116,7 @@ public class Shop extends HttpServlet {
 
     @GetMapping("/checked")
     String checked(@RequestParam String order, @RequestParam String name) throws Exception {
-        if (!ALLOWED.contains(order)) {
-            return "no";
-        }
-        if (!name.matches("[a-z]+")) {
+        if (!ALLOWED.contains(order) || !name.matches("[a-z]+")) {
             return "no";
         }
         // ok: java-sql-injection

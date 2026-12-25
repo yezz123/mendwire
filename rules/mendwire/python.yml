@@ -96,6 +96,60 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if <... re.match($REGEX, $INPUT, ...) ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... re.fullmatch($REGEX, $INPUT, ...) ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... $PATTERN.match($INPUT) ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... $PATTERN.fullmatch($INPUT) ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... $INPUT in [...] ...>:
+                ...
+            ...
+        - pattern-inside: |
+            if <... $INPUT in {...} ...>:
+                ...
+            ...
+        - patterns:
+            - pattern-inside: |
+                if <... $INPUT in $ALLOWED ...>:
+                    ...
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern-inside: |
+                if <... $INPUT not in $ALLOWED ...>:
+                    ...
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $CHECK($INPUT, ...) ...>:
+                    ...
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $OBJECT.$CHECK($INPUT, ...) ...>:
+                    ...
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i)(?!mark_safe).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -114,6 +168,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       # The query builder of SQLAlchemy keeps commands and values apart.
       - pattern: select(...)
       - pattern: $QUERY.where(...)
@@ -151,6 +206,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: shlex.quote(...)
     pattern-sinks:
       - patterns:
@@ -247,6 +303,17 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.is_relative_to($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if <... $PATH.is_relative_to($FOLDER) ...>:
+                  ...
+              ...
       - pattern: werkzeug.utils.secure_filename(...)
       - pattern: secure_filename(...)
       - pattern: os.path.basename(...)
@@ -286,6 +353,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - &fixed-host # an address whose server is written in the code
         patterns:
           - pattern: $ADDRESS
@@ -324,6 +392,8 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - pattern: $OBJECT.get_absolute_url(...)
       - pattern: html.escape(...)
       - pattern: cgi.escape(...)
       - pattern: flask.escape(...)
@@ -384,6 +454,8 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - pattern: $OBJECT.get_absolute_url(...)
       - *fixed-host
       - pattern: url_for(...)
       - pattern: reverse(...)
@@ -414,6 +486,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: ldap.filter.escape_filter_chars(...)
       - pattern: ldap3.utils.conv.escape_filter_chars(...)
       - pattern: escape_filter_chars(...)

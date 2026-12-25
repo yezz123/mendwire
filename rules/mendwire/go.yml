@@ -71,6 +71,36 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if <... $PATTERN.MatchString($INPUT) ...> { ... }
+            ...
+        - pattern-inside: |
+            if <... regexp.MatchString($REGEX, $INPUT) ...> { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if <... slices.Contains($ALLOWED, $INPUT) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - pattern-inside: |
+            if <... filepath.IsLocal($INPUT) ...> { ... }
+            ...
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $CHECK($INPUT, ...) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $PACKAGE.$CHECK($INPUT, ...) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -94,6 +124,13 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      # Conditions as values of the program, such as builder.Eq{"name": name} and
+      # sq.Like{...}. The library sends what is in them apart from the command.
+      - pattern: $PACKAGE.$TYPE{...}
+      - patterns:
+          - pattern: $PACKAGE.$MAKE(...)
+          - metavariable-regex: { metavariable: $MAKE, regex: '^(Eq|Neq|In|NotIn|Like|Between|Gt|Gte|Lt|Lte|IsNull|NotNull|Exists)$' }
       # A list of conditions, whose values are kept apart in a second list. The
       # last sink below looks at how a condition is written.
       - patterns:
@@ -131,6 +168,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: shellescape.Quote(...)
       - pattern: shellquote.Join(...)
     pattern-sinks:
@@ -155,6 +193,16 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: strings.HasPrefix($PATH, $FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if <... strings.HasPrefix($PATH, $FOLDER) ...> { ... }
+              ...
       - pattern: filepath.Base(...)
       - pattern: path.Base(...)
       - pattern: filepath.Clean("/" + $NAME)
@@ -192,6 +240,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - &fixed-host # an address whose server is written in the code
         patterns:
           - pattern-either:
@@ -223,6 +272,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: html.EscapeString(...)
       - pattern: template.HTMLEscapeString(...)
       - pattern: template.HTMLEscaper(...)
@@ -272,6 +322,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: url.QueryEscape(...)
       - pattern: url.PathEscape(...)

@@ -132,3 +132,19 @@ func checked(w http.ResponseWriter, r *http.Request) {
 	file, _ := os.Open("pictures/" + name)
 	_ = file
 }
+
+func conditions(w http.ResponseWriter, r *http.Request) {
+	name := "%" + r.FormValue("name") + "%"
+	// ok: go-sql-injection
+	engine.Where(builder.Like{"name", name}).Find(&products)
+	// ok: go-sql-injection
+	engine.Where(builder.In("name", name)).Find(&products)
+	// ruleid: go-sql-injection
+	engine.Where("name LIKE '" + name + "'").Find(&products)
+	file := filepath.Join(folder, r.FormValue("file"))
+	if file == "" || !strings.HasPrefix(file, folder) {
+		return
+	}
+	// ok: go-path-traversal
+	os.Remove(file)
+}

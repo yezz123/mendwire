@@ -139,3 +139,11 @@ app.get("/next", (req, res) => {
   // ruleid: javascript-open-redirect
   res.redirect(req.query.other);
 });
+
+async function load() {
+  const answer = await fetch("/parts?" + location.search);
+  // ok: javascript-browser-scripting
+  document.body.innerHTML = await answer.text();
+  // ruleid: javascript-browser-scripting
+  document.body.innerHTML = location.search;
+}

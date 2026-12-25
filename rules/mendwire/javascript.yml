@@ -74,6 +74,38 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... $PATTERN.test($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... [...].includes($INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.includes($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.has($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -97,6 +129,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: $DB.escape(...)
       - pattern: $DB.escapeId(...)
       - pattern: $FORMAT.literal(...)
@@ -136,6 +169,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: String(...)
       - pattern: $X.toString()
     pattern-sinks:
@@ -159,6 +193,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: $LIBRARY.quote(...)
     pattern-sinks:
       - patterns:
@@ -205,6 +240,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: JSON.stringify(...)
     pattern-sinks:
       - patterns:
@@ -268,6 +304,16 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.startsWith($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.startsWith($FOLDER) ...>) { ... }
+              ...
       - pattern: path.basename(...)
       - pattern: basename(...)
       - pattern: sanitize(...)
@@ -300,6 +346,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - &fixed-host # an address whose server is written in the code or in a setting
         patterns:
           - pattern: $ADDRESS
@@ -341,6 +388,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - patterns: &escaped
           - pattern: $ESCAPE(...)
           - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|sanitize|encode|purify|xss).*' }
@@ -397,6 +445,10 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      # What a server answers is not the address itself.
+      - pattern: fetch(...)
+      - pattern: await $ANSWER
       - patterns: *escaped
       - patterns:
           - pattern: $PURIFY.$SANITIZE(...)
@@ -427,6 +479,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: encodeURIComponent(...)
     pattern-sinks:
@@ -449,6 +502,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - patterns: *escaped
       - patterns:
           - pattern: $LIBRARY.$ESCAPE(...)

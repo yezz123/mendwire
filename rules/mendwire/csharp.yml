@@ -76,6 +76,33 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... Regex.IsMatch($INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... $PATTERN.IsMatch($INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.Contains($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -167,6 +194,16 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.StartsWith($FOLDER, ...)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.StartsWith($FOLDER, ...) ...>) { ... }
+              ...
       - pattern: Path.GetFileName(...)
       - pattern: Path.GetFileNameWithoutExtension(...)
       - pattern: Path.GetExtension(...)
@@ -177,7 +214,9 @@ rules:
                   - pattern: File.$DO($FILE, ...)
                   - metavariable-regex: { metavariable: $DO, regex: '^(Open|OpenRead|OpenText|OpenWrite|Create|Delete|ReadAllText|ReadAllTextAsync|ReadAllBytes|ReadAllBytesAsync|ReadAllLines|ReadLines|WriteAllText|WriteAllTextAsync|WriteAllBytes|WriteAllBytesAsync|AppendAllText|Move|Copy)$' }
               - pattern: new FileStream($FILE, ...)
-              - pattern: new StreamReader($FILE)
+              - patterns: # it also reads something that is open already
+                  - pattern: new StreamReader($FILE)
+                  - metavariable-regex: { metavariable: $FILE, regex: '^(?!(?i:.*(stream|body|content)(\(\))?$)).*' }
               - pattern: PhysicalFile($FILE, ...)
               - pattern: Directory.Delete($FILE, ...)
               - pattern: Directory.GetFiles($FILE, ...)
@@ -194,6 +233,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: Uri.EscapeDataString(...)
       - pattern: HttpUtility.UrlEncode(...)
       - pattern: WebUtility.UrlEncode(...)
@@ -227,6 +267,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - patterns:
           - pattern: $X.$ENCODE(...)
           - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*(encode|escape|sanitize).*' }
@@ -250,6 +291,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - patterns:
           - pattern: $X.$ENCODE(...)
           - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*ldap.*encode.*' }
@@ -266,10 +308,12 @@ rules:
     metadata: { cwe: CWE-611 }
     severity: WARNING
     languages: [csharp]
-    pattern-either:
-      - pattern: $SETTINGS.DtdProcessing = DtdProcessing.Parse
-      - pattern: "new XmlReaderSettings { ..., DtdProcessing = DtdProcessing.Parse, ... }"
-      - pattern: $DOCUMENT.XmlResolver = new XmlUrlResolver(...)
+    patterns:
+      - pattern-either:
+          - pattern: $SETTINGS.DtdProcessing = DtdProcessing.Parse
+          - pattern: "new XmlReaderSettings { ..., DtdProcessing = DtdProcessing.Parse, ... }"
+          - pattern: $DOCUMENT.XmlResolver = new XmlUrlResolver(...)
+      - pattern-not: "new XmlReaderSettings { ..., XmlResolver = null, ... }"
 
   - id: csharp-open-redirect
     message: Input from a request chooses where the browser goes next, which helps with phishing.
@@ -282,6 +326,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: Uri.EscapeDataString(...)
       - pattern: Url.Action(...)

@@ -142,3 +142,17 @@ def checked():
         return "no"
     # ok: python-path-traversal
     return open("pictures/" + name).read()
+
+
+@app.route("/next")
+def next_page():
+    address = request.args.get("next")
+    if address and url_is_safe(address):
+        # ok: python-open-redirect
+        return redirect(address)
+    product = Product(name=request.args["name"])
+    if product.new:
+        # ok: python-open-redirect
+        return redirect(product.get_absolute_url())
+    # ruleid: python-open-redirect
+    return redirect(request.args["other"])

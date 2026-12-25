@@ -78,6 +78,36 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... $INPUT.matches(...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... $PATTERN.matcher($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... Pattern.matches($REGEX, $INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.contains($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -101,6 +131,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: $ENCODER.encodeForSQL(...)
     pattern-sinks:
       - requires: BUILT
@@ -190,6 +221,16 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.startsWith($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.startsWith($FOLDER) ...>) { ... }
+              ...
       - pattern: FilenameUtils.getName(...)
       - pattern: $PATH.getFileName()
       - pattern: StringUtils.getFilename(...)
@@ -219,6 +260,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: URLEncoder.encode(...)
       - &fixed-host # an address whose server is written in the code
         patterns:
@@ -256,6 +298,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: URLEncoder.encode(...)
       - patterns:
           - pattern: $ESCAPE(...)
@@ -291,6 +334,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: $ENCODER.encodeForLDAP(...)
       - pattern: LdapEncoder.filterEncode(...)
       - pattern: Filter.encodeValue(...)
@@ -317,6 +361,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: $ENCODER.encodeForXPath(...)
     pattern-sinks:
       - patterns:
@@ -372,6 +417,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: URLEncoder.encode(...)
       - pattern: "(HttpServletRequest $REQUEST).getRequestURI()"

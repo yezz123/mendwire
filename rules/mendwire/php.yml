@@ -77,6 +77,45 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... preg_match($REGEX, $INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... in_array($INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... ctype_alnum($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... ctype_digit($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... is_numeric($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... filter_var($INPUT, FILTER_VALIDATE_INT, ...) ...>) { ... }
+            ...
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT->$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CLASS::$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -100,6 +139,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: mysqli_real_escape_string(...)
       - pattern: mysql_real_escape_string(...)
       - pattern: pg_escape_string(...)
@@ -139,6 +179,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: escapeshellarg(...)
       - pattern: escapeshellcmd(...)
     pattern-sinks:
@@ -186,6 +227,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: basename(...)
     pattern-sinks:
       - patterns:
@@ -222,6 +264,16 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: str_starts_with($PATH, $FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... str_starts_with($PATH, $FOLDER) ...>) { ... }
+              ...
       - pattern: basename(...)
       - pattern: realpath(...)
       - pattern: pathinfo(...)
@@ -255,6 +307,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
       - pattern: http_build_query(...)
@@ -283,6 +336,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: json_encode(...)
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
@@ -319,6 +373,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)

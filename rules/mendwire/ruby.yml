@@ -76,6 +76,43 @@ checked: &checked
             - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
     - focus-metavariable: $INPUT
 
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if <... $INPUT.match?($REGEX) ...>
+              ...
+            end
+            ...
+        - pattern-inside: |
+            if <... $REGEX.match?($INPUT) ...>
+              ...
+            end
+            ...
+        - patterns:
+            - pattern-inside: |
+                if <... $ALLOWED.include?($INPUT) ...>
+                  ...
+                end
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i)^(%w|\[)|.*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $CHECK($INPUT, ...) ...>
+                  ...
+                end
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $OBJECT.$CHECK($INPUT, ...) ...>
+                  ...
+                end
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
 settings: &settings
   interfile: true
   taint_assume_safe_numbers: true
@@ -99,6 +136,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *answer
       - pattern: $DB.quote(...)
       - pattern: $DB.escape(...)
@@ -132,6 +170,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: Shellwords.escape(...)
       - pattern: Shellwords.shellescape(...)
       - pattern: $TEXT.shellescape
@@ -226,6 +265,18 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.start_with?($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if <... $PATH.start_with?($FOLDER) ...>
+                ...
+              end
+              ...
       - pattern: File.basename(...)
       - pattern: ActiveStorage::Filename.new(...)
     pattern-sinks:
@@ -254,6 +305,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: CGI.escape(...)
       - pattern: ERB::Util.url_encode(...)
       - &fixed-host # an address whose server is written in the code
@@ -289,6 +341,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - pattern: CGI.escapeHTML(...)
       - pattern: CGI.escape_html(...)
       - pattern: ERB::Util.html_escape(...)
@@ -317,6 +370,7 @@ rules:
     pattern-sanitizers:
       - *plain
       - *checked
+      - *guarded
       - *fixed-host
       - pattern: CGI.escape(...)
       - pattern: url_from(...)

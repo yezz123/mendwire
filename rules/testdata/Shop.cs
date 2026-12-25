@@ -118,4 +118,16 @@ public class ShopController : Controller
         // ok: csharp-path-traversal
         return System.IO.File.ReadAllText("pictures/" + name);
     }
+
+    [HttpPost("upload")]
+    public string Upload()
+    {
+        // ok: csharp-path-traversal
+        using var reader = new StreamReader(Request.Body);
+        // ok: csharp-xml-external-entities
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null };
+        // ruleid: csharp-path-traversal
+        using var file = new StreamReader(Request.Query["file"]);
+        return reader.ReadToEnd();
+    }
 }
