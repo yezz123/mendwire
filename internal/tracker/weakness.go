@@ -57,6 +57,11 @@ func (r weaknessRecord) words() words {
 			fmt.Sprintf("The GitHub Actions workflows of %s have %s.", repository, report.Count(count, "unsafe setting")), workflowAdvice,
 		}
 	case scanner.Opengrep:
+		for _, found := range r.Found {
+			if found.Rule == scanner.Unread { // the table still names the file
+				count--
+			}
+		}
 		return words{
 			"Opengrep", "Unsafe code",
 			fmt.Sprintf("The code of %s has %s that can be a mistake.", repository, report.Count(count, "place")), codeAdvice,
