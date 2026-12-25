@@ -92,7 +92,7 @@ permissions:
 
 A private repository needs GitHub Code Security for this, and the permission `actions: read` as well.
 
-Mendwire gives every alert its own fingerprint, so an alert stays the same when lines move. The upload warns that it calculated another fingerprint. You can ignore that. Paths start at the top of the repository, also when `directory` names a folder in it.
+An alert stays the same when lines move. For a package, Mendwire writes a fingerprint, and the upload warns that it calculated another one. You can ignore that. For a problem in your own files, the upload makes it from the line. Paths start at the top of the repository, also when `directory` names a folder in it.
 
 ### Look for secrets and unsafe settings
 
