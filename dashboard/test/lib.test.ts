@@ -37,6 +37,7 @@ describe("texts", () => {
     expect(modelName("")).toBe("unknown model");
     expect(kindName("repair-update")).toBe("Repair");
     expect(kindName("second-look")).toBe("Second look");
+    expect(kindName("doubt-code")).toBe("Second look");
     expect(kindName("plan-run")).toBe("Plan");
     expect(kindName("something-new")).toBe("something-new");
     expect(compact(9_999)).toBe("9,999");

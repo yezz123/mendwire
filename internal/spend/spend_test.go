@@ -2,6 +2,7 @@ package spend
 
 import (
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -273,15 +274,23 @@ func TestWhatAPurseWritesDownIsAlwaysAccepted(t *testing.T) {
 	}
 }
 
+// The results of a run are refused when they have a job of an unknown kind.
 func TestEveryKindHasAName(t *testing.T) {
 	t.Parallel()
-	kinds := []string{skills.Triage, skills.SecondLook, skills.Judge, skills.Repair, skills.Workaround, skills.Plan, Eval}
+	folders, err := filepath.Glob("../../skills/*/SKILL.md")
+	if err != nil || len(folders) == 0 {
+		t.Fatalf("no skills: %v", err)
+	}
+	kinds := []string{Eval}
+	for _, file := range folders {
+		kinds = append(kinds, filepath.Base(filepath.Dir(file)))
+	}
 	for _, kind := range kinds {
 		if KindName(kind) == kind {
 			t.Errorf("%s has no name", kind)
 		}
 	}
-	if got := slices.DeleteFunc(kinds, func(kind string) bool { return !Reads(kind) }); len(got) != 3 {
+	if got := slices.DeleteFunc(kinds, func(kind string) bool { return !Reads(kind) }); len(got) != 4 {
 		t.Errorf("these only answer: %q", got)
 	}
 }

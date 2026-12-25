@@ -55,11 +55,7 @@ test-rules: ## Test the search for mistakes and secrets in code with the real to
 	MENDWIRE_REAL_SCANNERS=1 go test -race -count=1 -run '^TestReal' ./internal/scanner ./internal/cli
 
 fuzz: ## Fuzz the parsers, each for FUZZTIME
-	@go list ./... | while read -r package; do \
-		go test -list '^Fuzz' "$$package" | grep '^Fuzz' | while read -r name; do \
-			go test -run '^$$' -fuzz "^$$name$$" -fuzztime $(FUZZTIME) -fuzzminimizetime $(FUZZMINIMIZETIME) "$$package" || exit 1; \
-		done || exit 1; \
-	done
+	./scripts/fuzz.sh $(FUZZTIME) $(FUZZMINIMIZETIME)
 
 lint: lint-go lint-workflows lint-scripts lint-docker ## Run every linter (needs Docker)
 
