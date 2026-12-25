@@ -72,6 +72,15 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 **Your corrections cannot be forged by a project.** [A comment that corrects an answer](./memory.md#when-an-answer-is-wrong) only counts when GitHub says that its author may change the repository with the issues. Mendwire reads it from GitHub each time and never takes it from the results of `run`, or from the text of an issue. The job that runs code of your projects gets a file with the corrections, and no access to issues. Somebody who controls that job can read this file, and can make the agent ignore it. But `publish` reads the comments again, and does not lower a priority when a person has said "affected".
 
+## What other agents may ask
+
+[Another coding agent](./other-agents.md) can ask Mendwire about your project, when you turn that on. Nobody can know whether a text has tricked that agent, so Mendwire treats its questions like those of a stranger:
+
+- It only opens the folders that you allowed, and what is below them. A link that leads out of them is not followed. The answer is the same for a folder that is closed and for one that does not exist.
+- No question can change a file, run code of the project, or start an AI model or another tool. Mendwire only starts Git, to read older versions of the files.
+- A `mendwire.yml` in the project can hide something from a check, as it can for `mendwire check`. The answer then says what was accepted or not checked.
+- It listens to the program that started it, and opens no port.
+
 ## What you should do
 
 - <Icon icon="eye" /> **Read every pull request** before you merge it, above all changes by the agent.
@@ -85,7 +94,7 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 
 | Service | Receives |
 | --- | --- |
-| OSV.dev | names and versions of packages and runtimes, except `private_packages` |
+| OSV.dev | names and versions of packages and runtimes, except `private_packages`. Also those that [another agent](./other-agents.md) asks about |
 | GitHub | which advisories, repositories and pull requests are read |
 | Cloudflare Radar, CISA, epss.empiricalsecurity.com | nothing about you: public pages and files are downloaded whole |
 | cveawg.mitre.org | which CVE records are read: those of urgent threats to the runtimes you use |

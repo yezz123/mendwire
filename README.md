@@ -40,6 +40,7 @@ Use it on your computer, in pull requests, in a docker build, or to look after m
 - **It does the work, and tests it.** Your own package manager makes the update. When Mendwire looks after your repositories, your tests run before and after it.
 - **It reminds the right person.** When you turn on the issues, each serious problem gets one in a private repository, with an owner and a deadline.
 - **It is careful itself.** The job that installs and tests your projects cannot write to GitHub. The other tools look at your files in containers without network. Mendwire never merges anything.
+- **Your coding agent can ask it.** Claude Code, Codex, Cursor and others can [ask whether a package has known vulnerabilities](docs/other-agents.md) before they add it.
 - **AI is optional.** The agent is off until you turn it on, and works with [models from many providers](docs/agent.md).
 
 ## Quick start
