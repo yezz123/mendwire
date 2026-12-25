@@ -3,7 +3,7 @@
   "theme": "mint",
   "version": 2,
   "name": "Mendwire",
-  "description": "Mendwire finds vulnerable dependencies, runtimes and container images, updates them, and tests the result.",
+  "description": "Mendwire looks after the security of your projects. It finds known vulnerabilities, leaked secrets and unsafe workflows, and proposes tested updates.",
   "colors": {
     "primary": "#d8433f",
     "light": "#f97070",
