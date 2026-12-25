@@ -3,6 +3,7 @@ package triage
 import (
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -187,5 +188,27 @@ func TestResultsOfSeveralRequestsAddUp(t *testing.T) {
 	}
 	if judged = judged.With(Judged{}); len(judged.Judgements) != 2 || judged.Waiting != 1 || len(judged.Open) != 1 || !near(judged.CostUSD, 0.2) {
 		t.Errorf("together: %+v", judged)
+	}
+}
+
+// With too little money for all questions, chance must not decide who gets it.
+func TestTheFirstQuestionGetsTheMoney(t *testing.T) {
+	t.Parallel()
+	for range 200 {
+		budget := NewBudget(2.2) // enough for two questions of three
+		take := budget.inTurn(3)
+		var amounts [3]float64
+		var group sync.WaitGroup
+		for i := range amounts {
+			group.Go(func() {
+				if amounts[i] = take(i); amounts[i] > 0 {
+					budget.settle(amounts[i], amounts[i])
+				}
+			})
+		}
+		group.Wait()
+		if amounts != [3]float64{1, 1, 0} {
+			t.Fatalf("the questions got %v", amounts)
+		}
 	}
 }

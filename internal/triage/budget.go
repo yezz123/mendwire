@@ -91,6 +91,23 @@ func (b *Budget) Most() float64 {
 // While other questions run, it waits for what they do not spend.
 func (b *Budget) take() float64 { return b.reserve(b.question, LeastBudget, true) }
 
+// inTurn returns a function that reserves money for the questions 0 to n-1. Each one
+// waits until those before it have theirs, because the most urgent come first and
+// the money may not be enough for all. Every number has to be used once.
+func (b *Budget) inTurn(n int) func(i int) float64 {
+	served := make([]chan struct{}, n)
+	for i := range served {
+		served[i] = make(chan struct{})
+	}
+	return func(i int) float64 {
+		defer close(served[i])
+		if i > 0 {
+			<-served[i-1]
+		}
+		return b.take()
+	}
+}
+
 // reserve takes up to so many dollars, or nothing when less than the least is left.
 // To get all of them, it can wait for the work that is running.
 func (b *Budget) reserve(dollars, least float64, wait bool) float64 {

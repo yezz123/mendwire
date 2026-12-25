@@ -205,8 +205,9 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 	}
 	var mu sync.Mutex
+	take := t.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := t.ask(ctx, project, request, questions[i], groups[i])
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i))
 		mu.Lock()
 		defer mu.Unlock()
 		costUSD += cost
@@ -276,11 +277,11 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 	return nil, ""
 }
 
-// ask puts one question and checks the answers. What the agent cannot prove, it
-// is not sure about. What it cannot finish with as much money as any run can
-// give it rests for a while, because every run would pay for that again.
-func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic) (cost float64, err error) {
-	budget := t.Budget.take()
+// ask puts one question with the money for it, and checks the answers. What the
+// agent cannot prove, it is not sure about. What it cannot finish with as much money
+// as any run can give it rests for a while, because every run would pay for that
+// again.
+func (t *Triager) ask(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64) (cost float64, err error) {
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}

@@ -214,8 +214,9 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 		return request.Only != nil && !request.Only(item.found)
 	}))
 	var mu sync.Mutex
+	take := j.Budget.inTurn(len(groups))
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := j.ask(ctx, project, request, groups[i])
+		cost, err := j.ask(ctx, project, request, groups[i], take(i))
 		mu.Lock()
 		defer mu.Unlock()
 		result.CostUSD += cost
@@ -322,8 +323,7 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 }
 
 // ask puts one question and checks the answers, in the way of Triager.ask.
-func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place) (cost float64, err error) {
-	budget := j.Budget.take()
+func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place, budget float64) (cost float64, err error) {
 	if budget == 0 {
 		return 0, nil // it waits for a later run
 	}
