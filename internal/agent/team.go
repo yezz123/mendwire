@@ -30,7 +30,7 @@ import (
 const (
 	teamProgram = "mendwire-team"
 	// teamVersion changes when an older program would not understand Mendwire.
-	teamVersion = 5
+	teamVersion = 6
 	// teamGoodbye is how long the program may take to end after the work.
 	teamGoodbye = 15 * time.Second
 	// teamTimeout holds for a job without a limit.
@@ -49,7 +49,7 @@ type teamStart struct {
 	Tools   []llm.Tool `json:"tools"`
 	Changes []string   `json:"changes"`
 	Submit  *llm.Tool  `json:"submit,omitempty"`
-	// Helpers and Depth limit the team.
+	// Helpers and Depth limit the team. 0 is no limit.
 	Helpers int `json:"helpers"`
 	Depth   int `json:"depth"`
 	// Facts are what earlier teams learned about the project. A team with a memory
@@ -69,6 +69,10 @@ type teamRequest struct {
 	// a fact that the lead wants to keep, and "finish" when the lead is done.
 	Type  string `json:"type"`
 	Agent string `json:"agent"`
+	// From says who gave the agent its work, and Call which use of a tool the request
+	// is for. Both are only for a person who looks on.
+	From origin `json:"from"`
+	Call string `json:"call"`
 	// Messages are the whole conversation. Tools come with its first request.
 	Messages []llm.Message `json:"messages"`
 	Tools    []llm.Tool    `json:"tools"`
@@ -120,6 +124,7 @@ func (h Host) runTeam(ctx context.Context, model config.Model, work job) (Result
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	t := newTeam(h.client(model), model, work, root, h.Config.Team.Parallel, stop)
+	t.started, t.timeout = time.Now(), limit
 	defer context.AfterFunc(ctx, t.wake)()
 
 	start, err := h.teamStart(ctx, t, scratch)
@@ -167,8 +172,9 @@ func (h Host) teamStart(ctx context.Context, t *team, scratch string) (teamStart
 	case settings.Memory && h.Memory != "":
 		// A job that changes code writes a pull request that everybody can read,
 		// unless GitHub said that the repository is private. So it reads no facts.
+		// Nor does a second look: the facts can be from those whom it has to doubt.
 		start.Facts = []memory.Fact{}
-		if !t.work.edit || t.work.private {
+		if (!t.work.edit || t.work.private) && t.work.skill != skills.SecondLook {
 			start.Facts = h.recall(ctx, t.space, t.project)
 		}
 		if t.work.edit { // a line that it quotes may never be merged

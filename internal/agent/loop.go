@@ -34,6 +34,9 @@ const submitTool = "submit_answer"
 // refused starts what the model hears about an answer that does not count.
 const refused = failed + "the answer was not accepted: "
 
+// accepted is what a person sees of an answer that Mendwire took.
+const accepted = "accepted"
+
 // notLooked refuses an answer that can only be a guess.
 const notLooked = "You have not looked at the project yet. Search and read its files with your tools first."
 
@@ -124,7 +127,9 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 // next asks the model for an agent's next turn, and writes down what it took.
 func (j job) next(ctx context.Context, agent string, talk *llm.Conversation) (llm.Turn, error) {
 	started := time.Now()
+	j.steps.ask(agent, talk.Model(), talk.Messages, started)
 	answer, err := talk.Next(ctx)
+	j.steps.answered(agent, answer, err)
 	turn := journal.Turn{Agent: agent, Turns: 1, Usage: answer.Usage, CostUSD: answer.CostUSD, Seconds: time.Since(started).Seconds()}
 	if err != nil {
 		turn.Error = err.Error()
@@ -238,7 +243,8 @@ func (s *session) take(ctx context.Context, answer llm.Turn) (finished bool, pro
 	}
 	looked := s.looked // the model sees the outputs only in its next turn
 	room := min(maxTurnOutput, maxTalk-size(s.talk.Messages))
-	for _, call := range answer.Calls { // each of them needs an output
+	for place, call := range answer.Calls { // each of them needs an output
+		name := s.work.steps.name(lead, place)
 		submits := s.work.schema != "" && call.Name == submitTool
 		var output string
 		switch {
@@ -247,6 +253,7 @@ func (s *session) take(ctx context.Context, answer llm.Turn) (finished bool, pro
 		case submits:
 			err := s.work.accept(json.RawMessage(call.Arguments))
 			if err == nil {
+				s.work.steps.output(lead, name, accepted)
 				return true, ""
 			}
 			output = refused + err.Error()
@@ -271,6 +278,7 @@ func (s *session) take(ctx context.Context, answer llm.Turn) (finished bool, pro
 				s.atlas.changed()
 			}
 		}
+		s.work.steps.output(lead, name, output)
 		s.talk.Messages = append(s.talk.Messages, llm.Output(call, output))
 	}
 	s.looked = looked

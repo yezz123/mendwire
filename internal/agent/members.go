@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,8 +20,8 @@ import (
 const (
 	// lead is the name of the agent that has the job. All others are its helpers.
 	lead = "lead"
-	// helpersShare is the part of the money that helpers may use, so that the lead
-	// can still finish.
+	// helpersShare is the part of the money and of the time that helpers may use,
+	// so that the lead can still finish.
 	helpersShare = 0.8
 )
 
@@ -33,8 +34,10 @@ type team struct {
 	client   *llm.Client
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
-	project  string                  // its name or its folder, which the facts are kept under
-	noFacts  string                  // why the lead cannot add facts; empty when it can
+	started  time.Time
+	timeout  time.Duration // for the whole work
+	project  string        // its name or its folder, which the facts are kept under
+	noFacts  string        // why the lead cannot add facts; empty when it can
 
 	files sync.RWMutex // a change to the files waits until nobody reads them
 
@@ -94,12 +97,16 @@ func (t *team) answer(ctx context.Context, request teamRequest) teamReply {
 	default:
 		reply.Error = fmt.Sprintf("there is no request of the type %q", request.Type)
 	}
+	if request.Type != "model" {
+		t.work.steps.output(cmp.Or(request.Agent, lead), request.Call, cmp.Or(reply.Output, reply.Error, accepted))
+	}
 	reply.ID = request.ID
 	return reply
 }
 
 // think asks the model for an agent's next turn.
 func (t *team) think(ctx context.Context, request teamRequest) teamReply {
+	t.work.steps.begin(request.Agent, request.From, request.Messages)
 	m, err := t.admit(ctx, request)
 	if err == nil {
 		t.count(request)
@@ -109,6 +116,7 @@ func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 		}
 		err = meaning(err, answer, m.turns == 1)
 	}
+	t.work.steps.stopped(request.Agent, err)
 	if request.Agent == lead {
 		t.stop(err) // nobody else can finish the work
 	}
@@ -154,6 +162,8 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 		return nil, context.Cause(ctx)
 	case t.result.CostUSD >= limit:
 		return nil, outOfMoney(limit)
+	case request.Agent != lead && time.Since(t.started) >= share(t.timeout):
+		return nil, outOfTime(share(t.timeout))
 	case m.left == 1:
 		return nil, errOutOfTurns
 	case m.left > 1:
@@ -170,6 +180,11 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 	}
 	t.running++
 	return m, nil
+}
+
+// share returns the part of the time that helpers may use.
+func share(limit time.Duration) time.Duration {
+	return time.Duration(float64(limit) * helpersShare)
 }
 
 // settle counts what a request cost, and reports whether the model answered.

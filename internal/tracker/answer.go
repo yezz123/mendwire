@@ -21,16 +21,14 @@ func describe(found answer) string {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "### %s: %s\n\n%s\n", report.Escape(found.Repository), found.Verdict, report.Escape(found.Reason))
-	var proofs []string
-	for _, proof := range found.Proof {
-		if proof.Search != "" {
-			proofs = append(proofs, "a search for "+report.Code(proof.Search)+" finds nothing")
-			continue
-		}
-		proofs = append(proofs, report.Link(proof.String(), report.FileURL(found.Repository, found.Commit, proof.File, proof.Line)))
+	if len(found.Proof) > 0 {
+		fmt.Fprintf(&out, "\nProof: %s.\n", links(found, found.Proof))
 	}
-	if len(proofs) > 0 {
-		fmt.Fprintf(&out, "\nProof: %s.\n", strings.Join(proofs, ", "))
+	if second := found.SecondLook(); second != "" {
+		fmt.Fprintf(&out, "\n%s\n", report.Escape(second))
+		if len(found.Second.Proof) > 0 {
+			fmt.Fprintf(&out, "\nIts proof: %s.\n", links(found, found.Second.Proof))
+		}
 	}
 	if len(found.Exposure) > 0 {
 		out.WriteString("\nCan an attacker reach it?\n\n")
@@ -51,6 +49,19 @@ func describe(found answer) string {
 		"  - id: %s\n    package: %s\n    repository: %s\n    reason: %s\n    until: %s\n```\n",
 		quote(found.Vulnerability), quote(found.Package), quote(found.Repository), quote(found.Reason), found.Asked.AddDate(0, acceptedFor, 0).Format(time.DateOnly))
 	return out.String()
+}
+
+// links names the proofs, with a link to each line.
+func links(found answer, proofs []triage.Proof) string {
+	var texts []string
+	for _, proof := range proofs {
+		if proof.Search != "" {
+			texts = append(texts, "a search for "+report.Code(proof.Search)+" finds nothing")
+			continue
+		}
+		texts = append(texts, report.Link(proof.String(), report.FileURL(found.Repository, found.Commit, proof.File, proof.Line)))
+	}
+	return strings.Join(texts, ", ")
 }
 
 // quote writes a text as a JSON string, which YAML understands too. It has no

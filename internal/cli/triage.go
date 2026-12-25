@@ -92,7 +92,7 @@ func (a *App) triageCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVarP(&options.configPath, "config", "c", "", "configuration file (default: mendwire.yml in DIR)")
 	flags.StringVarP(&options.model, "model", "m", "", "the model to ask (default: triage.model)")
-	flags.BoolVar(&options.team, "team", false, "let the agent call helpers when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
+	flags.BoolVar(&options.team, "team", false, "let the agent create other agents when a question needs them (default: team.enabled; without --config, a project cannot turn it on)")
 	flags.StringArrayVarP(&options.packages, "package", "p", nil, "only this package (repeatable)")
 	flags.StringArrayVar(&options.ids, "id", nil, "only this vulnerability (repeatable)")
 	flags.BoolVar(&options.code, "code", false, "also judge what the rules of `check --also code` find in the project's own code")
@@ -260,7 +260,7 @@ func (o triageOptions) settings() (config.Config, config.Repository, error) {
 	}
 	if o.configPath == "" { // whoever wrote the file does not pay, and starts no programs
 		cfg.Triage.MaxBudgetUSD = min(cfg.Triage.MaxBudgetUSD, config.Default().Triage.MaxBudgetUSD)
-		cfg.Team, cfg.Guides = config.Default().Team, config.Default().Guides
+		cfg.Team, cfg.Guides, cfg.Triage.SecondLook = config.Default().Team, config.Default().Guides, config.Default().Triage.SecondLook
 	}
 	o.apply(&cfg)
 	if o.configPath == "" {
@@ -346,6 +346,12 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		}
 		for _, exposure := range item.Exposure {
 			line("  ", exposure.String())
+		}
+		if item.Second != nil {
+			line("  ", item.SecondLook())
+			for _, proof := range item.Second.Proof {
+				line("  its proof: ", proof.String())
+			}
 		}
 		out.WriteString("\n")
 	}

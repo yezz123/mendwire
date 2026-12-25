@@ -39,7 +39,7 @@
       {
         "group": "Add an AI agent",
         "icon": "bot",
-        "pages": ["agent", "team", "memory", "memory-database", "eval"]
+        "pages": ["agent", "team", "memory", "memory-database", "traces", "eval"]
       },
       {
         "group": "Look something up",

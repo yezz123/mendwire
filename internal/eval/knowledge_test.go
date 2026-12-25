@@ -156,6 +156,21 @@ func TestTheKnowledgeArmsDifferFromSingleOnlyInTheTexts(t *testing.T) {
 	}
 }
 
+// Only the arm that is about it pays for a second agent.
+func TestOnlyOneArmLooksTwice(t *testing.T) {
+	t.Parallel()
+	for _, arm := range []string{"single", "single-guides", "single-second-look"} {
+		c := newCentral(t, arm)
+		c.repository("acme/shop", shop, "Frozen notes.", question("shop-1", "alpha-lib", triage.NotSure))
+		if slot := slotOf(t, c.run(Weekly), "acme/shop", arm, 1); slot.Status != grade.Done {
+			t.Errorf("%s: %+v", arm, slot)
+		}
+		if got, want := c.model.saw("# Look at an answer a second time"), arm == "single-second-look"; got != want {
+			t.Errorf("%s: a second agent looked: %t, want %t", arm, got, want)
+		}
+	}
+}
+
 func TestWithoutKnowledgeSingleKnowledgeIsTheSameAsSingle(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {

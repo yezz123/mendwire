@@ -24,6 +24,7 @@ var credentials = []string{
 	"AKIA" + body, "ASIA" + "ABCDEFGHIJ234567", "AIza" + long, "dop_v1_" + hex + hex,
 	"sk_live_" + body, "rk_live_" + body, "xoxb-" + body, "xapp-1-" + body,
 	"eyJhbGciOiJIUzI1NiJ9." + body + "." + body,
+	"lsv2_pt_" + hex + "_" + body, "lsv2_tr_" + hex,
 }
 
 func TestText(t *testing.T) {
@@ -33,6 +34,12 @@ func TestText(t *testing.T) {
 		want := "key=" + Removed + strings.Repeat("\n", strings.Count(credential, "\n")) + ", after"
 		if got := Text("key=" + credential + ", after"); got != want {
 			t.Errorf("%q became %q", credential, got)
+		}
+	}
+	// Code and JSON write a line break as two letters, and the second looks like a part of the key.
+	for _, sign := range []string{`\n`, `\t`, `\r`, `\\n`, `\u003c`, `\x1b`} {
+		if got := Text(`"line` + sign + "ghp_" + body + `"`); got != `"line`+sign+Removed+`"` {
+			t.Errorf("after %s, the key became %q", sign, got)
 		}
 	}
 	if got := Text("-----BEGIN PRIVATE " + "KEY-----\n" + body); got != Removed+"\n" {

@@ -26,7 +26,7 @@ runs it together with Mendwire. `make test-memory` does that with a real Postgre
 | --- | --- |
 | `src/main.ts` | starts and ends the work |
 | `src/protocol.ts` | talks to Mendwire |
-| `src/team.ts` | the lead, its helpers and their limits |
+| `src/team.ts` | the lead, and the agents that it creates |
 | `src/model.ts` | gives the SDK a model that Mendwire asks |
 | `src/memory.ts`, `src/embed.ts` | finds the facts from earlier runs that fit a task |
 | `src/store.ts` | the facts in the database |
@@ -43,11 +43,12 @@ Mendwire and this program send each other lines of JSON, over the standard input
 and output. Messages for people go to the standard error.
 
 The first line comes from Mendwire. It has the `version` of the protocol, which is
-5, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
-`submit` (the tool that hands in an answer), `helpers`, `depth`, `facts` (what is
-known about the project; without a list, the team has no memory), `graph` and
-`scratch`. `src/protocol.ts` explains each of them. The program ends when it does
-not know the version, so update `mendwire` and `mendwire-team` together.
+6, and the job: `skill`, `task`, `tools`, `changes` (the tools that change files),
+`submit` (the tool that hands in an answer), `helpers` and `depth` (the most agents
+and levels of them; 0 is no limit), `facts` (what is known about the project;
+without a list, the team has no memory), `graph` and `scratch`. `src/protocol.ts`
+explains each of them. The program ends when it does not know the version, so
+update `mendwire` and `mendwire-team` together.
 
 A fact has a `kind`, a `text`, and the `file` and `line` that show it. One of the kind
 `decision` has a `link` in their place: the pull request that a person closed. The
@@ -58,11 +59,14 @@ its answer has the same one, so many can be open at once.
 
 | `type` | What the program sends | What Mendwire answers |
 | --- | --- | --- |
-| `model` | `agent`, `messages`, and `tools` with the agent's first request | `message`, the model's answer as it came, or `error` |
-| `tool` | `agent`, `name`, `arguments` | `output` |
-| `output` | `agent`, the `text` and the name of the `tool` that made it, from one of the program's own tools | `output`, which the agent may see |
-| `remember` | a fact: `kind`, `text`, and the `file`, `line` and `quote` that show it | `output`, or `error` with why the fact is not kept |
-| `finish` | `arguments` of the answer or the last `text` | nothing, or `error` with what is missing |
+| `model` | `agent`, `messages`, `tools` with the agent's first request, and `from`: the `agent` and the `call` that gave it this work | `message`, the model's answer as it came, or `error` |
+| `tool` | `agent`, `name`, `arguments`, `call` | `output` |
+| `output` | `agent`, the `text` and the name of the `tool` that made it, from one of the program's own tools, and its `call` | `output`, which the agent may see |
+| `remember` | a fact: `kind`, `text`, and the `file`, `line` and `quote` that show it; also `call` | `output`, or `error` with why the fact is not kept |
+| `finish` | `arguments` of the answer and its `call`, or the last `text` | nothing, or `error` with what is missing |
+
+A `call` names one use of a tool: the agent's turn and the place in it, as in `2.0`.
+With it, a person can see [who created whom](../docs/traces.md).
 
 The agent that has the job is called `lead`. When a request of the lead to the
 model fails, Mendwire ends the program.

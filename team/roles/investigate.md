@@ -1,6 +1,6 @@
 # Investigate one question
 
-You help the lead of a team. Find out what the lead asks, and nothing else.
+Find out what you are asked, and nothing else.
 
 Search first, then read the code around what you find. Follow it to where the
 data comes from. Say what you looked for and did not find, because that is a

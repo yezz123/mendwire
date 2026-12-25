@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/traces"
 )
 
 const (
@@ -31,7 +32,11 @@ const (
 	// Mendwire refused the first answer.
 	attempts = 2
 
-	// MaxAge is how long an answer holds at most.
+	// checks starts the name of the step in which Mendwire looks at an answer.
+	checks = "Mendwire checks "
+
+	// MaxAge is how long an answer holds at most. One that says "not sure", or that
+	// the second agent could not look at, holds for a shorter time.
 	MaxAge        = 30 * 24 * time.Hour
 	maxAgeNotSure = 7 * 24 * time.Hour
 )
@@ -45,6 +50,9 @@ type Memory interface {
 // Triager asks the agent about findings, checks its answers and remembers them.
 type Triager struct {
 	Asker Asker
+	// Doubter lets a second agent try to prove each new answer wrong. Without it,
+	// nobody looks twice.
+	Doubter Doubter
 	// Model names who answers. The answers of another model are not reused.
 	Model  string
 	Budget *Budget
@@ -201,7 +209,7 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 		return nil, ""
 	}
 	limit := MaxAge
-	if saved.Verdict == NotSure {
+	if saved.Verdict == NotSure || saved.Second != nil && saved.Second.Verdict == "" { // or somebody should still look
 		limit = maxAgeNotSure
 	}
 	if age := t.Now().Sub(saved.Asked); age < 0 || age >= limit {
@@ -212,6 +220,11 @@ func (t *Triager) recall(project *Project, request Request, item *topic) (answer
 			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
 	}
 	saved.Exposure = saved.CheckedExposure(request.Regions)
+	if saved.Second != nil {
+		second := *saved.Second
+		second.Proof = project.holding(second.Proof)
+		saved.Second = &second
+	}
 	checked, err := project.verify(saved, item.text(), item.files())
 	switch {
 	case err == nil:
@@ -231,6 +244,20 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 		return 0, nil // it waits for a later run
 	}
 	defer func() { t.Budget.settle(budget, cost) }()
+	ctx, span := traces.Begin(ctx, question.Repository, "question: "+question.Package)
+	span.Set(traces.Given, question)
+	defer func() {
+		span.Set(traces.CameOut, answersOf(open))
+		span.End(err)
+	}()
+	cost, err = t.answer(ctx, project, request, question, open, budget, span)
+	cost += t.lookAgain(ctx, project, request, question, open, budget-cost, span)
+	return cost, err
+}
+
+// answer lets the agent answer a question, and tells it once what did not pass the
+// checks.
+func (t *Triager) answer(ctx context.Context, project *Project, request Request, question Question, open []*topic, budget float64, span *traces.Span) (cost float64, err error) {
 	most := budget >= t.Budget.most()
 	for attempt := 1; ; attempt++ {
 		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
@@ -253,7 +280,7 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 			}
 			return cost, err
 		}
-		open = t.checkAll(project, request, open, reply.Answers)
+		open = t.checkAll(project, request, open, reply.Answers, span)
 		broke := budget-cost < LeastBudget
 		switch {
 		case len(open) == 0:
@@ -267,19 +294,29 @@ func (t *Triager) ask(ctx context.Context, project *Project, request Request, qu
 	}
 }
 
+// answersOf returns the answers that there are.
+func answersOf(topics []*topic) []Answer {
+	answers := []Answer{}
+	for _, item := range topics {
+		if item.answer != nil {
+			answers = append(answers, *item.answer)
+		}
+	}
+	return answers
+}
+
 // checkAll takes over the answers that hold, and returns the topics that still
 // have none.
-func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer) []*topic {
+func (t *Triager) checkAll(project *Project, request Request, open []*topic, replies []Answer, span *traces.Span) []*topic {
 	var left []*topic
 	for _, item := range open {
-		answer, err := t.check(project, request, item, replies)
+		answer, err := t.checked(project, request, item, replies, span)
 		if err != nil {
 			item.refused = err.Error()
 			left = append(left, item)
 			continue
 		}
-		item.answer = &answer
-		t.save(request.Repository, item, answer)
+		item.answer, item.fresh = &answer, true // it is saved after the second look
 	}
 	return left
 }
@@ -321,8 +358,22 @@ func (t *Triager) stays(project *Project, request Request, item *topic) bool {
 	return item.answer != nil || item.waits != ""
 }
 
+// checked is check, as a step in the span that a person can see.
+func (t *Triager) checked(project *Project, request Request, item *topic, replies []Answer, span *traces.Span) (Answer, error) {
+	step := span.Child(traces.Work, checks+item.finding.Advisory.ID)
+	if index := item.among(replies); index >= 0 {
+		step.Set(traces.Given, replies[index])
+	}
+	answer, err := t.check(project, request, item, replies)
+	if err == nil {
+		step.Set(traces.CameOut, answer)
+	}
+	step.End(err)
+	return answer, err
+}
+
 func (t *Triager) check(project *Project, request Request, item *topic, replies []Answer) (Answer, error) {
-	index := slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == item.finding.Advisory.ID })
+	index := item.among(replies)
 	if index < 0 {
 		return Answer{}, fmt.Errorf("there is no answer about %s", item.finding.Advisory.ID)
 	}
@@ -336,6 +387,11 @@ func (t *Triager) check(project *Project, request Request, item *topic, replies 
 	return project.verify(answer, item.text(), item.files())
 }
 
+// among returns the place of the answer about a topic, or -1.
+func (i *topic) among(replies []Answer) int {
+	return slices.IndexFunc(replies, func(a Answer) bool { return a.Vulnerability == i.finding.Advisory.ID })
+}
+
 // complete fills in what the agent does not decide, and what it left out about
 // the regions.
 func (t *Triager) complete(answer *Answer, request Request, item *topic) {
@@ -343,7 +399,7 @@ func (t *Triager) complete(answer *Answer, request Request, item *topic) {
 	component := item.finding.Component
 	answer.Vulnerability, answer.Ecosystem, answer.Package = item.finding.Advisory.ID, component.Ecosystem, component.Name
 	answer.Versions, answer.Basis, answer.Model, answer.Asked = item.versions, item.basis, t.Model, t.Now().UTC().Truncate(time.Second)
-	answer.Unfinished = false
+	answer.Unfinished, answer.Second = false, nil
 }
 
 func (t *Triager) save(repository string, item *topic, answer Answer) {

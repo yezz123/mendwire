@@ -82,13 +82,15 @@ func programHost(t *testing.T) (Host, *cast) {
 
 const (
 	asLead        = "## You lead a team"
+	asMember      = "# You work in a team"
 	asInvestigate = "# Investigate one question"
 	asJudge       = "# Try to prove a conclusion wrong"
 	asFix         = "# Make one part of a change"
 )
 
-func helper(role, request string) string {
-	return calls("ask_helper", in{"role": role, "request": request})
+// creates is the use of the tool that makes an agent, here from a text that is there.
+func creates(pattern, request string) string {
+	return calls("create_agent", in{"name": pattern, "why": "It is a piece of its own.", "instructions": "You are careful.", "start_from": pattern, "request": request})
 }
 
 // remembers is the lead's use of the tool that notes a fact.
@@ -119,13 +121,13 @@ func TestTheProgramAnswers(t *testing.T) {
 	answer := calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "affected", "reason": "It is used."}}})
 	actors.scripts = map[string][]string{
 		asLead: {
-			both(helper("investigate", "Who calls old()?"), helper("judge", "Nothing calls old().")),
+			both(creates("investigate", "Who calls old()?"), creates("judge", "Nothing calls old().")),
 			remembers(called),
 			calls(submitTool, in{"answers": "none"}),
 			answer,
 		},
 		asInvestigate: {calls(searchTool, in{"text": "old"}), says("a.py:1 calls it."), says("a.py is the only file.")},
-		asJudge:       {helper("investigate", "List the files."), says("It does not hold: a.py:1 calls it.")},
+		asJudge:       {creates("investigate", "List the files."), says("It does not hold: a.py:1 calls it.")},
 	}
 	asked := question()
 	asked.Repository = "acme/web"
@@ -163,7 +165,7 @@ func TestTheProgramChangesCode(t *testing.T) {
 	t.Parallel()
 	host, actors := programHost(t)
 	actors.scripts = map[string][]string{
-		asLead: {helper("fix", "Replace old() in a.py."), says("I replaced old().")},
+		asLead: {creates("fix", "Replace old() in a.py."), says("I replaced old().")},
 		asFix:  {calls(editTool, in{"path": "a.py", "old": "old()", "new": "new()"}), says("Done.")},
 	}
 	work := task(t)
@@ -189,6 +191,51 @@ func TestTheProgramStopsWithMendwire(t *testing.T) {
 	reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 0.45)
 	if err == nil || !strings.Contains(err.Error(), "cost limit of $0.45") || len(actors.bodies) != 5 {
 		t.Errorf("$%v after %d requests, %v", reply.CostUSD, len(actors.bodies), err)
+	}
+}
+
+// Nothing limits how many agents there are. So what ends a team that only grows is
+// the money, and the lead still has some for its answer.
+func TestTheProgramEndsWithItsMoney(t *testing.T) {
+	t.Parallel()
+	host, actors := programHost(t)
+	host.Trace = &Trace{}
+	more := calls("create_agent", in{"name": "more", "why": "It is too much.", "instructions": "You need help.", "request": "Create another agent."})
+	actors.scripts = map[string][]string{
+		asLead:   {calls(listTool, in{}), more, calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "not sure", "reason": "Nobody found it out."}}})},
+		asMember: slices.Repeat([]string{more}, 200),
+	}
+	reply, err := (&Reader{host}).Ask(t.Context(), project(t), question(), 5)
+	if err != nil || len(reply.Answers) != 1 || reply.CostUSD < 4 || reply.CostUSD > 5 {
+		t.Fatalf("%+v after %d requests, %v", reply, len(actors.bodies), err)
+	}
+	if left := len(actors.scripts[asMember]); left < 160 || left > 170 { // 80% of the money, at $0.10 for each
+		t.Errorf("%d answers of the agents are left", left)
+	}
+	if last := actors.bodies[len(actors.bodies)-1]; !strings.Contains(last, "more-1 could not finish") {
+		t.Errorf("the lead did not hear what happened:\n%s", last)
+	}
+}
+
+func TestTheProgramAsksAnAgentAgain(t *testing.T) {
+	t.Parallel()
+	host, actors := programHost(t)
+	again := calls("ask_agent", in{"name": "reader-1", "request": "Is that the only place?"})
+	actors.scripts = map[string][]string{
+		asLead: {
+			calls("create_agent", in{"name": "Reader", "why": "I do not know Python.", "instructions": "You know Python.", "request": "Who calls old()?"}), again,
+			calls(submitTool, in{"answers": []in{{"vulnerability": "CVE-1", "answer": "affected", "reason": "It is used."}}}),
+		},
+		asMember: {calls(searchTool, in{"text": "old"}), says("a.py:1 calls it."), says("Yes, only a.py.")},
+	}
+	if err := ask(t, host, project(t)); err != nil {
+		t.Fatal(err)
+	}
+	heard := actors.bodies[len(actors.bodies)-2] // the agent's last request, before the lead goes on
+	for _, want := range []string{"You know Python.", "Who calls old()?", "a.py:1 calls it.", "Is that the only place?"} {
+		if !strings.Contains(heard, want) {
+			t.Errorf("the agent no longer knows %q:\n%s", want, heard)
+		}
 	}
 }
 
@@ -234,14 +281,14 @@ func TestTheProgramHandsOutWhatAnEarlierJobKept(t *testing.T) {
 	// The next job is another question, and the one after it a change.
 	actors.bodies = nil
 	actors.scripts = map[string][]string{
-		asLead:        {helper("investigate", "Who calls old()?"), calls(listTool, in{}), answer},
+		asLead:        {creates("investigate", "Who calls old()?"), calls(listTool, in{}), answer},
 		asInvestigate: {says("a.py:1 calls it.")},
 	}
 	if err := ask(t, host, dir); err != nil {
 		t.Fatal(err)
 	}
 	actors.scripts = map[string][]string{
-		asLead: {helper("fix", "Replace old() in a.py."), calls(listTool, in{}), says("I replaced old().")},
+		asLead: {creates("fix", "Replace old() in a.py."), calls(listTool, in{}), says("I replaced old().")},
 		asFix:  {says("Done.")},
 	}
 	work := task(t)
@@ -249,10 +296,9 @@ func TestTheProgramHandsOutWhatAnEarlierJobKept(t *testing.T) {
 	if _, err := (&Agent{host}).Run(t.Context(), work); err != nil {
 		t.Fatal(err)
 	}
-	for role, want := range map[string][2]bool{asLead: {true, true}, asInvestigate: {true, false}, asFix: {false, true}} {
-		first := actors.first(t, role)
-		if got := [2]bool{strings.Contains(first, called.Text), strings.Contains(first, style.Text)}; got != want {
-			t.Errorf("%q: got the entry and the style %v, want %v:\n%s", role, got, want, first)
+	for _, role := range []string{asLead, asInvestigate, asFix} {
+		if first := actors.first(t, role); !strings.Contains(first, called.Text) || !strings.Contains(first, style.Text) {
+			t.Errorf("%q did not get both facts:\n%s", role, first)
 		}
 	}
 	for _, run := range host.Trace.Runs() {

@@ -204,7 +204,7 @@ func triageTable(repository bundle.Repository) string {
 	for _, item := range decided[:min(len(decided), limit)] {
 		advisory := item.Finding.Advisory
 		fmt.Fprintf(&out, "| %s | %s in %s | %s | %s |\n", item.Priority,
-			report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdicts[item.Verdict], report.Escape(item.Reason))
+			report.Link(advisory.ID, advisory.URL), report.Code(item.Package), verdicts[item.Verdict], report.Escape(item.Said()))
 	}
 	if more := len(decided) - limit; more > 0 {
 		fmt.Fprintf(&out, "\nIn the run's artifact: %s.\n", report.Count(more, "more answer"))

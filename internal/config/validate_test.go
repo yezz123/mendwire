@@ -21,7 +21,7 @@ limits: {pull_requests: 0, agent_runs: -1, parallel: 0, test_timeout: 0s}
 providers: [{name: Acme, url: "ftp://acme.test", key: TOKEN, prices: [{input: -1}]}]
 agent: {enabled: true, model: glm-5.4, attempts: 0, max_budget_usd: 0, timeout: 0s}
 triage: {mode: always, model: "", max_budget_usd: 0, timeout: 0s}
-team: {enabled: true, helpers: 0, depth: 0, parallel: 0}
+team: {enabled: true, helpers: -1, depth: -1, parallel: 0}
 tracker: {repository: security, new_issues: -1, deadlines: {high: -1}}
 scanners: {gitleaks_history: true}
 `))
@@ -57,8 +57,8 @@ triage.mode must be "off", "watch", "suggest" or "lead", not "always"
 triage.model: is required
 triage.max_budget_usd must be positive
 triage.timeout must be positive
-team.helpers must be at least 1
-team.depth must be at least 1
+team.helpers cannot be negative
+team.depth cannot be negative
 team.parallel must be at least 1
 tracker.repository must look like owner/name, not "security"
 tracker.new_issues cannot be negative
@@ -91,7 +91,7 @@ func TestEvalSettingsAreChecked(t *testing.T) {
 		"a weekly budget of zero": {"eval: {max_budget_usd: {weekly: 0, monthly: 5, change: 1}}", "eval.max_budget_usd.weekly must be positive"},
 		"a negative monthly one":  {"eval: {max_budget_usd: {weekly: 1, monthly: -5, change: 1}}", "eval.max_budget_usd.monthly must be positive"},
 		"no change budget":        {"eval: {max_budget_usd: {weekly: 1, monthly: 5}}", "eval.max_budget_usd.change must be positive"},
-		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-guides, single-knowledge, single-false-region, team, team-graph, team-memory, team-poison`},
+		"an unknown arm":          {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, duo]}", `eval.arms[1]: "duo" is not an arm; use one of always-not-sure, no-code, single, single-no-notes, single-graph, single-guides, single-second-look, single-knowledge, single-false-region, team, team-graph, team-memory, team-poison`},
 		"an arm listed twice":     {"eval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, arms: [single, single]}", "eval.arms[1]: single is listed twice"},
 		"a model without its provider": {
 			"team: {enabled: true}\neval: {max_budget_usd: {weekly: 1, monthly: 5, change: 1}, models: [glm-5.4]}",
@@ -163,7 +163,7 @@ func TestEvalModelsFallBackToTheTriageModel(t *testing.T) {
 func TestAnEvalWithoutAListOfArmsLeavesOutTheTwoWithTexts(t *testing.T) {
 	t.Parallel()
 	want := slices.DeleteFunc(slices.Clone(EvalArms), func(arm string) bool {
-		return arm == "single-guides" || arm == "single-knowledge" || arm == "single-false-region"
+		return arm == "single-guides" || arm == "single-second-look" || arm == "single-knowledge" || arm == "single-false-region"
 	})
 	if !slices.Equal(DefaultEvalArms, want) || !slices.Contains(want, "single-graph") {
 		t.Errorf("the arms without a list are %v, want %v", DefaultEvalArms, want)

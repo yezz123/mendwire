@@ -135,7 +135,7 @@ Models that run in Claude Code read files in their own way, and do not use the m
 
 ## Several agents
 
-One agent does each job alone, unless you turn on [a team](./team.md): then it can ask for helpers, within the same limits.
+One agent does each job alone, unless you turn on [a team](./team.md): then it can create other agents, within the same limits for money and time.
 
 ## The instructions
 
@@ -144,6 +144,7 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | File | For |
 | --- | --- |
 | [triage-vulnerability](https://github.com/yezz123/mendwire/blob/main/skills/triage-vulnerability/SKILL.md) | does it affect the project, and what proves it |
+| [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |

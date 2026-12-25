@@ -2,7 +2,7 @@
 // them. Every line is one JSON object.
 
 /** Changes when an older program would not understand Mendwire. */
-export const version = 5;
+export const version = 6;
 
 /** One entry of a conversation in OpenAI's chat format. */
 export type Message = Record<string, unknown>;
@@ -45,6 +45,7 @@ export interface Start {
   changes: string[];
   /** Hands in the answer. Without it, the lead's last message is the answer. */
   submit?: ToolSpec;
+  /** How many agents the team can create, and how many levels of them. 0 is no limit. */
   helpers: number;
   depth: number;
   /** What is known about the project. Without a list, the team has no memory. */
@@ -55,12 +56,23 @@ export interface Start {
   scratch: string;
 }
 
+/** The use of a tool with which one agent gave work to another. */
+export interface Origin {
+  agent: string;
+  call: string;
+}
+
+/**
+ * A call is the use of a tool that a request is for: the number of the agent's turn
+ * and the place in it, such as "2.0". Mendwire needs it, and the origin, only to show a
+ * person what the agents did.
+ */
 export type Request =
-  | { type: "model"; agent: string; messages: Message[]; tools?: ToolSpec[] }
-  | { type: "tool"; agent: string; name: string; arguments: string }
-  | { type: "output"; agent: string; text: string; tool?: string }
-  | ({ type: "remember"; quote: string } & Fact)
-  | { type: "finish"; arguments?: string; text?: string };
+  | { type: "model"; agent: string; messages: Message[]; tools?: ToolSpec[]; from?: Origin }
+  | { type: "tool"; agent: string; name: string; arguments: string; call: string }
+  | { type: "output"; agent: string; text: string; tool?: string; call: string }
+  | ({ type: "remember"; quote: string; call: string } & Fact)
+  | { type: "finish"; arguments?: string; text?: string; call?: string };
 
 export interface Reply {
   id: number;

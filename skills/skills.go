@@ -22,6 +22,7 @@ const (
 	Repair     = "repair-update"
 	Workaround = "write-workaround"
 	Judge      = "judge-code"
+	SecondLook = "second-look"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -44,6 +45,10 @@ type Guide struct {
 // guides lists what each skill offers, the most common first.
 var guides = map[string][]string{
 	Triage: {
+		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
+		"doubt-the-answer",
+	},
+	SecondLook: {
 		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
 		"doubt-the-answer",
 	},

@@ -4,7 +4,7 @@ description: "Several agents work on one question or one change, within the same
 icon: "users"
 ---
 
-Normally one agent does each job alone. With a team, that agent becomes the lead: it still does simple jobs by itself, but it can ask for helpers when a job has parts that do not depend on each other, or when an answer needs a second look. This is off until you turn it on.
+Normally one agent does each job alone. With a team, that agent becomes the lead: you give it the job, and it decides how to do it. It still does simple jobs by itself. For the others, it creates the agents that it needs, tells each one who it is and what to do, and asks them again when something is missing. This is off until you turn it on.
 
 <Note>
 
@@ -41,17 +41,30 @@ team:
 
 | Agent | Does | Can change files |
 | --- | --- | --- |
-| lead | has the job, asks for helpers, and hands in the answer | only when the job is a change |
-| investigate | finds one thing out in the code | no |
-| judge | tries to prove the lead's answer wrong, above all "not affected" | no |
-| fix | makes one part of a change | yes |
-| verify | reads a finished change and looks for mistakes | no |
+| lead | has the job, creates other agents, and hands in the answer | only when the job is a change |
+| every other agent | what the one that created it asks for | only when the job is a change, and the one that created it can and allows it |
 
-Helpers can work at the same time. They can also ask for an `investigate` helper themselves, as deep as `depth` allows.
+Nobody prepares the other agents. The lead writes for each one:
+
+- **who it is**, such as somebody who knows a framework well
+- **what to do**, what is already known, and where to look
+- **whether it starts from a text that is there.** `investigate` finds one thing out in the code, and `judge` tries to prove an answer wrong, above all "not affected". For a change, `fix` makes one part of it, and `verify` looks for mistakes.
+
+Agents that are created in the same turn work at the same time. They can create agents of their own. An agent stays until the job is done, so the one that created it can ask it again, and it still knows what it read.
+
+## How many there are
+
+There is no limit, neither for the number of agents nor for their levels. These end the work instead:
+
+- **the money** for the job, which all of them share
+- **the time**: `triage.timeout` or `agent.timeout`. After 80% of it, no other agent starts a new request, so that the lead has time to answer. A request that is already running goes on.
+- **60 turns for each agent,** also when it is asked again. After that, only a new agent can go on with its work. With no money to count, for example with a model on your own computer, only this and the time are left.
+
+You can still set limits. [`team.helpers`](./configuration.md) is the most agents for one job, and `team.depth` the most levels. `team.parallel` says how many requests to the model run at the same time. The others wait.
 
 ## What it may cost
 
-The cost limits stay the same, and the whole team shares them: `triage.max_budget_usd` and `agent.max_budget_usd`. Helpers can use 80% of what a job may cost, so that the lead can still finish. A team often costs more than one agent, but never gets more.
+The cost limits stay the same, and the whole team shares them: `triage.max_budget_usd` and `agent.max_budget_usd`. The agents that the lead creates can use 80% of what a job may cost, so that the lead can still finish. One question of the triage gets at most $1 for all its attempts, also when `triage.max_budget_usd` is higher. The last request can go a little over that. A team often costs more than one agent, but never gets more.
 
 Mendwire sends all requests to the model itself. The program never gets your key, and cannot spend more than Mendwire allows.
 
@@ -61,15 +74,15 @@ The lead can note up to five facts for each job. A fact is one sentence with a l
 
 Mendwire can add [what people decided](./memory-database.md#what-people-decided): which of its pull requests they closed without merging, and why. No agent can note such a decision.
 
-Each agent of a later job on the same repository gets up to eight facts and two decisions, those closest to its own task. A job that gets no facts gets no decisions either:
+[A second look](./how-it-works.md#a-second-agent-doubts-each-answer) gets no facts, because they can be from the team whose answer it doubts. Each agent of any other later job on the same repository gets up to eight facts and two decisions, those closest to its own task. A job that gets no facts gets no decisions either:
 
-| Kind | What it is about | Who gets it |
-| --- | --- | --- |
-| `entry` | where data from outside comes in | lead, investigate, judge |
-| `data` | which data is sensitive, and where it goes | lead, investigate, judge |
-| `style` | how the code is written | lead, fix, verify |
-| `test` | how the tests run | lead, fix, verify |
-| `decision` | a pull request of Mendwire that a person closed | lead, judge, fix |
+| Kind | What it is about |
+| --- | --- |
+| `entry` | where data from outside comes in |
+| `data` | which data is sensitive, and where it goes |
+| `style` | how the code is written |
+| `test` | how the tests run |
+| `decision` | a pull request of Mendwire that a person closed |
 
 - Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown. A decision has a link in place of a line.
 - Decisions only come from `mendwire publish --memory DIR`, which is newer than version 0.2.0. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
@@ -95,7 +108,7 @@ A graph can miss code, so an empty answer proves nothing. The agents are told so
 
 ## The guides
 
-Every agent of a team can open the same [guides](./agent.md#guides) as an agent that works alone. A `judge`, for example, can read how to doubt an answer.
+Every agent of a team can open the same [guides](./agent.md#guides) as an agent that works alone. One that tries to prove an answer wrong, for example, can read how to doubt it.
 
 ## What stays the same
 

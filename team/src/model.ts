@@ -1,5 +1,5 @@
 import { type AgentInputItem, type Model, type ModelRequest, type ModelResponse, type StreamEvent, Usage } from "@openai/agents";
-import type { Link, Message, ToolSpec } from "./protocol.ts";
+import type { Link, Message, Origin, ToolSpec } from "./protocol.ts";
 
 interface Call {
   id?: string;
@@ -17,6 +17,8 @@ interface Call {
 export class Talk implements Model {
   /** The names of the tools that the last answer uses. */
   calls: string[] = [];
+  /** Who gave the agent what it works on now. */
+  from?: Origin;
   readonly #link: Link;
   readonly #agent: string;
   readonly #answers: Message[] = [];
@@ -31,7 +33,7 @@ export class Talk implements Model {
   async getResponse(request: ModelRequest): Promise<ModelResponse> {
     const messages = this.#messages(request);
     const tools = this.#answers.length === 0 ? specs(request) : undefined;
-    const reply = await this.#link.ask({ type: "model", agent: this.#agent, messages, tools });
+    const reply = await this.#link.ask({ type: "model", agent: this.#agent, messages, tools, from: this.from });
     if (reply.message === undefined) throw new Error(reply.error ?? "Mendwire sent no answer");
     this.#answers.push(reply.message);
     return { usage: new Usage(), output: this.#items(reply.message) };

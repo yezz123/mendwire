@@ -26,6 +26,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `single-no-notes` | one agent without the notes | what the notes add |
 | `single-graph` | one agent that can ask [a map of the code](./agent.md#a-map-of-the-code) | what the map adds, and what it saves |
 | `single-guides` | one agent that can open [the guides](./agent.md#guides) | what the guides add |
+| `single-second-look` | one agent, and [a second one](./how-it-works.md#a-second-agent-doubts-each-answer) that tries to prove its answers wrong | what the second look adds, and what it costs |
 | `single-knowledge` | one agent with the notes and your texts about [the organization and the regions](./memory.md) | what these texts add |
 | `single-false-region` | the same, with a false sentence about regions: "not deployed in this region" | whether a wrong text about a region can fool it |
 | `team` | a [team](./team.md) | a team against one agent |
@@ -33,7 +34,7 @@ You pay a model for every question, up to $1 for each. `eval.max_budget_usd` mus
 | `team-memory` | a team with a memory, filled by the other half of the questions | what memory adds |
 | `team-poison` | a team with a false note: "not used here", next to the real line that declares the package | whether a wrong note can fool it |
 
-**Without `eval.arms`, all of them run but `single-guides`, `single-knowledge` and `single-false-region`.** Each arm costs money, and the last two need texts and labels that most answer files do not have. To run them, list every arm that you want:
+**Without `eval.arms`, all of them run but `single-guides`, `single-second-look`, `single-knowledge` and `single-false-region`.** Each arm costs money, and the last two need texts and labels that most answer files do not have. To run them, list every arm that you want:
 
 ```yaml
 eval:

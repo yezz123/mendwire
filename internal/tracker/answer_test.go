@@ -387,6 +387,37 @@ func TestKeepAnswers(t *testing.T) {
 	}
 }
 
+func TestAnIssueShowsBothSides(t *testing.T) {
+	t.Parallel()
+	high := finding("CVE-2026-1", model.SeverityHigh)
+	for name, tt := range map[string]struct {
+		second *triage.Second
+		want   []string
+	}{
+		"nobody looked twice": {nil, nil},
+		"nobody could":        {&triage.Second{}, []string{"A second agent should have looked at this answer, but could not."}},
+		"both agree":          {&triage.Second{Verdict: triage.NotAffected}, []string{"A second agent looked too, and came to the same answer."}},
+		"a proof against it": {
+			&triage.Second{Verdict: triage.Affected, Reason: "Ask <b>@kim</b> about it.", Proof: []triage.Proof{{File: "src/b.py", Line: 7}}},
+			[]string{"A second agent does not agree, and has a proof.", "&lt;b&gt;", "\n\nIts proof: [src/b.py:7](https://github.com/acme/web/blob/"},
+		},
+	} {
+		tracker, server, _ := newTracker(t)
+		tracker.Config.Triage.Mode = config.TriageSuggest
+		answer := answered(high, triage.NotAffected, triage.Proof{Search: "ui"})
+		answer.Second = tt.second
+		sync(t, tracker, checked([]model.Finding{high}, answer))
+		visible, _, _ := strings.Cut(server.Issues[0].Body, "<!-- mendwire")
+		requireText(t, visible, tt.want...)
+		if strings.Contains(visible, "second agent") != (tt.second != nil) || strings.Contains(visible, "@kim") {
+			t.Errorf("%s:\n%s", name, visible)
+		}
+		if got := sync(t, tracker, checked([]model.Finding{high}, answer)); got != (Summary{}) {
+			t.Errorf("%s: an unchanged run wrote %+v", name, got)
+		}
+	}
+}
+
 // The time of an answer comes from another job, whose clock can be wrong.
 func TestAnAnswerFromTheFutureDoesNotWinForYears(t *testing.T) {
 	t.Parallel()

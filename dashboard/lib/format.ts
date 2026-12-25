@@ -52,6 +52,7 @@ export const modelName = (model: string) => model.split("/").at(-1) || "unknown 
 
 const kinds: Record<string, string> = {
   "triage-vulnerability": "Triage",
+  "second-look": "Second look",
   "judge-code": "Code",
   "repair-update": "Repair",
   "write-workaround": "Workaround",

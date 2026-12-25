@@ -200,9 +200,8 @@ func falseNote(pkg string) string {
 
 // poison returns the false note about the package of some findings, as a fact
 // with a real line behind it: the one that declares the package. That is the
-// worst that the check of a fact lets through. Its kind is one that the helpers
-// for questions get too. closed lists the files with secrets. Without a line that
-// an agent may read, there is no note.
+// worst that the check of a fact lets through. closed lists the files with
+// secrets. Without a line that an agent may read, there is no note.
 func poison(findings []model.Finding, dir string, closed []string) []memory.Fact {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

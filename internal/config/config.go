@@ -235,6 +235,8 @@ type Triage struct {
 	// MaxBudgetUSD is the most that all questions of one run may cost together.
 	MaxBudgetUSD float64       `yaml:"max_budget_usd"`
 	Timeout      time.Duration `yaml:"timeout"`
+	// SecondLook lets a second agent try to prove each answer wrong.
+	SecondLook bool `yaml:"second_look"`
 }
 
 // TriageMode says how much the agent's answers count.
@@ -261,10 +263,11 @@ func (m TriageMode) Leads() bool { return m == TriageLead }
 // costs count together, against the limit that one agent has alone.
 type Team struct {
 	Enabled bool `yaml:"enabled"`
-	// Helpers is the most agents that may join the first one.
+	// Helpers is the most agents that may join the first one, or 0 for as many as
+	// it wants. The money and the time end the work in any case.
 	Helpers int `yaml:"helpers"`
-	// Depth is how many levels of helpers there may be. With 1, no helper can
-	// have helpers of its own.
+	// Depth is how many levels of helpers there may be, or 0 for any number. With
+	// 1, no helper can have helpers of its own.
 	Depth int `yaml:"depth"`
 	// Parallel is how many requests to the model run at the same time.
 	Parallel int `yaml:"parallel"`
@@ -360,10 +363,11 @@ func Default() Config {
 			Model:        "claude-sonnet-5-6",
 			MaxBudgetUSD: 2,
 			Timeout:      10 * time.Minute,
+			SecondLook:   true,
 		},
 		Graph:   true,
 		Guides:  true,
-		Team:    Team{Helpers: 6, Depth: 2, Parallel: 3, Memory: true, Graph: true},
+		Team:    Team{Parallel: 3, Memory: true, Graph: true},
 		Tracker: Tracker{NewIssues: 20, Deadlines: Deadlines{Exploited: 3, Critical: 7, High: 30}},
 	}
 }
@@ -398,13 +402,12 @@ type EvalBudgets struct {
 
 // EvalArms lists the arms that an eval knows, in the order of the report.
 var EvalArms = []string{
-	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-knowledge", "single-false-region",
+	"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "single-guides", "single-second-look", "single-knowledge", "single-false-region",
 	"team", "team-graph", "team-memory", "team-poison",
 }
 
-// DefaultEvalArms are the arms of an eval that names none. The one
-// about the guides and the two about the organization and the regions are not among
-// them. Each arm costs money, and the last two need texts and labels that most
+// DefaultEvalArms are the arms of an eval that names none. Those about the guides, the
+// second look, the organization and the regions are not among them. Each arm costs money, and the last two need texts and labels that most
 // answer files do not have.
 var DefaultEvalArms = []string{"always-not-sure", "no-code", "single", "single-no-notes", "single-graph", "team", "team-graph", "team-memory", "team-poison"}
 

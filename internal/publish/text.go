@@ -176,7 +176,7 @@ func writeAnswers(out *strings.Builder, findings []model.Finding, answers []tria
 			fmt.Fprintf(out, "- and %d more\n", len(decided)-i)
 			break
 		}
-		fmt.Fprintf(out, "- %s: **%s**, priority %s. %s\n", report.Escape(answer.Vulnerability), answer.Verdict, answer.Priority, report.Escape(answer.Reason))
+		fmt.Fprintf(out, "- %s: **%s**, priority %s. %s\n", report.Escape(answer.Vulnerability), answer.Verdict, answer.Priority, report.Escape(answer.Said()))
 	}
 }
 

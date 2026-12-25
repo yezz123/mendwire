@@ -281,3 +281,38 @@ func TestWithTimeoutChangesOnlyTheCopy(t *testing.T) {
 		t.Errorf("%+v and %+v", longer, client)
 	}
 }
+
+func TestContentIsSentAsItIs(t *testing.T) {
+	t.Parallel()
+	const secret = "a-key-without-a-known-form"
+	var kind, got string
+	var visits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		visits++
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		kind, got = r.Header.Get("Content-Type"), string(body)
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":"`+r.Header.Get("X-Api-Key")+` is wrong"}`)
+	}))
+	defer server.Close()
+	request := Request{
+		Method: http.MethodPost, URL: server.URL, Content: []byte("\x0a\x00{"), Secrets: []string{secret},
+		Header: http.Header{"Content-Type": {"application/x-protobuf"}, "X-Api-Key": {secret}},
+	}
+	_, err := New("test").Bytes(t.Context(), request)
+	if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[removed] is wrong") {
+		t.Error(err)
+	}
+	if kind != "application/x-protobuf" || got != "\x0a\x00{" {
+		t.Errorf("the server got %q as %s", got, kind)
+	}
+	// A shorter time keeps the choice.
+	request.URL, visits = server.URL+"/moved", 0
+	if _, err := New("test").WithoutRedirects().WithTimeout(time.Minute).Bytes(t.Context(), request); err == nil || visits != 1 {
+		t.Errorf("%d visits, %v", visits, err)
+	}
+}

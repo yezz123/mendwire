@@ -100,14 +100,15 @@ triage:                 # does a vulnerability affect the project?
   model: claude-sonnet-5-6
   max_budget_usd: 2     # per run, for all repositories together
   timeout: 10m          # per question
+  second_look: true     # let a second agent try to prove each answer wrong; see docs/how-it-works.md
 
 graph: true             # let one agent alone ask Graphify for a map of the code, if it is installed
 guides: true            # let the agents open short security guides; see docs/agent.md
 
 team:                   # several agents for one question or change; see "A team of agents"
   enabled: false
-  helpers: 6            # at most, for each question or change
-  depth: 2              # levels of helpers; 1: no helper has helpers of its own
+  helpers: 0            # the most agents that the first one can create for a job; 0: as many as it needs
+  depth: 0              # the most levels of them; 1: only the first agent creates others; 0: no limit
   parallel: 3           # requests to the model at the same time
   memory: true          # keep facts about a project for later runs
   graph: true           # ask Graphify what calls what, if it is installed
@@ -420,6 +421,8 @@ There is one pull request for each repository, and it does not count for `limits
 | `MENDWIRE_MEMORY_WRITE_URL` | `memory push` | the same, for a user who can write |
 | `MENDWIRE_MEMORY_CA` | `memory pull`, `memory push` | a file with the certificate of the database's own authority, if it has one |
 | `MENDWIRE_JOURNAL` | all commands that do work, except `memory` | the folder of [the journal](./dashboard.md#the-journal), or `off` |
+| `MENDWIRE_TRACES` | `run`, `triage` | the repositories whose [steps](./traces.md) are sent to a service; without it, nothing is |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | the same | the address of that service, and the headers with its key |
 | `MENDWIRE_DASHBOARD` | `dashboard` | the folder with the built page of [the dashboard](./dashboard.md#open-it) |
 
 [Setup](./setup.md) explains how to create the tokens.

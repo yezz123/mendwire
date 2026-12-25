@@ -12,7 +12,13 @@ const Removed = "[removed]"
 
 // credential matches the well-known kinds. The agent is told not to repeat any,
 // and this catches the obvious ones.
-var credential = regexp.MustCompile(privateKey + `|\b(?:` + strings.Join(tokens, "|") + `)`)
+var credential = regexp.MustCompile(privateKey + `|(?:\b|` + escape + `)(?:` + strings.Join(tokens, "|") + `)`)
+
+// escape is a sign as code and JSON write it, such as \n. Its last letter would make
+// the token after it look like a part of a longer word.
+const escape = `\\(?:[abfnrtv0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})`
+
+var escaped = regexp.MustCompile(`^` + escape)
 
 // privateKey is a block of lines, which can be cut at its end.
 const privateKey = `(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$))`
@@ -31,6 +37,7 @@ var tokens = []string{
 	`sk-[A-Za-z0-9]{32,}`,                             // OpenAI before, and others that use its form
 	`llmgtwy_[A-Za-z0-9]{20,}`,                        // LLM Gateway
 	`hf_[A-Za-z0-9]{30,}`,                             // Hugging Face
+	`lsv2_[a-z]{2}_[A-Za-z0-9_]{20,}`,                 // LangSmith
 	`AIza[A-Za-z0-9_-]{35,}`,                          // Google
 	`AKIA[A-Za-z0-9_-]{10,}`,                          // AWS
 	`ASIA[A-Z2-7]{16}\b`,                              // AWS, for a short time
@@ -44,7 +51,7 @@ var tokens = []string{
 // Text hides the credentials in a text. The number of lines stays the same.
 func Text(text string) string {
 	return credential.ReplaceAllStringFunc(text, func(found string) string {
-		return Removed + strings.Repeat("\n", strings.Count(found, "\n"))
+		return escaped.FindString(found) + Removed + strings.Repeat("\n", strings.Count(found, "\n"))
 	})
 }
 
