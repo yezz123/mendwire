@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/ci"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/spend"
@@ -58,6 +59,9 @@ func (b Bundle) shown() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
 		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD)
+		if repository.Access != nil {
+			sum += max(0, repository.Access.CostUSD)
+		}
 		for _, item := range repository.Fixes {
 			if item.Agent != nil {
 				sum += max(0, item.Agent.CostUSD)
@@ -82,7 +86,11 @@ func (b Bundle) Spent() spend.Report {
 				made.Answers++
 			}
 		}
-		for _, judgement := range repository.Judged.Judgements {
+		judgements := repository.Judged.Judgements
+		if repository.Access != nil {
+			judgements = slices.Concat(judgements, repository.Access.Judgements)
+		}
+		for _, judgement := range judgements {
 			if !judgement.Asked.Before(began) {
 				made.Answers++
 			}
@@ -112,10 +120,13 @@ type Repository struct {
 	// Weaknesses are in the project's own files.
 	Weaknesses scanner.Weaknesses `json:"weaknesses,omitzero"`
 	// Judged is what the agent says about mistakes in the code.
-	Judged    triage.Judged `json:"judged,omitzero"`
-	Workflows Workflows     `json:"workflows,omitzero"`
-	Secrets   Secrets       `json:"secrets,omitzero"`
-	Fixes     []Fix         `json:"fixes,omitempty"`
+	Judged triage.Judged `json:"judged,omitzero"`
+	// Access is about missing access checks, which only agents look for. It is nil when
+	// nobody asked them to. What they are sure of is also in Weaknesses.
+	Access    *triage.Explored `json:"access,omitempty"`
+	Workflows Workflows        `json:"workflows,omitzero"`
+	Secrets   Secrets          `json:"secrets,omitzero"`
+	Fixes     []Fix            `json:"fixes,omitempty"`
 	// CodeRepairs are about the mistakes in the code that Judged calls real.
 	CodeRepairs []CodeRepair `json:"code_repairs,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
@@ -309,7 +320,33 @@ func (r Repository) check(dir string) error {
 	for _, item := range r.Fixes {
 		problems = append(problems, item.check(dir))
 	}
-	return errors.Join(append(problems, r.Workflows.check(), r.Secrets.check(), r.checkCode(dir))...)
+	return errors.Join(append(problems, r.Workflows.check(), r.Secrets.check(), r.checkCode(dir), r.checkAccess())...)
+}
+
+// checkAccess makes sure that only mistakes with a proof and a second look are among the
+// weaknesses, and that nothing counts as done that nobody has looked at.
+func (r Repository) checkAccess() error {
+	var explored triage.Explored
+	if r.Access != nil {
+		explored = *r.Access
+	}
+	var problems []error
+	if err := explored.Validate(); err != nil {
+		problems = append(problems, fmt.Errorf("the access checks: %w", err))
+	}
+	if slices.Contains(r.Weaknesses.Checked, scanner.Access) && (r.Access == nil || !explored.Complete()) {
+		problems = append(problems, errors.New("the access checks count as done, but nobody has looked at everything"))
+	}
+	confirmed := map[model.Weakness]bool{}
+	for _, mistake := range explored.Mistakes() {
+		confirmed[mistake] = true
+	}
+	for _, found := range r.Weaknesses.Found {
+		if found.Tool == scanner.Access && !confirmed[found] {
+			problems = append(problems, fmt.Errorf("nobody has proved that a check is missing in %s:%d", found.File, found.Line))
+		}
+	}
+	return errors.Join(problems...)
 }
 
 func (f Fix) check(dir string) error {

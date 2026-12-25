@@ -118,6 +118,14 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 			return bundle.Bundle{}, fmt.Errorf("triage is on but cannot run: %w", err)
 		}
 		runner.Triager, runner.Judge = triager, a.judge(cfg, triager, memory)
+		if cfg.AccessChecks.Enabled {
+			budget, err := a.budget(cfg.AccessChecks.MaxBudgetUSD, cfg.Triage.MaxQuestionUSD)
+			if err != nil {
+				return bundle.Bundle{}, fmt.Errorf("access_checks is on but cannot run: %w", err)
+			}
+			runner.Explorer = a.explorer(cfg, budget)
+			runner.Explorer.Memory, runner.Explorer.Judge.Memory = memory, memory
+		}
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {

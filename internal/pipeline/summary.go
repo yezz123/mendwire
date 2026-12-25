@@ -92,6 +92,7 @@ func details(cfg config.Config, repository bundle.Repository) string {
 		weaknessTable(repository),
 		repository.Judged.Table(repository.Name, repository.Commit, repository.Weaknesses.Found, maxJudged),
 		left("The agent has not looked at", repository.Judged.Waiting, "place"),
+		accessText(repository),
 		workflowList(repository),
 		secretList(repository),
 		codeList(repository),
@@ -135,7 +136,11 @@ func problemList(repository bundle.Repository) string {
 	for _, notice := range repository.Weaknesses.Notices {
 		fmt.Fprintf(&out, "- **Note:** %s. %s\n", report.Escape(notice.Title), report.Escape(notice.Detail))
 	}
-	for _, problem := range slices.Concat(repository.Triage.Problems, repository.Judged.Problems) {
+	said := slices.Concat(repository.Triage.Problems, repository.Judged.Problems)
+	if repository.Access != nil {
+		said = append(said, repository.Access.Problems...)
+	}
+	for _, problem := range said {
 		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
 	}
 	return out.String()
@@ -144,6 +149,23 @@ func problemList(repository bundle.Repository) string {
 // maxJudged is how much room the answers about one project's code get, in
 // characters.
 const maxJudged = 40_000
+
+// accessText says what the agents found out about the places where data from outside
+// comes in.
+func accessText(repository bundle.Repository) string {
+	if repository.Access == nil {
+		return ""
+	}
+	parts := []string{
+		repository.Access.Table(repository.Name, repository.Commit, maxJudged),
+		repository.Access.Rest(repository.Name, repository.Commit, 50),
+	}
+	parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
+	if len(parts) == 0 {
+		parts = append(parts, "The agents found no place where data from outside comes in.\n")
+	}
+	return "Missing access checks:\n\n" + strings.Join(parts, "\n")
+}
 
 func weaknessTable(repository bundle.Repository) string {
 	found := repository.Weaknesses.Found
