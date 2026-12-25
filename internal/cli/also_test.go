@@ -71,7 +71,11 @@ func (d readingDocker) Run(ctx context.Context, command execx.Command) (string, 
 		err = each("db.query(", func(file, text string, line int) {
 			report = append(report, map[string]any{"check_id": "javascript-sql-injection", "path": file, "start": map[string]int{"line": line}, "extra": map[string]string{"lines": text, "message": text}})
 		})
-		data, _ := json.Marshal(map[string]any{"results": report, "errors": []any{}, "paths": map[string]any{}})
+		failures := []any{}
+		if _, err := os.Stat(filepath.Join(dir, "large")); err == nil && strings.Contains(line, " --enable-interfile ") {
+			failures = append(failures, map[string]any{"level": "warn", "type": "Out of memory", "message": leaked})
+		}
+		data, _ := json.Marshal(map[string]any{"results": report, "errors": failures, "paths": map[string]any{}})
 		_, _ = command.Stdout.Write(data)
 		return "", err
 	case strings.Contains(line, "/zizmor:"):
@@ -155,6 +159,8 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 		"problem: baseline: gitleaks could not run", "Found 1 problem in the project's own files")
 	contains(t, app.do(ExitFindings, "check", project(t, map[string]string{"main.tf": ""}), "--also", "infrastructure", "--fail-on", "critical"),
 		"1 unknown.", "1 of them counts against this check (critical or worse, or unrated).")
+	contains(t, app.do(ExitOK, "check", project(t, map[string]string{"large": ""}), "--also", "code"),
+		"note: Opengrep could not follow all input from file to file\n", "No unsafe code in the project's own files.")
 	contains(t, app.do(ExitError, "check", "--rootfs", dir, "--also", "secrets"), "--also is about the files of a project")
 	contains(t, app.do(ExitError, "check", dir, "--also", "secret"), `--also: there is no check for "secret"`)
 }

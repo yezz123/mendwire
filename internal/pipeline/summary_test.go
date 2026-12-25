@@ -82,6 +82,7 @@ func TestSummary(t *testing.T) {
 			Weaknesses: scanner.Weaknesses{
 				Found:    []model.Weakness{secret},
 				Problems: []string{"zizmor could not run: exit status 1"},
+				Notices:  []model.Notice{{Title: "Opengrep could not follow all input", Detail: "Each file was still checked."}},
 			},
 		},
 		{

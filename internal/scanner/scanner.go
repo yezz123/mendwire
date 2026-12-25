@@ -141,11 +141,16 @@ func (s *Scanner) Weaknesses(ctx context.Context, dir string, exclude []string) 
 	if s == nil {
 		return result
 	}
+	code := func(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+		found, notices, err := s.code(ctx, dir, exclude)
+		result.Notices = append(result.Notices, notices...)
+		return found, err
+	}
 	for _, tool := range []struct {
 		name string
 		on   bool
 		look func(context.Context, string, []string) ([]model.Weakness, error)
-	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Opengrep, s.Config.Opengrep, s.code}, {Zizmor, s.Config.Zizmor, s.workflows}, {Trivy, s.Config.TrivyConfig, s.settings}} {
+	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Opengrep, s.Config.Opengrep, code}, {Zizmor, s.Config.Zizmor, s.workflows}, {Trivy, s.Config.TrivyConfig, s.settings}} {
 		if !tool.on {
 			continue
 		}

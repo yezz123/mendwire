@@ -146,24 +146,24 @@ func (s *Scanner) prepareCode(ctx context.Context, dir string) error {
 	return nil
 }
 
-// code runs Opengrep on the project's code.
-func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+// code runs Opengrep on the project's code. A notice says when it could not follow
+// all input from file to file.
+func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]model.Weakness, []model.Notice, error) {
 	if s.noCode != nil {
-		return nil, fmt.Errorf("%s could not run: %w", Opengrep, s.noCode)
+		return nil, nil, fmt.Errorf("%s could not run: %w", Opengrep, s.noCode)
 	}
 	if s.opengrep == "" {
-		return nil, fmt.Errorf("%s could not run: nobody prepared it", Opengrep)
+		return nil, nil, fmt.Errorf("%s could not run: nobody prepared it", Opengrep)
 	}
 	known, err := codeRules()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	args := []string{
 		"scan", "--config", ruleFolder, "--json", "--quiet", "--no-rewrite-rule-ids",
 		// The project cannot switch anything off.
 		"--disable-nosem", "--no-git-ignore", "--x-ignore-semgrepignore-files",
-		// Input often comes in through one file, and does harm in another one.
-		"--enable-interfile", "--jobs", "4", "--timeout", "10", "--max-target-bytes", "0",
+		"--jobs", "4", "--timeout", "10", "--max-target-bytes", "0",
 	}
 	for _, name := range notChecked {
 		args = append(args, "--exclude", name)
@@ -175,16 +175,47 @@ func (s *Scanner) code(ctx context.Context, dir string, exclude []string) ([]mod
 			args = append(args, "--exclude", "/"+name)
 		}
 	}
-	report, err := s.offline(ctx, Opengrep, dir, nil, []string{"--volume", s.ruleDir + ":" + ruleFolder + ":ro"}, append(args, checkout)...)
-	if err != nil {
-		return nil, err
+	look := func(more ...string) ([]byte, error) {
+		return s.offline(ctx, Opengrep, dir, nil, []string{"--volume", s.ruleDir + ":" + ruleFolder + ":ro"}, slices.Concat(args, more, []string{checkout})...)
 	}
-	return readCode(report, known)
+	// Input often comes in through one file, and does harm in another one.
+	var found []model.Weakness
+	if report, err := look(followInput...); err == nil {
+		all, missed, err := readCode(report, known)
+		if err != nil || !missed {
+			return all, nil, err
+		}
+		found = all
+	}
+	// In a large project, that can need too much time or memory. Opengrep then
+	// drops a rule, or a file, completely. Looking at each file alone is fast.
+	report, err := look()
+	if err != nil {
+		return nil, nil, err
+	}
+	alone, missed, err := readCode(report, known)
+	if err != nil {
+		return nil, nil, err
+	}
+	if missed {
+		return nil, nil, fmt.Errorf("%s did not finish: a rule needed too much time or memory", Opengrep)
+	}
+	found = append(found, alone...)
+	slices.SortFunc(found, model.CompareWeaknesses)
+	return slices.Compact(found), []model.Notice{{
+		Title:  "Opengrep could not follow all input from file to file",
+		Detail: "The project is too large for that, or too unusual. Each file was still checked on its own, so only a mistake that spans several files can be missing.",
+	}}, nil
 }
 
+// followInput has limits for each rule, in seconds and MiB. Without them, a
+// project with 2,000 files took all the memory that Docker had.
+var followInput = []string{"--enable-interfile", "--interfile-timeout", "60", "--max-memory", "3000"}
+
 // readCode reads Opengrep's report. The report also quotes the code, which this
-// code does not read.
-func readCode(report []byte, known map[string]rule) ([]model.Weakness, error) {
+// code does not read. It says that something is missed when Opengrep dropped a
+// rule, or did not use some rules on a file.
+func readCode(report []byte, known map[string]rule) (found []model.Weakness, missed bool, err error) {
 	type place struct {
 		Line int `json:"line"`
 	}
@@ -195,22 +226,22 @@ func readCode(report []byte, known map[string]rule) ([]model.Weakness, error) {
 			Start place  `json:"start"`
 		} `json:"results"`
 		Errors []struct {
-			Level string `json:"level"`
-			File  string `json:"path"`
-			Spans []struct {
+			Level   string `json:"level"`
+			Message string `json:"message"`
+			File    string `json:"path"`
+			Spans   []struct {
 				Start place `json:"start"`
 			} `json:"spans"`
 		} `json:"errors"`
 		Paths *struct{} `json:"paths"`
 	}
 	if json.Unmarshal(report, &parsed) != nil || parsed.Paths == nil { // its error could quote the report
-		return nil, fmt.Errorf("the report of %s could not be read", Opengrep)
+		return nil, false, fmt.Errorf("the report of %s could not be read", Opengrep)
 	}
-	var found []model.Weakness
 	for _, result := range parsed.Results {
 		rule, ok := known[result.Rule]
 		if !ok {
-			return nil, fmt.Errorf("the report of %s names a rule that Mendwire does not know", Opengrep)
+			return nil, false, fmt.Errorf("the report of %s names a rule that Mendwire does not know", Opengrep)
 		}
 		if result.Rule != readingRule {
 			found = append(found, model.Weakness{
@@ -223,8 +254,11 @@ func readCode(report []byte, known map[string]rule) ([]model.Weakness, error) {
 	for _, problem := range parsed.Errors {
 		switch {
 		case problem.Level == "error" && !strings.HasPrefix(problem.File, checkout+"/"):
-			return nil, fmt.Errorf("%s could not use its rules", Opengrep)
-		case problem.File != "" && !named[problem.File]:
+			return nil, false, fmt.Errorf("%s could not use its rules", Opengrep)
+		case problem.File == "":
+			// Every search from file to file ends after a few steps.
+			missed = missed || !strings.Contains(problem.Message, "the interfile search stopped at depth")
+		case !named[problem.File]:
 			named[problem.File] = true
 			unread := model.Weakness{
 				Tool: Opengrep, Rule: Unread, Title: "this file could not be checked completely", Severity: model.SeverityLow, File: inside(problem.File),
@@ -234,11 +268,9 @@ func readCode(report []byte, known map[string]rule) ([]model.Weakness, error) {
 			}
 			found = append(found, unread)
 		}
-		// The rest are warnings that a search from file to file ended after a few
-		// steps.
 	}
 	slices.SortFunc(found, model.CompareWeaknesses)
-	return slices.Compact(found), nil // one line can hold a mistake twice
+	return slices.Compact(found), missed, nil // one line can hold a mistake twice
 }
 
 // codeTimeout is longer than that of the other tools, because following input

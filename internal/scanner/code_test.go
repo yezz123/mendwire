@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,7 +55,7 @@ func TestMistakesInTheCode(t *testing.T) {
 	}
 	for _, wanted := range []string{
 		" --network none ", ",target=/src,readonly ", " --read-only ", " --cap-drop ALL ", " " + filepath.Join(work, "rules") + ":/rules:ro ", " " + opengrep + " scan ",
-		" --disable-nosem ", " --no-git-ignore ", " --x-ignore-semgrepignore-files ", " --exclude node_modules ", " --exclude /.venv/ /src",
+		" --disable-nosem ", " --no-git-ignore ", " --x-ignore-semgrepignore-files ", " --exclude node_modules ", " --exclude /.venv/ ", " --enable-interfile --interfile-timeout 60 --max-memory 3000 /src",
 	} {
 		if !strings.Contains(tools.ran[1], wanted) {
 			t.Errorf("no %q in: %s", wanted, tools.ran[1])
@@ -88,6 +89,62 @@ func TestCodeThatCouldNotBeCheckedIsNotClean(t *testing.T) {
 			}
 			if got := scanner.Weaknesses(t.Context(), t.TempDir(), nil); len(got.Checked) != 0 || !slices.Equal(got.Problems, []string{tt.want}) {
 				t.Errorf("got %+v, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// large answers like Opengrep on a project that is too large to follow input from
+// file to file.
+type large struct {
+	docker
+	follow, alone string
+	stopped       error
+}
+
+func (l *large) Run(ctx context.Context, command execx.Command) (string, error) {
+	l.reports, l.errors = map[string]string{Opengrep: l.alone}, nil
+	if strings.Contains(command.String(), " --enable-interfile ") {
+		l.reports, l.errors = map[string]string{Opengrep: l.follow}, map[string]error{Opengrep: l.stopped}
+	}
+	return l.docker.Run(ctx, command)
+}
+
+func TestCodeThatIsTooLargeToFollow(t *testing.T) {
+	t.Parallel()
+	const (
+		across = `{"check_id":"python-sql-injection","path":"/src/shop/store.py","start":{"line":7}}`
+		single = `{"check_id":"python-path-traversal","path":"/src/shop/files.py","start":{"line":3}}`
+		steps  = `{"level":"warn","type":"SemgrepWarning","message":"SemgrepWarning:\n rule go-sql-injection: the interfile search stopped at depth 3 with calls beyond it"}`
+		memory = `{"level":"warn","type":"Out of memory","message":"Out of memory when running python-path-traversal:\n Exceeded memory limit of 3000 MiB"}`
+		absent = `{"level":"warn","type":"SemgrepWarning","message":"SemgrepWarning:\n 2 Python targets under /src absent from the interfile graph: /src/shop/files.py"}`
+	)
+	report := func(results, errors string) string {
+		return `{"results":[` + results + `],"errors":[` + errors + `],"paths":{}}`
+	}
+	for name, tt := range map[string]struct {
+		tools   large
+		found   []string
+		notices int
+		problem string
+	}{
+		"small enough":          {large{follow: report(across+","+single, steps), alone: "not read"}, []string{"python-path-traversal", "python-sql-injection"}, 0, ""},
+		"a rule was dropped":    {large{follow: report(across, steps+","+memory), alone: report(single, "")}, []string{"python-path-traversal", "python-sql-injection"}, 1, ""},
+		"a file was left out":   {large{follow: report(across, absent), alone: report(across+","+single, "")}, []string{"python-path-traversal", "python-sql-injection"}, 1, ""},
+		"Docker stopped it":     {large{stopped: errors.New("docker: exit status 137"), alone: report(single, "")}, []string{"python-path-traversal"}, 1, ""},
+		"too large in any case": {large{follow: report("", memory), alone: report("", memory)}, nil, 0, "opengrep did not finish: a rule needed too much time or memory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			scanner := &Scanner{Runner: &tt.tools, Config: config.Scanners{Opengrep: true}}
+			scanner.Prepare(t.Context(), t.TempDir())
+			got := scanner.Weaknesses(t.Context(), t.TempDir(), nil)
+			var found []string
+			for _, weakness := range got.Found {
+				found = append(found, weakness.Rule)
+			}
+			if !slices.Equal(found, tt.found) || len(got.Notices) != tt.notices || strings.Join(got.Problems, "") != tt.problem || len(got.Checked) == len(got.Problems) {
+				t.Errorf("got %+v", got)
 			}
 		})
 	}

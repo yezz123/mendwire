@@ -198,9 +198,10 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
 	}
 	if len(options.also) > 0 {
-		own, problems := a.ownFiles(ctx, options, cfg)
+		own, found := a.ownFiles(ctx, options, cfg)
 		checked.OwnFiles = &own
-		checked.Problems = slices.Concat(checked.Problems, problems)
+		checked.Problems = slices.Concat(checked.Problems, found.Problems)
+		checked.Notices = slices.Concat(checked.Notices, found.Notices)
 		checked.Failing += own.Failing
 		if err := ctx.Err(); err != nil {
 			return report.Report{}, err
@@ -241,14 +242,14 @@ func (a *App) scan(ctx context.Context, options checkOptions, cfg config.Config)
 	return result.Without(engine.Scan(ctx, older)), ctx.Err()
 }
 
-// ownFiles looks for problems in the project's own files, and says what went
-// wrong. With a baseline, it leaves out what the older version has too.
-func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, []string) {
+// ownFiles looks for problems in the project's own files. What it found also says
+// what went wrong. With a baseline, it leaves out what the older version has too.
+func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, scanner.Weaknesses) {
 	tools := &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners}
 	var own report.OwnFiles
 	work, err := os.MkdirTemp("", "mendwire-")
 	if err != nil {
-		return own, []string{err.Error()}
+		return own, scanner.Weaknesses{Problems: []string{err.Error()}}
 	}
 	defer os.RemoveAll(work)
 	tools.Prepare(ctx, work)
@@ -272,7 +273,7 @@ func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Con
 			own.Failing++
 		}
 	}
-	return own, found.Problems
+	return own, found
 }
 
 // weaknesses runs the tools on a folder. Unlike a clone, a folder on somebody's
