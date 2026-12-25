@@ -157,19 +157,15 @@ func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pip
 // triager connects the agent to the advisories and to the answers of earlier
 // runs. It fails when no question could be asked, for example without a key.
 func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memory) (*triage.Triager, error) {
-	if limit := cfg.Triage.MaxBudgetUSD; limit < triage.LeastBudget || math.IsNaN(limit) { // YAML knows .nan, and nothing is more than that
-		return nil, fmt.Errorf("the cost limit of $%.2f is too low: a question needs at least $%.2f", limit, triage.LeastBudget)
+	budget, err := a.budget(cfg.Triage.MaxBudgetUSD, cfg.Triage.MaxQuestionUSD)
+	if err != nil {
+		return nil, err
 	}
 	reader := &agent.Reader{Host: a.host(cfg)}
 	if err := reader.Ready(); err != nil {
 		return nil, err
 	}
 	a.warnUntested(cfg, forTriage(cfg))
-	budget := triage.NewBudget(cfg.Triage.MaxBudgetUSD)
-	budget.Purse = a.purse
-	if err := budget.LimitQuestion(cfg.Triage.MaxQuestionUSD); err != nil {
-		return nil, err
-	}
 	triager := &triage.Triager{
 		Asker: reader, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget,
 		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
@@ -178,6 +174,27 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 		triager.Doubter = reader
 	}
 	return triager, nil
+}
+
+// budget returns what some questions may cost together, and each of them alone.
+func (a *App) budget(limit, question float64) (*triage.Budget, error) {
+	if limit < triage.LeastBudget || math.IsNaN(limit) { // YAML knows .nan, and nothing is more than that
+		return nil, fmt.Errorf("the cost limit of $%.2f is too low: a question needs at least $%.2f", limit, triage.LeastBudget)
+	}
+	budget := triage.NewBudget(limit)
+	budget.Purse = a.purse
+	return budget, budget.LimitQuestion(question)
+}
+
+// explorer makes what looks for missing access checks. A second agent always doubts
+// what the first one finds, whatever triage.second_look says.
+func (a *App) explorer(cfg config.Config, budget *triage.Budget) *triage.Explorer {
+	agents := &agent.Explorer{Host: a.host(cfg)}
+	return &triage.Explorer{
+		Lead: agents, Judge: &triage.Judge{
+			Asker: agents, Doubter: agents, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget, Now: time.Now,
+		},
+	}
 }
 
 // judge makes what asks the same model about a project's own code. Both share the

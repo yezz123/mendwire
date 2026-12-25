@@ -461,6 +461,7 @@ func (r Runner) configFor(modelName string, a arm) config.Config {
 	}
 	cfg.Team.Enabled, cfg.Team.Graph, cfg.Team.Memory = a.team, a.team && a.graph, a.memory
 	cfg.Graph, cfg.Guides, cfg.Triage.SecondLook = a.graph && !a.team, a.guides, a.secondLook
+	cfg.AccessChecks.Enabled = false // no arm asks about them, so nobody has to be ready for it
 	return cfg
 }
 

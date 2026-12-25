@@ -69,6 +69,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | notice | something a person should look at; it never fails a check |
 | problem | something that could not be read, so the check is incomplete |
 | weakness | a problem in the project's own files, such as a leaked secret |
+| entry | a place where data from outside comes in, and who should be allowed to use it |
 | plan | the update of one package or runtime, everywhere in the project |
 | outcome | what the update achieved |
 | proposal | the newest pull request for an update |

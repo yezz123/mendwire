@@ -25,6 +25,8 @@ To install and test a project, a computer runs code from many strangers. Mendwir
 
 It refuses all results when they list a repository twice, name a tool that Mendwire does not run, or are too large: 256 MB for the list, and 32 MB for each change. It also refuses an update when its package, version or vulnerability is more than one plain word. GitHub finds commands in titles and commit messages: `[skip ci]` would stop the project's own checks.
 
+For a [missing access check](./what-it-checks.md#missing-access-checks), `publish` wants the whole proof and the second look, and only your configuration decides whether there is an issue. But it has no copy of the project to look up the lines again. So hostile code in `run` could still invent such a mistake, or hide one. Read the lines before you change something.
+
 The label `triage` works in two jobs as well: one asks the agent, the other writes the comment.
 
 A [team of agents](./team.md) can keep what it learned in [a database](./memory-database.md). That takes two more jobs, one before `run` and one after it, with the same idea: the job with project code never gets the address of the database, and nobody trusts what it hands over. The jobs with the address run no project code, and cannot write to GitHub. What [people decided](./memory-database.md#what-people-decided) about pull requests goes from `publish` to the last job, so project code cannot invent a decision there.
@@ -76,7 +78,7 @@ With [`fix_code`](./configuration.md#repairs-of-your-own-code), a model writes a
 
 ## What the agent may do
 
-For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them, but not run anything: Mendwire runs the tests. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
+For triage, to judge mistakes in your own code, and to look for missing access checks, the agent can only read the files of the project. For repairs, it can also edit them, but not run anything: Mendwire runs the tests. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.
 
 [What the agent sees](./agent.md#what-the-agent-sees) lists what it gets to read.
 

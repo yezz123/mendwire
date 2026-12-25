@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -54,6 +56,9 @@ type Judgement struct {
 	// Second is what a second agent says about the answer. It is nil when nobody was
 	// asked.
 	Second *Second `json:"second_look,omitempty"`
+	// Read has the checksum of each file that the agents opened for an answer about an
+	// entry. Only the memory keeps it.
+	Read map[string]string `json:"read,omitempty"`
 }
 
 // Validate checks the form, also of what was saved.
@@ -72,6 +77,11 @@ func (j Judgement) Validate() error {
 	}
 	if slices.ContainsFunc(j.Proof, isSearch) || j.Second != nil && slices.ContainsFunc(j.Second.Proof, isSearch) {
 		return errors.New("only lines of the project count as a proof here, and no search")
+	}
+	if j.Rule == MissingCheck && j.Verdict == Real {
+		if err := j.isWay(); err != nil {
+			return err
+		}
 	}
 	return j.Second.validate(codeVerdicts...)
 }
@@ -132,6 +142,8 @@ type Place struct {
 type CodeReply struct {
 	Judgements map[int]Judgement
 	CostUSD    float64
+	// Files are those that the agent opened, or nil when nobody knows that.
+	Files []string
 	// Model and Notes are as in Reply.
 	Model string
 	Notes []string
@@ -150,11 +162,12 @@ type CodeMemory interface {
 }
 
 // Judge asks the agent about places in a project's own code, checks its answers
-// and remembers them.
+// and remembers them. Most places come from a rule. The others are entries, which an
+// Explorer brings.
 type Judge struct {
 	Asker CodeAsker
-	// Doubter lets a second agent try to prove each new "harmless" wrong. Without it,
-	// nobody looks twice.
+	// Doubter lets a second agent try to prove each new "harmless" wrong, and for
+	// entries each "real". Without it, nobody looks twice.
 	Doubter CodeDoubter
 	// Models and BackupWhenNotSure are as in Triager.
 	Models            []string
@@ -182,6 +195,7 @@ type place struct {
 	rejected  string // the same, once a model has used all its tries
 	by        string // which model that was
 	notes     []string
+	files     []string // that the agents opened for the answer, as in opened
 }
 
 // Run asks about as many places as the budget allows, the most severe first. When
@@ -196,7 +210,10 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 		return Judged{}, err
 	}
 	defer func() { err = errors.Join(err, project.Close()) }()
+	return j.run(ctx, project, request)
+}
 
+func (j *Judge) run(ctx context.Context, project *Project, request CodeRequest) (result Judged, err error) {
 	problems := map[string][]string{} // the files behind each problem
 	var places []*place
 	for _, found := range request.Found {
@@ -256,9 +273,10 @@ func (r CodeRequest) key(item *place) string {
 	return strings.Join([]string{r.Repository, item.found.ID(), item.found.File, hex.EncodeToString(sum[:8])}, " ")
 }
 
-// inFiles splits the places to ask about into groups in one file each.
+// inFiles splits the places to ask about into groups in one file each. An entry is a
+// question of its own, because the way from there can lead through the whole project.
 func inFiles(places []*place) [][]*place {
-	open := slices.DeleteFunc(slices.Clone(places), func(item *place) bool { return item.judgement != nil || item.key == "" })
+	open := slices.DeleteFunc(slices.Clone(places), func(item *place) bool { return item.key == "" || item.judgement != nil && !item.unproven() })
 	slices.SortStableFunc(open, func(a, b *place) int { return cmp.Compare(b.found.Severity, a.found.Severity) })
 	var order []string
 	byFile := map[string][]*place{}
@@ -270,7 +288,11 @@ func inFiles(places []*place) [][]*place {
 	}
 	var groups [][]*place
 	for _, name := range order {
-		groups = slices.AppendSeq(groups, slices.Chunk(byFile[name], perQuestion))
+		together := perQuestion
+		if byFile[name][0].entry() {
+			together = 1
+		}
+		groups = slices.AppendSeq(groups, slices.Chunk(byFile[name], together))
 	}
 	return groups
 }
@@ -310,7 +332,13 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 	if saved.Verdict == Unclear || saved.Second.missing() { // or somebody should still look
 		limit = maxAgeNotSure
 	}
+	if item.entry() && saved.Verdict != Harmless { // the repair can be in a file that no agent opened
+		limit = maxAgeNotSure
+	}
 	if age := j.Now().Sub(saved.Asked); age < 0 || age >= limit {
+		return nil, ""
+	}
+	if item.entry() && !saved.Unfinished && !project.unchanged(saved.Read) {
 		return nil, ""
 	}
 	if saved.Unfinished {
@@ -319,6 +347,7 @@ func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, wai
 	}
 	saved.Second = saved.Second.still(project)
 	if checked, err := project.judge(saved, item.found); err == nil {
+		item.files = slices.Collect(maps.Keys(checked.Read))
 		return &checked, ""
 	}
 	return nil, ""
@@ -344,10 +373,16 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		span.Set(traces.CameOut, judgements)
 		span.End(err)
 	}()
-	cost, err = j.answer(ctx, project, request, open, budget, span)
-	cost += j.lookAgain(ctx, project, request, open, budget-cost, span)
+	cost, err = j.answer(ctx, project, request, slices.DeleteFunc(slices.Clone(open), func(item *place) bool { return item.judgement != nil }), budget, span)
+	again, unseen := j.lookAgain(ctx, project, request, open, budget-cost, span)
+	if cost += again; unseen != nil && open[0].entry() { // without a second look, nobody sees the answer
+		err = errors.Join(err, unseen)
+	}
 	for _, item := range open {
 		if item.judgement != nil {
+			if item.entry() {
+				item.judgement.Read = project.behind(item)
+			}
 			j.save(item, *item.judgement)
 		}
 	}
@@ -357,6 +392,9 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 // answer lets the agent answer a question, in the way of Triager.answer: when it stays
 // unsure, the next model can try.
 func (j *Judge) answer(ctx context.Context, project *Project, request CodeRequest, open []*place, budget float64, span *traces.Span) (cost float64, err error) {
+	if len(open) == 0 { // only the second agent has to look
+		return 0, nil
+	}
 	most := budget >= j.Budget.most()
 	models := j.Models
 	for {
@@ -387,6 +425,7 @@ func (j *Judge) askOne(ctx context.Context, project *Project, request CodeReques
 		if err != nil {
 			return cost, by, err
 		}
+		opened(open, reply)
 		var left []*place
 		for i, item := range open {
 			judgement, err := j.checked(project, item, i+1, reply, span)
@@ -483,7 +522,7 @@ func (j *Judge) save(item *place, judgement Judgement) {
 // corrected. The line that a rule found cannot show by itself that it is
 // harmless: something else has to.
 func (p *Project) judge(judgement Judgement, found model.Weakness) (Judgement, error) {
-	judgement.Line = found.Line // it may have moved since
+	judgement.Rule, judgement.File, judgement.Line = found.ID(), found.File, found.Line // the line may have moved since
 	if judgement.Verdict == Unclear {
 		judgement.Proof = p.holding(slices.DeleteFunc(slices.Clone(judgement.Proof), isSearch))
 		return judgement, judgement.Validate()
@@ -505,6 +544,9 @@ func (p *Project) judge(judgement Judgement, found model.Weakness) (Judgement, e
 		elsewhere = elsewhere || line.File != found.File || line.Line != found.Line
 	}
 	if judgement.Verdict == Harmless && !elsewhere {
+		if found.Tool == scanner.Access {
+			return judgement, errors.New("the place itself does not show who may use it, so also quote the line that checks that, or that shows why nobody can do harm")
+		}
 		return judgement, errors.New("the line that the rule found does not show that it is harmless, so quote the line that does")
 	}
 	judgement.Proof = proofs
@@ -518,11 +560,8 @@ func (j Judged) Table(repository, commit string, found []model.Weakness, size in
 		verdict CodeVerdict
 		text    string
 	}{{Real, "real"}, {Unclear, "not sure"}, {Harmless, "harmless, not confirmed"}}
-	link := func(file string, line int) string {
-		return report.Link(fmt.Sprintf("%s:%d", file, line), report.FileURL(repository, commit, file, line))
-	}
 	// With several models, people want to know whose answer they read.
-	mixed := slices.ContainsFunc(j.Judgements, func(one Judgement) bool { return one.Model != j.Judgements[0].Model })
+	named := mixed(j.Judgements)
 	var rows []string
 	for _, kind := range kinds {
 		for _, place := range found {
@@ -530,31 +569,50 @@ func (j Judged) Table(repository, commit string, found []model.Weakness, size in
 			if index < 0 || j.Judgements[index].Verdict != kind.verdict {
 				continue
 			}
-			judgement := j.Judgements[index]
-			links := func(before string, proofs []Proof) string {
-				var texts []string
-				for _, proof := range proofs {
-					texts = append(texts, link(proof.File, proof.Line))
-				}
-				if len(texts) == 0 {
-					return ""
-				}
-				return before + strings.Join(texts, ", ")
-			}
-			why := report.Escape(judgement.Reason) + links(" See ", judgement.Proof)
-			if mixed && judgement.Model != "" {
-				why += " Answered by " + report.Code(judgement.Model) + "."
-			}
-			if second := judgement.SecondLook(); second != "" {
-				why += "<br>" + report.Escape(second) + links(" See ", judgement.Second.Proof)
-			}
-			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", kind.text, link(place.File, place.Line), report.Code(place.Rule), why))
+			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", kind.text, linkTo(repository, commit, place.File, place.Line), report.Code(place.Rule), j.Judgements[index].why(repository, commit, named)))
 		}
 	}
+	return fitting("| The agent says | Where | Problem | Why |\n| --- | --- | --- | --- |\n", rows, size)
+}
+
+// mixed reports whether several models gave the answers.
+func mixed(judgements []Judgement) bool {
+	return slices.ContainsFunc(judgements, func(one Judgement) bool { return one.Model != judgements[0].Model })
+}
+
+func linkTo(repository, commit, file string, line int) string {
+	return report.Link(fmt.Sprintf("%s:%d", file, line), report.FileURL(repository, commit, file, line))
+}
+
+// why returns the reason and the second look, with links to the proofs, and on demand
+// who gave the answer.
+func (j Judgement) why(repository, commit string, named bool) string {
+	links := func(proofs []Proof) string {
+		var texts []string
+		for _, proof := range proofs {
+			texts = append(texts, linkTo(repository, commit, proof.File, proof.Line))
+		}
+		if len(texts) == 0 {
+			return ""
+		}
+		return " See " + strings.Join(texts, ", ")
+	}
+	why := report.Escape(j.Reason) + links(j.Proof)
+	if named && j.Model != "" {
+		why += " Answered by " + report.Code(j.Model) + "."
+	}
+	if second := j.SecondLook(); second != "" {
+		why += "<br>" + report.Escape(second) + links(j.Second.Proof)
+	}
+	return why
+}
+
+// fitting returns a table with as many rows as fit, and says how many are left out.
+func fitting(head string, rows []string, size int) string {
 	if len(rows) == 0 {
 		return ""
 	}
-	table, shown := "| The agent says | Where | Problem | Why |\n| --- | --- | --- | --- |\n", 0
+	table, shown := head, 0
 	for _, row := range rows {
 		if len(table)+len(row) > size {
 			break

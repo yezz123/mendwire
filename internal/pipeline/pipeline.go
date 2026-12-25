@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/fix"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
+	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/parallel"
@@ -41,6 +42,8 @@ type Pipeline struct {
 	Triager *triage.Triager
 	// Judge finds out which mistakes in the code are real. It may be nil.
 	Judge *triage.Judge
+	// Explorer looks for missing access checks, which no rule can find. It may be nil.
+	Explorer *triage.Explorer
 	// Corrections is what people wrote about earlier answers.
 	Corrections triage.Corrections
 	// CloneURL returns the address of a repository.
@@ -167,6 +170,9 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 			found.Judged.Problems = append(found.Judged.Problems, err.Error())
 		}
 	}
+	if p.Explorer != nil {
+		p.explore(ctx, repository, dir, closed, waits, &found)
+	}
 	if p.Config.Mode == config.ModeReport {
 		return found, nil
 	}
@@ -191,6 +197,38 @@ func (p *Pipeline) repository(ctx context.Context, repository config.Repository,
 	}
 	found.CodeRepairs, err = worker.repairCode(ctx, found)
 	return found, err
+}
+
+// explore looks for missing access checks, and adds the ones that two agents agree on
+// to the problems in the project's own files. When something was not looked at, the check
+// does not count as done, or a mistake from an earlier run would seem to be solved.
+func (p *Pipeline) explore(ctx context.Context, repository config.Repository, dir string, closed []string, waits error, found *bundle.Repository) {
+	found.Access = &triage.Explored{Unread: []string{"."}}
+	if waits != nil { // the problems name the reason
+		return
+	}
+	explored, err := p.Explorer.Run(ctx, Exploration(p.Config, repository, triage.ExploreRequest{
+		Repository: repository.Name, Dir: dir, Closed: closed, Notes: repository.Facts, Organization: p.Config.Organization.Facts,
+	}))
+	if err != nil {
+		explored.Problems = append(explored.Problems, err.Error())
+	}
+	found.Access = &explored
+	found.Weaknesses.Found = append(slices.Clone(found.Weaknesses.Found), explored.Mistakes()...)
+	slices.SortStableFunc(found.Weaknesses.Found, model.CompareWeaknesses)
+	if err == nil && explored.Complete() {
+		found.Weaknesses.Checked = append(slices.Clone(found.Weaknesses.Checked), scanner.Access)
+	}
+}
+
+// Exploration adds to a request what the configuration leaves out and accepts.
+func Exploration(cfg config.Config, repository config.Repository, request triage.ExploreRequest) triage.ExploreRequest {
+	accepted, excluded := cfg.IgnoredIn(repository.Name), cfg.Reading(repository).Exclude
+	request.Skip = func(file string) bool { return scanner.LeavesOut(file) || glob.MatchAny(excluded, file) }
+	request.Accepted = func(place model.Weakness) bool {
+		return slices.ContainsFunc(accepted, func(entry config.Ignore) bool { return entry.Covers(place, time.Now()) })
+	}
+	return request
 }
 
 // Urgent counts the findings of a repository that need action.
