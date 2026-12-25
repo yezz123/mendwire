@@ -85,6 +85,8 @@ Mendwire reads only the rule and the place from Gitleaks, never the secret. Only
 
 `check --trivy-report` reads your own report, made with `--format json` on the same directory.
 
+With [`access_checks`](./configuration.md#access-checks), agents look for places that somebody can use who should not. They only read, after the other tools and before any code of the project runs. `publish` takes a mistake only when its whole way is there and a second agent has looked. When nobody has finished with a file, an older mistake in it stays in the issue.
+
 With [`fix_code`](./configuration.md#repairs-of-your-own-code), the agent writes a test and then a repair for a mistake in your own code. This happens after the updates, in the same job. Opengrep then looks at the whole project again. `publish` cannot run a test or Opengrep, so it only checks that the change has [the form of a repair](./safety.md#repairs-of-your-own-code).
 
 ## Workarounds

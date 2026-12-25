@@ -140,7 +140,7 @@ agent:
   enabled: true   # repairs updates that break the tests, and your own code if you want
 ```
 
-Triage costs at most $2 in a run, and repairs at most $6 for each repository. [Configuration](./configuration.md#triage) explains the modes.
+Triage costs at most $2 in a run, and repairs at most $6 for each repository. [Configuration](./configuration.md#triage) explains the modes. Agents can also look for [missing access checks](./configuration.md#access-checks), with a limit of its own.
 
 To try triage on your computer first, run this in a project. Without a key it uses the login of the `claude` command. No tool looks for secrets here, so the agent may read a file that holds one:
 

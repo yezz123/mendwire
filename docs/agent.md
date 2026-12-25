@@ -91,6 +91,7 @@ Whoever runs the model receives the code that the agent reads.
 - the project's code, but not files such as `.env`, `.npmrc` and `*.pem`. In the workflows, for `mendwire run` and for the [eval](./eval.md) you can turn on [Gitleaks](./configuration.md#other-tools): every other file in which it finds a secret then stays closed too. `mendwire triage DIR` does not look for secrets
 - the advisory, and whether attackers use the vulnerability
 - for a mistake in your own code, the rule, and up to 12 lines before and after the place. For its repair, also your test commands, and what the tests said
+- for [missing access checks](./what-it-checks.md#missing-access-checks), the names of all files with code, and then one place after the other, with the lines around it
 - your [notes](./configuration.md#notes-about-a-project), and your text about [the organization](./configuration.md#the-organization-and-the-regions). For repairs and workarounds, it only gets them in a private repository
 - for triage, also your reasons in `ignore`, earlier answers about the same package, and what you wrote about the regions of the repository: the texts, and the deployments of this repository
 - what a person wrote in the issue, or the output of the test or CI job that failed
@@ -192,6 +193,9 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 | [second-look](https://github.com/yezz123/mendwire/blob/main/skills/second-look/SKILL.md) | is an answer wrong that another agent gave |
 | [judge-code](https://github.com/yezz123/mendwire/blob/main/skills/judge-code/SKILL.md) | is a mistake in your own code real, and what proves it |
 | [doubt-code](https://github.com/yezz123/mendwire/blob/main/skills/doubt-code/SKILL.md) | is it wrong that a place in your own code is harmless |
+| [list-entries](https://github.com/yezz123/mendwire/blob/main/skills/list-entries/SKILL.md) | where data from outside comes in, and who should be allowed to use each place |
+| [check-access](https://github.com/yezz123/mendwire/blob/main/skills/check-access/SKILL.md) | can somebody use such a place who should not, and what proves it |
+| [doubt-access](https://github.com/yezz123/mendwire/blob/main/skills/doubt-access/SKILL.md) | is it wrong that a check is missing |
 | [repair-update](https://github.com/yezz123/mendwire/blob/main/skills/repair-update/SKILL.md) | an update that breaks something |
 | [write-workaround](https://github.com/yezz123/mendwire/blob/main/skills/write-workaround/SKILL.md) | no update can be installed yet |
 | [show-mistake](https://github.com/yezz123/mendwire/blob/main/skills/show-mistake/SKILL.md) | a test that fails because of a mistake in your own code |
@@ -207,10 +211,10 @@ Some questions need more knowledge than these files have room for. So the agent 
 | --- | --- | --- |
 | [check-injection](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-injection/SKILL.md) | triage, your own code, tests for a mistake | queries, commands, templates, file paths, archives, requests to other servers, stored objects |
 | [check-browser-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-browser-code/SKILL.md) | triage, your own code, tests for a mistake | script injection, prototype pollution, messages between pages |
-| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, tests for a mistake | tokens, sign-in, access rules, headers, caches |
+| [check-sign-in-and-http](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-sign-in-and-http/SKILL.md) | triage, your own code, missing access checks, tests for a mistake | tokens, sign-in, access rules, headers, caches |
 | [check-denial-of-service](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-denial-of-service/SKILL.md) | triage | slow patterns, unpacking, missing limits, crashes |
 | [check-native-code](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-native-code/SKILL.md) | triage | memory errors in packages with parts in C, C++ or unsafe Rust |
-| [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code | trying to prove an answer wrong before handing it in |
+| [doubt-the-answer](https://github.com/yezz123/mendwire/blob/main/skills/guides/doubt-the-answer/SKILL.md) | triage, your own code, missing access checks | trying to prove an answer wrong before handing it in |
 | [find-every-case](https://github.com/yezz123/mendwire/blob/main/skills/guides/find-every-case/SKILL.md) | repairs, workarounds | finding all places with the same cause |
 | [check-the-change](https://github.com/yezz123/mendwire/blob/main/skills/guides/check-the-change/SKILL.md) | workarounds, repairs of your own code | looking for gaps in a finished change |
 
