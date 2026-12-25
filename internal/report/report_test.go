@@ -346,6 +346,77 @@ func TestVerdictSaysWhatWasChecked(t *testing.T) {
 	}
 }
 
+// own is a result about a project's own files. Its texts come from outside.
+func own() *OwnFiles {
+	return &OwnFiles{
+		Checked: []string{"secrets", "unsafe workflows"}, Known: 2, Failing: 1, Accepted: make([]model.AcceptedWeakness, 1),
+		Found: []model.Weakness{
+			{Tool: "gitleaks", Rule: "key", Title: "looks like a \x1bsecret @team <img src=x>", File: "app/a b|c.py", Line: 3, Severity: model.SeverityCritical, URL: "javascript:x"},
+			{Tool: "zizmor", Rule: "artipacked", Title: "credentials", File: ".github/workflows/ci.yml", Line: 9, Severity: model.SeverityMedium, URL: "https://docs.test/#artipacked"},
+			{Tool: "zizmor", Rule: "artipacked", Title: "credentials", File: ".github/workflows/ci.yml", Severity: model.SeverityMedium, URL: "javascript:x"},
+		},
+	}
+}
+
+func TestOwnFilesFitEveryFormat(t *testing.T) {
+	t.Parallel()
+	report := sample()
+	report.OwnFiles, report.Folder = own(), "web"
+	report.Failing++
+	requireContains(t, render(t, "table", report),
+		"In the project's own files\n  critical  gitleaks/key       app/a b|c.py:3              looks like a secret @team <img src=x>\n",
+		"  medium    zizmor/artipacked  .github/workflows/ci.yml    credentials\n",
+		"Found 3 new problems in the project's own files: 1 critical, 2 medium.\n1 of them counts against this check (high or worse, or unrated).\n",
+		"2 problems in the project's own files in the baseline too, and not listed here.\n1 problem in the project's own files accepted in the configuration.\n",
+	)
+	markdown := render(t, "markdown", report)
+	requireContains(t, markdown, "\n### In the project's own files\n\n| Severity |", "| `.github/workflows/ci.yml:9`, `.github/workflows/ci.yml` |", "Found 3 new problems")
+	if strings.Contains(markdown, "<img") || strings.Contains(markdown, " @team") || strings.Contains(markdown, "b|c") || strings.Contains(markdown, "javascript:x") {
+		t.Errorf("a text from outside became Markdown:\n%s", markdown)
+	}
+	before := render(t, "table", sample())
+	line, _, _ := strings.Cut(before[strings.Index(before, "of them count")-2:], "\n")
+	requireContains(t, render(t, "table", report), line) // the vulnerabilities count as before
+
+	var log sarifLog
+	if err := json.Unmarshal([]byte(render(t, "sarif", report)), &log); err != nil {
+		t.Fatal(err)
+	}
+	rules, results := log.Runs[0].Tool.Driver.Rules, log.Runs[0].Results
+	secret, first, second := results[len(results)-3], results[len(results)-2], results[len(results)-1]
+	if secret.RuleID != "gitleaks/key" || secret.Level != "error" || secret.Message.Text != "looks like a secret @team <img src=x>" || secret.Locations[0].Physical.Artifact.URI != "web/app/a%20b%7Cc.py" || secret.Locations[0].Physical.Region.StartLine != 3 {
+		t.Errorf("the secret is %+v", secret)
+	}
+	if first.Level != "warning" || second.Locations[0].Physical.Region.StartLine != 1 || first.Fingerprints["primaryLocationLineHash"] == second.Fingerprints["primaryLocationLineHash"] {
+		t.Errorf("the workflow has %+v and %+v", first, second)
+	}
+	if rule := rules[len(rules)-1]; rule.ID != "zizmor/artipacked" || rule.HelpURI != "https://docs.test/#artipacked" || rule.Properties.SecuritySeverity != "5.5" || rules[len(rules)-2].ID != "gitleaks/key" || rules[len(rules)-2].HelpURI != "" || strings.Contains(rules[len(rules)-2].Help.Markdown, "<img") {
+		t.Errorf("rules = %+v", rules[len(rules)-2:])
+	}
+	requireContains(t, render(t, "json", Report{OwnFiles: &OwnFiles{}}), `"checked": []`, `"found": []`)
+	if text := render(t, "json", Report{}); strings.Contains(text, "own_files") {
+		t.Errorf("nobody asked for the project's own files:\n%s", text)
+	}
+}
+
+func TestOwnFilesAreNeverCleanWithoutACheck(t *testing.T) {
+	t.Parallel()
+	every := []string{"secrets", "unsafe workflows", "unsafe server settings"}
+	for want, report := range map[string]Report{
+		"No supported dependency files or packages were found. No secrets, unsafe workflows or unsafe server settings in the project's own files.": {OwnFiles: &OwnFiles{Checked: every}},
+		"No supported dependency files or packages were found. No new secrets in the project's own files.":                                         {OwnFiles: &OwnFiles{Checked: every[:1], Known: 1}},
+		"The check is incomplete. No secrets or unsafe workflows in the project's own files.":                                                      {OwnFiles: &OwnFiles{Checked: every[:2]}, Problems: []string{"trivy: down"}},
+		"The check is incomplete. Nothing could be checked.":                                                                                       {OwnFiles: &OwnFiles{}, Problems: []string{"docker: down"}},
+		"The check is incomplete. Found 1 problem in the project's own files: 1 unknown. 1 of them counts against this check (high or worse, or unrated).": {
+			OwnFiles: &OwnFiles{Found: make([]model.Weakness, 1), Failing: 1}, Failing: 1, Threshold: model.SeverityHigh, Problems: []string{"trivy: down"},
+		},
+	} {
+		if got := Verdict(report); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 func TestUnknownFormat(t *testing.T) {
 	t.Parallel()
 	if _, err := For("xml"); err == nil {

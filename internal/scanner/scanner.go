@@ -70,6 +70,10 @@ var images = func() map[string]string {
 	return pinned
 }()
 
+// dockerError is what Docker itself says when it cannot start a container. The
+// tool has said nothing then, and the line after it only recommends the help.
+var dockerError = regexp.MustCompile(`(?m)^(?:docker: Error response from daemon: |(?:docker: )?(?:Cannot connect to the Docker daemon|failed to connect to the docker API) ).+$`)
+
 // Image returns the image of a tool. Another image can find other things.
 func Image(tool string) string { return images[tool] }
 
@@ -152,7 +156,10 @@ func (s *Scanner) offline(ctx context.Context, tool, dir string, messages io.Wri
 	if err != nil {
 		return nil, err
 	}
-	return s.run(ctx, tool, messages, append(options, "--network", "none", "--volume", absolute+":"+checkout+":ro"), args...)
+	// Unlike --volume, this fails when Docker cannot see the folder, as in a job
+	// that runs in a container itself. With an empty folder, all would look fine.
+	source := strings.ReplaceAll("source="+absolute, `"`, `""`)
+	return s.run(ctx, tool, messages, append(options, "--network", "none", "--mount", `type=bind,"`+source+`",target=`+checkout+",readonly"), args...)
 }
 
 // run starts a container and returns what the tool writes to its standard
@@ -162,9 +169,11 @@ func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options [
 		return nil, fmt.Errorf("%s could not run: docker is not installed", tool)
 	}
 	name := "mendwire-" + tool + "-" + strings.ToLower(rand.Text())
-	command := []string{
-		"run", "--rm", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/tmp",
-		"--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
+	// Without --quiet, Docker writes about the download of an image between the
+	// messages of the tool, and the first look would seem incomplete.
+	command := []string{"run", "--rm", "--quiet", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/tmp"}
+	if user := os.Getuid(); user >= 0 { // Windows has none
+		command = append(command, "--user", strconv.Itoa(user)+":"+strconv.Itoa(os.Getgid()))
 	}
 	report := &limited{}
 	messages, err := s.Runner.Run(ctx, execx.Command{
@@ -176,7 +185,9 @@ func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options [
 	if err != nil {
 		// Stopping the docker command does not stop the container.
 		_, _ = s.Runner.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
-		if tool == Gitleaks { // what it says could quote a secret
+		if refused := dockerError.FindString(messages); refused != "" {
+			messages = refused
+		} else if tool == Gitleaks { // what it says could quote a secret
 			messages = "run it by hand to see why"
 		}
 		return nil, &failure{tool, err, redact.LastLine(messages)}

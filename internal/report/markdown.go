@@ -20,6 +20,9 @@ func Markdown(w io.Writer, report Report) error {
 		fmt.Fprintf(&out, "%s\n", line)
 	}
 	writeRows(&out, rows(report.Findings))
+	if own := report.OwnFiles; own != nil && len(own.Found) > 0 {
+		fmt.Fprintf(&out, "\n### %s\n\n%s", ownHeading, Weaknesses("", "", own.Found))
+	}
 	writeList(&out, "Urgent according to Zero Wire", urgent(report.Findings), func(finding model.Finding) string {
 		return fmt.Sprintf("%s: %s", Link(finding.Advisory.ID, finding.Advisory.Briefing), Escape(finding.Advisory.Summary))
 	})

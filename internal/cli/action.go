@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -28,6 +29,7 @@ type actionInputs struct {
 	RootFS        string `json:"rootfs"`
 	Config        string `json:"config"`
 	TrivyReport   string `json:"trivy-report"`
+	Also          string `json:"also"`
 	FailOn        string `json:"fail-on"`
 	IgnoreUnfixed string `json:"ignore-unfixed"`
 	OnlyNew       string `json:"only-new"`
@@ -110,7 +112,7 @@ func (a *App) actionCheck(ctx context.Context) ([]output, error) {
 	switch {
 	case errors.Is(err, errFindings):
 		a.workflow().annotate("error", report.Verdict(checked))
-	case err == nil && !partial && checked.Components == 0 && checked.Reports == 0: // maybe the wrong folder
+	case err == nil && !partial && checked.Components == 0 && checked.Reports == 0 && checked.OwnFiles == nil: // maybe the wrong folder
 		a.workflow().annotate("warning", report.Verdict(checked))
 	}
 	return outputs, err
@@ -150,6 +152,9 @@ func parseInputs(text string) (actionInputs, error) {
 func (i actionInputs) settings() (actionSettings, error) {
 	settings := actionSettings{
 		dir: cmp.Or(i.Directory, "."), rootFS: i.RootFS, configPath: i.Config, trivyReport: i.TrivyReport, failOn: i.FailOn,
+	}
+	for name := range strings.FieldsFuncSeq(i.Also, func(char rune) bool { return char == ',' || unicode.IsSpace(char) }) {
+		settings.also = append(settings.also, name)
 	}
 	if settings.rootFS != "" && settings.dir != "." {
 		return settings, errors.New("use either directory or rootfs, not both")
@@ -270,8 +275,13 @@ func counts(checked report.Report) []output {
 			exploited++
 		}
 	}
+	own := "" // nobody looked
+	if checked.OwnFiles != nil {
+		own = strconv.Itoa(len(checked.OwnFiles.Found))
+	}
 	outputs := []output{
 		{"findings", strconv.Itoa(len(checked.Findings))},
+		{"own-files", own},
 		{"failing", strconv.Itoa(checked.Failing)},
 		{"exploited", strconv.Itoa(exploited)},
 	}

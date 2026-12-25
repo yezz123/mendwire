@@ -395,6 +395,32 @@ func TestBranches(t *testing.T) {
 	}
 }
 
+func TestIgnored(t *testing.T) {
+	t.Parallel()
+	dir := origin(t, map[string]string{
+		".gitignore": ".env\nbuild/\n*.log\n", "app.py": "x\n", ".env": "x\n", "build/deep/a.py": "x\n", "build/known.py": "x\n", "web/new.log": "x\n", "web/new.py": "x\n",
+	})
+	gittest.Git(t, dir, "add", "--force", "build/known.py")
+	started := filepath.Join(t.TempDir(), "started")
+	gittest.Git(t, dir, "config", "core.fsmonitor", "touch '"+filepath.ToSlash(started)+"'; false")
+	for folder, want := range map[string][]string{
+		"":           {".env", "build/deep/", "web/new.log"},
+		"web":        {"new.log"},
+		"build/deep": nil, // somebody means it
+	} {
+		got, err := Open(execx.System{}, filepath.Join(dir, folder)).Ignored(t.Context())
+		if slices.Sort(got); err != nil || !slices.Equal(got, want) {
+			t.Errorf("in %q: %q, %v, want %q", folder, got, err, want)
+		}
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("the settings of the project started a program")
+	}
+	if got, err := Open(execx.System{}, t.TempDir()).Ignored(t.Context()); err == nil {
+		t.Errorf("without a repository: %q", got)
+	}
+}
+
 // Project code can change the settings of the folder that Mendwire was started in.
 // They must not decide who gets the token.
 func TestNothingAroundUsGetsTheToken(t *testing.T) {

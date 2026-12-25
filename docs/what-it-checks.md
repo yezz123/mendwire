@@ -21,20 +21,19 @@ Mendwire compares the exact versions that you use with lists of known vulnerabil
 
 | | What Mendwire does | When |
 | --- | --- | --- |
-| <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
-| <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | the same |
-| <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | the same |
-| <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | the same |
+| <Icon icon="key-round" /> Secrets | [Gitleaks](https://gitleaks.io) looks for passwords and keys. Mendwire shows the file and the line, never the secret | in [`mendwire check --also`](./check.md#look-for-secrets-and-unsafe-settings), [the GitHub Action](./action.md#look-for-secrets-and-unsafe-settings), and `mendwire run`, if you [turn it on](./configuration.md#other-tools) |
+| <Icon icon="git-commit-vertical" /> Old secrets | Gitleaks also reads [the older commits](#secrets-in-older-commits), because a deleted password is still in them | only in `mendwire run` |
+| <Icon icon="workflow" /> Workflows | [zizmor](https://docs.zizmor.sh) looks for unsafe settings in GitHub Actions | like secrets |
+| <Icon icon="cloud" /> Servers and clouds | [Trivy](https://trivy.dev) looks for unsafe settings in [the files that describe them](#files-for-servers-and-clouds) | like secrets |
 | <Icon icon="file-code" /> Your code | [an agent](./agent.md) says whether your code reaches a known vulnerability, and shows the lines behind its answer. It can also be not sure, or wrong, so read them. If there is no update, it can write [a temporary workaround](./how-it-works.md#workarounds) | in `mendwire triage` and `mendwire run`, if you turn it on. Workarounds only in `run` |
 
-You solve secrets and unsafe settings yourself. The summary of the run says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these four in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
+You solve secrets and unsafe settings yourself. The report says where they are. With [a tracker](./setup.md#2-tracking-issues), `mendwire publish` also keeps an issue for each of these four in a project, and it says what to do. Trivy can also give a second opinion about vulnerable packages.
 
 ## Not yet
 
-Use another tool for these, because Mendwire does not find them:
+Use another tool for this, because Mendwire does not find it:
 
 - <Icon icon="bug" /> **New mistakes in your own code,** such as an SQL injection or a missing access check. The agent only looks for ways to vulnerabilities that are already known.
-- <Icon icon="git-pull-request" /> **Secrets and unsafe settings in a pull request.** `mendwire check` and [the GitHub Action](./action.md) only look for known vulnerabilities.
 
 ## Secrets in older commits
 

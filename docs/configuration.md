@@ -143,6 +143,11 @@ In a run, only such findings get an update or an issue. The [agent's answers](#t
 
 `--baseline` names a folder with an older version of the project, and leaves out what that version has too. In [GitHub Actions](./action.md), `only-new: "true"` does this for pull requests and merge queues. Something that only a Trivy report knows counts as new, unless both versions have the same package in the same version. Packages that Mendwire does not read itself, such as those of Maven, always count as new.
 
+With [`--also`](./check.md#look-for-secrets-and-unsafe-settings), it compares the problems in the project's own files too:
+
+- A secret is known when the older version has the same text anywhere, so you can move it. Another secret in the same place is new.
+- An unsafe setting is known when the older version has the same problem in the same file. One more of them is new, and so are all in a file with a new name.
+
 ```bash
 git worktree add ../before main
 ```

@@ -35,6 +35,7 @@ All of them are optional.
 | `rootfs` | | The folder with the unpacked files of an image, to check that and not a project. |
 | `config` | `mendwire.yml` in the folder, if there is one; with `rootfs` none | The [configuration](./configuration.md) file. |
 | `trivy-report` | | A JSON report by Trivy about the same folder, to add what it found. |
+| `also` | | What else to look for [in the project's own files](#look-for-secrets-and-unsafe-settings): `secrets`, `workflows` and `infrastructure`, with commas or spaces between them. |
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
@@ -58,7 +59,8 @@ They are also there when the check fails the job.
 | --- | --- |
 | `result` | `passed`, `failed` because of what was found, or `error` because the check could not finish |
 | `findings` | how many vulnerabilities were found; one that is in two files counts twice |
-| `failing` | how many of them count, and so fail the job |
+| `own-files` | how many problems were found in the project's own files, such as secrets; empty without the input `also` |
+| `failing` | how many of all these count, and so fail the job |
 | `exploited` | how many of them attackers use, according to CISA |
 | `critical`, `high`, `medium`, `low` | how many have this severity |
 | `unknown` | how many nobody has rated yet; they count too, unless `ignore-unfixed` leaves them out |
@@ -92,6 +94,28 @@ A private repository needs GitHub Code Security for this, and the permission `ac
 
 Mendwire gives every alert its own fingerprint, so an alert stays the same when lines move. The upload warns that it calculated another fingerprint. You can ignore that. Paths start at the top of the repository, also when `directory` names a folder in it.
 
+### Look for secrets and unsafe settings
+
+With `also`, a pull request that adds a password or an unsafe workflow fails too. The report says where, and never shows the secret:
+
+```yaml
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: yezz123/mendwire@main
+        with:
+          only-new: "true"
+          also: secrets, workflows, infrastructure
+```
+
+This needs a runner with Linux and Docker, such as `ubuntu-latest`. It does not work in a job container. [Check a project](./check.md#look-for-secrets-and-unsafe-settings) says what each word finds, and [what a change adds](./configuration.md#only-what-a-change-adds) says what counts as new.
+
+<Note>
+
+The input `also` and the output `own-files` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
+
 ### Check a merge queue
 
 A required check also has to run for the queue. There, `only-new` needs the whole history, because a change can have many commits:
@@ -122,7 +146,7 @@ on: [pull_request, merge_group]
       - if: steps.mendwire.outputs.failing > 0
         env:
           FAILING: ${{ steps.mendwire.outputs.failing }}
-        run: echo "::warning::$FAILING vulnerabilities need an update"
+        run: echo "::warning::$FAILING problems need your attention"
 ```
 
 ### Check an image
