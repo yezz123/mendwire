@@ -69,7 +69,7 @@ And on Windows:
 irm https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1 | iex
 ```
 
-Both scripts compare the checksum of the download and need no administrator. You can also [download the files](https://github.com/yezz123/mendwire/releases) yourself.
+Both scripts compare the checksum of the download and need no administrator. [Install](docs/install.md) shows how to choose a version, update and remove Mendwire.
 
 ## Commands
 
@@ -86,7 +86,7 @@ Both scripts compare the checksum of the download and need no administrator. You
 | `mendwire dashboard` | Shows what Mendwire does on this computer, on a page in your browser |
 | `mendwire config validate` | Checks `mendwire.yml` for mistakes |
 
-`check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish.
+`check` exits with 0 when nothing serious was found, and 1 when something was. `fix` exits with 0 when nothing is left to update, and 1 when an update did not work. Both exit with 2 when they could not finish. [Commands](docs/commands.md) lists every option.
 
 ## Check every pull request
 
@@ -149,33 +149,39 @@ The check needs root to read every file. The last line switches back to your own
 
 ## What it understands
 
-| | Check | Fix |
-| --- | --- | --- |
-| JavaScript | npm, pnpm, Yarn, Bun | npm, pnpm |
-| Python | uv, Poetry, PDM, Pipenv, `requirements*.txt` and similar | uv, Poetry, PDM, `requirements*.txt` and similar |
-| Go, Rust, Ruby, PHP | `go.mod`, `Cargo.lock`, `Gemfile.lock`, `composer.lock` | the same |
-| Runtimes | `.nvmrc`, `.python-version`, `.tool-versions` and similar | the same |
-| Images | Dockerfiles and Compose files, for the official images of Node.js, Python, PHP, Ruby, Go, Java, nginx, httpd, HAProxy, PostgreSQL, MariaDB, MongoDB, Redis, Valkey, Memcached, RabbitMQ, WordPress and Grafana | tags and digests on Docker Hub |
-| Containers | Alpine, Debian, Ubuntu, Wolfi and Chainguard packages, Node.js and Python packages, runtimes and Go binaries | no |
+Mendwire reads the lockfiles of JavaScript, Python, Go, Rust, Ruby and PHP, version files such as `.nvmrc`, Dockerfiles and Compose files, and the packages in a container. [What it checks](docs/what-it-checks.md) lists them all, and says which ones it can update.
 
-Mendwire looks at exact versions, so a dependency without a lockfile is listed as not checked. `mendwire run` can also start [Trivy, Gitleaks and zizmor](docs/configuration.md#other-tools) for a second opinion, leaked secrets and unsafe workflows.
+It looks at exact versions, so a dependency without a lockfile is listed as not checked.
 
 ## Documentation
 
 | Page | Read it to |
 | --- | --- |
-| [GitHub Action](docs/action.md) | check a project in a workflow, and use the result |
-| [Setup](docs/setup.md) | look after many repositories, step by step |
-| [Configuration](docs/configuration.md) | look up an option in `mendwire.yml` |
+| **Start** | |
+| [Install](docs/install.md) | install, update or remove Mendwire |
+| [Check a project](docs/check.md) | read the report, and accept what does not matter |
+| [Fix a project](docs/fix.md) | update what is vulnerable |
+| **Use it on GitHub** | |
+| [GitHub Action](docs/action.md) | check every pull request, and use the result |
+| [Many repositories](docs/setup.md) | look after all your projects, step by step |
 | [Docker](docs/docker.md) | check images, during a build or later |
+| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you |
+| **Add an AI agent** | |
 | [Models and instructions](docs/agent.md) | choose an AI model, and change what the agent is told |
 | [A team of agents](docs/team.md) | let several agents work on one question or change |
 | [What the agents know](docs/memory.md) | tell the agents about your organization and your regions |
 | [A memory in a database](docs/memory-database.md) | keep what a team learned from run to run in a workflow |
-| [The dashboard](docs/dashboard.md) | watch the work, the cost and what waits for you |
 | [The eval](docs/eval.md) | measure how well the agent answers |
-| [How it works](docs/how-it-works.md) | understand a run, the priorities and the limits |
-| [Architecture](docs/architecture.md) | see what is sent where, and how the code is organized |
+| **Look something up** | |
+| [Commands](docs/commands.md) | find a command or an option |
+| [Configuration](docs/configuration.md) | find an option of `mendwire.yml` |
+| [What it checks](docs/what-it-checks.md) | see the languages, files and images |
+| [Words](docs/glossary.md) | understand a word |
+| **Understand and solve** | |
+| [How it works](docs/how-it-works.md) | follow a run, the priorities and the limits |
+| [Safety and privacy](docs/safety.md) | see who may do what, and what is sent where |
+| [Problems and answers](docs/troubleshooting.md) | solve a problem |
+| [Architecture](docs/architecture.md) | change Mendwire itself |
 
 ## Help and contributing
 
