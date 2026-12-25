@@ -10,6 +10,7 @@ package tui
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,8 +90,9 @@ func Run(ctx context.Context, options Options) error {
 type (
 	tick    time.Time
 	hasRead struct {
-		runs []journal.Run
-		err  error
+		runs    []journal.Run
+		missing []string
+		err     error
 	}
 	hasAsked struct {
 		items []access.Item
@@ -203,7 +205,7 @@ func (m *model) wait() tea.Cmd {
 
 // busy says whether something on the screen moves.
 func (m *model) busy() bool {
-	return m.job.runs() || m.asking || m.serving || len(m.runs) > 0 && m.runs[0].State == journal.Running
+	return m.job.runs() || m.asking || m.serving || slices.ContainsFunc(m.runs, func(run journal.Run) bool { return run.State == journal.Running })
 }
 
 // look reads the journal again.
@@ -214,8 +216,8 @@ func (m *model) look() tea.Cmd {
 	m.reading = true
 	source := m.Source
 	return func() tea.Msg {
-		runs, err := source.Runs()
-		return hasRead{runs, err}
+		runs, missing, err := source.Runs()
+		return hasRead{runs, missing, err}
 	}
 }
 
@@ -290,6 +292,7 @@ func (m *model) hasRead(found hasRead) {
 	}
 	m.runs = found.runs
 	m.activity = dashboard.Summarize(m.Version, found.runs, time.Local)
+	m.activity.Missing = found.missing
 	m.lines = dashboard.Lines(found.runs)
 	m.count()
 }

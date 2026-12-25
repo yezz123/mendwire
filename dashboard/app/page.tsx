@@ -53,7 +53,7 @@ export default function Overview() {
           {!blockers ? <Loading /> : blockers.length ? <BlockerList blockers={blockers.slice(0, 4)} /> : <Empty title="Nothing waits for you">Problems with access, runs, updates and pull requests show up here.</Empty>}
         </Panel>
         <Panel title={current?.state === "running" ? "Agents at work" : "Last work of the agents"} className="xl:col-span-3" action={<More href="/agents/">All agents</More>}>
-          {!activity ? <Loading /> : current ? <WorkCard work={current} /> : <Empty title="No agent has worked yet"><Code text="Agents work when triage or repairs are on in mendwire.yml." /></Empty>}
+          {!activity ? <Loading /> : current ? <WorkCard work={current} place={current.run.place} /> : <Empty title="No agent has worked yet"><Code text="Agents work when triage or repairs are on in mendwire.yml." /></Empty>}
         </Panel>
       </div>
 
@@ -74,6 +74,7 @@ export default function Overview() {
                     </p>
                     <p className="text-muted-foreground">
                       <Ago at={run.started} />, {lasted(run.started, run.ended, now)}
+                      {run.place && ", on GitHub"}
                     </p>
                   </div>
                   <Badge state={run.state} />

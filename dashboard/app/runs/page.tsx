@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useState } from "react";
 
-import { Ago, Badge, cell, Empty, Loading, numberCell, Panel, Table } from "@/components/parts";
+import { Ago, Badge, cell, Empty, Loading, Missing, numberCell, Panel, Table, Where } from "@/components/parts";
 import { Code } from "@/components/shell";
 import { cost, count, duration, lasted, plural } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
@@ -14,61 +14,67 @@ export default function Runs() {
   const { data } = useLive("/api/activity");
   const [open, setOpen] = useState<string>();
   return (
-    <Panel title="Commands" about="On this computer, the newest first" flush>
-      {!data ? (
-        <Loading lines={4} />
-      ) : data.runs.length === 0 ? (
-        <Empty title="No runs yet">
-          <Code text="Run `mendwire check` in a project, and it shows up here." />
-        </Empty>
-      ) : (
-        <Table label="Commands" head={["Command", "State", "Started", { name: "Time", right: true }, { name: "Cost", right: true }, { name: "Details", hide: true }]}>
-          {data.runs.map((run) => (
-            <Fragment key={run.id}>
-              <tr>
-                <td className={`${cell} min-w-44`}>
-                  <p className="font-medium">
-                    mendwire {run.start.command} {run.start.project}
-                  </p>
-                  <p className="text-muted-foreground">{summary(run)}</p>
-                </td>
-                <td className={cell}>
-                  <Badge state={run.state} />
-                </td>
-                <td className={cell}>
-                  <Ago at={run.started} className="text-muted-foreground" />
-                </td>
-                <td className={numberCell}>{lasted(run.started, run.ended, now)}</td>
-                <td className={numberCell}>{cost(run.total)}</td>
-                <td className={cell}>
-                  {(run.repositories?.length || run.error) && (
-                    <button
-                      type="button"
-                      aria-expanded={open === run.id}
-                      onClick={() => setOpen(open === run.id ? undefined : run.id)}
-                      className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2"
-                    >
-                      {open === run.id ? "Hide" : "Details"}
-                    </button>
+    <>
+      <Missing />
+      <Panel title="Commands" about="On this computer and in the workflows of your central repository, the newest first" flush>
+        {!data ? (
+          <Loading lines={4} />
+        ) : data.runs.length === 0 ? (
+          <Empty title="No runs yet">
+            <Code text="Run `mendwire check` in a project, and it shows up here." />
+          </Empty>
+        ) : (
+          <Table label="Commands" head={["Command", "State", "Where", "Started", { name: "Time", right: true }, { name: "Cost", right: true }, { name: "Details", hide: true }]}>
+            {data.runs.map((run) => (
+              <Fragment key={run.id}>
+                <tr>
+                  <td className={`${cell} min-w-44`}>
+                    <p className="font-medium">
+                      mendwire {run.start.command} {run.start.project}
+                    </p>
+                    <p className="text-muted-foreground">{summary(run)}</p>
+                  </td>
+                  <td className={cell}>
+                    <Badge state={run.state} />
+                  </td>
+                  <td className={`${cell} whitespace-nowrap`}>
+                    <Where place={run.place} />
+                  </td>
+                  <td className={cell}>
+                    <Ago at={run.started} className="text-muted-foreground" />
+                  </td>
+                  <td className={numberCell}>{lasted(run.started, run.ended, now)}</td>
+                  <td className={numberCell}>{cost(run.total)}</td>
+                  <td className={cell}>
+                    {(run.repositories?.length || run.error || run.cut) && (
+                      <button
+                        type="button"
+                        aria-expanded={open === run.id}
+                        onClick={() => setOpen(open === run.id ? undefined : run.id)}
+                        className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2"
+                      >
+                        {open === run.id ? "Hide" : "Details"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+                <AnimatePresence initial={false}>
+                  {open === run.id && (
+                    <tr className="border-t-0!">
+                      <td colSpan={7} className="p-0">
+                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: "easeOut" }} className="overflow-hidden">
+                          <Details run={run} />
+                        </motion.div>
+                      </td>
+                    </tr>
                   )}
-                </td>
-              </tr>
-              <AnimatePresence initial={false}>
-                {open === run.id && (
-                  <tr className="border-t-0!">
-                    <td colSpan={6} className="p-0">
-                      <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: "easeOut" }} className="overflow-hidden">
-                        <Details run={run} />
-                      </motion.div>
-                    </td>
-                  </tr>
-                )}
-              </AnimatePresence>
-            </Fragment>
-          ))}
-        </Table>
-      )}
-    </Panel>
+                </AnimatePresence>
+              </Fragment>
+            ))}
+          </Table>
+        )}
+      </Panel>
+    </>
   );
 }
 
@@ -90,6 +96,7 @@ function Details({ run }: { run: Run }) {
   return (
     <div className="space-y-3 px-4 pb-4 sm:px-5">
       {run.error && <p className="max-w-prose break-words text-bad">{run.error}</p>}
+      {run.cut && <p className="max-w-prose text-warn">A part of its journal is missing here, because it was too long or cannot be true.</p>}
       <ul className="space-y-2">
         {run.repositories?.map((repository) => (
           <li key={repository.name} className="rounded-lg bg-muted px-3 py-2">

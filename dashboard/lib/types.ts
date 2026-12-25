@@ -8,6 +8,9 @@ export type Usage = { input: number; cached: number; output: number };
 /** The cost is unknown when a model has no price. Then the work cost more than cost_usd. */
 export type Total = { turns: number; usage: Usage; cost_usd: number; unknown?: boolean };
 
+/** The run of a workflow on GitHub. What ran on this computer has no place. */
+export type Place = { repository: string; url: string };
+
 export type Agent = { name: string; total: Total; tools: number; last?: string; seen: string };
 
 export type Work = {
@@ -55,6 +58,7 @@ export type Weakness = {
   commit?: string;
   run: string;
   seen: string;
+  place?: Place;
 };
 
 export type Answer = {
@@ -101,10 +105,21 @@ export type Run = {
   updates: Update[] | null;
   pulls: Published[] | null;
   warnings: number;
+  /** A part of the journal is missing, because it was too long or cannot be true. */
+  cut?: boolean;
+  place?: Place;
 };
 
-export type DayUsage = { day: string; model: string; kind: string; works: number; total: Total };
-export type Activity = { version: string; runs: Run[]; usage: DayUsage[]; weaknesses: Weakness[]; more_weaknesses: boolean };
+export type DayUsage = { day: string; model: string; kind: string; github?: boolean; works: number; total: Total };
+export type Activity = {
+  version: string;
+  runs: Run[];
+  usage: DayUsage[];
+  weaknesses: Weakness[];
+  more_weaknesses: boolean;
+  /** Which runs on GitHub are not here, and why. */
+  missing?: string[];
+};
 
 export type Checks = "passed" | "failed" | "running" | "none";
 export type Pull = { repository: string; number: number; title: string; url: string; draft: boolean; checks: Checks; created: string };
@@ -117,4 +132,4 @@ export type AccessItem = { group: string; name: string; state: AccessState; text
 
 export type Blocker = { kind: string; stops: boolean; title: string; text: string; fix?: string; link?: string; run?: string; since?: string };
 
-export type LogLine = { run: string; command: string; time: string; level: string; message: string; values?: { name: string; text: string }[] };
+export type LogLine = { run: string; command: string; place?: Place; time: string; level: string; message: string; values?: { name: string; text: string }[] };

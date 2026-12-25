@@ -3,12 +3,14 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useState } from "react";
 
-import { Ago, Badge, cell, Choice, Empty, Loading, Out, Panel, Table } from "@/components/parts";
+import { Ago, Badge, cell, Choice, Empty, Loading, Out, Panel, Table, Where } from "@/components/parts";
 import { Code } from "@/components/shell";
+import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import { useLive } from "@/lib/live";
 import { answers } from "@/lib/usage";
 
+const step = 200;
 type Show = "all" | "affected" | "not sure" | "not affected";
 
 const reach: Record<string, string> = { easy: "Easy to reach", hard: "Hard to reach", unknown: "Reach unknown" };
@@ -18,6 +20,7 @@ export default function Triage() {
   const { data: hub } = useLive("/api/github");
   const [show, setShow] = useState<Show>("all");
   const [open, setOpen] = useState<string>();
+  const [most, setMost] = useState(step);
   const all = data ? answers(data) : [];
   const shown = all.filter((answer) => show === "all" || answer.verdict === show);
   const number = (verdict: Show) => all.filter((answer) => answer.verdict === verdict).length;
@@ -48,7 +51,7 @@ export default function Triage() {
           <Empty title={all.length ? "No answer like this" : "No answers yet"}>{all.length === 0 && <Code text="Turn triage on in mendwire.yml, or run `mendwire triage` in a project." />}</Empty>
         ) : (
           <Table label="Answers of the agents" head={["Priority", "Package", "Answer", "Repository", "When", { name: "Details", hide: true }]}>
-            {shown.map((answer) => (
+            {shown.slice(0, most).map((answer) => (
               <Fragment key={answer.key}>
                 <tr>
                   <td className={cell}>
@@ -64,7 +67,14 @@ export default function Triage() {
                     <Badge state={answer.verdict} />
                     {answer.verdict === "affected" && answer.reach && <p className="text-muted-foreground">{reach[answer.reach] ?? answer.reach}</p>}
                   </td>
-                  <td className={cell}>{answer.repository || "this folder"}</td>
+                  <td className={cell}>
+                    <p>{answer.repository || "this folder"}</p>
+                    {answer.run.place && (
+                      <p className="text-muted-foreground">
+                        on <Where place={answer.run.place} />
+                      </p>
+                    )}
+                  </td>
                   <td className={cell}>
                     <Ago at={answer.run.started} className="text-muted-foreground" />
                   </td>
@@ -101,6 +111,13 @@ export default function Triage() {
             ))}
           </Table>
         )}
+        {shown.length > most && (
+          <div className="border-t p-3 text-center">
+            <Button variant="outline" size="sm" onClick={() => setMost(most + step)}>
+              Show more answers
+            </Button>
+          </div>
+        )}
       </Panel>
 
       <Panel title="Problems in your own files" about="Secrets, unsafe settings and mistakes in the code, as the last checks found them. A secret itself is never here" flush>
@@ -133,7 +150,12 @@ export default function Triage() {
                   </p>
                 </td>
                 <td className={cell} title={one.folder}>
-                  {one.repository}
+                  <p>{one.repository}</p>
+                  {one.place && (
+                    <p className="text-muted-foreground">
+                      on <Where place={one.place} />
+                    </p>
+                  )}
                 </td>
                 <td className={cell}>
                   <Ago at={one.seen} className="text-muted-foreground" />

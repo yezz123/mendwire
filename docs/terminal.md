@@ -26,7 +26,7 @@ Press the number to open a page, or `tab` for the next one.
 | `3` | <Icon icon="hourglass" /> Blockers | what waits for you |
 | `4` | <Icon icon="scale" /> Triage | which vulnerabilities affect your projects, and the secrets, unsafe settings and mistakes in your files |
 | `5` | <Icon icon="git-pull-request" /> Pull requests | what is open on GitHub |
-| `6` | <Icon icon="play" /> Runs | the commands on this computer |
+| `6` | <Icon icon="play" /> Runs | the commands on this computer, and in [your workflows](./dashboard.md#runs-on-github) |
 | `7` | <Icon icon="bot" /> Agents | who works on what, and how far it is |
 | `8` | <Icon icon="coins" /> Usage | tokens, and what they cost |
 | `9` | <Icon icon="file-text" /> Logs | the messages of the commands |
@@ -43,7 +43,7 @@ They show the same as [the dashboard](./dashboard.md#what-it-shows), which is a 
 | `esc` | goes back |
 | `g` `G` | goes to the first and the last |
 | `/` | searches in a list |
-| `o` | opens it in your browser: a pull request on GitHub, or the page that explains a problem |
+| `o` | opens it in your browser: a pull request or a workflow run on GitHub, or the page that explains a problem |
 | `r` | asks GitHub again |
 | `d` | starts the dashboard, or shows its address and can stop it |
 | `x` | stops the command that you started |

@@ -54,6 +54,9 @@ type Server struct {
 	Runs map[string][]github.WorkflowRun
 	Jobs map[int64][]github.Job
 	Logs map[int64]string
+	// Artifacts are those that workflows kept, and Archives what is in them.
+	Artifacts []github.Artifact
+	Archives  map[int64][]byte
 	// Refuse picks requests that fail, without an effect.
 	Refuse func(*http.Request) bool
 	// Writes counts the requests that ask for a change.
@@ -66,6 +69,7 @@ func New(t *testing.T) *Server {
 	server := &Server{
 		Private: true, Branches: map[string]string{}, Commits: map[string]Commit{}, Bases: map[int]string{}, PullComments: map[int][]github.Comment{}, Closers: map[int]github.User{},
 		Runs: map[string][]github.WorkflowRun{}, Jobs: map[int64][]github.Job{}, Logs: map[int64]string{},
+		Archives: map[int64][]byte{},
 	}
 	listener := httptest.NewServer(server.guard(server.routes()))
 	t.Cleanup(listener.Close)
@@ -131,6 +135,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs", s.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/runs/{id}/jobs", s.listJobs)
 	mux.HandleFunc("GET /repos/{owner}/{name}/actions/jobs/{id}/logs", s.showLog)
+	mux.HandleFunc("GET /repos/{owner}/{name}/actions/artifacts", s.listArtifacts)
+	mux.HandleFunc("GET /repos/{owner}/{name}/actions/artifacts/{id}/zip", s.showArchive)
 
 	mux.HandleFunc("POST /graphql", s.graphql)
 	return mux

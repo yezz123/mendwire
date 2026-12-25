@@ -2,13 +2,16 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/yezz123/mendwire/internal/access"
 	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/fix"
@@ -29,6 +32,12 @@ func (a *App) writeDown(command *cobra.Command, args []string) {
 	if !slices.Contains(working, name) {
 		return
 	}
+	if a.Journal != "" && a.Getenv(access.HereVariable) != "" {
+		if err := a.onlyForUs(command.Context()); err != nil {
+			fmt.Fprintf(a.Stderr, "mendwire: nothing is written into the journal, because %v\n", err)
+			return
+		}
+	}
 	project := ""
 	if slices.Contains([]string{"check", "triage", "fix"}, name) {
 		if dir, err := filepath.Abs(cmp.Or(strings.Join(args, ""), ".")); err == nil {
@@ -40,6 +49,28 @@ func (a *App) writeDown(command *cobra.Command, args []string) {
 		fmt.Fprintf(a.Stderr, "mendwire: nothing is written into the journal: %v\n", err)
 	}
 	a.notes = notes
+}
+
+// onlyForUs makes sure that the repository of a workflow is private. The workflow
+// keeps the journal there, for everybody who can read the repository, and a reason
+// of an agent can describe private code. When GitHub does not tell, it counts as
+// public.
+func (a *App) onlyForUs(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	name := a.Getenv(access.HereVariable)
+	var problem error
+	for _, token := range slices.Compact([]string{a.githubToken(), a.Getenv(access.ReadVariable)}) {
+		found, err := a.github(token).Repository(ctx, name)
+		switch {
+		case err == nil && found.Private:
+			return nil
+		case err == nil:
+			return fmt.Errorf("%s is public, and a journal can describe private code", name)
+		}
+		problem = cmp.Or(problem, err)
+	}
+	return fmt.Errorf("GitHub does not say that %s is private. Give this step a GITHUB_TOKEN: %w", name, problem)
 }
 
 // checked writes down what a run found out about a repository.

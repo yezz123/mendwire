@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ago, compact, cost, dayName, duration, kindName, modelName, money } from "../lib/format";
 import type { Activity, Answer, DayUsage, Run, Total } from "../lib/types";
-import { answers, between, byDay, colors, lastDays, modelColors, others, sum, tokens, works } from "../lib/usage";
+import { answers, between, byDay, colors, lastDays, modelColors, others, ranAt, sum, tokens, works } from "../lib/usage";
 
 const total = (input: number, cost_usd: number): Total => ({ turns: 1, usage: { input, cached: 0, output: 0 }, cost_usd });
 const row = (day: string, model: string, cost: number): DayUsage => ({ day, model, kind: "triage-vulnerability", works: 1, total: total(100, cost) });
@@ -55,6 +55,10 @@ describe("usage", () => {
     expect(sum(between(usage, ["2026-12-02", "2026-12-03"])).cost_usd).toBe(5);
     expect(tokens(sum(usage))).toBe(300);
   });
+  test("a workflow and this computer count together or apart", () => {
+    const both = [...usage, { ...row("2026-12-02", "a", 10), github: true }];
+    expect((["all", "here", "github"] as const).map((where) => sum(ranAt(both, where)).cost_usd)).toEqual([16, 6, 10]);
+  });
   test("a day without work stays in the chart", () => {
     const rows = byDay(usage, ["2026-12-01", "2026-12-02", "2026-12-03"], ["a"], "cost");
     expect(rows.map((one) => one.total)).toEqual([1, 5, 0]);
@@ -74,6 +78,15 @@ describe("the journal", () => {
       runs: [run({ id: "new", answers: [answer("not affected", "low"), answer("affected", "critical", "V-2")] }), run({ id: "old", answers: [answer("affected", "high")] })],
     };
     expect(answers(activity).map((one) => [one.vulnerability, one.verdict, one.run.id])).toEqual([["V-2", "affected", "new"], ["V-1", "not affected", "new"]]);
+  });
+  test("a workflow cannot replace an answer of this computer", () => {
+    const answer = (verdict: string): Answer => ({ repository: "acme/web", package: "p", vulnerability: "V-1", verdict, priority: "low" });
+    const place = { repository: "acme/security", url: "https://github.com/acme/security/actions/runs/1" };
+    const activity: Activity = {
+      version: "1", usage: [], weaknesses: [], more_weaknesses: false,
+      runs: [run({ id: "there", place, answers: [answer("not affected")] }), run({ id: "here", answers: [answer("affected")] })],
+    };
+    expect(answers(activity).map((one) => [one.run.id, one.verdict])).toEqual([["there", "not affected"], ["here", "affected"]]);
   });
   test("what runs now comes first, and an empty run changes nothing", () => {
     const work = (number: number, state: "running" | "finished", started: string) => ({
