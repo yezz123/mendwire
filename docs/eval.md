@@ -6,12 +6,6 @@ icon: "gauge"
 
 The eval measures how well the triage agent answers. People label real questions, such as "does this project use the weak part of this package?". Then Mendwire asks the agent the same questions in several ways, called arms, and compares the answers with the labels.
 
-<Note>
-
-The eval is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 ## What it costs
 
 You pay a model for every question, up to [`triage.max_question_usd`](./configuration.md#triage) for each, which is $1 unless you change it. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.

@@ -24,7 +24,7 @@ icon: "terminal"
 
 <Note>
 
-`access`, `dashboard`, `eval`, `memory` and `tui`, and the options `--memory` of `publish` and `--also` of `check`, are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them. `costs` and the option `--allowance` are newer than version 0.3.0.
+`costs` and the option `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 </Note>
 

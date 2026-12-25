@@ -144,12 +144,6 @@ A model without a price is shown as "unknown", and never as free.
 
 ## A map of the code
 
-<Note>
-
-The map is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 Every turn sends the whole conversation again, so what an agent reads early is sent many times. That is why an agent can read only some lines of a file. And with [Graphify](https://github.com/Graphify-Labs/graphify) installed, it can ask a map which lines those are: which functions a file has, and what calls them.
 
 ```bash
@@ -196,12 +190,6 @@ Every model gets the same instructions, in the [Agent Skills](https://agentskill
 They are part of the program, so a change needs a new build. Name no model, vendor or tool in them, and stay under 1,000 words; a test checks both. Then run `mendwire models test` with a large and a small model.
 
 ### Guides
-
-<Note>
-
-The guides are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
 
 Some questions need more knowledge than these files have room for. So the agent can open a guide, a text of one page, when it needs one:
 

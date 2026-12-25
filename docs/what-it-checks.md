@@ -56,12 +56,6 @@ Some secrets are not found:
 - **In pull requests** whose commits are in no branch and no tag.
 - **In a very large project,** if Gitleaks needs more than ten minutes. The run then says that it could not finish.
 
-<Note>
-
-`gitleaks_history` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 ## Mistakes in your own code
 
 With `opengrep` in [`scanners`](./configuration.md#other-tools), or with [`mendwire check --also code`](./check.md#look-for-secrets-and-unsafe-settings), Mendwire looks for places where a stranger could attack your code. It reads Python, JavaScript, TypeScript, Go, Java, PHP, Ruby and C#.
@@ -130,12 +124,6 @@ We have tested this with a made-up model, and not yet measured how often a real 
 
 A project cannot switch anything off by itself. A comment such as `nosemgrep`, or a file such as `.semgrepignore`, changes nothing here.
 
-<Note>
-
-`opengrep`, `--also code` and `triage --code` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
-
-</Note>
-
 ## Files for servers and clouds
 
 With `trivy_config` in [`scanners`](./configuration.md#other-tools), Mendwire looks for unsafe settings, such as a storage that everybody can read or a container that runs as root. It reads the files of:
@@ -151,12 +139,6 @@ It only reads files. It never asks a cloud or a cluster, so it cannot see what s
 - **A YAML file with a mistake.** Trivy does not take it for a Kubernetes file, and does not say so.
 
 If a file or a chart cannot be read, the run fails and names it. Correct it, or leave it out with [`exclude_paths`](./configuration.md).
-
-<Note>
-
-`trivy_config` is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
 
 ## Lockfiles
 

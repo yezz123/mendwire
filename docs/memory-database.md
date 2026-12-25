@@ -7,12 +7,6 @@ icon: "database"
 
 A [team of agents](./team.md#what-it-remembers) notes facts about each repository, so that the next job does not start from nothing. On your computer they stay in a folder. In a GitHub workflow that folder is gone after the run. With a Postgres that has [pgvector](https://github.com/pgvector/pgvector), the facts survive.
 
-<Note>
-
-The memory in a database is newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
-
-</Note>
-
 You only need this for a team that works in a workflow. Without a database, everything works as before.
 
 The database holds what a team learned, and which pull requests of Mendwire people closed. What people wrote down about a project, a region or the organization stays in files beside `mendwire.yml`. [What the agents know](./memory.md) compares all of these.
