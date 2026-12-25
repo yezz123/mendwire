@@ -14,7 +14,7 @@ IMAGE := ghcr.io/yezz123/mendwire:dev
 IN_DOCKER := docker run --rm -v "$(CURDIR):/src:ro" -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help build test team test-team dashboard test-dashboard test-memory fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
+.PHONY: help build test team test-team dashboard test-dashboard test-memory test-rules fuzz lint lint-go lint-workflows lint-scripts lint-docker check docker test-docker test-fix snapshot public-check release update clean
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -43,6 +43,9 @@ test-dashboard: dashboard ## Test the page, alone and behind Mendwire
 test-memory: team ## Test the memory with a real Postgres (needs Docker and openssl)
 	./scripts/test-memory.sh bin/mendwire-team
 
+test-rules: ## Test the rules for mistakes in code with the real Opengrep (needs Docker)
+	MENDWIRE_REAL_SCANNERS=1 go test -race -count=1 -run '^TestReal' ./internal/scanner ./internal/cli
+
 fuzz: ## Fuzz the parsers, each for FUZZTIME
 	@go list ./... | while read -r package; do \
 		go test -list '^Fuzz' "$$package" | grep '^Fuzz' | while read -r name; do \
@@ -63,7 +66,7 @@ lint-scripts: ## Lint the scripts
 	$(IN_DOCKER) --entrypoint shellcheck $(ACTIONLINT) install.sh scripts/*.sh setup/*.sh
 
 lint-docker: ## Lint the Dockerfiles
-	$(IN_DOCKER) $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile
+	$(IN_DOCKER) $(HADOLINT) hadolint --failure-threshold warning Dockerfile examples/docker/Dockerfile internal/scanner/Dockerfile internal/scanner/opengrep.Dockerfile
 
 check: build ## Let Mendwire check itself
 	bin/mendwire check --ignore-unfixed

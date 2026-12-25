@@ -26,6 +26,7 @@ var Kinds = []Kind{
 	{"secrets", "secrets", Gitleaks, func(s *config.Scanners) *bool { return &s.Gitleaks }},
 	{"workflows", "unsafe workflows", Zizmor, func(s *config.Scanners) *bool { return &s.Zizmor }},
 	{"infrastructure", "unsafe server settings", Trivy, func(s *config.Scanners) *bool { return &s.TrivyConfig }},
+	{"code", "unsafe code", Opengrep, func(s *config.Scanners) *bool { return &s.Opengrep }},
 }
 
 // Names returns the names of all kinds, for a text.

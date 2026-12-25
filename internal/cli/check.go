@@ -192,9 +192,10 @@ func (a *App) examine(ctx context.Context, options checkOptions) (report.Report,
 		Threshold: cfg.Threshold(), IgnoreUnfixed: cfg.IgnoreUnfixed, Failing: len(failing),
 	}
 	if len(options.also) > 0 {
-		own, problems := a.ownFiles(ctx, options, cfg)
+		own, found := a.ownFiles(ctx, options, cfg)
 		checked.OwnFiles = &own
-		checked.Problems = slices.Concat(checked.Problems, problems)
+		checked.Problems = slices.Concat(checked.Problems, found.Problems)
+		checked.Notices = slices.Concat(checked.Notices, found.Notices)
 		checked.Failing += own.Failing
 		if err := ctx.Err(); err != nil {
 			return report.Report{}, err
@@ -258,18 +259,25 @@ func (a *App) wroteDown(checked report.Report, options checkOptions, took time.D
 	a.notes.Repository(entry)
 }
 
-// ownFiles looks for problems in the project's own files, and says what went
-// wrong. With a baseline, it leaves out what the older version has too.
-func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, []string) {
-	found := a.weaknesses(ctx, options.dir, cfg)
+// ownFiles looks for problems in the project's own files. What it found also says
+// what went wrong. With a baseline, it leaves out what the older version has too.
+func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Config) (report.OwnFiles, scanner.Weaknesses) {
+	tools := &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners}
 	var own report.OwnFiles
+	work, err := os.MkdirTemp("", "mendwire-")
+	if err != nil {
+		return own, scanner.Weaknesses{Problems: []string{err.Error()}}
+	}
+	defer os.RemoveAll(work)
+	tools.Prepare(ctx, work)
+	found := a.weaknesses(ctx, tools, options.dir, cfg)
 	for _, kind := range scanner.Kinds {
 		if slices.Contains(found.Checked, kind.Check) {
 			own.Checked = append(own.Checked, kind.Problems)
 		}
 	}
 	if options.baseline != "" && len(found.Found) > 0 {
-		older := a.weaknesses(ctx, options.baseline, cfg)
+		older := a.weaknesses(ctx, tools, options.baseline, cfg)
 		if own.Known = found.Without(options.dir, older, options.baseline); len(found.Found) > 0 {
 			for _, problem := range older.Problems { // what is left could be known
 				found.Problems = append(found.Problems, "baseline: "+problem)
@@ -282,13 +290,13 @@ func (a *App) ownFiles(ctx context.Context, options checkOptions, cfg config.Con
 			own.Failing++
 		}
 	}
-	return own, found.Problems
+	return own, found
 }
 
 // weaknesses runs the tools on a folder. Unlike a clone, a folder on somebody's
 // computer has files that Git ignores, such as .env and installed packages. These
 // are not a part of the project.
-func (a *App) weaknesses(ctx context.Context, dir string, cfg config.Config) scanner.Weaknesses {
+func (a *App) weaknesses(ctx context.Context, tools *scanner.Scanner, dir string, cfg config.Config) scanner.Weaknesses {
 	exclude := slices.Clone(cfg.ExcludePaths)
 	ignored, err := gitx.Open(a.Runner, dir).Ignored(ctx)
 	if err != nil {
@@ -299,7 +307,6 @@ func (a *App) weaknesses(ctx context.Context, dir string, cfg config.Config) sca
 			exclude = append(exclude, file)
 		}
 	}
-	tools := &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners}
 	found := tools.Weaknesses(ctx, dir, exclude)
 	found.Exclude(exclude)
 	found.Accept(cfg.IgnoredIn(""), time.Now())

@@ -35,7 +35,7 @@ All of them are optional.
 | `rootfs` | | The folder with the unpacked files of an image, to check that and not a project. |
 | `config` | `mendwire.yml` in the folder, if there is one; with `rootfs` none | The [configuration](./configuration.md) file. |
 | `trivy-report` | | A JSON report by Trivy about the same folder, to add what it found. |
-| `also` | | What else to look for [in the project's own files](#look-for-secrets-and-unsafe-settings): `secrets`, `workflows` and `infrastructure`, with commas or spaces between them. |
+| `also` | | What else to look for [in the project's own files](#look-for-secrets-and-unsafe-settings): `secrets`, `workflows`, `infrastructure` and `code`, with commas or spaces between them. |
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
@@ -96,7 +96,7 @@ An alert stays the same when lines move. For a package, Mendwire writes a finger
 
 ### Look for secrets and unsafe settings
 
-With `also`, a pull request that adds a password or an unsafe workflow fails too. The report says where, and never shows the secret:
+With `also`, a pull request that adds a password, an unsafe workflow or a mistake such as an SQL injection fails too. The report says where, and never shows the secret:
 
 ```yaml
       - uses: actions/checkout@v7
@@ -105,7 +105,7 @@ With `also`, a pull request that adds a password or an unsafe workflow fails too
       - uses: yezz123/mendwire@main
         with:
           only-new: "true"
-          also: secrets, workflows, infrastructure
+          also: secrets, workflows, infrastructure, code
 ```
 
 This needs a runner with Linux and Docker, such as `ubuntu-latest`. It does not work in a job container. [Check a project](./check.md#look-for-secrets-and-unsafe-settings) says what each word finds, and [what a change adds](./configuration.md#only-what-a-change-adds) says what counts as new.

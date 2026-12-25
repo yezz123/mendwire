@@ -20,6 +20,7 @@ import (
 const (
 	leaked      = "sk-live-4eC39HqLyjWDarjtT1zdp7dc"
 	olderCommit = "a8c18f051c765123b82db44302dcd3f739df7208"
+	codeImage   = "sha256:5a1e0f2b" // of Opengrep, which Docker builds
 )
 
 // fakeDocker answers like the scanners, but never hides the secret, as if the
@@ -49,6 +50,14 @@ func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, er
 		return "", nil
 	case strings.Contains(line, "--download-db-only"):
 		return "", nil
+	case strings.HasPrefix(line, "docker build "):
+		report = codeImage + "\n"
+	case strings.Contains(line, codeImage+" scan "):
+		report = `{"results":[],"errors":[],"paths":{}}`
+		if !f.clean {
+			report = fmt.Sprintf(`{"results":[{"check_id":"javascript-sql-injection","path":"/src/index.js","start":{"line":3},"extra":{"message":%[1]q,"lines":%[1]q}}],
+				"errors":[{"level":"warn","type":"Syntax error","path":"/src/new.js","message":%[1]q}],"paths":{}}`, leaked)
+		}
 	case strings.Contains(line, " config --cache-dir "):
 		report = cleanTrivy
 		if !f.clean {
@@ -87,7 +96,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
 	app.Endpoints.GitHub = hub.URL()
-	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, trivy_config: true, gitleaks: true, gitleaks_history: true, zizmor: true}\n")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, trivy_config: true, gitleaks: true, gitleaks_history: true, zizmor: true, opengrep: true}\n")
 	dir := filepath.Dir(config)
 	results, summary := filepath.Join(dir, "results"), filepath.Join(dir, "summary.md")
 	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
@@ -101,7 +110,8 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 
 	app.Getenv = reader
 	text := do(ExitOK, "run", "--output", results, "--summary", summary)
-	contains(t, text, "gitleaks/stripe-access-token", "[zizmor/artipacked](https://docs.zizmor.sh/audits/#artipacked)", "| `left-pad` | `1.0.1` | fixed |")
+	contains(t, text, "gitleaks/stripe-access-token", "[zizmor/artipacked](https://docs.zizmor.sh/audits/#artipacked)", "| `left-pad` | `1.0.1` | fixed |",
+		"[opengrep/javascript-sql-injection](https://cwe.mitre.org/data/definitions/89.html): Input from a request becomes part of an SQL command.", "[index.js:3](", "opengrep/unread: this file could not be checked completely | [new.js](")
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
 	titles := map[string]*githubtest.Issue{}
@@ -120,6 +130,11 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 		t.Fatalf("issues: %v", titles)
 	}
 	contains(t, old.Body, "[old.pem:2 in a8c18f0](https://github.com/acme/web/blob/"+olderCommit+"/old.pem#L2)", "no longer in the current files", "- id: \"gitleaks/private-key\"")
+	code := titles["Unsafe code in acme/web (high)"]
+	if code == nil {
+		t.Fatalf("issues: %v", titles)
+	}
+	contains(t, code.Body, "index.js#L3)", "The code of acme/web has 1 place that can be a mistake.", "- id: \"opengrep/javascript-sql-injection\"")
 	contains(t, do(ExitOK, "digest"), "Leaked secrets in acme/web")
 
 	// A tool that fails closes nothing, and the run says that it is incomplete.
@@ -134,7 +149,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 
 	runs := journals(t, app)
 	first, last := runs[0], runs[len(runs)-2]
-	if got := first.Repositories[0]; !slices.Equal(slices.Sorted(slices.Values(got.Looked)), slices.Sorted(slices.Values(scanner.OwnFiles))) || got.Weaknesses != 4 || len(first.Weaknesses) != 4 || first.Weaknesses[0].Repository != "acme/web" {
+	if got := first.Repositories[0]; !slices.Equal(slices.Sorted(slices.Values(got.Looked)), slices.Sorted(slices.Values(scanner.OwnFiles))) || got.Weaknesses != 6 || len(first.Weaknesses) != 6 || first.Weaknesses[0].Repository != "acme/web" {
 		t.Errorf("the journal has %+v, %+v", got, first.Weaknesses)
 	}
 	if got := last.Repositories[0]; !slices.Contains(got.Looked, scanner.Zizmor) || slices.Contains(got.Looked, scanner.Gitleaks) || slices.Contains(got.Looked, scanner.GitleaksHistory) {
@@ -170,7 +185,34 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	do(ExitOK, "run", "--output", results)
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
-	if secrets.State != "closed" || old.State != "closed" || workflows.State != "closed" || servers.State != "closed" {
-		t.Errorf("states: %s, %s, %s and %s", secrets.State, old.State, workflows.State, servers.State)
+	if secrets.State != "closed" || old.State != "closed" || workflows.State != "closed" || servers.State != "closed" || code.State != "closed" {
+		t.Errorf("states: %s, %s, %s, %s and %s", secrets.State, old.State, workflows.State, servers.State, code.State)
+	}
+}
+
+// The real Opengrep names a planted mistake, with its file and line, and an entry
+// in the configuration accepts it. `make test-rules` runs this.
+func TestRealMistakeInTheCode(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("MENDWIRE_REAL_SCANNERS") == "" {
+		t.Skip("run make test-rules")
+	}
+	app := newApp(t)
+	app.Runner = execx.System{}
+	app.Endpoints.Clone = repository(t, map[string]string{
+		"shop/orders.py":     "from shop import store\nfrom flask import request\n\n\ndef orders():\n    return store.find(request.args['name'])\n",
+		"shop/store.py":      "import sqlite3\n\n\ndef find(name):\n    return sqlite3.connect('shop.db').execute(f\"SELECT * FROM orders WHERE name = '{name}'\").fetchall()\n",
+		"tests/test_shop.py": "import os\nfrom flask import request\nos.system(request.args['x'])\n",
+	}) + "/"
+	const text = "version: 1\nmode: report\nsources: {vendor: false}\nrepositories:\n  - name: acme/web\nscanners: {opengrep: true}\n"
+	config, results := settings(t, text), t.TempDir()
+	report := app.do(ExitOK, "run", "-c", config, "-o", results)
+	contains(t, report, "| high | [opengrep/python-sql-injection](https://cwe.mitre.org/data/definitions/89.html): Input from a request becomes part of an SQL command. | [shop/store.py:5](")
+	if strings.Contains(report, "test_shop.py") {
+		t.Errorf("a test is no mistake:\n%s", report)
+	}
+	config = settings(t, text+"ignore:\n  - {id: opengrep/python-sql-injection, path: shop/store.py, reason: only for a demo}\n")
+	if report := app.do(ExitOK, "run", "-c", config, "-o", results); strings.Contains(report, "| high | [opengrep/") {
+		t.Errorf("it was accepted:\n%s", report)
 	}
 }

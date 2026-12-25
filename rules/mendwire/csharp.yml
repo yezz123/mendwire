@@ -1,0 +1,370 @@
+# C#: ASP.NET Core and ASP.NET.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - patterns:
+        - pattern-either:
+            - pattern: Request.$FIELD
+            - pattern: HttpContext.Request.$FIELD
+            - pattern: "(HttpRequest $REQUEST).$FIELD"
+        - metavariable-regex: { metavariable: $FIELD, regex: '^(Query|QueryString|Form|Headers|Cookies|Params|Body|Path|RouteValues|RawUrl|Files)$' }
+    - patterns: # the arguments of an action
+        - pattern-either:
+            - pattern-inside: |
+                [HttpGet(...)]
+                public $RESULT $ACTION(..., $TYPE $NAME, ...) { ... }
+            - pattern-inside: |
+                [HttpPost(...)]
+                public $RESULT $ACTION(..., $TYPE $NAME, ...) { ... }
+            - pattern-inside: |
+                [HttpPut(...)]
+                public $RESULT $ACTION(..., $TYPE $NAME, ...) { ... }
+            - pattern-inside: |
+                [HttpDelete(...)]
+                public $RESULT $ACTION(..., $TYPE $NAME, ...) { ... }
+            - pattern-inside: |
+                [Route(...)]
+                public $RESULT $ACTION(..., $TYPE $NAME, ...) { ... }
+        - metavariable-regex: { metavariable: $TYPE, regex: '^(string\??|String|IFormFile|IFormCollection|.*(Model|Dto|Request|Input|Command))$' }
+        - focus-metavariable: $NAME
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: $LEFT + $RIGHT
+    - pattern: $TEXT += $PART
+    - pattern: $"...{$PART}..."
+    - pattern: string.Format(...)
+    - pattern: String.Format(...)
+    - pattern: string.Concat(...)
+    - pattern: string.Join(...)
+    - pattern: $BUILDER.Append(...)
+    - pattern: $BUILDER.AppendFormat(...)
+    - pattern: $TEXT.Replace(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: int.Parse(...)
+    - pattern: long.Parse(...)
+    - pattern: decimal.Parse(...)
+    - pattern: Guid.Parse(...)
+    - pattern: bool.Parse(...)
+    - pattern: DateTime.Parse(...)
+    - pattern: Convert.ToInt32(...)
+    - pattern: Convert.ToInt64(...)
+    - pattern: $TEXT.Length
+    - pattern: $LIST.Count
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: Regex.IsMatch($INPUT, ...)
+        - pattern: $PATTERN.IsMatch($INPUT)
+        - patterns:
+            - pattern: $ALLOWED.Contains($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+    - focus-metavariable: $INPUT
+
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... Regex.IsMatch($INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... $PATTERN.IsMatch($INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.Contains($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: csharp-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: new $COMMAND($SQL, ...)
+                  - metavariable-regex: { metavariable: $COMMAND, regex: '^(Sql|MySql|Npgsql|Sqlite|SQLite|Oracle|OleDb|Odbc)(Command|DataAdapter)$' }
+              - pattern: $COMMAND.CommandText = $SQL
+              - patterns:
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(FromSqlRaw|ExecuteSqlRaw|ExecuteSqlRawAsync|SqlQueryRaw|ExecuteSqlCommand|QueryAsync|QueryFirst|QueryFirstAsync|QueryFirstOrDefault|QueryFirstOrDefaultAsync|QuerySingle|QuerySingleAsync|ExecuteScalarAsync)$' }
+              - patterns: # Dapper
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $DB, regex: '(?i).*(connection|conn|db)$' }
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(Query|Execute|ExecuteAsync|ExecuteScalar)$' }
+          - focus-metavariable: $SQL
+
+  - id: csharp-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Process.Start($COMMAND)
+              - pattern: Process.Start($PROGRAM, $COMMAND)
+              - pattern: new ProcessStartInfo($PROGRAM, $COMMAND)
+              - pattern: new ProcessStartInfo($COMMAND)
+              - pattern: $PROCESS.StartInfo.Arguments = $COMMAND
+              - pattern: $PROCESS.StartInfo.FileName = $COMMAND
+              - pattern: "new ProcessStartInfo(...) { ..., Arguments = $COMMAND, ... }"
+              - pattern: "new ProcessStartInfo { ..., Arguments = $COMMAND, ... }"
+          - focus-metavariable: $COMMAND
+
+  - id: csharp-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new BinaryFormatter(...).Deserialize($DATA, ...)
+              - pattern: "(BinaryFormatter $READER).Deserialize($DATA, ...)"
+              - pattern: "(SoapFormatter $READER).Deserialize($DATA, ...)"
+              - pattern: "(NetDataContractSerializer $READER).Deserialize($DATA, ...)"
+              - pattern: "(LosFormatter $READER).Deserialize($DATA, ...)"
+              - pattern: "(ObjectStateFormatter $READER).Deserialize($DATA, ...)"
+          - focus-metavariable: $DATA
+
+  - id: csharp-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.StartsWith($FOLDER, ...)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.StartsWith($FOLDER, ...) ...>) { ... }
+              ...
+      - pattern: Path.GetFileName(...)
+      - pattern: Path.GetFileNameWithoutExtension(...)
+      - pattern: Path.GetExtension(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: File.$DO($FILE, ...)
+                  - metavariable-regex: { metavariable: $DO, regex: '^(Open|OpenRead|OpenText|OpenWrite|Create|Delete|ReadAllText|ReadAllTextAsync|ReadAllBytes|ReadAllBytesAsync|ReadAllLines|ReadLines|WriteAllText|WriteAllTextAsync|WriteAllBytes|WriteAllBytesAsync|AppendAllText|Move|Copy)$' }
+              - pattern: new FileStream($FILE, ...)
+              - patterns: # it also reads something that is open already
+                  - pattern: new StreamReader($FILE)
+                  - metavariable-regex: { metavariable: $FILE, regex: '^(?!(?i:.*(stream|body|content)(\(\))?$)).*' }
+              - pattern: PhysicalFile($FILE, ...)
+              - pattern: Directory.Delete($FILE, ...)
+              - pattern: Directory.GetFiles($FILE, ...)
+          - focus-metavariable: $FILE
+
+  - id: csharp-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: Uri.EscapeDataString(...)
+      - pattern: HttpUtility.UrlEncode(...)
+      - pattern: WebUtility.UrlEncode(...)
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern-either:
+              - pattern: $ADDRESS + $REST
+              - pattern: $ADDRESS
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '^[$@]*"(https?://[^/{"]+[/?]|/[^/]).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: "(HttpClient $CLIENT).$ASK($ADDRESS, ...)"
+                  - metavariable-regex: { metavariable: $ASK, regex: '^(Get|Post|Put|Patch|Delete)(String|Stream|ByteArray|AsJson|FromJson)?Async' }
+              - pattern: new HttpRequestMessage($METHOD, $ADDRESS)
+              - pattern: WebRequest.Create($ADDRESS)
+              - pattern: WebRequest.CreateHttp($ADDRESS)
+              - pattern: "(WebClient $CLIENT).DownloadString($ADDRESS)"
+              - pattern: "(WebClient $CLIENT).DownloadData($ADDRESS)"
+          - focus-metavariable: $ADDRESS
+
+  - id: csharp-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - patterns:
+          - pattern: $X.$ENCODE(...)
+          - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*(encode|escape|sanitize).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Html.Raw($HTML)
+              - pattern: new HtmlString($HTML)
+              - pattern: Response.Write($HTML)
+              - pattern: Content($HTML, "text/html", ...)
+          - focus-metavariable: $HTML
+
+  - id: csharp-ldap-injection
+    message: Input from a request becomes part of a search in a directory of people, such as an LDAP login.
+    metadata: { cwe: CWE-90 }
+    severity: ERROR
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - patterns:
+          - pattern: $X.$ENCODE(...)
+          - metavariable-regex: { metavariable: $ENCODE, regex: '(?i).*ldap.*encode.*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new DirectorySearcher($FILTER, ...)
+              - pattern: new DirectorySearcher($ENTRY, $FILTER, ...)
+              - pattern: "(DirectorySearcher $SEARCHER).Filter = $FILTER"
+          - focus-metavariable: $FILTER
+
+  - id: csharp-xml-external-entities
+    message: This XML reader loads what a document points to, such as files of the server.
+    metadata: { cwe: CWE-611 }
+    severity: WARNING
+    languages: [csharp]
+    patterns:
+      - pattern-either:
+          - pattern: $SETTINGS.DtdProcessing = DtdProcessing.Parse
+          - pattern: "new XmlReaderSettings { ..., DtdProcessing = DtdProcessing.Parse, ... }"
+          - pattern: $DOCUMENT.XmlResolver = new XmlUrlResolver(...)
+      - pattern-not: "new XmlReaderSettings { ..., XmlResolver = null, ... }"
+
+  - id: csharp-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [csharp]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *fixed-host
+      - pattern: Uri.EscapeDataString(...)
+      - pattern: Url.Action(...)
+      - patterns: # after the usual check
+          - pattern-inside: |
+              if (Url.IsLocalUrl($ADDRESS)) { ... }
+          - pattern: $ADDRESS
+      - patterns:
+          - pattern-inside: |
+              if (<... Url.IsLocalUrl($ADDRESS) ...>) { ... }
+              ...
+          - pattern: $ADDRESS
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Redirect($ADDRESS)
+              - pattern: RedirectPermanent($ADDRESS)
+              - pattern: Response.Redirect($ADDRESS, ...)
+              - pattern: Results.Redirect($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: csharp-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [csharp]
+    pattern-either:
+      - pattern: HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+      - pattern: "$HANDLER.ServerCertificateCustomValidationCallback = (...) => true"
+      - pattern: "$HANDLER.ServerCertificateValidationCallback = (...) => true"
+      - pattern: "$HANDLER.ServerCertificateValidationCallback += (...) => true"
+
+  - id: csharp-types-from-json
+    message: JSON chooses which class is made, which can run code when a stranger writes the JSON.
+    metadata: { cwe: CWE-502 }
+    severity: WARNING
+    languages: [csharp]
+    pattern-either:
+      - pattern: TypeNameHandling.All
+      - pattern: TypeNameHandling.Auto
+      - pattern: TypeNameHandling.Objects

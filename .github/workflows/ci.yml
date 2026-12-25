@@ -84,6 +84,19 @@ jobs:
           bun-version-file: team/package.json
       - run: make test-memory
 
+  # The rules for mistakes in code must find each one in rules/testdata, and no more.
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make test-rules
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -304,13 +317,16 @@ jobs:
           openssl genrsa -out own/key.txt 2048
           echo 'on: push
           jobs: { a: { runs-on: ubuntu-latest, steps: [{ uses: actions/checkout@v7 }] } }' > own/.github/workflows/unsafe.yml
+          echo 'from flask import request
+          def find(cursor):
+              cursor.execute("SELECT * FROM orders WHERE id = " + request.args["id"])' > own/shop.py
       - uses: ./
         if: runner.os == 'Linux'
         id: own
         continue-on-error: true
         with:
           directory: own
-          also: secrets, workflows, infrastructure
+          also: secrets, workflows, infrastructure, code
       - name: Compare the outputs about secrets and workflows
         if: runner.os == 'Linux'
         env:
@@ -324,6 +340,7 @@ jobs:
           [ "$RESULT" = failed ]
           grep -q gitleaks/private-key "$SARIF"
           grep -q zizmor/unpinned-uses "$SARIF"
+          grep -q opengrep/python-sql-injection "$SARIF"
           ! cat "$SARIF" "$JSON" "$MARKDOWN" | grep -F "$(sed -n 2p own/key.txt)" || exit 1
           # A workflow that zizmor cannot read must not look clean.
           echo 'on: [' > own/.github/workflows/broken.yml

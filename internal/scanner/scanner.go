@@ -34,12 +34,13 @@ const (
 	// GitleaksHistory is Gitleaks again, on the older commits. It has a name of its
 	// own because it can fail alone, and because its results need another answer.
 	GitleaksHistory = "gitleaks-history"
+	Opengrep        = "opengrep"
 )
 
 // OwnFiles lists the checks that find problems in a project's own files. Each of
 // them has its own issue. Trivy also knows about vulnerable packages, and that
 // goes to the other findings.
-var OwnFiles = []string{Gitleaks, GitleaksHistory, Zizmor, Trivy}
+var OwnFiles = []string{Gitleaks, GitleaksHistory, Opengrep, Zizmor, Trivy}
 
 // CheckOf returns the name in OwnFiles of the check that found a weakness.
 func CheckOf(found model.Weakness) string {
@@ -84,12 +85,23 @@ type Scanner struct {
 
 	cacheDir string
 	failed   error // of the preparation
+
+	// For Opengrep: the folder with the rules, the image, and what went wrong.
+	ruleDir, opengrep string
+	noCode            error
 }
 
-// Prepare downloads the list of vulnerabilities for Trivy into dir. This is the
-// only step with network. When it fails, every scan says so.
+// Prepare downloads the list of vulnerabilities for Trivy into dir, and
+// Opengrep. This is the only step with network. When it fails, every scan says
+// so.
 func (s *Scanner) Prepare(ctx context.Context, dir string) {
-	if s == nil || !s.Config.Trivy {
+	if s == nil {
+		return
+	}
+	if s.Config.Opengrep {
+		s.noCode = s.prepareCode(ctx, dir)
+	}
+	if !s.Config.Trivy {
 		return
 	}
 	s.cacheDir = dir
@@ -129,11 +141,16 @@ func (s *Scanner) Weaknesses(ctx context.Context, dir string, exclude []string) 
 	if s == nil {
 		return result
 	}
+	code := func(ctx context.Context, dir string, exclude []string) ([]model.Weakness, error) {
+		found, notices, err := s.code(ctx, dir, exclude)
+		result.Notices = append(result.Notices, notices...)
+		return found, err
+	}
 	for _, tool := range []struct {
 		name string
 		on   bool
 		look func(context.Context, string, []string) ([]model.Weakness, error)
-	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Zizmor, s.Config.Zizmor, s.workflows}, {Trivy, s.Config.TrivyConfig, s.settings}} {
+	}{{Gitleaks, s.Config.Gitleaks, s.secrets}, {Opengrep, s.Config.Opengrep, code}, {Zizmor, s.Config.Zizmor, s.workflows}, {Trivy, s.Config.TrivyConfig, s.settings}} {
 		if !tool.on {
 			continue
 		}
@@ -175,9 +192,13 @@ func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options [
 	if user := os.Getuid(); user >= 0 { // Windows has none
 		command = append(command, "--user", strconv.Itoa(user)+":"+strconv.Itoa(os.Getgid()))
 	}
+	image, limit := images[tool], timeout
+	if tool == Opengrep {
+		image, limit = s.opengrep, codeTimeout
+	}
 	report := &limited{}
 	messages, err := s.Runner.Run(ctx, execx.Command{
-		Name: "docker", Args: slices.Concat(command, options, []string{images[tool]}, args), Stdout: report, Stderr: log, Timeout: timeout,
+		Name: "docker", Args: slices.Concat(command, options, []string{image}, args), Stdout: report, Stderr: log, Timeout: limit,
 	})
 	if err == nil && report.full {
 		err = fmt.Errorf("its report is larger than %d MB", maxReport>>20)
@@ -187,7 +208,7 @@ func (s *Scanner) run(ctx context.Context, tool string, log io.Writer, options [
 		_, _ = s.Runner.Run(context.WithoutCancel(ctx), execx.Command{Name: "docker", Args: []string{"rm", "--force", name}, Timeout: time.Minute})
 		if refused := dockerError.FindString(messages); refused != "" {
 			messages = refused
-		} else if tool == Gitleaks { // what it says could quote a secret
+		} else if tool == Gitleaks || tool == Opengrep { // what they say could quote a secret, or other code
 			messages = "run it by hand to see why"
 		}
 		return nil, &failure{tool, err, redact.LastLine(messages)}

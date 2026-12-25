@@ -1,0 +1,370 @@
+# Go: net/http, Gin, Echo, Fiber, chi, gorilla/mux and httprouter.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - patterns:
+        - pattern: "($REQUEST : *http.Request).$READ(...)"
+        - metavariable-regex: { metavariable: $READ, regex: '^(FormValue|PostFormValue|PathValue|Cookie|Cookies|Referer|UserAgent|FormFile)$' }
+    - patterns:
+        - pattern: "($REQUEST : *http.Request).$FIELD"
+        - metavariable-regex: { metavariable: $FIELD, regex: '^(Header|Body|Form|PostForm|MultipartForm|RequestURI)$' }
+    - pattern: "($REQUEST : *http.Request).URL.Query()"
+    - pattern: "($REQUEST : *http.Request).URL.Path"
+    - pattern: "($REQUEST : *http.Request).URL.RawQuery"
+    - pattern: mux.Vars(...)
+    - pattern: chi.URLParam(...)
+    - pattern: "($PARAMS : httprouter.Params).ByName(...)"
+    - patterns: # Gin
+        - pattern: "($CONTEXT : *gin.Context).$READ(...)"
+        - metavariable-regex: { metavariable: $READ, regex: '^(Query|DefaultQuery|GetQuery|QueryArray|QueryMap|Param|PostForm|DefaultPostForm|GetPostForm|PostFormArray|GetHeader|Cookie|GetRawData)$' }
+    - patterns: # Echo
+        - pattern: "($CONTEXT : echo.Context).$READ(...)"
+        - metavariable-regex: { metavariable: $READ, regex: '^(QueryParam|QueryParams|QueryString|Param|FormValue|FormParams|Cookie)$' }
+    - patterns: # Fiber
+        - pattern: "($CONTEXT : *fiber.Ctx).$READ(...)"
+        - metavariable-regex: { metavariable: $READ, regex: '^(Query|Queries|Params|FormValue|Get|Cookies|Body|BodyRaw|OriginalURL)$' }
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - patterns:
+        - pattern: fmt.Sprintf(...)
+        - pattern-not: fmt.Sprintf("=~/^(%s)?[^%]*(%d[^%]*)+$/", ...) # only adds numbers
+    - pattern: fmt.Sprint(...)
+    - pattern: $LEFT + $RIGHT
+    - pattern: strings.Join(...)
+    - pattern: strings.Replace(...)
+    - pattern: strings.ReplaceAll(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: strconv.Atoi(...)
+    - pattern: strconv.ParseInt(...)
+    - pattern: strconv.ParseUint(...)
+    - pattern: strconv.ParseFloat(...)
+    - pattern: strconv.ParseBool(...)
+    - pattern: strconv.Quote(...)
+    - pattern: uuid.Parse(...)
+    - pattern: uuid.MustParse(...)
+    - pattern: len(...)
+    - pattern: hex.EncodeToString(...)
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $PATTERN.MatchString($INPUT)
+        - pattern: regexp.MatchString($REGEX, $INPUT)
+        - patterns:
+            - pattern: slices.Contains($ALLOWED, $INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - pattern: filepath.IsLocal($INPUT)
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $PACKAGE.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+    - focus-metavariable: $INPUT
+
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if <... $PATTERN.MatchString($INPUT) ...> { ... }
+            ...
+        - pattern-inside: |
+            if <... regexp.MatchString($REGEX, $INPUT) ...> { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if <... slices.Contains($ALLOWED, $INPUT) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - pattern-inside: |
+            if <... filepath.IsLocal($INPUT) ...> { ... }
+            ...
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $CHECK($INPUT, ...) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if <... $PACKAGE.$CHECK($INPUT, ...) ...> { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: go-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      # Conditions as values of the program, such as builder.Eq{"name": name} and
+      # sq.Like{...}. The library sends what is in them apart from the command.
+      - pattern: $PACKAGE.$TYPE{...}
+      - patterns:
+          - pattern: $PACKAGE.$MAKE(...)
+          - metavariable-regex: { metavariable: $MAKE, regex: '^(Eq|Neq|In|NotIn|Like|Between|Gt|Gte|Lt|Lte|IsNull|NotNull|Exists)$' }
+      # A list of conditions, whose values are kept apart in a second list. The
+      # last sink below looks at how a condition is written.
+      - patterns:
+          - pattern: strings.Join($CONDITIONS, ...)
+          - metavariable-regex: { metavariable: $CONDITIONS, regex: &conditions '(?i).*(where|condition|filter|clause|set|column|field|placeholder|mark)s?$' }
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(Query|QueryRow|Queryx|QueryRowx|Exec|MustExec|Prepare|Preparex|Raw|Where|Order|Having|Joins)$' }
+              - patterns:
+                  - pattern: $DB.$RUN($CONTEXT, $SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(QueryContext|QueryRowContext|QueryxContext|ExecContext|PrepareContext|Query|QueryRow|Exec)$' }
+                  - metavariable-regex: { metavariable: $CONTEXT, regex: '(?i).*(ctx|context)' }
+              - patterns: # sqlx
+                  - pattern: $DB.$RUN(&$TO, $SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(Get|Select)$' }
+              - pattern: $DB.GetContext($CONTEXT, $TO, $SQL, ...)
+              - pattern: $DB.SelectContext($CONTEXT, $TO, $SQL, ...)
+              - patterns:
+                  - pattern: append($CONDITIONS, $SQL)
+                  - metavariable-regex: { metavariable: $CONDITIONS, regex: *conditions }
+          - focus-metavariable: $SQL
+
+  - id: go-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: shellescape.Quote(...)
+      - pattern: shellquote.Join(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec.Command($COMMAND, ...)
+              - pattern: exec.CommandContext($CONTEXT, $COMMAND, ...)
+              - pattern: exec.Command($SHELL, "-c", $COMMAND, ...)
+              - pattern: exec.Command($SHELL, "/c", $COMMAND, ...)
+              - pattern: exec.CommandContext($CONTEXT, $SHELL, "-c", $COMMAND, ...)
+              - pattern: exec.CommandContext($CONTEXT, $SHELL, "/c", $COMMAND, ...)
+          - focus-metavariable: $COMMAND
+
+  - id: go-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: strings.HasPrefix($PATH, $FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if <... strings.HasPrefix($PATH, $FOLDER) ...> { ... }
+              ...
+      - pattern: filepath.Base(...)
+      - pattern: path.Base(...)
+      - pattern: filepath.Clean("/" + $NAME)
+      - pattern: path.Clean("/" + $NAME)
+      - pattern: filepath.Localize(...)
+      - pattern: securejoin.SecureJoin(...)
+      - patterns: # what a project calls its own
+          - pattern: $CLEAN(...)
+          - metavariable-regex: { metavariable: $CLEAN, regex: '(?i).*(clean|sanitize|safe|secure).*' }
+          - pattern-not: filepath.Clean(...)
+          - pattern-not: path.Clean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: os.$DO($FILE, ...)
+                  - metavariable-regex: { metavariable: $DO, regex: '^(Open|OpenFile|ReadFile|WriteFile|Create|Remove|RemoveAll|ReadDir|Mkdir|MkdirAll)$' }
+              - patterns:
+                  - pattern: ioutil.$DO($FILE, ...)
+                  - metavariable-regex: { metavariable: $DO, regex: '^(ReadFile|WriteFile|ReadDir)$' }
+              - pattern: http.ServeFile($W, $R, $FILE)
+              - pattern: "($CONTEXT : *gin.Context).File($FILE)"
+              - pattern: "($CONTEXT : echo.Context).File($FILE)"
+              - pattern: "($CONTEXT : *fiber.Ctx).SendFile($FILE, ...)"
+          - focus-metavariable: $FILE
+
+  - id: go-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern-either:
+              - pattern: $ADDRESS + $REST
+              - pattern: fmt.Sprintf($ADDRESS, ...)
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '^["`](https?://[^/%"`]+[/?]|/[^/]).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($ADDRESS)
+              - pattern: http.Head($ADDRESS)
+              - pattern: http.Post($ADDRESS, ...)
+              - pattern: http.PostForm($ADDRESS, ...)
+              - pattern: http.NewRequest($METHOD, $ADDRESS, ...)
+              - pattern: http.NewRequestWithContext($CONTEXT, $METHOD, $ADDRESS, ...)
+              - pattern: "($CLIENT : *http.Client).Get($ADDRESS)"
+              - pattern: "($CLIENT : *http.Client).Head($ADDRESS)"
+              - pattern: "($CLIENT : *http.Client).Post($ADDRESS, ...)"
+          - focus-metavariable: $ADDRESS
+
+  - id: go-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: html.EscapeString(...)
+      - pattern: template.HTMLEscapeString(...)
+      - pattern: template.HTMLEscaper(...)
+      - pattern: template.JSEscapeString(...)
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: json.Marshal(...)
+      - patterns:
+          - pattern: $POLICY.$CLEAN(...)
+          - metavariable-regex: { metavariable: $CLEAN, regex: '(?i)^(sanitize.*|escape.*|clean.*)$' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: template.HTML($HTML)
+              - pattern: template.JS($HTML)
+          - focus-metavariable: $HTML
+      - patterns: # a page that the code writes by hand
+          - pattern: "fmt.Fprintf(($W : http.ResponseWriter), $PAGE, ..., $HTML, ...)"
+          - metavariable-regex: { metavariable: $PAGE, regex: '^["`].*<[a-zA-Z!].*' }
+          - focus-metavariable: $HTML
+
+  - id: go-template-injection
+    message: Input from a request becomes part of a template, and a template can run code.
+    metadata: { cwe: CWE-1336 }
+    severity: ERROR
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: template.New(...).Parse($TEMPLATE)
+              - pattern: template.Must(template.New(...).Parse($TEMPLATE))
+              - pattern: "($T : *template.Template).Parse($TEMPLATE)"
+          - focus-metavariable: $TEMPLATE
+
+  - id: go-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [go]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *fixed-host
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: "($REQUEST : *http.Request).URL.Path"
+      - pattern: "($REQUEST : *http.Request).URL.RawQuery"
+      - pattern: "($REQUEST : *http.Request).RequestURI"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $R, $ADDRESS, ...)
+              - pattern: "($CONTEXT : *gin.Context).Redirect($STATUS, $ADDRESS)"
+              - pattern: "($CONTEXT : echo.Context).Redirect($STATUS, $ADDRESS)"
+              - pattern: "($CONTEXT : *fiber.Ctx).Redirect($ADDRESS, ...)"
+          - focus-metavariable: $ADDRESS
+
+  - id: go-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [go]
+    pattern-either:
+      - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+      - pattern: $CONFIG.InsecureSkipVerify = true
+
+  - id: go-token-not-checked
+    message: The signature of this token is not checked, so a stranger can write one.
+    metadata: { cwe: CWE-347 }
+    severity: WARNING
+    languages: [go]
+    pattern-either:
+      - pattern: $PARSER.ParseUnverified($TOKEN, ...)
+      - pattern: jwt.UnsafeAllowNoneSignatureType
+
+  - id: go-weak-password-hash
+    message: This hash is too fast for passwords. Use scrypt, bcrypt or Argon2.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [go]
+    patterns:
+      - pattern-either:
+          - pattern: md5.Sum([]byte($PASSWORD))
+          - pattern: sha1.Sum([]byte($PASSWORD))
+          - pattern: sha256.Sum256([]byte($PASSWORD))
+          - pattern: sha512.Sum512([]byte($PASSWORD))
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase)$' }

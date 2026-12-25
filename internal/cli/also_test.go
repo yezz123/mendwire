@@ -36,6 +36,9 @@ func (d readingDocker) Run(ctx context.Context, command execx.Command) (string, 
 		return "docker: Error response from daemon: no space left\n", errors.New("docker: exit status 125")
 	case strings.Contains(line, "docker rm"):
 		return "", nil
+	case strings.HasPrefix(line, "docker build "):
+		_, err := io.WriteString(command.Stdout, codeImage+"\n")
+		return "", err
 	}
 	mount := command.Args[slices.Index(command.Args, "--mount")+1]
 	dir := strings.TrimSuffix(strings.TrimPrefix(mount, `type=bind,"source=`), `",target=/src,readonly`)
@@ -65,6 +68,17 @@ func (d readingDocker) Run(ctx context.Context, command execx.Command) (string, 
 				"RuleID": "stripe-access-token", "File": file, "StartLine": line, "EndLine": line, "Description": text, "Match": text, "Secret": text, "Message": text, "Fingerprint": text,
 			})
 		})
+	case strings.Contains(line, codeImage+" scan "):
+		err = each("db.query(", func(file, text string, line int) {
+			report = append(report, map[string]any{"check_id": "javascript-sql-injection", "path": file, "start": map[string]int{"line": line}, "extra": map[string]string{"lines": text, "message": text}})
+		})
+		failures := []any{}
+		if _, err := os.Stat(filepath.Join(dir, "large")); err == nil && strings.Contains(line, " --enable-interfile ") {
+			failures = append(failures, map[string]any{"level": "warn", "type": "Out of memory", "message": leaked})
+		}
+		data, _ := json.Marshal(map[string]any{"results": report, "errors": failures, "paths": map[string]any{}})
+		_, _ = command.Stdout.Write(data)
+		return "", err
 	case strings.Contains(line, "/zizmor:"):
 		err = each("uses: ", func(file, _ string, _ int) {
 			var audit any
@@ -95,7 +109,7 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 	const settings = "version: 1\nscanners: {gitleaks: true, zizmor: true}\nexclude_paths: [examples]\nignore: [{id: gitleaks/stripe-access-token, path: docs/**, reason: an example}]\n"
 	files := map[string]string{
 		"package-lock.json": lockfile("1.0.2"), "mendwire.yml": settings, "app/pay.py": "\nkey = '" + leaked + "'\n", unsafeWorkflow: unpinned,
-		"docs/a.md": leaked, "examples/b.md": leaked, ".gitignore": ".env\n",
+		"app/orders.js": "db.query('SELECT ' + request.query.id)\n", "docs/a.md": leaked, "examples/b.md": leaked, ".gitignore": ".env\n",
 	}
 	dir := gittest.Repository(t, files)
 	writeFiles(t, dir, map[string]string{".env": "KEY=" + leaked + "\n"}) // Git ignores it
@@ -118,6 +132,7 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 			"2 of them count against this check (high or worse, or unrated).", "1 problem in the project's own files accepted in the configuration.",
 		}, "examples"},
 		"a higher limit":   {"", []string{"--also", "workflows", "--fail-on", "critical"}, ExitOK, []string{"Found 1 problem in the project's own files: 1 high.", "0 of them count"}, "gitleaks"},
+		"code":             {"", []string{"--also", "code"}, ExitFindings, []string{"high  opengrep/javascript-sql-injection  app/orders.js:1  Input from a request becomes part of an SQL command."}, "db.query"},
 		"nothing is there": {"", []string{"--also", "infrastructure"}, ExitOK, []string{"No unsafe server settings in the project's own files."}, "gitleaks"},
 		"only when asked":  {"", nil, ExitOK, []string{"No known vulnerabilities"}, "own files"},
 		"a tool fails": {"zizmor", []string{"--also", "secrets", "--also", "workflows"}, ExitError, []string{
@@ -172,6 +187,8 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 		"problem: baseline: gitleaks could not run", "Found 1 problem in the project's own files")
 	contains(t, app.do(ExitFindings, "check", project(t, map[string]string{"main.tf": ""}), "--also", "infrastructure", "--fail-on", "critical"),
 		"1 unknown.", "1 of them counts against this check (critical or worse, or unrated).")
+	contains(t, app.do(ExitOK, "check", project(t, map[string]string{"large": ""}), "--also", "code"),
+		"note: Opengrep could not follow all input from file to file\n", "No unsafe code in the project's own files.")
 	contains(t, app.do(ExitError, "check", "--rootfs", dir, "--also", "secrets"), "--also is about the files of a project")
 	contains(t, app.do(ExitError, "check", dir, "--also", "secret"), `--also: there is no check for "secret"`)
 }

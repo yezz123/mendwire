@@ -15,6 +15,7 @@ Run the smallest check while you work, and all that fit before you commit.
 | any Go code | `make test` and `make lint-go` |
 | a parser, or anything else that reads outside data | also `make fuzz FUZZTIME=15s` |
 | `internal/fix`, `Dockerfile`, `internal/scanner` | also `make docker test-docker test-fix` |
+| `rules`, or how Mendwire starts Opengrep | also `make test-rules` |
 | `team`, or what Mendwire tells it | `make test-team` |
 | the database of the memory | also `make test-memory` |
 | `dashboard`, or the data for it | `make test-dashboard` |
@@ -25,7 +26,7 @@ Run the smallest check while you work, and all that fit before you commit.
 
 What they need:
 
-- **Docker** for everything that starts with `make lint`, for `make docker`, `test-docker`, `test-fix`, `test-memory` and `snapshot`.
+- **Docker** for everything that starts with `make lint`, for `make docker`, `test-docker`, `test-fix`, `test-memory`, `test-rules` and `snapshot`.
 - **Bun** for `make test-team`, `test-dashboard` and `test-memory`.
 - **The network** for `make test-docker` and `test-fix`, because they use real package managers.
 

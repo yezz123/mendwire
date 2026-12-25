@@ -83,7 +83,7 @@ Mendwire stops what a test leaves running, except on Windows, and never uses the
 | cveawg.mitre.org | which CVE records are read: those of urgent threats to the runtimes you use |
 | Docker Hub | the image tags that an update would use |
 | Package registries | what the package managers send during an update. Set `GOPRIVATE` for private Go modules, or Go asks public servers about them |
-| ghcr.io | nothing about you: the images of the other tools and Trivy's list, if you turn them on |
+| ghcr.io, and for Opengrep github.com | nothing about you: the other tools and Trivy's list, if you turn them on |
 | Whoever runs your [model](./agent.md): Anthropic, LLM Gateway and the provider behind it, or your own | the files the agent reads and [what you wrote down for it](./memory.md), and only when it is on. With [a team](./team.md), also the facts it learned about the project, and what people wrote when they closed a pull request, with their login |
 | Your own [database](./memory-database.md), if you set one up | the facts that a team learned, with the names of the repositories and files, and what people wrote when they closed a pull request, with their login |
 

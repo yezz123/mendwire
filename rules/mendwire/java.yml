@@ -1,0 +1,452 @@
+# Java: servlets, Spring and JAX-RS.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - patterns:
+        - pattern: "(HttpServletRequest $REQUEST).$READ(...)"
+        - metavariable-regex: { metavariable: $READ, regex: '^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getRequestURI|getRequestURL|getPathInfo)$' }
+    - patterns: # Spring and JAX-RS
+        - pattern-either:
+            - pattern-inside: "$RESULT $METHOD(..., @RequestParam(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @RequestParam $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @PathVariable(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @PathVariable $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @RequestBody $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @RequestHeader(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @CookieValue(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @QueryParam(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @PathParam(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @FormParam(...) $TYPE $NAME, ...) { ... }"
+            - pattern-inside: "$RESULT $METHOD(..., @HeaderParam(...) $TYPE $NAME, ...) { ... }"
+        - metavariable-regex: { metavariable: $TYPE, regex: '^(?!(int|long|short|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|UUID|LocalDate|LocalDateTime|Instant)$)' }
+        - focus-metavariable: $NAME
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: $LEFT + $RIGHT
+    - pattern: $TEXT += $PART
+    - pattern: String.format(...)
+    - pattern: $TEXT.formatted(...)
+    - pattern: $TEXT.concat(...)
+    - pattern: $BUILDER.append(...)
+    - pattern: String.join(...)
+    - pattern: $TEXT.replace(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: Integer.parseInt(...)
+    - pattern: Integer.valueOf(...)
+    - pattern: Long.parseLong(...)
+    - pattern: Long.valueOf(...)
+    - pattern: Double.parseDouble(...)
+    - pattern: Boolean.parseBoolean(...)
+    - pattern: UUID.fromString(...)
+    - pattern: $TEXT.length()
+    - pattern: $LIST.size()
+    - pattern: $TEXT.equals(...)
+    - pattern: $TEXT.hashCode()
+
+# A list or a text builder that gets input holds input.
+filled: &filled
+  - pattern: $LIST.add($PART)
+    from: $PART
+    to: $LIST
+  - pattern: $BUILDER.append($PART)
+    from: $PART
+    to: $BUILDER
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $INPUT.matches(...)
+        - pattern: $PATTERN.matcher($INPUT)
+        - pattern: Pattern.matches($REGEX, $INPUT)
+        - patterns:
+            - pattern: $ALLOWED.contains($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+    - focus-metavariable: $INPUT
+
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... $INPUT.matches(...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... $PATTERN.matcher($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... Pattern.matches($REGEX, $INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.contains($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: java-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: $ENCODER.encodeForSQL(...)
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(executeQuery|executeUpdate|executeLargeUpdate|addBatch|prepareStatement|prepareCall|nativeSQL|createQuery|createNativeQuery|createSQLQuery|queryForObject|queryForList|queryForMap|queryForRowSet|queryForInt|queryForLong|queryForStream|batchUpdate)$' }
+              - patterns:
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $DB, regex: '(?i).*(statement|stmt|jdbc.*|template|connection|conn)$' }
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(execute|query|update)$' }
+          - focus-metavariable: $SQL
+
+  - id: java-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec(..., $COMMAND, ...)
+              - pattern: "(Runtime $RUNTIME).exec(..., $COMMAND, ...)"
+              - pattern: new ProcessBuilder($COMMAND, ...)
+              - pattern: new ProcessBuilder($SHELL, "-c", $COMMAND, ...)
+              - pattern: "(ProcessBuilder $BUILDER).command($COMMAND, ...)"
+              - pattern: "(ProcessBuilder $BUILDER).command($SHELL, \"-c\", $COMMAND, ...)"
+          - focus-metavariable: $COMMAND
+
+  - id: java-code-injection
+    message: Input from a request is run as code.
+    metadata: { cwe: CWE-95 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(ScriptEngine $ENGINE).eval($CODE, ...)"
+              - pattern: "(ExpressionParser $PARSER).parseExpression($CODE, ...)"
+              - pattern: "(SpelExpressionParser $PARSER).parseExpression($CODE, ...)"
+              - pattern: new SpelExpressionParser().parseExpression($CODE, ...)
+              - pattern: "(GroovyShell $SHELL).evaluate($CODE, ...)"
+              - pattern: new GroovyShell(...).evaluate($CODE, ...)
+              - pattern: Ognl.getValue($CODE, ...)
+              - pattern: MVEL.eval($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: java-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new ObjectInputStream($DATA)
+              - pattern: new XMLDecoder($DATA, ...)
+              - pattern: "(XStream $XSTREAM).fromXML($DATA, ...)"
+              - pattern: new Yaml().load($DATA)
+          - focus-metavariable: $DATA
+
+  - id: java-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.startsWith($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.startsWith($FOLDER) ...>) { ... }
+              ...
+      - pattern: FilenameUtils.getName(...)
+      - pattern: $PATH.getFileName()
+      - pattern: StringUtils.getFilename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: new $CLASS($FILE, ...)
+                  - metavariable-regex: { metavariable: $CLASS, regex: '^(java\.io\.)?(File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|FileSystemResource)$' }
+              - patterns:
+                  - pattern: new $CLASS($FOLDER, $FILE)
+                  - metavariable-regex: { metavariable: $CLASS, regex: '^(java\.io\.)?File$' }
+              - pattern: Paths.get(..., $FILE)
+              - pattern: java.nio.file.Paths.get(..., $FILE)
+              - pattern: Path.of(..., $FILE)
+          - focus-metavariable: $FILE
+
+  - id: java-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: URLEncoder.encode(...)
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern-either:
+              - pattern: $ADDRESS + $REST
+              - pattern: String.format($ADDRESS, ...)
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '^"(https?://[^/%"]+[/?]|/[^/]).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($ADDRESS).openStream()
+              - pattern: new URL($ADDRESS).openConnection(...)
+              - pattern: new URL($ADDRESS).getContent(...)
+              - pattern: "(URL $ADDRESS).openStream()"
+              - pattern: "(URL $ADDRESS).openConnection(...)"
+              - pattern: HttpRequest.newBuilder($ADDRESS)
+              - pattern: HttpRequest.newBuilder().uri($ADDRESS)
+              - patterns:
+                  - pattern: "(RestTemplate $CLIENT).$ASK($ADDRESS, ...)"
+                  - metavariable-regex: { metavariable: $ASK, regex: '^(getForObject|getForEntity|postForObject|postForEntity|exchange|execute|put|delete)$' }
+              - pattern: new HttpGet($ADDRESS)
+              - pattern: new HttpPost($ADDRESS)
+              - pattern: Jsoup.connect($ADDRESS)
+          - focus-metavariable: $ADDRESS
+
+  - id: java-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: URLEncoder.encode(...)
+      - patterns:
+          - pattern: $ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|encode|sanitize|clean).*' }
+      - patterns:
+          - pattern: $X.$ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|encode|forHtml|sanitize|clean|toJson|writeValueAs).*' }
+      - patterns: # answers of a database, which are not the input itself
+          - pattern: $DB.$RUN(...)
+          - metavariable-regex: { metavariable: $RUN, regex: '^(executeQuery|executeUpdate|execute|query.*|search|evaluate|compile)$' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(HttpServletResponse $RESPONSE).getWriter().$WRITE(..., $HTML, ...)"
+              - pattern: "(HttpServletResponse $RESPONSE).getOutputStream().$WRITE(..., $HTML, ...)"
+              - patterns:
+                  - pattern-inside: |
+                      $WRITER = (HttpServletResponse $RESPONSE).getWriter();
+                      ...
+                  - pattern: $WRITER.$WRITE(..., $HTML, ...)
+          - metavariable-regex: { metavariable: $WRITE, regex: '^(print|println|write|format|printf|append)$' }
+          - focus-metavariable: $HTML
+
+  - id: java-ldap-injection
+    message: Input from a request becomes part of a search in a directory of people, such as an LDAP login.
+    metadata: { cwe: CWE-90 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: $ENCODER.encodeForLDAP(...)
+      - pattern: LdapEncoder.filterEncode(...)
+      - pattern: Filter.encodeValue(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(DirContext $CONTEXT).search($BASE, $FILTER, ...)"
+              - pattern: "(javax.naming.directory.DirContext $CONTEXT).search($BASE, $FILTER, ...)"
+              - pattern: "(InitialDirContext $CONTEXT).search($BASE, $FILTER, ...)"
+              - pattern: "(javax.naming.directory.InitialDirContext $CONTEXT).search($BASE, $FILTER, ...)"
+              - pattern: "(LdapContext $CONTEXT).search($BASE, $FILTER, ...)"
+              - pattern: "(LdapTemplate $CONTEXT).search($BASE, $FILTER, ...)"
+          - focus-metavariable: $FILTER
+
+  - id: java-xpath-injection
+    message: Input from a request becomes part of a search in an XML document.
+    metadata: { cwe: CWE-643 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: $ENCODER.encodeForXPath(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(XPath $XPATH).evaluate($SEARCH, ...)"
+              - pattern: "(javax.xml.xpath.XPath $XPATH).evaluate($SEARCH, ...)"
+              - pattern: "(XPath $XPATH).compile($SEARCH, ...)"
+              - pattern: "(javax.xml.xpath.XPath $XPATH).compile($SEARCH, ...)"
+          - focus-metavariable: $SEARCH
+
+  - id: java-xml-external-entities
+    message: This XML reader gets input from a request and loads what it points to, such as files of the server.
+    metadata: { cwe: CWE-611 }
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(DocumentBuilder $READER).parse($XML, ...)"
+              - pattern: "(SAXParser $READER).parse($XML, ...)"
+              - pattern: "(XMLReader $READER).parse($XML, ...)"
+              - pattern: "(SAXReader $READER).read($XML, ...)"
+              - pattern: "(SAXBuilder $READER).build($XML, ...)"
+              - pattern: "(XMLInputFactory $READER).createXMLStreamReader($XML, ...)"
+          - pattern-not-inside: |
+              $RESULT $METHOD(...) {
+                ...
+                $FACTORY.setFeature(...);
+                ...
+              }
+          - pattern-not-inside: |
+              $RESULT $METHOD(...) {
+                ...
+                $FACTORY.setProperty(...);
+                ...
+              }
+          - focus-metavariable: $XML
+
+  - id: java-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [java]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-propagators: *filled
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *fixed-host
+      - pattern: URLEncoder.encode(...)
+      - pattern: "(HttpServletRequest $REQUEST).getRequestURI()"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "(HttpServletResponse $RESPONSE).sendRedirect($ADDRESS)"
+              - pattern: new RedirectView($ADDRESS, ...)
+              - pattern: return "redirect:" + $ADDRESS;
+          - focus-metavariable: $ADDRESS
+
+  - id: java-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [java]
+    pattern-either:
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: new NoopHostnameVerifier()
+      - pattern: InsecureTrustManagerFactory.INSTANCE
+      - pattern: "public void checkServerTrusted(...) { }"
+      - pattern: "public boolean verify(String $HOST, SSLSession $SESSION) { return true; }"
+
+  - id: java-weak-password-hash
+    message: This hash is too fast for passwords. Use bcrypt, scrypt or Argon2.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [java]
+    patterns:
+      - pattern: DigestUtils.$HASH($PASSWORD)
+      - metavariable-regex: { metavariable: $HASH, regex: '^(md5|sha)' }
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase)(\(\))?$' }

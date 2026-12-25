@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history` and `scanners.trivy_config` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history`, `scanners.opengrep` and `scanners.trivy_config` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -51,7 +51,7 @@ ignore:
     repository: acme/web # optional; without it, the entry counts everywhere
     reason: We never call the affected function.
     until: 2027-03-31   # optional; the finding comes back after this day
-  - id: zizmor/artipacked # a rule of Gitleaks, zizmor or Trivy
+  - id: zizmor/artipacked # a rule of Gitleaks, Opengrep, zizmor or Trivy
     path: .github/workflows/docs.yml # optional, only for such rules
     reason: This workflow has no secrets.
 
@@ -130,6 +130,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   trivy_config: false   # unsafe settings of servers, containers and clouds
   gitleaks: false       # passwords and keys in the files
   gitleaks_history: false # the same in older commits, needs gitleaks
+  opengrep: false       # mistakes in the project's own code
   zizmor: false         # unsafe GitHub Actions workflows
   fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
@@ -147,7 +148,7 @@ In a run, only such findings get an update or an issue. The [agent's answers](#t
 With [`--also`](./check.md#look-for-secrets-and-unsafe-settings), it compares the problems in the project's own files too:
 
 - A secret is known when the older version has the same text anywhere, so you can move it. Another secret in the same place is new.
-- An unsafe setting is known when the older version has the same problem in the same file. One more of them is new, and so are all in a file with a new name.
+- A mistake in the code or an unsafe setting is known when the older version has the same problem in the same file. One more of them is new, and so are all in a file with a new name.
 
 ```bash
 git worktree add ../before main
@@ -287,7 +288,7 @@ The `owner` of a project gets its new issues, and needs access to `tracker.repos
 
 The deadline counts from the day Mendwire first saw the vulnerability, or from the day its priority went up. If the priority goes down, there is more time, counted from the first day.
 
-An issue that a person closes opens again only for something new: another project or file is affected, attackers begin to use the vulnerability, or there is one more secret or unsafe setting. To accept something, add it to `ignore`.
+An issue that a person closes opens again only for something new: another project or file is affected, attackers begin to use the vulnerability, or there is one more secret, mistake or unsafe setting. To accept something, add it to `ignore`.
 
 ## Other tools
 
@@ -299,9 +300,10 @@ An issue that a person closes opens again only for something new: another projec
 | `trivy_config` | Trivy | [unsafe settings of servers, containers and clouds](./what-it-checks.md#files-for-servers-and-clouds) | one issue for each project |
 | `gitleaks` | [Gitleaks](https://gitleaks.io) | passwords and keys in the current files | one issue for each project |
 | `gitleaks_history` | Gitleaks | [passwords and keys that are only in older commits](./what-it-checks.md#secrets-in-older-commits) | one more issue for each project |
+| `opengrep` | [Opengrep](https://www.opengrep.dev) | [mistakes in the project's own code](./what-it-checks.md#mistakes-in-your-own-code) | one issue for each project |
 | `zizmor` | [zizmor](https://docs.zizmor.sh) | unsafe settings in GitHub Actions workflows | one issue for each project, and [repairs](#repairs-of-workflows) if you want them |
 
-The tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow.
+Most of these tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow. Opengrep follows no settings of a project.
 
 If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
 

@@ -103,12 +103,12 @@ export default function Triage() {
         )}
       </Panel>
 
-      <Panel title="Problems in your own files" about="Secrets and unsafe settings, as the last checks found them. A secret itself is never here" flush>
+      <Panel title="Problems in your own files" about="Secrets, unsafe settings and mistakes in the code, as the last checks found them. A secret itself is never here" flush>
         {!data ? (
           <Loading />
         ) : data.weaknesses.length === 0 ? (
           <Empty title="No problems that Mendwire knows of">
-            <Code text="Run `mendwire check --also secrets,workflows,infrastructure` in a project to look for them." />
+            <Code text="Run `mendwire check --also secrets,workflows,infrastructure,code` in a project to look for them." />
           </Empty>
         ) : (
           <Table label="Problems in your own files" head={["Severity", "Where", "Problem", "Repository", "When"]}>

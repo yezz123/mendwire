@@ -43,6 +43,7 @@ Needs action, without an update in this run:
 ### acme/api
 
 - **Problem:** zizmor could not run: exit status 1
+- **Note:** Opengrep could not follow all input. Each file was still checked.
 - **Triage:** the agent ran out of time
 
 In the project's own files:

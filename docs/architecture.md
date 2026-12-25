@@ -24,7 +24,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `dashboard` | shows a person what happened on this computer, and only reads |
 | | `tui` | shows the same in a terminal, and starts the commands that a person chooses there |
 | | `eval` | the eval: asks the agent about labelled questions in several ways, and grades the answers |
-| Steps | `scanner` | runs Trivy, Gitleaks and zizmor in containers |
+| Steps | `scanner` | runs Trivy, Gitleaks, zizmor and Opengrep in containers |
 | | `triage` | asks about findings, checks the proofs and sets the priorities |
 | | `fix`, `agent` | make updates, with or without help |
 | | `workflow` | repairs unsafe settings in GitHub Actions workflows |
@@ -84,6 +84,7 @@ Outside `internal`:
 | `cmd/mendwire` | the start of the program |
 | `action.yml`, `setup` | the GitHub Actions: one checks a project, the other only installs Mendwire |
 | `skills` | the instructions for the agent, and [guides](agent.md#guides) that it opens when it needs them |
+| `rules` | what [mistakes in code](what-it-checks.md#mistakes-in-your-own-code) look like: our own rules in `mendwire`, those of GitLab in `gitlab`, and code to test them in `testdata` |
 | `team` | the program for [a team of agents](team.md), in TypeScript |
 | `dashboard` | the page of [the dashboard](dashboard.md), in TypeScript |
 | `examples` | a repository that looks after others, the same with a memory in a database, and a checked docker build |

@@ -106,6 +106,9 @@ func problemList(repository bundle.Repository) string {
 	for _, gap := range repository.Scan.Gaps {
 		fmt.Fprintf(&out, "- **Not added:** %s\n", report.Escape(gap))
 	}
+	for _, notice := range repository.Weaknesses.Notices {
+		fmt.Fprintf(&out, "- **Note:** %s. %s\n", report.Escape(notice.Title), report.Escape(notice.Detail))
+	}
 	for _, problem := range repository.Triage.Problems {
 		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
 	}

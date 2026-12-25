@@ -1,0 +1,11 @@
+# Finds nothing. Opengrep only opens a file when a rule could find something in
+# it, and it does not name every file that it could not read. This rule fits
+# every file, so the report names those with a mistake in them.
+rules:
+  - id: reading
+    message: Never found.
+    severity: INFO
+    languages: [python, javascript, typescript, go, java, php, ruby, csharp]
+    patterns:
+      - pattern: $ANY(...)
+      - metavariable-regex: { metavariable: $ANY, regex: '^$' }

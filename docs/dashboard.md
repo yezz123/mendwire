@@ -57,11 +57,11 @@ Some models report no cost. Their tokens count, and their cost shows as zero.
 
 ### Problems in your own files
 
-The page Triage also lists secrets, unsafe workflows and unsafe server settings, the most severe first. It says where each one is, and links to the page that explains it. The secret itself is never there.
+The page Triage also lists secrets, unsafe workflows, unsafe server settings and unsafe code, the most severe first. It says where each one is, and links to the page that explains it. The secret itself is never there.
 
 They come from the commands on this computer that looked for them:
 
-- `mendwire check --also secrets,workflows,infrastructure`, [in one project](./check.md#look-for-secrets-and-unsafe-settings)
+- `mendwire check --also secrets,workflows,infrastructure,code`, [in one project](./check.md#look-for-secrets-and-unsafe-settings)
 - `mendwire run`, with [the scanners in your `mendwire.yml`](./what-it-checks.md)
 
 A problem goes away when a later check looked at all files again and did not find it. If a tool could not finish, the older problems stay, because nobody knows. A check with `--baseline` only looks for what is new, so it changes nothing here.
@@ -70,7 +70,7 @@ A problem goes away when a later check looked at all files again and did not fin
 
 The first start of the dashboard turns on a journal, and [`mendwire tui`](./terminal.md) asks if you want one. From then on, commands on this computer write down what they do. Without either, there is no journal.
 
-- **What is in it:** names of repositories, packages, folders and files, where a secret or an unsafe setting is, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, or repeat [what a person decided](./memory-database.md#what-people-decided), so treat the journal like the code itself.
+- **What is in it:** names of repositories, packages, folders and files, where a secret, an unsafe setting or a mistake in the code is, numbers, the messages of the commands, and the answers of the agents with their reasons. A reason can describe private code, or repeat [what a person decided](./memory-database.md#what-people-decided), so treat the journal like the code itself.
 - **What is not:** prompts, lines of your code, keys, and the secrets that a check finds. `mendwire memory` writes nothing into it, because it holds the address of [a database](./memory-database.md).
 - **What an eval leaves out:** the packages, the files and why something failed, because people who tune the agent should not see the [held-out questions](./eval.md). The repositories, the models, the tokens and the costs stay. The terminal still says why something failed, but not for a held-out question.
 - **Where it is:** in the folder `mendwire/journal` in your user's cache folder. Only your user can read it. Nothing sends it anywhere.

@@ -59,6 +59,16 @@ func (r weaknessRecord) words() words {
 			"zizmor", "Unsafe workflows",
 			fmt.Sprintf("The GitHub Actions workflows of %s have %s.", repository, report.Count(count, "unsafe setting")), workflowAdvice,
 		}
+	case scanner.Opengrep:
+		for _, found := range r.Found {
+			if found.Rule == scanner.Unread { // the table still names the file
+				count--
+			}
+		}
+		return words{
+			"Opengrep", "Unsafe code",
+			fmt.Sprintf("The code of %s has %s that can be a mistake.", repository, report.Count(count, "place")), codeAdvice,
+		}
 	case scanner.Trivy:
 		return words{
 			"Trivy", "Unsafe server settings",
@@ -233,7 +243,9 @@ const (
 		"1. Revoke it where it was made. Rewriting the history is not enough, because there can be copies of it.\n" +
 		"2. Then accept it as shown below, because it stays in the old commits.\n"
 	workflowAdvice = "Attackers use such settings to steal tokens or to change what a project publishes. Each name links to an explanation, and to how to fix it.\n"
-	settingAdvice  = "They can let strangers read data, or give an attacker more power than needed. Each name links to an explanation, and to how to fix it.\n"
+	codeAdvice     = "A rule found them, and a rule can be wrong. So look at each one: follow what a stranger can send from the start to this line. " +
+		"If nothing on the way makes it harmless, correct the code. Each name links to an explanation of the problem.\n"
+	settingAdvice = "They can let strangers read data, or give an attacker more power than needed. Each name links to an explanation, and to how to fix it.\n"
 )
 
 // textAfter writes the text of an issue. A new run alone changes nothing, and

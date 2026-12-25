@@ -2,7 +2,7 @@
 
 This page is for coding agents, and for people who want the short version. [CONTRIBUTING.md](CONTRIBUTING.md) is the guide for people.
 
-Mendwire looks after the security of projects. It finds known vulnerabilities, updates what is vulnerable, runs the tests and opens pull requests. With other tools, it also looks for secrets and unsafe workflows. It is one Go program without a server. Two parts are optional and written in TypeScript for Bun: the team of agents in `team`, and the page of the dashboard in `dashboard`.
+Mendwire looks after the security of projects. It finds known vulnerabilities, updates what is vulnerable, runs the tests and opens pull requests. With other tools, it also looks for secrets, unsafe workflows and mistakes in the code. It is one Go program without a server. Two parts are optional and written in TypeScript for Bun: the team of agents in `team`, and the page of the dashboard in `dashboard`.
 
 ## Skills
 

@@ -22,6 +22,8 @@ type Weaknesses struct {
 	Found    []model.Weakness         `json:"found,omitempty"`
 	Accepted []model.AcceptedWeakness `json:"accepted,omitempty"`
 	Problems []string                 `json:"problems,omitempty"`
+	// Notices lists what a tool that finished did less thoroughly.
+	Notices []model.Notice `json:"notices,omitempty"`
 }
 
 // Accept moves what the ignore entries cover out of the way.

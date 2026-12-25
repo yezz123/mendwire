@@ -174,7 +174,7 @@ func startable(cfg config.Config, path, named string) []tui.Command {
 			About: "Look for known vulnerabilities in this folder.",
 		}, {
 			Args: with("check", "--also", strings.ReplaceAll(scanner.Names(), " ", "")), Group: groupProject, Sign: "◉", Name: "Check the files too",
-			About: "Also look for secrets and unsafe settings in the project's own files. This needs Docker.",
+			About: "Also look for secrets, unsafe settings and mistakes in the project's own files. This needs Docker.",
 		}, {
 			Args: with("fix", "--dry-run"), Group: groupProject, Sign: "◇", Name: "Show the updates",
 			About: "List the updates that would fix them, without making any.",

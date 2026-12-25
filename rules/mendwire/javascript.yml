@@ -1,0 +1,559 @@
+# JavaScript and TypeScript: Express, Koa, Fastify, Hapi, Next.js, NestJS, Hono,
+# and code in the browser.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - patterns:
+        - pattern: $REQUEST.$FIELD
+        - metavariable-regex:
+            metavariable: $REQUEST
+            regex: '^(req|request|ctx|context|ctx\.request|ctx\.req|context\.request|c\.req)$'
+        - metavariable-regex:
+            metavariable: $FIELD
+            regex: '^(query|body|params|headers|cookies|signedCookies|payload|files|rawBody)$'
+    - patterns:
+        - pattern: $REQUEST.$READ(...)
+        - metavariable-regex: { metavariable: $REQUEST, regex: '^(req|request|c\.req)$' }
+        - metavariable-regex: { metavariable: $READ, regex: '^(json|text|formData|query|param|header|get|parseBody)$' }
+    - patterns: # the address of a request, also in Next.js, Hono and Deno
+        - pattern-either:
+            - pattern: new URL($REQUEST.url, ...)
+            - pattern: $REQUEST.nextUrl.searchParams
+        - metavariable-regex: { metavariable: $REQUEST, regex: '^(req|request|c\.req|ctx\.req|event\.request)$' }
+    - patterns: # NestJS
+        - pattern-either:
+            - pattern-inside: 'function $METHOD(..., @Query(...) $NAME, ...) { ... }'
+            - pattern-inside: 'function $METHOD(..., @Param(...) $NAME, ...) { ... }'
+            - pattern-inside: 'function $METHOD(..., @Body(...) $NAME, ...) { ... }'
+            - pattern-inside: 'function $METHOD(..., @Headers(...) $NAME, ...) { ... }'
+        - focus-metavariable: $NAME
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: "`...${$PART}...`"
+    - pattern: $LEFT + $RIGHT
+    - pattern: $TEXT.concat(...)
+    - pattern: $LIST.join(...)
+    - pattern: util.format(...)
+    - pattern: $TEXT.replace(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: parseInt(...)
+    - pattern: parseFloat(...)
+    - pattern: Number(...)
+    - pattern: Boolean(...)
+    - pattern: $NUMBER.toFixed(...)
+    - pattern: $LIST.length
+    - pattern: $HASH.digest(...)
+    - pattern: new Date(...)
+    - pattern: new ObjectId(...)
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: $PATTERN.test($INPUT)
+        - pattern: "[...].includes($INPUT)"
+        - patterns:
+            - pattern: $ALLOWED.includes($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern: $ALLOWED.has($INPUT)
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT.$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+    - focus-metavariable: $INPUT
+
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... $PATTERN.test($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... [...].includes($INPUT) ...>) { ... }
+            ...
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.includes($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns:
+            - pattern-inside: |
+                if (<... $ALLOWED.has($INPUT) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $ALLOWED, regex: '(?i).*(allow|valid|permit|support|known|whitelist|safe|choices).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT.$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: javascript-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: $DB.escape(...)
+      - pattern: $DB.escapeId(...)
+      - pattern: $FORMAT.literal(...)
+      - pattern: $FORMAT.ident(...)
+      - patterns: # such as sql`...`, which keeps values apart
+          - pattern: $TAG`...`
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+              - pattern: $DB.whereRaw($SQL, ...)
+              - pattern: $DB.orderByRaw($SQL, ...)
+              - pattern: $DB.$queryRawUnsafe($SQL, ...)
+              - pattern: $DB.$executeRawUnsafe($SQL, ...)
+              - pattern: Prisma.raw($SQL)
+              - pattern: sql.raw($SQL)
+              - pattern: sql.unsafe($SQL, ...)
+              - pattern: sequelize.literal($SQL)
+              - pattern: Sequelize.literal($SQL)
+              - patterns: # SQLite
+                  - pattern: $DB.$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $DB, regex: '(?i).*(db|database|sqlite)$' }
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(run|all|get|each|exec|prepare)$' }
+          - focus-metavariable: $SQL
+
+  - id: javascript-nosql-injection
+    message: Input from a request becomes the search of a MongoDB, and a search can hold commands.
+    metadata: { cwe: CWE-943 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: String(...)
+      - pattern: $X.toString()
+    pattern-sinks:
+      - patterns:
+          - pattern: "{..., $where: $SEARCH, ...}"
+          - focus-metavariable: $SEARCH
+      - patterns:
+          - pattern: $MODEL.$FIND($SEARCH, ...)
+          - metavariable-regex: { metavariable: $FIND, regex: '^(findOne|deleteOne|deleteMany|updateOne|updateMany|findOneAndUpdate|findOneAndDelete)$' }
+          - metavariable-regex: { metavariable: $SEARCH, regex: '^(req|request|ctx\.request)\.(body|query)$' }
+          - focus-metavariable: $SEARCH
+
+  - id: javascript-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: $LIBRARY.quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          import "child_process"
+                          ...
+                      - pattern-inside: |
+                          import "node:child_process"
+                          ...
+                      - pattern-inside: |
+                          $MODULE = require("child_process")
+                          ...
+                      - pattern-inside: |
+                          $MODULE = require("node:child_process")
+                          ...
+                  - pattern-either:
+                      - pattern: exec($COMMAND, ...)
+                      - pattern: execSync($COMMAND, ...)
+                      - pattern: spawn($COMMAND, ...)
+                      - pattern: spawnSync($COMMAND, ...)
+                      - pattern: execAsync($COMMAND, ...)
+                      - pattern: spawn($SHELL, ["-c", $COMMAND, ...], ...)
+              - pattern: child_process.exec($COMMAND, ...)
+              - pattern: child_process.execSync($COMMAND, ...)
+              - pattern: child_process.spawn($COMMAND, ...)
+              - pattern: child_process.spawnSync($COMMAND, ...)
+              - pattern: child_process.spawn($SHELL, ["-c", $COMMAND, ...], ...)
+              - pattern: execa.command($COMMAND, ...)
+              - pattern: execaCommand($COMMAND, ...)
+              - pattern: shelljs.exec($COMMAND, ...)
+          - focus-metavariable: $COMMAND
+
+  - id: javascript-code-injection
+    message: Input from a request is run as JavaScript.
+    metadata: { cwe: CWE-95 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: JSON.stringify(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: new Function(..., $CODE)
+              - pattern: vm.runInContext($CODE, ...)
+              - pattern: vm.runInNewContext($CODE, ...)
+              - pattern: vm.runInThisContext($CODE, ...)
+              - pattern: new vm.Script($CODE, ...)
+              - pattern: require($CODE)
+          - focus-metavariable: $CODE
+
+  - id: javascript-template-injection
+    message: Input from a request becomes part of a template, and a template can run code.
+    metadata: { cwe: CWE-1336 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ejs.render($TEMPLATE, ...)
+              - pattern: ejs.compile($TEMPLATE, ...)
+              - pattern: pug.render($TEMPLATE, ...)
+              - pattern: pug.compile($TEMPLATE, ...)
+              - pattern: nunjucks.renderString($TEMPLATE, ...)
+              - pattern: _.template($TEMPLATE, ...)
+              - pattern: lodash.template($TEMPLATE, ...)
+              - pattern: doT.template($TEMPLATE, ...)
+          - focus-metavariable: $TEMPLATE
+
+  - id: javascript-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $LIBRARY.unserialize($DATA, ...)
+              - pattern: unserialize($DATA, ...)
+              - pattern: v8.deserialize($DATA)
+          - focus-metavariable: $DATA
+
+  - id: javascript-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: $PATH.startsWith($FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... $PATH.startsWith($FOLDER) ...>) { ... }
+              ...
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      - pattern: sanitize(...)
+      - pattern: sanitizeFilename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $FS.$DO($FILE, ...)
+                      - pattern: $FS.promises.$DO($FILE, ...)
+                  - metavariable-regex: { metavariable: $FS, regex: '^(fs|fsp|fse|fsPromises|fsExtra)$' }
+                  - metavariable-regex: { metavariable: $DO, regex: '^(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|unlink|unlinkSync|rm|rmSync|readdir|readdirSync|open|openSync|remove|removeSync|readJson|outputFile)$' }
+              - patterns: # without the option root, which keeps it inside a folder
+                  - pattern: $RES.sendFile($FILE, ...)
+                  - pattern-not: "$RES.sendFile($FILE, {..., root: $ROOT, ...}, ...)"
+              - patterns:
+                  - pattern: $RES.download($FILE, ...)
+                  - metavariable-regex: { metavariable: $RES, regex: '^(res|response|reply)$' }
+          - focus-metavariable: $FILE
+
+  - id: javascript-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - &fixed-host # an address whose server is written in the code or in a setting
+        patterns:
+          - pattern: $ADDRESS
+          - metavariable-regex:
+              metavariable: $ADDRESS
+              regex: '^[`"''](https?://[^/$`"'']+[/?]|/[^/]|\$\{\s*(process\.env|config|env|settings|this)\b[^}]*\}|\$\{[A-Z][A-Z0-9_.]+\}).*'
+      - patterns:
+          - pattern: $BASE + $PATH
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: '^([`"'']https?://[^/$`"'']+[/?].*|(process\.env|config|env|settings|this)\b.*|[A-Z][A-Z0-9_.]+)$'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($ADDRESS, ...)
+              - pattern: axios($ADDRESS, ...)
+              - pattern: "axios({..., url: $ADDRESS, ...}, ...)"
+              - pattern: "axios.request({..., url: $ADDRESS, ...}, ...)"
+              - patterns:
+                  - pattern: $CLIENT.$ASK($ADDRESS, ...)
+                  - metavariable-regex: { metavariable: $CLIENT, regex: '^(axios|got|needle|superagent|https?|undici|ky)$' }
+                  - metavariable-regex: { metavariable: $ASK, regex: '^(get|post|put|patch|delete|head|request|fetch|stream)$' }
+              - pattern: got($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: javascript-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - patterns: &escaped
+          - pattern: $ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|sanitize|encode|purify|xss).*' }
+      - pattern: JSON.stringify(...)
+      - pattern: he.encode(...)
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: $RES.send($HTML)
+              - pattern: $RES.write($HTML, ...)
+              - pattern: $RES.end($HTML, ...)
+              - pattern: $RES.status(...).send($HTML)
+          - pattern-not-inside: |
+              $RES.setHeader("=~/^content-type$/i", "=~/^(?!text.html)/");
+              ...
+          - pattern-not-inside: |
+              $RES.set("=~/^content-type$/i", "=~/^(?!text.html)/");
+              ...
+          - pattern-not-inside: |
+              $RES.header("=~/^content-type$/i", "=~/^(?!text.html)/");
+              ...
+          - pattern-not-inside: |
+              $RES.type("=~/^(?!.*html)/");
+              ...
+          - pattern-not-inside: |
+              $RES.writeHead($STATUS, {..., "=~/^content-type$/i": "=~/^(?!text.html)/", ...});
+              ...
+          - pattern-not-inside: |
+              $RES.set({..., "=~/^content-type$/i": "=~/^(?!text.html)/", ...});
+              ...
+          - metavariable-regex: { metavariable: $RES, regex: '^(res|response|reply)$' }
+          - focus-metavariable: $HTML
+
+  - id: javascript-browser-scripting
+    message: Text from the address of the page is put into it as HTML, so a link can run scripts.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $PLACE.hash
+              - pattern: $PLACE.search
+              - pattern: $PLACE.href
+          - metavariable-regex: { metavariable: $PLACE, regex: '^((window|document|self|top)\.)?location$' }
+      - pattern: document.referrer
+      - pattern: document.URL
+      - patterns:
+          - pattern: $PARAMS.get(...)
+          - metavariable-regex: { metavariable: $PARAMS, regex: '(?i)^.*searchParams$' }
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      # What a server answers is not the address itself.
+      - pattern: fetch(...)
+      - pattern: await $ANSWER
+      - patterns: *escaped
+      - patterns:
+          - pattern: $PURIFY.$SANITIZE(...)
+          - metavariable-regex: { metavariable: $SANITIZE, regex: '(?i).*(sanitize|escape|encode).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $ELEMENT.innerHTML = $HTML
+              - pattern: $ELEMENT.innerHTML += $HTML
+              - pattern: $ELEMENT.outerHTML = $HTML
+              - pattern: $ELEMENT.insertAdjacentHTML($WHERE, $HTML)
+              - pattern: document.write($HTML)
+              - pattern: document.writeln($HTML)
+              - pattern: $(...).html($HTML)
+              - pattern: $(...).append($HTML)
+              - pattern: eval($HTML)
+              - pattern: "<$TAG ... dangerouslySetInnerHTML={{__html: $HTML}} ... />"
+          - focus-metavariable: $HTML
+
+  - id: javascript-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *fixed-host
+      - pattern: encodeURIComponent(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($ADDRESS)
+              - pattern: $RES.redirect($STATUS, $ADDRESS)
+              - pattern: NextResponse.redirect($ADDRESS, ...)
+              - pattern: Response.redirect($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: javascript-pattern-from-input
+    message: Input from a request becomes a regular expression, and a bad one can keep the server busy for hours.
+    metadata: { cwe: CWE-1333 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - patterns: *escaped
+      - patterns:
+          - pattern: $LIBRARY.$ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*escape.*' }
+    pattern-sinks:
+      - patterns:
+          - pattern: new RegExp($TEXT, ...)
+          - focus-metavariable: $TEXT
+
+  - id: javascript-xml-external-entities
+    message: This XML reader loads what a document points to, such as files of the server.
+    metadata: { cwe: CWE-611 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: "$XML.parseXml($TEXT, {..., noent: true, ...}, ...)"
+      - pattern: "$XML.parseXmlString($TEXT, {..., noent: true, ...}, ...)"
+      - pattern: "$XML.parseXmlAsync($TEXT, {..., noent: true, ...}, ...)"
+
+  - id: javascript-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = 0
+
+  - id: javascript-token-not-checked
+    message: This accepts tokens without a signature, so a stranger can write one.
+    metadata: { cwe: CWE-347 }
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: "$JWT.verify($TOKEN, $KEY, {..., algorithms: [..., 'none', ...], ...}, ...)"
+
+  - id: javascript-any-site-with-cookies
+    message: Every website may send requests here with the cookies of the visitor, and read the answers.
+    metadata: { cwe: CWE-942 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: "cors({..., origin: true, ..., credentials: true, ...})"
+      - pattern: "cors({..., credentials: true, ..., origin: true, ...})"
+
+  - id: javascript-weak-password-hash
+    message: This hash is too fast for passwords. Use scrypt, bcrypt or Argon2.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: $CRYPTO.createHash(...).update($PASSWORD, ...)
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase)$' }

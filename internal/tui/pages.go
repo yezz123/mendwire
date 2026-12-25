@@ -684,7 +684,7 @@ func (m *model) nothing() (title, text string) {
 	case blockersPage:
 		return "✓ Nothing waits for you", "Problems with access, runs, updates and pull requests show up here."
 	case triagePage:
-		return "Nothing here yet", "The answers of the agents show up here, and the secrets and unsafe settings in your files. Start Triage or a check on the page Commands."
+		return "Nothing here yet", "The answers of the agents show up here, and the secrets, unsafe settings and mistakes in your files. Start Triage or a check on the page Commands."
 	case pullsPage:
 		if m.hub.Repositories == 0 {
 			return "No mendwire.yml here", "Start Mendwire in the folder with your mendwire.yml, or name the file with --config. Then this page shows the pull requests of its repositories."

@@ -1,0 +1,422 @@
+# PHP: plain PHP, Laravel and Symfony.
+
+# What a stranger can send.
+input: &input
+  pattern-either:
+    - pattern: $_GET
+    - pattern: $_POST
+    - pattern: $_REQUEST
+    - pattern: $_COOKIE
+    - pattern: $_FILES
+    - patterns:
+        - pattern: $_SERVER[$NAME]
+        - metavariable-regex: { metavariable: $NAME, regex: '^["''](HTTP_|QUERY_STRING|REQUEST_URI|PATH_INFO|PHP_SELF)' }
+    - patterns: # Laravel
+        - pattern: $REQUEST->$READ(...)
+        - metavariable-regex: { metavariable: $REQUEST, regex: '^\$(this->)?request$' }
+        - metavariable-regex: { metavariable: $READ, regex: '^(input|get|query|post|all|only|except|cookie|header|json|string|getContent|route)$' }
+    - patterns: # Symfony
+        - pattern: $REQUEST->$BAG->$READ(...)
+        - metavariable-regex: { metavariable: $REQUEST, regex: '^\$(this->)?request$' }
+        - metavariable-regex: { metavariable: $BAG, regex: '^(query|request|cookies|headers|attributes|files)$' }
+        - metavariable-regex: { metavariable: $READ, regex: '^(get|all|getString)$' }
+    - patterns:
+        - pattern: Request::$READ(...)
+        - metavariable-regex: { metavariable: $READ, regex: '^(input|get|query|post|all|cookie|header)$' }
+    - pattern: request($NAME, ...)
+    - pattern: Input::get(...)
+
+# A text that the code puts together from input.
+built: &built
+  pattern-either:
+    - pattern: $LEFT . $RIGHT
+    - pattern: '"...$PART..."'
+    - pattern: sprintf(...)
+    - pattern: implode(...)
+    - pattern: join(...)
+    - pattern: str_replace(...)
+
+# These cannot carry a command.
+plain: &plain
+  pattern-either:
+    - pattern: intval(...)
+    - pattern: floatval(...)
+    - pattern: boolval(...)
+    - pattern: (int) $VALUE
+    - pattern: (float) $VALUE
+    - pattern: (bool) $VALUE
+    - pattern: count(...)
+    - pattern: strlen(...)
+    - pattern: md5(...)
+    - pattern: sha1(...)
+    - pattern: hash(...)
+    - pattern: bin2hex(...)
+    - pattern: isset(...)
+    - pattern: empty(...)
+
+# A value that somebody compared with a pattern or a list is taken for checked.
+# So a check that does not stop the request hides a mistake.
+checked: &checked
+  by-side-effect: true
+  patterns:
+    - pattern-either:
+        - pattern: preg_match($REGEX, $INPUT, ...)
+        - pattern: in_array($INPUT, ...)
+        - pattern: ctype_alnum($INPUT)
+        - pattern: ctype_digit($INPUT)
+        - pattern: is_numeric($INPUT)
+        - pattern: filter_var($INPUT, FILTER_VALIDATE_INT, ...)
+        - patterns: # what a project calls its own check
+            - pattern: $CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $OBJECT->$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern: $CLASS::$CHECK($INPUT, ...)
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+    - focus-metavariable: $INPUT
+
+# The same check as a part of a longer condition, and everything after it.
+guarded: &guarded
+  patterns:
+    - pattern: $INPUT
+    - pattern-either:
+        - pattern-inside: |
+            if (<... preg_match($REGEX, $INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... in_array($INPUT, ...) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... ctype_alnum($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... ctype_digit($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... is_numeric($INPUT) ...>) { ... }
+            ...
+        - pattern-inside: |
+            if (<... filter_var($INPUT, FILTER_VALIDATE_INT, ...) ...>) { ... }
+            ...
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $OBJECT->$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+        - patterns: # what a project calls its own check
+            - pattern-inside: |
+                if (<... $CLASS::$CHECK($INPUT, ...) ...>) { ... }
+                ...
+            - metavariable-regex: { metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|trusted|sanit|relative|issite|is_site|same_?(origin|site|host)|local_?(url|path)).*' }
+
+settings: &settings
+  interfile: true
+  taint_assume_safe_numbers: true
+  taint_assume_safe_booleans: true
+  taint_assume_safe_comparisons: true
+
+rules:
+  - id: php-sql-injection
+    message: Input from a request becomes part of an SQL command.
+    metadata: { cwe: CWE-89 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources:
+      - label: INPUT
+        patterns: [*input]
+      - label: BUILT
+        requires: INPUT
+        patterns: [*built]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: mysqli_real_escape_string(...)
+      - pattern: mysql_real_escape_string(...)
+      - pattern: pg_escape_string(...)
+      - pattern: pg_escape_literal(...)
+      - pattern: $DB->real_escape_string(...)
+      - pattern: $DB->quote(...)
+      - pattern: $DB->escape(...)
+      - pattern: $DB->createNamedParameter(...)
+      - pattern: $DB->setParameter(...)
+    pattern-sinks:
+      - requires: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: mysqli_query($DB, $SQL, ...)
+              - pattern: mysqli_multi_query($DB, $SQL, ...)
+              - pattern: mysqli_prepare($DB, $SQL, ...)
+              - pattern: mysql_query($SQL, ...)
+              - pattern: pg_query($DB, $SQL)
+              - pattern: pg_query($SQL)
+              - pattern: sqlite_query($DB, $SQL, ...)
+              - patterns:
+                  - pattern: $DB->$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(query|exec|prepare|multi_query|executeQuery|executeStatement|createQuery|createNativeQuery|whereRaw|orWhereRaw|orderByRaw|selectRaw|havingRaw|groupByRaw|querySingle)$' }
+              - patterns:
+                  - pattern: DB::$RUN($SQL, ...)
+                  - metavariable-regex: { metavariable: $RUN, regex: '^(raw|select|selectOne|insert|update|delete|statement|unprepared)$' }
+          - focus-metavariable: $SQL
+
+  - id: php-command-injection
+    message: Input from a request becomes part of a command that the computer runs.
+    metadata: { cwe: CWE-78 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: escapeshellarg(...)
+      - pattern: escapeshellcmd(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($COMMAND, ...)
+              - pattern: shell_exec($COMMAND)
+              - pattern: system($COMMAND, ...)
+              - pattern: passthru($COMMAND, ...)
+              - pattern: popen($COMMAND, ...)
+              - pattern: proc_open($COMMAND, ...)
+              - pattern: pcntl_exec($COMMAND, ...)
+              - pattern: Process::fromShellCommandline($COMMAND, ...)
+              - pattern: Process::run($COMMAND, ...)
+          - focus-metavariable: $COMMAND
+      - pattern: "`...`"
+
+  - id: php-code-injection
+    message: Input from a request is run as PHP.
+    metadata: { cwe: CWE-95 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: assert($CODE, ...)
+              - pattern: create_function($ARGS, $CODE)
+              - pattern: call_user_func($CODE, ...)
+              - pattern: call_user_func_array($CODE, ...)
+          - focus-metavariable: $CODE
+
+  - id: php-file-inclusion
+    message: Input from a request chooses which PHP file is run.
+    metadata: { cwe: CWE-98 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include($FILE)
+              - pattern: include_once($FILE)
+              - pattern: require($FILE)
+              - pattern: require_once($FILE)
+          - focus-metavariable: $FILE
+
+  - id: php-unsafe-deserialization
+    message: Input from a request is unpacked in a way that can run code.
+    metadata: { cwe: CWE-502 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers: [*plain]
+    pattern-sinks:
+      - patterns:
+          - pattern: unserialize($DATA, ...)
+          - pattern-not: "unserialize($DATA, ['allowed_classes' => false])"
+          - focus-metavariable: $DATA
+
+  - id: php-path-traversal
+    message: Input from a request chooses which file is opened, so a stranger can leave the folder with ../
+    metadata: { cwe: CWE-22 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - by-side-effect: true # the usual check that a path stays in a folder
+        patterns:
+          - pattern: str_starts_with($PATH, $FOLDER)
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern: $PATH
+          - pattern-inside: |
+              if (<... str_starts_with($PATH, $FOLDER) ...>) { ... }
+              ...
+      - pattern: basename(...)
+      - pattern: realpath(...)
+      - pattern: pathinfo(...)
+      - pattern: $_FILES[$NAME]['tmp_name']
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_get_contents($FILE, ...)
+              - pattern: file_put_contents($FILE, ...)
+              - pattern: fopen($FILE, ...)
+              - pattern: readfile($FILE, ...)
+              - pattern: file($FILE, ...)
+              - pattern: unlink($FILE, ...)
+              - pattern: rmdir($FILE, ...)
+              - pattern: scandir($FILE, ...)
+              - pattern: copy($FROM, $FILE, ...)
+              - pattern: move_uploaded_file($FROM, $FILE)
+              - pattern: response()->download($FILE, ...)
+              - pattern: response()->file($FILE, ...)
+              - pattern: new BinaryFileResponse($FILE, ...)
+          - focus-metavariable: $FILE
+
+  - id: php-server-side-request
+    message: Input from a request chooses which address the server asks, so a stranger can reach your internal network.
+    metadata: { cwe: CWE-918 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: http_build_query(...)
+      - &fixed-host # an address whose server is written in the code
+        patterns:
+          - pattern: $ADDRESS
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '^["''](https?://[^/$"'']+[/?]|/[^/]).*' }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: curl_init($ADDRESS)
+              - pattern: curl_setopt($CURL, CURLOPT_URL, $ADDRESS)
+              - patterns:
+                  - pattern: Http::$ASK($ADDRESS, ...)
+                  - metavariable-regex: { metavariable: $ASK, regex: '^(get|post|put|patch|delete|head)$' }
+          - focus-metavariable: $ADDRESS
+
+  - id: php-cross-site-scripting
+    message: Input from a request goes into a page as HTML, so a stranger can run scripts in the browser of somebody else.
+    metadata: { cwe: CWE-79 }
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - pattern: json_encode(...)
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: strip_tags(...)
+      - pattern: e(...)
+      - patterns:
+          - pattern: $ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(htmlspecialchars|htmlentities|escape|esc_|sanitize|purify|encode).*' }
+      - patterns:
+          - pattern: $X->$ESCAPE(...)
+          - metavariable-regex: { metavariable: $ESCAPE, regex: '(?i).*(escape|sanitize|purify|encode).*' }
+      - patterns: # answers of a database, which are not the input itself
+          - pattern-either:
+              - pattern: mysqli_query(...)
+              - pattern: $DB->query(...)
+              - pattern: $DB->execute(...)
+              - pattern: $DB->prepare(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: echo ...;
+              - pattern: print($HTML);
+              - pattern: exit($HTML);
+              - pattern: die($HTML);
+
+  - id: php-open-redirect
+    message: Input from a request chooses where the browser goes next, which helps with phishing.
+    metadata: { cwe: CWE-601 }
+    severity: WARNING
+    languages: [php]
+    mode: taint
+    options: *settings
+    pattern-sources: [*input]
+    pattern-sanitizers:
+      - *plain
+      - *checked
+      - *guarded
+      - *fixed-host
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: http_build_query(...)
+      - pattern: route(...)
+      - pattern: $ROUTER->generate(...)
+      - patterns: # the address of a page or a product, which the project makes itself
+          - pattern: $OBJECT->$ADDRESS(...)
+          - metavariable-regex: { metavariable: $ADDRESS, regex: '(?i)^(get)?(url|route|path|link|permalink)$' }
+    pattern-sinks:
+      - patterns:
+          - pattern: header($TEXT, ...)
+          - metavariable-regex: { metavariable: $TEXT, regex: '(?i)^["'']location:\s*(["'']\s*\.|\$|\{).*' }
+          - focus-metavariable: $TEXT
+      - patterns:
+          - pattern-either:
+              - pattern: redirect($ADDRESS, ...)
+              - pattern: redirect()->to($ADDRESS, ...)
+              - pattern: redirect()->away($ADDRESS, ...)
+              - pattern: Redirect::to($ADDRESS, ...)
+              - pattern: new RedirectResponse($ADDRESS, ...)
+          - focus-metavariable: $ADDRESS
+
+  - id: php-tls-not-checked
+    message: The certificate of the other side is not checked, so somebody in between can read and change everything.
+    metadata: { cwe: CWE-295 }
+    severity: WARNING
+    languages: [php]
+    pattern-either:
+      - pattern: curl_setopt($CURL, CURLOPT_SSL_VERIFYPEER, false)
+      - pattern: curl_setopt($CURL, CURLOPT_SSL_VERIFYPEER, 0)
+      - pattern: curl_setopt($CURL, CURLOPT_SSL_VERIFYHOST, false)
+      - pattern: curl_setopt($CURL, CURLOPT_SSL_VERIFYHOST, 0)
+      - pattern: Http::withoutVerifying()
+
+  - id: php-weak-password-hash
+    message: This hash is too fast for passwords. Use password_hash.
+    metadata: { cwe: CWE-916 }
+    severity: WARNING
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - pattern: md5($PASSWORD)
+          - pattern: sha1($PASSWORD)
+          - pattern: hash($WAY, $PASSWORD)
+      - metavariable-regex: { metavariable: $PASSWORD, regex: '(?i).*(password|passwd|passphrase|\$pass)["''\]]*$' }

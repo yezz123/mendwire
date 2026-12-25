@@ -76,7 +76,8 @@ type Scanners struct {
 	// GitleaksHistory also looks for secrets in the older commits. It needs Gitleaks,
 	// to know which of them are in the current files too.
 	GitleaksHistory bool `yaml:"gitleaks_history"`
-	Zizmor          bool `yaml:"zizmor"` // unsafe GitHub Actions workflows
+	Zizmor          bool `yaml:"zizmor"`   // unsafe GitHub Actions workflows
+	Opengrep        bool `yaml:"opengrep"` // mistakes in the project's own code
 	// FixWorkflows lets Mendwire propose repairs of what zizmor finds. Without it,
 	// no change of Mendwire can touch a workflow.
 	FixWorkflows bool `yaml:"fix_workflows"`
