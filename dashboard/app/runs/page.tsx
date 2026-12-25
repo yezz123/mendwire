@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 
 import { Ago, Badge, cell, Empty, Loading, numberCell, Panel, Table } from "@/components/parts";
 import { Code } from "@/components/shell";
-import { count, duration, lasted, money, plural } from "@/lib/format";
+import { cost, count, duration, lasted, plural } from "@/lib/format";
 import { useLive, useNow } from "@/lib/live";
 import type { Run } from "@/lib/types";
 
@@ -39,7 +39,7 @@ export default function Runs() {
                   <Ago at={run.started} className="text-muted-foreground" />
                 </td>
                 <td className={numberCell}>{lasted(run.started, run.ended, now)}</td>
-                <td className={numberCell}>{money(run.total.cost_usd)}</td>
+                <td className={numberCell}>{cost(run.total)}</td>
                 <td className={cell}>
                   {(run.repositories?.length || run.error) && (
                     <button

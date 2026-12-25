@@ -96,7 +96,9 @@ type Tool struct {
 type Done struct {
 	Work    int     `json:"work"`
 	CostUSD float64 `json:"cost_usd"`
-	Error   string  `json:"error,omitempty"`
+	// Unknown says that the model has no price, so the work was not free.
+	Unknown bool   `json:"unknown,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // Repository is a project that was checked.

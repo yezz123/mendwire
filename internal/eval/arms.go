@@ -19,7 +19,8 @@ import (
 
 // The arms, as config.EvalArms names them.
 const (
-	armAlwaysNotSure     = "always-not-sure"
+	// ArmAlwaysNotSure needs no model.
+	ArmAlwaysNotSure     = "always-not-sure"
 	armNoCode            = "no-code"
 	armSingle            = "single"
 	armSingleNoNotes     = "single-no-notes"
@@ -61,7 +62,7 @@ type arm struct {
 func armNamed(name string) arm {
 	a := arm{name: name}
 	switch name {
-	case armAlwaysNotSure:
+	case ArmAlwaysNotSure:
 		a.constant = true
 	case armNoCode:
 		a.blind = true

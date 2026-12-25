@@ -13,6 +13,7 @@ icon: "terminal"
 | <Icon icon="bot" /> [`triage`](#triage) | asks an agent which vulnerabilities affect the project |
 | <Icon icon="sparkles" /> [`models`](#models) | lists and tests AI models |
 | <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
+| <Icon icon="coins" /> [`costs`](#costs-reserve-settle) | shows what the agent cost, and keeps to a limit for each month |
 | <Icon icon="database" /> [`memory`](#memory) | keeps what a team of agents learned in a database |
 | <Icon icon="key-round" /> [`access`](#access) | shows what Mendwire can reach on GitHub, and what is missing |
 | <Icon icon="keyboard" /> [`tui`](#tui) | shows the work in your terminal, and starts the other commands |
@@ -20,6 +21,12 @@ icon: "terminal"
 | <Icon icon="gauge" /> [`eval`](#eval) | measures how well the agent answers |
 | <Icon icon="settings" /> [`config validate`](#config-validate) | finds mistakes in `mendwire.yml` |
 | <Icon icon="package-check" /> `version` | prints the version |
+
+<Note>
+
+`costs` and the option `--allowance` are newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+
+</Note>
 
 Most commands read `mendwire.yml` in the folder where you are. `-c` or `--config` names another file.
 
@@ -79,6 +86,7 @@ An AI model reads the code, and says which vulnerabilities affect the project. T
 | `--issue NUMBER` | answers a question in an issue of the tracker. For workflows |
 | `-o`, `--output DIR` | with `--issue`: the folder for the results |
 | `--memory FILE` | with `--issue`: the file that remembers the answers |
+| `--allowance TEXT` | with `--issue`: what it may spend of [the month's money](#costs-reserve-settle) |
 
 ## models
 
@@ -108,6 +116,7 @@ Checks every repository in `mendwire.yml` and prepares updates. It never writes 
 | `-o`, `--output DIR` | the folder for the results |
 | `--summary FILE` | also writes a summary as Markdown |
 | `--memory FILE` | remembers what the agent answered, so that you do not pay twice, and which commits Gitleaks has read |
+| `--allowance TEXT` | what the agent may spend of [the month's money](#costs-reserve-settle) |
 
 ## publish
 
@@ -122,6 +131,7 @@ Opens pull requests and keeps the issues, from the results of `run`. It runs no 
 | `-i`, `--input DIR` | the folder with the results |
 | `--issue NUMBER` | only answers this issue, from the results of `triage --issue` |
 | `--memory DIR` | also writes down which of its pull requests people closed without merging, [and why](./memory-database.md#what-people-decided), for `memory push` |
+| `--allowance TEXT` | the same text that `run` got. What it did not spend goes back to [the month's money](#costs-reserve-settle) |
 
 ## digest
 
@@ -130,6 +140,32 @@ mendwire digest
 ```
 
 Prints what is open, what is late and what was solved in the last week. `--post` writes it into an issue.
+
+## costs reserve settle
+
+```bash
+mendwire costs
+```
+
+Shows what the agent cost this month and in the last one: for which repository, job and model, the five most expensive jobs, and what the money brought. It reads the issue about the costs that `publish` keeps in the tracker, and changes nothing.
+
+The other two belong to [a limit for each month](./agent.md#a-limit-for-each-month):
+
+```bash
+mendwire costs reserve --for run
+```
+
+Sets a part of `limits.monthly_usd` aside, and prints a text that `run`, `triage --issue`, `eval` and `publish` take as their allowance. Two runs at the same time can then never spend the same dollar. It needs a token that can write to the tracker, so it belongs in a job of its own, before the one that asks the agent. Without a limit for the month, it needs nothing and allows everything.
+
+| Option | What it does |
+| --- | --- |
+| `--for NAME` | what the money is for: `run`, `issue`, `eval-weekly`, `eval-monthly` or `eval-change` |
+
+```bash
+mendwire costs settle ID DOLLARS
+```
+
+Says what a run cost that was stopped before it could say so. `mendwire costs` shows its ID, and your provider knows the amount.
 
 ## memory
 
@@ -216,6 +252,7 @@ These commands belong to [the eval](./eval.md):
 | `-o`, `--output` | `questions`, `eval` | the new file with the questions, or the folder for `eval.json` |
 | `--run NAME` | `eval` | `weekly`, `monthly` or `change` |
 | `--summary FILE` | `eval` | also writes the report as Markdown |
+| `--allowance TEXT` | `eval`, `report` | what the eval may spend of [the month's money](#costs-reserve-settle), and for `report` the same text |
 | `-i`, `--input DIR` | `report` | the folder with `eval.json` |
 | `--pull-request NUMBER` | `report` | comments on this pull request, and makes no issue |
 

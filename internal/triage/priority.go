@@ -90,6 +90,12 @@ func attacks(advisory model.Advisory) string {
 // Attacked reports whether attackers are known to use the vulnerability.
 func Attacked(finding model.Finding) bool { return attacks(finding.Advisory) != "" }
 
+// Pressing reports whether a finding cannot wait for the next month, so that it may
+// use the money that is kept for such ones. No answer can change that.
+func Pressing(finding model.Finding) bool {
+	return Decide(finding, nil).Priority == model.SeverityCritical
+}
+
 // OnlyInTools reports whether a finding can wait, because only development
 // tools have it and attackers are not known to use it.
 func OnlyInTools(finding model.Finding) bool {
