@@ -253,6 +253,8 @@ func kindName(kind string) string {
 	switch kind {
 	case "triage-vulnerability":
 		return "Triage"
+	case "judge-code":
+		return "Code"
 	case "repair-update":
 		return "Repair"
 	case "write-workaround":

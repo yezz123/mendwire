@@ -21,6 +21,7 @@ const (
 	Triage     = "triage-vulnerability"
 	Repair     = "repair-update"
 	Workaround = "write-workaround"
+	Judge      = "judge-code"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -46,6 +47,7 @@ var guides = map[string][]string{
 		"check-injection", "check-browser-code", "check-sign-in-and-http", "check-denial-of-service", "check-native-code",
 		"doubt-the-answer",
 	},
+	Judge:      {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 	Repair:     {"find-every-case"},
 	Workaround: {"find-every-case", "check-the-change"},
 }

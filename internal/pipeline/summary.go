@@ -68,6 +68,8 @@ func details(cfg config.Config, repository bundle.Repository) string {
 	parts := []string{
 		problemList(repository),
 		weaknessTable(repository),
+		repository.Judged.Table(repository.Name, repository.Commit, repository.Weaknesses.Found, maxJudged),
+		left("The agent has not looked at", repository.Judged.Waiting, "place"),
 		workflowList(repository),
 		triageTable(repository),
 		left("No answer yet, so the official rating counts", repository.Triage.Waiting, "vulnerability"),
@@ -109,11 +111,15 @@ func problemList(repository bundle.Repository) string {
 	for _, notice := range repository.Weaknesses.Notices {
 		fmt.Fprintf(&out, "- **Note:** %s. %s\n", report.Escape(notice.Title), report.Escape(notice.Detail))
 	}
-	for _, problem := range repository.Triage.Problems {
+	for _, problem := range slices.Concat(repository.Triage.Problems, repository.Judged.Problems) {
 		fmt.Fprintf(&out, "- **Triage:** %s\n", report.Escape(problem))
 	}
 	return out.String()
 }
+
+// maxJudged is how much room the answers about one project's code get, in
+// characters.
+const maxJudged = 40_000
 
 func weaknessTable(repository bundle.Repository) string {
 	found := repository.Weaknesses.Found

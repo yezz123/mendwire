@@ -28,10 +28,11 @@ type Memory struct {
 }
 
 type memoryState struct {
-	Failed      map[string]time.Time     `json:"failed"`
-	Workarounds map[string]time.Time     `json:"workarounds,omitempty"`
-	Answers     map[string]triage.Answer `json:"answers"`
-	Histories   map[string]history       `json:"histories,omitempty"`
+	Failed      map[string]time.Time        `json:"failed"`
+	Workarounds map[string]time.Time        `json:"workarounds,omitempty"`
+	Answers     map[string]triage.Answer    `json:"answers"`
+	Judgements  map[string]triage.Judgement `json:"judgements,omitempty"`
+	Histories   map[string]history          `json:"histories,omitempty"`
 }
 
 // LoadMemory reads a memory file. A missing or damaged file is an empty memory.
@@ -52,6 +53,9 @@ func LoadMemory(path string) *Memory {
 	}
 	if memory.state.Answers == nil {
 		memory.state.Answers = map[string]triage.Answer{}
+	}
+	if memory.state.Judgements == nil {
+		memory.state.Judgements = map[string]triage.Judgement{}
 	}
 	return memory
 }
@@ -77,6 +81,11 @@ func (m *Memory) Save() error {
 	for key, answer := range m.state.Answers {
 		if !m.within(answer.Asked, triage.MaxAge) {
 			delete(m.state.Answers, key)
+		}
+	}
+	for key, judgement := range m.state.Judgements {
+		if !m.within(judgement.Asked, triage.MaxAge) {
+			delete(m.state.Judgements, key)
 		}
 	}
 	for key, read := range m.state.Histories {
@@ -181,4 +190,19 @@ func (m *Memory) SaveAnswer(key string, answer triage.Answer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state.Answers[key] = answer
+}
+
+// Judgement implements triage.CodeMemory.
+func (m *Memory) Judgement(key string) (triage.Judgement, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	judgement, known := m.state.Judgements[key]
+	return judgement, known
+}
+
+// SaveJudgement implements triage.CodeMemory.
+func (m *Memory) SaveJudgement(key string, judgement triage.Judgement) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state.Judgements[key] = judgement
 }

@@ -169,6 +169,12 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	}, nil
 }
 
+// judge makes what asks the same model about a project's own code. Both share the
+// cost limit. Without a memory, nothing is reused.
+func (a *App) judge(cfg config.Config, triager *triage.Triager, memory triage.CodeMemory) *triage.Judge {
+	return &triage.Judge{Asker: &agent.Reader{Host: a.host(cfg)}, Model: triager.Model, Budget: triager.Budget, Memory: memory, Now: triager.Now}
+}
+
 // tracker connects to the issues.
 func (a *App) tracker(ctx context.Context, cfg config.Config) (*tracker.Tracker, error) {
 	name := cfg.Tracker.Repository

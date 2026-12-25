@@ -1,0 +1,439 @@
+package triage
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/parallel"
+	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/report"
+)
+
+// CodeVerdict says whether a place in the project's own code is a mistake.
+type CodeVerdict string
+
+// The verdicts about a place. Unclear reads like NotSure.
+const (
+	Real     CodeVerdict = "real"
+	Harmless CodeVerdict = "harmless"
+	Unclear              = CodeVerdict(NotSure)
+)
+
+// Judgement is what the agent found out about one place that a rule found in the
+// project's own code. Like an Answer, it never hides the place.
+type Judgement struct {
+	// Rule is the whole name, such as "opengrep/python-sql-injection".
+	Rule    string      `json:"rule"`
+	File    string      `json:"file"`
+	Line    int         `json:"line,omitempty"`
+	Verdict CodeVerdict `json:"answer"`
+	Reason  string      `json:"reason"`
+	// Proof holds lines of the project. A search that finds nothing says too
+	// little about a mistake that nobody has described.
+	Proof []Proof   `json:"proof,omitempty"`
+	Asked time.Time `json:"asked,omitzero"`
+	Model string    `json:"model,omitempty"`
+	// Unfinished marks an entry in the memory that is no answer, as in Answer.
+	Unfinished bool `json:"unfinished,omitempty"`
+}
+
+// Validate checks the form, also of what was saved.
+func (j Judgement) Validate() error {
+	if !slices.Contains([]CodeVerdict{Real, Harmless, Unclear}, j.Verdict) {
+		return fmt.Errorf("the answer must be %q, %q or %q, not %q", Real, Harmless, Unclear, j.Verdict)
+	}
+	if err := validReason(j.Reason); err != nil {
+		return err
+	}
+	if err := validProof(j.Proof, Verdict(j.Verdict)); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(j.Proof, func(proof Proof) bool { return proof.Search != "" }) {
+		return errors.New("only lines of the project count as a proof here, and no search")
+	}
+	return nil
+}
+
+// about reports whether the judgement is about a place.
+func (j Judgement) about(found model.Weakness) bool {
+	return j.Rule == found.ID() && j.File == found.File && j.Line == found.Line
+}
+
+// Judged holds what the agent says about the code of one project.
+type Judged struct {
+	Judgements []Judgement `json:"judgements,omitempty"`
+	CostUSD    float64     `json:"cost_usd,omitempty"`
+	// Waiting counts places that got no answer in this run.
+	Waiting int `json:"waiting,omitempty"`
+	// Problems says why, when it is not only the cost limit.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// CodeRequest describes places in a project's own code.
+type CodeRequest struct {
+	Repository, Dir string
+	Found           []model.Weakness
+	// These are as in Request.
+	Notes, Organization string
+	Closed              []string
+}
+
+// CodeQuestion asks about places in one file.
+type CodeQuestion struct {
+	Repository          string `json:"-"`
+	File                string
+	Places              []Place
+	Notes, Organization string   `json:",omitempty"`
+	Refused             []string `json:",omitempty"`
+}
+
+// Place is one line that a rule found.
+type Place struct {
+	// Number stands for the place in the answer.
+	Number        int
+	Rule, Problem string
+	Line          int
+	// Code is the line with those around it, each with its number.
+	Code string
+}
+
+// CodeReply is what the agent answers. The numbers of the places are the keys.
+type CodeReply struct {
+	Judgements map[int]Judgement
+	CostUSD    float64
+}
+
+// CodeAsker asks the agent about places in the checkout in dir, as an Asker does
+// about vulnerabilities.
+type CodeAsker interface {
+	AskAboutCode(ctx context.Context, dir string, question CodeQuestion, budgetUSD float64) (CodeReply, error)
+}
+
+// CodeMemory keeps judgements between runs.
+type CodeMemory interface {
+	Judgement(key string) (Judgement, bool)
+	SaveJudgement(key string, judgement Judgement)
+}
+
+// Judge asks the agent about places in a project's own code, checks its answers
+// and remembers them.
+type Judge struct {
+	Asker CodeAsker
+	Model string
+	// Budget can be the one of a Triager, so that both together keep to it.
+	Budget *Budget
+	Memory CodeMemory // may be nil
+	Now    func() time.Time
+}
+
+// aroundPlace is how many lines before and after a place are in the question.
+// They often hold the answer, and then the agent has to read nothing else.
+const (
+	aroundPlace  = 12
+	maxPlaceLine = 400 // characters
+)
+
+// place is one line to ask about.
+type place struct {
+	found     model.Weakness
+	code      string
+	key       string
+	judgement *Judgement
+	refused   string
+}
+
+// Run asks about as many places as the budget allows, the most severe first. When
+// the context ends, it returns what was answered until then.
+func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, err error) {
+	if len(request.Found) == 0 {
+		return Judged{}, nil
+	}
+	request.Notes, request.Organization = redact.Text(request.Notes), redact.Text(request.Organization)
+	project, err := Open(request.Dir, request.Closed)
+	if err != nil {
+		return Judged{}, err
+	}
+	defer func() { err = errors.Join(err, project.Close()) }()
+
+	problems := map[string][]string{} // the files behind each problem
+	var places []*place
+	for _, found := range request.Found {
+		item := &place{found: found}
+		places = append(places, item)
+		if item.code, err = project.around(found); err != nil {
+			problems[err.Error()] = append(problems[err.Error()], found.File)
+			continue
+		}
+		item.key = request.key(item)
+		var waits string
+		if item.judgement, waits = j.recall(project, item); waits != "" {
+			item.key = ""
+			problems[waits] = append(problems[waits], found.File)
+		}
+	}
+	groups := inFiles(places)
+	var mu sync.Mutex
+	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
+		cost, err := j.ask(ctx, project, request, groups[i])
+		mu.Lock()
+		defer mu.Unlock()
+		result.CostUSD += cost
+		if err != nil {
+			problem := redact.Text(err.Error()) // a provider may repeat the key that it refuses
+			problems[problem] = append(problems[problem], groups[i][0].found.File)
+		}
+		return nil // what goes wrong is in the problems
+	})
+	for _, item := range places {
+		if item.judgement == nil {
+			result.Waiting++
+			continue
+		}
+		result.Judgements = append(result.Judgements, *item.judgement)
+	}
+	for problem, files := range problems {
+		result.Problems = append(result.Problems, few(files)+": "+problem)
+	}
+	slices.Sort(result.Problems)
+	return result, ctx.Err()
+}
+
+// key stands for a place in the memory. The agent looks again when the code
+// around it changes, or what people wrote about the project.
+func (r CodeRequest) key(item *place) string {
+	facts := []string{item.found.Title, r.Notes}
+	for line := range strings.Lines(item.code) {
+		_, text, _ := strings.Cut(line, ": ") // the number changes with every edit above it
+		facts = append(facts, tidy(text))
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", facts))
+	return strings.Join([]string{r.Repository, item.found.ID(), item.found.File, hex.EncodeToString(sum[:8])}, " ")
+}
+
+// inFiles splits the places to ask about into groups in one file each.
+func inFiles(places []*place) [][]*place {
+	open := slices.DeleteFunc(slices.Clone(places), func(item *place) bool { return item.judgement != nil || item.key == "" })
+	slices.SortStableFunc(open, func(a, b *place) int { return cmp.Compare(b.found.Severity, a.found.Severity) })
+	var order []string
+	byFile := map[string][]*place{}
+	for _, item := range open {
+		if byFile[item.found.File] == nil {
+			order = append(order, item.found.File)
+		}
+		byFile[item.found.File] = append(byFile[item.found.File], item)
+	}
+	var groups [][]*place
+	for _, name := range order {
+		groups = slices.AppendSeq(groups, slices.Chunk(byFile[name], perQuestion))
+	}
+	return groups
+}
+
+// around returns a place with the lines before and after it.
+func (p *Project) around(found model.Weakness) (string, error) {
+	name := path.Clean(filepath.ToSlash(found.File))
+	if _, closed := p.closed[name]; closed {
+		return "", errors.New("the agent must not read this file, because it seems to hold a secret")
+	}
+	data, err := p.text(name)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(string(data), "\n")
+	if found.Line < 1 || found.Line > len(lines) {
+		return "", errors.New("the line is not in the file")
+	}
+	var code strings.Builder
+	for i := max(1, found.Line-aroundPlace); i <= min(len(lines), found.Line+aroundPlace); i++ {
+		fmt.Fprintf(&code, "%d: %s\n", i, report.Shorten(strings.TrimRight(lines[i-1], "\r"), maxPlaceLine))
+	}
+	return redact.Text(code.String()), nil
+}
+
+// recall returns the saved judgement when it still holds. Without one, it can say
+// why it is better not to ask today.
+func (j *Judge) recall(project *Project, item *place) (judgement *Judgement, waits string) {
+	if j.Memory == nil {
+		return nil, ""
+	}
+	saved, known := j.Memory.Judgement(item.key)
+	if !known || saved.Model != j.Model {
+		return nil, ""
+	}
+	limit := MaxAge
+	if saved.Verdict == Unclear {
+		limit = maxAgeNotSure
+	}
+	if age := j.Now().Sub(saved.Asked); age < 0 || age >= limit {
+		return nil, ""
+	}
+	if saved.Unfinished {
+		return nil, fmt.Sprintf("the agent did not finish on %s, so it tries again on %s",
+			saved.Asked.Format(time.DateOnly), saved.Asked.Add(limit).Format(time.DateOnly))
+	}
+	if checked, err := project.judge(saved, item.found); err == nil {
+		return &checked, ""
+	}
+	return nil, ""
+}
+
+// ask puts one question and checks the answers, in the way of Triager.ask.
+func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, open []*place) (cost float64, err error) {
+	budget := j.Budget.take()
+	if budget == 0 {
+		return 0, nil // it waits for a later run
+	}
+	defer func() { j.Budget.settle(budget, cost) }()
+	most := budget >= j.Budget.most()
+	for attempt := 1; ; attempt++ {
+		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(open), budget-cost)
+		cost += reply.CostUSD
+		if err != nil {
+			if errors.Is(err, ErrUnfinished) && most && ctx.Err() == nil {
+				for _, item := range open {
+					j.keep(item, Judgement{Verdict: Unclear, Unfinished: true})
+				}
+			}
+			return cost, err
+		}
+		var left []*place
+		for i, item := range open {
+			judgement, known := reply.Judgements[i+1]
+			err := fmt.Errorf("there is no answer about place %d", i+1)
+			if known {
+				judgement, err = project.judge(Judgement{Verdict: judgement.Verdict, Reason: tidy(judgement.Reason), Proof: judgement.Proof}, item.found)
+			}
+			if err != nil {
+				item.refused = err.Error()
+				left = append(left, item)
+				continue
+			}
+			item.judgement = j.keep(item, judgement)
+		}
+		open = left
+		broke := budget-cost < LeastBudget
+		switch {
+		case len(open) == 0:
+			return cost, nil
+		case attempt == attempts, broke && most:
+			for _, item := range open {
+				reason := redact.Text(tidy("The agent's answer did not pass Mendwire's checks: " + item.refused)) // it may quote the agent
+				item.judgement = j.keep(item, Judgement{Verdict: Unclear, Reason: report.Shorten(strings.TrimRight(reason, ".")+".", maxReason)})
+			}
+			return cost, nil
+		case broke:
+			return cost, nil // the rest waits for a run with more money for it
+		}
+	}
+}
+
+// question asks about places in one file. The second time, it says what was wrong
+// with the last answers.
+func (r CodeRequest) question(open []*place) CodeQuestion {
+	question := CodeQuestion{Repository: r.Repository, File: open[0].found.File, Notes: r.Notes, Organization: r.Organization}
+	for i, item := range open {
+		question.Places = append(question.Places, Place{i + 1, item.found.ID(), item.found.Title, item.found.Line, item.code})
+		if item.refused != "" {
+			question.Refused = append(question.Refused, fmt.Sprintf("place %d: %s", i+1, item.refused))
+		}
+	}
+	return question
+}
+
+// keep fills in what the agent does not decide, and saves the judgement.
+func (j *Judge) keep(item *place, judgement Judgement) *Judgement {
+	judgement.Rule, judgement.File, judgement.Line = item.found.ID(), item.found.File, item.found.Line
+	judgement.Asked, judgement.Model = j.Now().UTC().Truncate(time.Second), j.Model
+	if j.Memory != nil {
+		j.Memory.SaveJudgement(item.key, judgement)
+	}
+	return &judgement
+}
+
+// judge looks up every proof of a judgement and returns it with the lines
+// corrected. The line that a rule found cannot show by itself that it is
+// harmless: something else has to.
+func (p *Project) judge(judgement Judgement, found model.Weakness) (Judgement, error) {
+	judgement.Line = found.Line // it may have moved since
+	if judgement.Verdict == Unclear {
+		judgement.Proof = p.holding(slices.DeleteFunc(slices.Clone(judgement.Proof), func(proof Proof) bool { return proof.Search != "" }))
+		return judgement, judgement.Validate()
+	}
+	if err := judgement.Validate(); err != nil {
+		return judgement, err
+	}
+	proofs := make([]Proof, len(judgement.Proof))
+	elsewhere := false
+	for i, proof := range judgement.Proof {
+		line, err := p.line(proof)
+		if err != nil {
+			return judgement, err
+		}
+		if !p.shows(line.File) {
+			return judgement, fmt.Errorf("%s is documentation, an installed package or a list of packages, so it does not show what the code does", line.File)
+		}
+		proofs[i] = line
+		elsewhere = elsewhere || line.File != found.File || line.Line != found.Line
+	}
+	if judgement.Verdict == Harmless && !elsewhere {
+		return judgement, errors.New("the line that the rule found does not show that it is harmless, so quote the line that does")
+	}
+	judgement.Proof = proofs
+	return judgement, nil
+}
+
+// Table lists what the agent says about the places that still count, the real
+// mistakes first, in at most size characters. It returns "" when there is none.
+func (j Judged) Table(repository, commit string, found []model.Weakness, size int) string {
+	kinds := []struct {
+		verdict CodeVerdict
+		text    string
+	}{{Real, "real"}, {Unclear, "not sure"}, {Harmless, "harmless, not confirmed"}}
+	link := func(file string, line int) string {
+		return report.Link(fmt.Sprintf("%s:%d", file, line), report.FileURL(repository, commit, file, line))
+	}
+	var rows []string
+	for _, kind := range kinds {
+		for _, place := range found {
+			index := slices.IndexFunc(j.Judgements, func(one Judgement) bool { return one.about(place) })
+			if index < 0 || j.Judgements[index].Verdict != kind.verdict {
+				continue
+			}
+			why := report.Escape(j.Judgements[index].Reason)
+			var proofs []string
+			for _, proof := range j.Judgements[index].Proof {
+				proofs = append(proofs, link(proof.File, proof.Line))
+			}
+			if len(proofs) > 0 {
+				why += " See " + strings.Join(proofs, ", ")
+			}
+			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", kind.text, link(place.File, place.Line), report.Code(place.Rule), why))
+		}
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	table, shown := "| The agent says | Where | Problem | Why |\n| --- | --- | --- | --- |\n", 0
+	for _, row := range rows {
+		if len(table)+len(row) > size {
+			break
+		}
+		table += row
+		shown++
+	}
+	if more := len(rows) - shown; more > 0 {
+		table += fmt.Sprintf("\nand %s.\n", report.Count(more, "more answer"))
+	}
+	return table
+}

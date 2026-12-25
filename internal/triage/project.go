@@ -110,11 +110,7 @@ func (p *Project) line(proof Proof) (Proof, error) {
 	if wanted = tidy(wanted); len(wanted) < 3 {
 		return proof, fmt.Errorf("the proof in %s does not quote the line", name)
 	}
-	info, err := p.root.Stat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxFile {
-		return proof, fmt.Errorf("%s cannot be read", name)
-	}
-	data, err := p.load(name)
+	data, err := p.text(name)
 	if err != nil {
 		return proof, fmt.Errorf("%s cannot be read", name)
 	}
@@ -128,6 +124,15 @@ func (p *Project) line(proof Proof) (Proof, error) {
 		return proof, fmt.Errorf("%s does not contain %q", name, wanted)
 	}
 	return Proof{File: name, Line: best, Text: wanted}, nil
+}
+
+// text returns what a file of the usual size holds.
+func (p *Project) text(name string) ([]byte, error) {
+	info, err := p.root.Stat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxFile {
+		return nil, errors.New("the file cannot be read")
+	}
+	return p.load(name)
 }
 
 func distance(a, b int) int { return max(a-b, b-a) }

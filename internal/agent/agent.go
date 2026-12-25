@@ -103,6 +103,7 @@ type job struct {
 	edit       bool   // whether the model may change files
 	private    bool   // whether GitHub said that the repository is private
 	blind      bool   // whether the model has no tools to read the project
+	shown      bool   // whether the task has the code itself, so that the model may answer at once
 	budgetUSD  float64
 	timeout    time.Duration
 	// schema asks for an answer in this JSON Schema, and accept reads it. Without

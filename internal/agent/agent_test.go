@@ -133,14 +133,21 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		Organization: "organization", Regions: []triage.Region{{Name: "north"}},
 	}
 	update.Notes, update.Organization = "notes", "organization"
-	for field, value := range reflect.ValueOf(question).Fields() {
-		if value.IsZero() {
-			t.Errorf("this test leaves out %s", field.Name)
+	code := triage.CodeQuestion{Repository: "acme/web", File: "shop.py", Places: []triage.Place{{}}, Notes: "notes", Organization: "organization", Refused: []string{"refused"}}
+	for _, asked := range []any{question, code} {
+		for field, value := range reflect.ValueOf(asked).Fields() {
+			if value.IsZero() {
+				t.Errorf("this test leaves out %s", field.Name)
+			}
 		}
 	}
 	for skill, start := range map[string]func(Host) error{
 		skills.Triage: func(h Host) error {
 			_, err := (&Reader{h}).Ask(t.Context(), update.Dir, question, 1)
+			return err
+		},
+		skills.Judge: func(h Host) error {
+			_, err := (&Reader{h}).AskAboutCode(t.Context(), update.Dir, code, 1)
 			return err
 		},
 		skills.Repair: func(h Host) error {

@@ -65,7 +65,7 @@ type member struct {
 func newTeam(client *llm.Client, model config.Model, work job, root *os.Root, parallel int, stop context.CancelCauseFunc) *team {
 	t := &team{
 		work: work, space: &workspace{root: root, edit: work.edit}, model: model, client: client,
-		parallel: parallel, stop: stop, members: map[string]*member{},
+		parallel: parallel, stop: stop, members: map[string]*member{}, read: work.shown, looked: work.shown,
 	}
 	t.changed = sync.NewCond(&t.mu)
 	return t

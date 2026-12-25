@@ -49,7 +49,7 @@ type Bundle struct {
 func (b Bundle) CostUSD() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
-		sum += max(0, repository.Triage.CostUSD)
+		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD)
 		for _, item := range repository.Fixes {
 			if item.Agent != nil {
 				sum += max(0, item.Agent.CostUSD)
@@ -69,8 +69,10 @@ type Repository struct {
 	Triage triage.Result `json:"triage,omitzero"`
 	// Weaknesses are in the project's own files.
 	Weaknesses scanner.Weaknesses `json:"weaknesses,omitzero"`
-	Workflows  Workflows          `json:"workflows,omitzero"`
-	Fixes      []Fix              `json:"fixes,omitempty"`
+	// Judged is what the agent says about mistakes in the code.
+	Judged    triage.Judged `json:"judged,omitzero"`
+	Workflows Workflows     `json:"workflows,omitzero"`
+	Fixes     []Fix         `json:"fixes,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`
@@ -236,6 +238,11 @@ func (r Repository) check(dir string) error {
 	for _, answer := range r.Triage.Answers {
 		if err := answer.Validate(); err != nil {
 			problems = append(problems, fmt.Errorf("the answer about %q: %w", answer.Vulnerability, err))
+		}
+	}
+	for _, judgement := range r.Judged.Judgements {
+		if err := judgement.Validate(); err != nil {
+			problems = append(problems, fmt.Errorf("the answer about %s:%d: %w", judgement.File, judgement.Line, err))
 		}
 	}
 	for i, tool := range r.Weaknesses.Checked { // each one can get an issue

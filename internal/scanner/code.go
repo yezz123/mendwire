@@ -276,3 +276,15 @@ func readCode(report []byte, known map[string]rule) (found []model.Weakness, mis
 // codeTimeout is longer than that of the other tools, because following input
 // through thousands of files takes minutes.
 const codeTimeout = 30 * time.Minute
+
+// InCode returns the places in the code that a rule found, which an agent can
+// judge.
+func (w *Weaknesses) InCode() []model.Weakness {
+	var found []model.Weakness
+	for _, one := range w.Found {
+		if one.Tool == Opengrep && one.Rule != Unread {
+			found = append(found, one)
+		}
+	}
+	return found
+}
