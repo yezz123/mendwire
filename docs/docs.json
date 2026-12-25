@@ -1,0 +1,80 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "version": 2,
+  "name": "Mendwire",
+  "description": "Mendwire finds vulnerable dependencies, runtimes and container images, updates them, and tests the result.",
+  "colors": {
+    "primary": "#d8433f",
+    "light": "#f97070",
+    "dark": "#d8433f"
+  },
+  "logo": {
+    "light": "/logo/mendwire-light.svg",
+    "dark": "/logo/mendwire-dark.svg"
+  },
+  "favicon": {
+    "light": "/logo/mark-light.svg",
+    "dark": "/logo/mark-dark.svg"
+  },
+  "fonts": {
+    "heading": { "family": "Outfit" },
+    "body": { "family": "Figtree" }
+  },
+  "icons": {
+    "library": "lucide"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Start here",
+        "icon": "rocket",
+        "pages": ["index", "quickstart", "install"]
+      },
+      {
+        "group": "Use Mendwire",
+        "icon": "shield-check",
+        "pages": ["check", "fix", "action", "docker", "setup", "dashboard"]
+      },
+      {
+        "group": "Add an AI agent",
+        "icon": "bot",
+        "pages": ["agent", "team", "memory", "memory-database", "eval"]
+      },
+      {
+        "group": "Look something up",
+        "icon": "search",
+        "pages": ["commands", "configuration", "what-it-checks", "glossary"]
+      },
+      {
+        "group": "Understand and solve",
+        "icon": "life-buoy",
+        "pages": ["how-it-works", "safety", "troubleshooting"]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      { "label": "Releases", "icon": "package-check", "href": "https://github.com/yezz123/mendwire/releases" }
+    ],
+    "primary": { "type": "github", "href": "https://github.com/yezz123/mendwire" }
+  },
+  "footer": {
+    "socials": { "github": "https://github.com/yezz123/mendwire" }
+  },
+  "contextual": {
+    "options": ["copy", "view", "chatgpt", "claude"]
+  },
+  "redirects": [
+    {
+      "source": "/install.sh",
+      "destination": "https://raw.githubusercontent.com/yezz123/mendwire/main/install.sh",
+      "permanent": false
+    },
+    {
+      "source": "/install.ps1",
+      "destination": "https://raw.githubusercontent.com/yezz123/mendwire/main/install.ps1",
+      "permanent": false
+    }
+  ]
+}
