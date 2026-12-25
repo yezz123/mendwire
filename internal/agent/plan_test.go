@@ -67,3 +67,22 @@ func TestTheLeadRunsInAnEmptyFolder(t *testing.T) {
 		t.Error("a model of an unknown provider is ready")
 	}
 }
+
+func TestTheBackupOfTriagePlansToo(t *testing.T) {
+	t.Parallel()
+	answer := calls(submitTool, in{"why": "", "jobs": []in{{"job": 1}}, "left_out": []in{}})
+	h, asked := models(t, map[string][]string{"one": {down}, "two": {answer}})
+	reply, _, err := (&Planner{h}).Plan(t.Context(), offered, 1)
+	if err != nil || len(reply.Jobs) != 1 || reply.Model != "two/m" {
+		t.Fatalf("%+v, %v", reply, err)
+	}
+	if len(reply.Notes) != 1 || !strings.Contains(reply.Notes[0], "one/m could not be used") || strings.Contains(reply.Notes[0], "sk-one") {
+		t.Errorf("the notes are %q", reply.Notes)
+	}
+
+	h.Config.Plan.Model = "one/m" // a model that somebody chose for the plan has no backup
+	reply, _, err = (&Planner{h}).Plan(t.Context(), offered, 1)
+	if err == nil || asked("two") != 1 || reply.Model != "one/m" {
+		t.Errorf("%+v, %v, and the other model was asked %d times", reply, err, asked("two"))
+	}
+}

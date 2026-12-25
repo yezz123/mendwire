@@ -135,6 +135,11 @@ type Reply struct {
 	Why     string   `json:"why"`
 	Jobs    []Choice `json:"jobs"`
 	LeftOut []Choice `json:"left_out"`
+
+	// Model is who answered, and Notes says which models could not be used before
+	// that. Neither comes from the model.
+	Model string   `json:"-"`
+	Notes []string `json:"-"`
 }
 
 // Choice is what the lead wants to do with one job.

@@ -200,9 +200,11 @@ func (s Slot) crashed() bool {
 }
 
 // Comparison sets one arm against another on the same questions and the same
-// model.
+// model, or a mix of models against one of them with the same arm.
 type Comparison struct {
 	Other string `json:"other"`
+	// Model is empty when both have the same.
+	Model string `json:"model,omitempty"`
 	// OnlyThis counts the questions that this arm got right and the other did not.
 	OnlyThis  int `json:"only_this"`
 	OnlyOther int `json:"only_other"`
@@ -263,10 +265,12 @@ type RepositoryResult struct {
 // Results is everything an eval run found. It is what eval.json holds.
 type Results struct {
 	// Kind is "weekly", "monthly" or "change".
-	Kind         string             `json:"kind"`
-	Mendwire     string             `json:"mendwire"`
-	Started      time.Time          `json:"started"`
-	Models       []string           `json:"models"`
+	Kind     string    `json:"kind"`
+	Mendwire string    `json:"mendwire"`
+	Started  time.Time `json:"started"`
+	Models   []string  `json:"models"`
+	// Mix says which models are in the one that is called "mix".
+	Mix          string             `json:"mix,omitempty"`
 	Repositories []RepositoryResult `json:"repositories"`
 	// Arms adds up all repositories. Only these arms meet the bar.
 	Arms []ArmSummary `json:"arms"`
@@ -435,10 +439,16 @@ func summarizeArms(entries []entry, models []string, index map[questionKey]Quest
 	out := make([]ArmSummary, len(data))
 	for i := range data {
 		for j := range data {
-			if i == j || data[i].summary.Model != data[j].summary.Model {
+			this, other := data[i].summary, data[j].summary
+			sameModel, mix := this.Model == other.Model, this.Model == config.Mix || other.Model == config.Mix
+			if i == j || !sameModel && (!mix || this.Arm != other.Arm) {
 				continue
 			}
-			data[i].summary.Versus = append(data[i].summary.Versus, compare(data[i], data[j]))
+			against := compare(data[i], data[j])
+			if !sameModel {
+				against.Model = other.Model
+			}
+			data[i].summary.Versus = append(data[i].summary.Versus, against)
 		}
 		out[i] = data[i].summary
 	}

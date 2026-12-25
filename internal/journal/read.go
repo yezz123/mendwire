@@ -70,6 +70,15 @@ func (t *Total) Add(more Total) {
 	t.Unknown = t.Unknown || more.Unknown
 }
 
+// Subtract takes away what a part of the requests took.
+func (t *Total) Subtract(part Total) {
+	t.Turns = max(0, t.Turns-part.Turns)
+	t.Usage.Input = max(0, t.Usage.Input-part.Usage.Input)
+	t.Usage.Cached = max(0, t.Usage.Cached-part.Usage.Cached)
+	t.Usage.Output = max(0, t.Usage.Output-part.Usage.Output)
+	t.CostUSD = max(0, t.CostUSD-part.CostUSD)
+}
+
 func (t *Total) add(turn Turn) {
 	t.Turns += max(turn.Turns, 1)
 	t.Usage.Add(turn.Usage)
@@ -92,7 +101,9 @@ type WorkState struct {
 
 // AgentState is what one agent has done.
 type AgentState struct {
-	Name  string `json:"name"`
+	Name string `json:"name"`
+	// Model is set when it is not that of the job.
+	Model string `json:"model,omitempty"`
 	Total Total  `json:"total"`
 	Tools int    `json:"tools"`
 	// Last is the tool that it used last.
@@ -247,6 +258,7 @@ func (r *Run) takeWork(entry Entry) {
 	case entry.Turn != nil:
 		if work := r.work(entry.Turn.Work); work != nil {
 			agent := work.agent(entry.Turn.Agent, entry.Time)
+			agent.Model = entry.Turn.Model
 			agent.Total.add(*entry.Turn)
 			work.Total.add(*entry.Turn)
 			r.Total.add(*entry.Turn)

@@ -100,6 +100,6 @@ Nobody has measured that yet. [The eval](./eval.md#compare-the-plan-with-the-usu
 | Option | Default | What it does |
 | --- | --- | --- |
 | `plan.enabled` | `false` | turns the lead on |
-| `plan.model` | the triage model | who plans |
+| `plan.model` | the triage model, and [its backup](./agent.md#a-model-for-each-job) when a provider fails | who plans |
 | `plan.max_budget_usd` | 0.5 | what all plans of a run may cost together. It is a part of `triage.max_budget_usd` |
 | `plan.timeout` | `5m` | how long one plan may take |

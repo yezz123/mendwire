@@ -117,6 +117,8 @@ On the page Agents, choose the agent, and press `s` and then `y`.
 - **What it has found out so far stays:** answers that passed the checks, and changes that passed the tests. A change that is not finished is thrown away, and the update without it stays.
 - **It rests for a week,** like a job that failed, if you use [`--memory`](./commands.md#run). So the next run does not begin with it again.
 
+[Another model](./agent.md#a-model-for-each-job) does not take over from an agent that you stopped.
+
 `x` still stops the whole command.
 
 ## Tell the lead something

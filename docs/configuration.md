@@ -92,6 +92,7 @@ providers:
 agent:
   enabled: false
   model: claude-sonnet-5-6 # or llmgateway/glm-5.4; see "The AI agent"
+  backup: []            # models that take over, in this order, when a provider fails
   attempts: 2           # per update
   max_budget_usd: 2     # per attempt
   timeout: 15m
@@ -99,10 +100,13 @@ agent:
 triage:                 # does a vulnerability affect the project?
   mode: "off"           # or watch, suggest, lead
   model: claude-sonnet-5-6
+  backup: []            # as for the agent
+  backup_when_not_sure: false # let them also try when an answer stays open; costs more
   max_budget_usd: 2     # per run, for all repositories together
   max_question_usd: 1   # per question, with every attempt; at least 0.30
   timeout: 10m          # per question
   second_look: false    # let a second agent try to prove each answer wrong, and each "harmless" about your own code; see docs/how-it-works.md
+  second_look_model: "" # another model for that; empty: the one that answers
 
 plan:                   # a lead agent decides what a run does first; see "The plan of a run"
   enabled: false        # needs triage
@@ -125,13 +129,14 @@ team:                   # several agents for one question or change; see "A team
   parallel: 3           # requests to the model at the same time
   memory: true          # keep facts about a project for later runs
   graph: true           # ask Graphify what calls what, if it is installed
+  helpers_model: ""     # another model for every agent but the first; empty: the same one
 
 eval:                   # only for repositories that have `answers`
   max_budget_usd:       # dollars; with `answers`, set all three above 0
     weekly: 0           # the run every week
     monthly: 0          # the larger run every month
     change: 0           # the run for a pull request that changes the agent
-  models: []            # empty: the triage model; others need provider/model
+  models: []            # empty: what triage uses; or names, and "mix" for all its models together
   arms: []              # empty: the usual ones; see "The eval"
   plan: false           # also compare the plan of a run with the usual order
 
@@ -296,7 +301,7 @@ The [eval](./eval.md) measures how well the agent answers. It runs for each repo
 
 With `answers`, `eval.max_budget_usd` needs a `weekly`, a `monthly` and a `change` limit, each above 0. They have no default. A run stops when it reaches its limit, and what it did not ask is reported as "not asked".
 
-`models` lists what to measure. Without it, the eval measures `triage.model`, which must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
+`models` lists what to measure. `mix` stands for all models that triage uses, each in its own [job](./agent.md#a-model-for-each-job). Without the list, the eval measures what triage uses: `triage.model`, or the mix when you named others. Each model must have its provider in front when `no-code` or a team arm runs, like `llmgateway/glm-5.4`: a model from Anthropic runs in Claude Code, which works alone and can always read the files. `arms` lists the [arms](./eval.md#the-arms) that are compared, by the names in that table. Without it, all of them run but `single-knowledge` and `single-false-region`, which need more in the answer file. Name each one once. A `change` run only uses `single` and `team`.
 
 `plan` also [compares the plan of a lead with the usual order](./eval.md#compare-the-plan-with-the-usual-order). It needs the arm `single`, and does nothing in a `change` run.
 

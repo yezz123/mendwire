@@ -58,6 +58,9 @@ func TestAPersonStopsAnAgent(t *testing.T) {
 		if !errors.Is(err, steer.ErrStopped) || *requests != 2 || reply.CostUSD < 0.199 || reply.CostUSD > 0.201 {
 			t.Errorf("%s: $%v after %d requests, %v", name, reply.CostUSD, *requests, err)
 		}
+		if failedToServe(err, false) {
+			t.Errorf("%s: another model takes over from an agent that a person stopped", name)
+		}
 		if held := host.Steer.Held(); len(held) != 1 || held[0].Why != steer.Stopped || held[0].CostUSD != reply.CostUSD || len(host.Steer.Jobs()) != 0 {
 			t.Errorf("%s: held %+v", name, held)
 		}

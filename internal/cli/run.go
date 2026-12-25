@@ -132,12 +132,16 @@ func (a *App) checkAll(ctx context.Context, cfg config.Config, options runOption
 		runner.Triager, runner.Judge = triager, a.judge(cfg, triager, memory)
 		if cfg.Plan.Enabled { // when it cannot work, the usual order counts
 			runner.Planner = &agent.Planner{Host: a.host(cfg)}
+			if cfg.Plan.Model != "" { // the others are the models of triage
+				a.warnUntested(cfg, forPlan(cfg))
+			}
 		}
 	}
 	if cfg.Mode == config.ModePullRequest && cfg.Agent.Enabled {
 		if err := runner.Agent.Ready(); err != nil {
 			return bundle.Bundle{}, fmt.Errorf("the agent is enabled but cannot run: %w", err)
 		}
+		a.warnUntested(cfg, forRepairs(cfg))
 	}
 	return runner.Run(ctx, options.output)
 }

@@ -21,6 +21,8 @@ type Second struct {
 	// Verdict is its own answer. It is empty when nobody could look: the money was
 	// used up, or the agent failed.
 	Verdict Verdict `json:"answer,omitempty"`
+	// Model is who looked.
+	Model string `json:"model,omitempty"`
 	// Before is what the answer was until the second agent proved something else.
 	Before Verdict `json:"before,omitempty"`
 	// Reason and Proof are the other side: what the second agent has against the
@@ -43,6 +45,8 @@ func (s *Second) validate(answers ...Verdict) error {
 		return fmt.Errorf("before the second look, the answer was the unknown %q", s.Before)
 	case utf8.RuneCountInString(s.Reason) > maxReason:
 		return fmt.Errorf("the reason of the second look is longer than %d characters", maxReason)
+	case utf8.RuneCountInString(s.Model) > maxModel:
+		return fmt.Errorf("the name of the model of the second look is longer than %d characters", maxModel)
 	case redact.Text(s.Reason) != s.Reason:
 		return errors.New("the reason of the second look contains something that looks like a password or key")
 	}
@@ -68,23 +72,29 @@ func (a Answer) Doubted() bool { return a.Second != nil && a.Second.Verdict != a
 
 // SecondLook says in a sentence what a second agent thinks of the answer. It is
 // empty when nobody was asked.
-func (a Answer) SecondLook() string { return a.Second.about(a.Verdict) }
+func (a Answer) SecondLook() string { return a.Second.about(a.Verdict, a.Model) }
 
-// about says what the second agent thinks of an answer.
-func (s *Second) about(answer Verdict) string {
-	switch {
-	case s == nil:
+// about says what the second agent thinks of an answer, and which model it has when
+// that is not the one that gave the answer.
+func (s *Second) about(answer Verdict, model string) string {
+	if s == nil {
 		return ""
+	}
+	agent := "A second agent"
+	if s.Model != "" && s.Model != model {
+		agent += " with the model " + s.Model
+	}
+	switch {
 	case s.missing():
 		return "A second agent should have looked at this answer, but could not."
 	case s.Verdict == answer && s.Before != "":
-		return strings.TrimSpace(fmt.Sprintf("A second agent proved the first answer wrong, and then both came to this one. The first was %q: %s", s.Before, s.Reason))
+		return strings.TrimSpace(fmt.Sprintf("%s proved the first answer wrong, and then both came to this one. The first was %q: %s", agent, s.Before, s.Reason))
 	case s.Verdict == answer:
-		return "A second agent looked too, and came to the same answer."
+		return agent + " looked too, and came to the same answer."
 	case len(s.Proof) == 0:
-		return strings.TrimSpace(fmt.Sprintf("A second agent has a doubt, but no proof. It says %q: %s", s.Verdict, s.Reason))
+		return strings.TrimSpace(fmt.Sprintf("%s has a doubt, but no proof. It says %q: %s", agent, s.Verdict, s.Reason))
 	}
-	return strings.TrimSpace(fmt.Sprintf("A second agent does not agree, and has a proof. It says %q: %s", s.Verdict, s.Reason))
+	return strings.TrimSpace(fmt.Sprintf("%s does not agree, and has a proof. It says %q: %s", agent, s.Verdict, s.Reason))
 }
 
 // Said is the reason, and after it what a second agent has against the answer, or
@@ -120,7 +130,7 @@ type Doubter interface {
 // the regions, because only the answer itself is in doubt.
 func (q Question) second(answered []*topic) SecondQuestion {
 	question := SecondQuestion{Question: q}
-	question.Regions, question.Refused, question.Vulnerabilities = nil, nil, nil
+	question.Regions, question.Refused, question.Vulnerabilities, question.Models = nil, nil, nil, nil
 	for _, item := range answered {
 		question.Vulnerabilities = append(question.Vulnerabilities, describe(item))
 		question.Answers = append(question.Answers, Claim{item.finding.Advisory.ID, item.answer.Verdict, item.answer.Reason, item.answer.Proof})
@@ -162,12 +172,15 @@ func (t *Triager) doubt(ctx context.Context, project *Project, request Request, 
 	}
 	reply, err := t.Doubter.Doubt(ctx, request.Dir, question.second(answered), budget)
 	cost = reply.CostUSD
+	for _, item := range answered {
+		item.notes = append(item.notes, reply.Notes...)
+	}
 	if err != nil {
 		return cost // each answer says that nobody looked, and the journal why
 	}
 	var disputed []*topic
 	for _, item := range answered {
-		if t.objects(project, request, item, reply.Answers, span) {
+		if t.objects(project, request, item, reply, span) {
 			disputed = append(disputed, item)
 		}
 	}
@@ -175,17 +188,20 @@ func (t *Triager) doubt(ctx context.Context, project *Project, request Request, 
 		return cost
 	}
 	var last []Answer // without them, the first answers are the last word
+	var by string
 	if budget-cost >= LeastBudget && ctx.Err() == nil {
-		reply, err := t.Asker.Ask(ctx, request.Dir, question.again(disputed), budget-cost)
+		question := question.again(disputed)
+		question.Models = from(t.Models, disputed[0].answer.Model)
+		reply, err := t.Asker.Ask(ctx, request.Dir, question, budget-cost)
 		cost += reply.CostUSD
 		if err == nil {
-			last = reply.Answers
+			last, by = reply.Answers, reply.Model
 		}
 	}
 	for _, item := range disputed {
 		first := *item.answer
 		if last != nil {
-			if answer, err := t.checked(project, request, item, last, span); err == nil {
+			if answer, err := t.checked(project, request, item, last, by, span); err == nil {
 				item.answer = &answer
 			}
 		}
@@ -196,20 +212,20 @@ func (t *Triager) doubt(ctx context.Context, project *Project, request Request, 
 
 // objects takes over what the second agent says about an answer, and reports whether
 // it can prove something else.
-func (t *Triager) objects(project *Project, request Request, item *topic, replies []Answer, span *traces.Span) (proven bool) {
+func (t *Triager) objects(project *Project, request Request, item *topic, reply Reply, span *traces.Span) (proven bool) {
 	id := item.finding.Advisory.ID
 	check := span.Child(traces.Work, checks+"the doubt about "+id)
-	index := item.among(replies)
+	index := item.among(reply.Answers)
 	if index < 0 {
 		check.End(fmt.Errorf("the second agent says nothing about %s", id))
 		return false
 	}
-	said := replies[index]
+	said := reply.Answers[index]
 	check.Set(traces.Given, said)
 	said.Reach = cmp.Or(said.Reach, ReachUnknown)
 	said.Reason = report.Shorten(redact.Text(tidy(said.Reason)), maxReason)
-	t.complete(&said, request, item)
-	second := &Second{Verdict: said.Verdict}
+	t.complete(&said, request, item, reply.Model)
+	second := &Second{Verdict: said.Verdict, Model: reply.Model}
 	if said.Verdict == item.answer.Verdict { // the answer has its proof already
 		item.answer.Second = second
 		check.Set(traces.CameOut, second)
@@ -250,7 +266,7 @@ func (t *Triager) settle(request Request, item *topic, first Answer) {
 	last, second := *item.answer, *first.Second
 	switch agreed := last.Verdict == second.Verdict; {
 	case agreed:
-		second = Second{Verdict: last.Verdict, Before: first.Verdict, Reason: first.Reason, Proof: first.Proof}
+		second = Second{Verdict: last.Verdict, Model: second.Model, Before: first.Verdict, Reason: first.Reason, Proof: first.Proof}
 	case last.Verdict != NotAffected:
 		if last.Verdict != first.Verdict {
 			second.Before = first.Verdict
@@ -258,7 +274,7 @@ func (t *Triager) settle(request Request, item *topic, first Answer) {
 	default:
 		last.Verdict, last.Reach = NotSure, ReachUnknown
 		last.Reason = report.Shorten("Two agents do not agree, and each has a proof. One says that this does not affect the project: "+last.Reason, maxReason)
-		t.complete(&last, request, item)
+		t.complete(&last, request, item, last.Model)
 	}
 	last.Second = &second
 	item.answer = &last

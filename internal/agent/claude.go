@@ -85,7 +85,7 @@ func (r claudeReply) problem() error {
 	case r.Cost == 0:
 		return fmt.Errorf("%w: %s", ErrUnavailable, why)
 	}
-	return fmt.Errorf("the agent stopped early: %s", why)
+	return interruptedError{fmt.Errorf("the agent stopped early: %s", why)}
 }
 
 // killed reports whether the system ended a program, for example because the
@@ -187,11 +187,11 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 	if json.Unmarshal(printed.Bytes(), &reply) != nil || reply.Subtype == "" {
 		return work.withoutReply(err, redact.LastLine(messages))
 	}
-	result := Result{strings.TrimSpace(reply.Result), reply.Cost}
+	result := Result{Summary: strings.TrimSpace(reply.Result), CostUSD: reply.Cost}
 	if reply.crashed() {
 		result.CostUSD = work.budgetUSD
 	}
-	work.turn(journal.Turn{Agent: lead, Turns: reply.Turns, Usage: reply.usage(), CostUSD: reply.Cost, Seconds: time.Since(started).Seconds()})
+	work.turn(journal.Turn{Agent: lead, Turns: reply.Turns, Usage: reply.usage(), CostUSD: reply.Cost, Seconds: time.Since(started).Seconds()}, model)
 	err = cmp.Or(reply.problem(), err)
 	switch {
 	case err != nil:

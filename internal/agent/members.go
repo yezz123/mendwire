@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -33,8 +34,7 @@ type team struct {
 	work     job
 	space    *workspace
 	guides   shelf
-	model    config.Model
-	client   *llm.Client
+	lead     voice
 	parallel int
 	stop     context.CancelCauseFunc // ends the work, and says why
 	asked    bool                    // whether a person wants to stop it
@@ -47,6 +47,7 @@ type team struct {
 	crash atomic.Pointer[parallel.Crash] // the first one in a goroutine of the team
 
 	mu        sync.Mutex // for everything below
+	helpers   voice      // who the helpers ask; it can become that of the lead
 	changed   *sync.Cond // a request to the model ended, or the work
 	members   map[string]*member
 	result    Result
@@ -61,8 +62,15 @@ type team struct {
 	record    *TeamRun      // what the trace gets; nil without one
 }
 
+// voice is a model and the way to it.
+type voice struct {
+	client *llm.Client
+	model  config.Model
+}
+
 // member is one agent of a team.
 type member struct {
+	by    config.Model
 	talk  *llm.Conversation
 	turns int
 	last  float64 // what its last request cost
@@ -70,9 +78,9 @@ type member struct {
 	left  int     // how many turns are left with this one, once a limit is near
 }
 
-func newTeam(client *llm.Client, model config.Model, work job, root *os.Root, parallel int, stop context.CancelCauseFunc) *team {
+func newTeam(by voice, work job, root *os.Root, parallel int, stop context.CancelCauseFunc) *team {
 	t := &team{
-		work: work, space: &workspace{root: root, edit: work.edit}, model: model, client: client,
+		work: work, space: &workspace{root: root, edit: work.edit}, lead: by, helpers: by,
 		parallel: parallel, stop: stop, members: map[string]*member{}, read: work.shown, looked: work.shown,
 	}
 	t.changed = sync.NewCond(&t.mu)
@@ -137,12 +145,28 @@ func (t *team) think(ctx context.Context, request teamRequest) teamReply {
 			return teamReply{Message: answer.Message}
 		}
 		err = meaning(err, answer, m.turns == 1)
+		if errors.Is(err, ErrUnavailable) && t.replace(request.Agent, m) {
+			return t.think(ctx, request)
+		}
 	}
 	t.work.steps.stopped(request.Agent, err)
 	if request.Agent == lead {
 		t.stop(err) // nobody else can finish the work
 	}
 	return teamReply{Error: err.Error()}
+}
+
+// replace lets the model of the lead stand in for that of the helpers, which could
+// not even answer the first request of one of them.
+func (t *team) replace(agent string, m *member) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if agent == lead || m.by.String() == t.lead.model.String() {
+		return false
+	}
+	t.helpers = t.lead
+	delete(t.members, agent)
+	return true
 }
 
 // count notes a request of the lead for the trace.
@@ -165,7 +189,11 @@ func (t *team) admit(ctx context.Context, request teamRequest) (*member, error) 
 	defer t.mu.Unlock()
 	m := t.members[request.Agent]
 	if m == nil {
-		m = &member{talk: t.client.Start(t.model, request.Tools)}
+		by := t.helpers
+		if request.Agent == lead {
+			by = t.lead
+		}
+		m = &member{by: by.model, talk: by.client.Start(by.model, request.Tools)}
 		t.members[request.Agent] = m
 	}
 	limit := t.work.budgetUSD
@@ -217,7 +245,7 @@ func (t *team) settle(ctx context.Context, m *member, answer llm.Turn, err error
 	t.running--
 	t.result.CostUSD += answer.CostUSD
 	t.largest = max(t.largest, answer.CostUSD)
-	if err != nil && ctx.Err() != nil && !llm.Free(t.model) {
+	if err != nil && ctx.Err() != nil && !llm.Free(m.by) {
 		t.lost = true
 	}
 	m.turns++

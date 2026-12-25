@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
+	"github.com/yezz123/mendwire/internal/trial"
 )
 
 // Exit codes. A script can tell a vulnerable project from a command that could
@@ -53,6 +54,10 @@ type App struct {
 
 	// Apps is the folder with the GitHub Apps. Empty means that there are none.
 	Apps string
+	// Tests is the file that remembers which models passed `mendwire models test`. It
+	// is empty when this computer has no place for it.
+	Tests string
+
 	// UseLogin allows the login of the gh command. Only New sets it, so that no
 	// test acts as the person who runs it.
 	UseLogin bool
@@ -81,7 +86,7 @@ type Endpoints struct {
 func New() *App {
 	return &App{
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Runner: execx.System{},
-		Journal: journal.Folder(os.Getenv(journalVariable)), Apps: access.Folder(), UseLogin: true,
+		Journal: journal.Folder(os.Getenv(journalVariable)), Apps: access.Folder(), Tests: trial.File(), UseLogin: true,
 		Patience: 5 * time.Second,
 	}
 }

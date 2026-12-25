@@ -46,6 +46,14 @@ func (r Report) Bought() (answers, repairs float64) {
 // ended without an answer, plans that nobody could use, and repairs that did not
 // help.
 func (r Report) Lost() (jobs int, usd float64) {
-	failed := slices.DeleteFunc(slices.Clone(r.Jobs), func(job Job) bool { return !job.Failed || !Reads(job.Kind) && job.Kind != skills.Plan })
-	return len(failed) + r.LostRepairs, Sum(failed) + r.LostUSD
+	for _, job := range r.Jobs {
+		if !job.Failed || !Reads(job.Kind) && job.Kind != skills.Plan {
+			continue
+		}
+		usd += max(0, job.USD)
+		if !job.Helpers {
+			jobs++
+		}
+	}
+	return jobs + r.LostRepairs, usd + r.LostUSD
 }

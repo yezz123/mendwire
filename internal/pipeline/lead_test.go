@@ -82,7 +82,7 @@ type planning struct {
 	plan   func(offer plan.Offer) (plan.Reply, error)
 }
 
-func (*planning) Model() string { return "test/lead" }
+func (*planning) Models() []string { return []string{"test/lead", "test/backup"} }
 
 func (p *planning) Plan(_ context.Context, offer plan.Offer, _ float64) (plan.Reply, float64, error) {
 	p.offers = append(p.offers, offer)
@@ -588,5 +588,21 @@ func TestAPlanKeepsToTheMoneyOfTheMonth(t *testing.T) {
 				t.Errorf("the lead hears %v of the month and $%.2f", month, planner.offers[0].MoneyUSD)
 			}
 		})
+	}
+}
+
+func TestThePlanSaysWhichModelMadeIt(t *testing.T) {
+	t.Parallel()
+	planner := &planning{}
+	planner.plan = func(offer plan.Offer) (plan.Reply, error) {
+		named := numbers(t, offer)
+		return plan.Reply{
+			Why: "As it is.", Model: "test/backup", Notes: []string{"test/lead could not be used: it is down"},
+			Jobs: named("acme/api questions serious", "acme/web questions serious", "acme/api questions rest", "acme/web questions rest"),
+		}, nil
+	}
+	got := led{uses: twoProjects, money: 3, planner: planner}.run(t, &asking{}).Plan
+	if got.Model != "test/backup" || got.Note != "test/lead could not be used: it is down." {
+		t.Errorf("%s planned, and the note is %q", got.Model, got.Note)
 	}
 }

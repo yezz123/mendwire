@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -107,9 +109,28 @@ func (h Host) ready(name string) error {
 	return nil
 }
 
+// readyAll does the same for several models. All of them have to be ready: one that
+// can never take over is a mistake, and it is better to hear of it now than on the
+// day when it is needed.
+func (h Host) readyAll(names []string) error {
+	if h.Config.Team.Enabled && h.Config.Team.HelpersModel != "" {
+		names = append(slices.Clone(names), h.Config.Team.HelpersModel)
+	}
+	for _, name := range names {
+		if err := h.ready(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CanUse says why a single model cannot work here, or returns nil.
+func (h Host) CanUse(name string) error { return h.ready(name) }
+
 // job is one piece of work for a model.
 type job struct {
-	model, dir string
+	models     []string // who does it; the next one takes over when a provider fails
+	dir        string
 	repository string // the name of the project; it may be empty
 	subject    string // the package that it is about
 	skill      string // the name of the instructions
@@ -124,6 +145,7 @@ type job struct {
 	// them the answer is a text.
 	schema string
 	accept func(answer json.RawMessage) error
+	by     config.Model  // the one of the models that works now
 	notes  *journal.Work // may be nil
 	steps  *steps        // may be nil
 	tally  *tally        // may be nil
@@ -133,20 +155,22 @@ type job struct {
 type Result struct {
 	Summary string // the model's last message
 	CostUSD float64
+	// Model is the one that did the work, or the last one that tried.
+	Model string
+	// Notes says which models could not be used before that.
+	Notes []string
 }
 
 func (h Host) do(ctx context.Context, work job) (Result, error) {
-	model, err := h.Config.FindModel(work.model)
-	if err != nil {
-		return Result{}, fmt.Errorf("the model %w", err)
-	}
-	switch {
-	case model.Provider.Name == config.Anthropic:
-		return h.record(ctx, "claude", model, work, h.runClaude)
-	case h.Config.Team.Enabled:
-		return h.record(ctx, "team", model, work, h.runTeam)
-	}
-	return h.record(ctx, "agent", model, work, h.runLoop)
+	return h.inTurn(ctx, work, func(model config.Model) (string, way) {
+		switch {
+		case model.Provider.Name == config.Anthropic:
+			return "claude", h.runClaude
+		case h.Config.Team.Enabled:
+			return "team", h.runTeam
+		}
+		return "agent", h.runLoop
+	})
 }
 
 // kindOf says what a person calls the work with a skill.
@@ -155,6 +179,56 @@ var kindOf = map[string]steer.Kind{
 	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
 	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode,
 }
+
+// inTurn gives the work to the first of its models, and to the next one when a
+// provider fails. All of them share the money of the job. Each has the whole time,
+// because a provider that fails usually does so at once.
+func (h Host) inTurn(ctx context.Context, work job, choose func(config.Model) (name string, do way)) (Result, error) {
+	var notes []string
+	spent, budget := 0.0, work.budgetUSD
+	for i, name := range work.models {
+		model, err := h.Config.FindModel(name)
+		if err != nil {
+			return Result{CostUSD: spent, Notes: notes}, fmt.Errorf("the model %w", err)
+		}
+		work.by, work.budgetUSD = model, budget-spent
+		runs, do := choose(model)
+		result, err := h.record(ctx, runs, model, work, do)
+		spent += result.CostUSD
+		result.CostUSD, result.Model, result.Notes = spent, model.String(), notes
+		if err == nil {
+			return result, nil
+		}
+		broke := spent > 0 && budget-spent < triage.LeastBudget
+		if i == len(work.models)-1 || ctx.Err() != nil || broke || !failedToServe(err, work.edit) {
+			if len(notes) > 0 {
+				err = fmt.Errorf("%w; before that, %s", err, strings.Join(notes, "; "))
+			}
+			return result, err
+		}
+		why := redact.Text(err.Error()) // a provider may repeat the key that it refuses
+		notes = append(notes, fmt.Sprintf("%s could not be used: %s", model, why))
+		if h.Log != nil {
+			h.Log.Warn("a model could not be used, so the next one takes over", "model", model.String(), "next", work.models[i+1], "why", why)
+		}
+	}
+	return Result{}, errors.New("no model is named for this work")
+}
+
+// failedToServe reports whether the provider of a model failed, so that another one
+// can do the work. Half a change can be in the files after a model has begun, so
+// nobody takes that over.
+func failedToServe(err error, edits bool) bool {
+	if _, stopped := errors.AsType[interruptedError](err); stopped {
+		return !edits
+	}
+	return errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrNoMoney)
+}
+
+// interruptedError is the problem of a provider that failed after the model had begun.
+type interruptedError struct{ error }
+
+func (e interruptedError) Unwrap() error { return e.error }
 
 type way func(ctx context.Context, model config.Model, work job) (Result, error)
 
@@ -181,7 +255,7 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 			}
 		}
 	}
-	work.tally = &tally{}
+	work.tally = &tally{helpers: map[string]*spend.Job{}}
 	ctx, end := h.Steer.Begin(ctx, steer.Job{Kind: kindOf[work.skill], Repository: work.repository, Subject: work.subject, MostUSD: work.budgetUSD}, work.notes.ID())
 	result, err := do(ctx, model, work)
 	if err != nil && steer.WasAsked(ctx) {
@@ -189,8 +263,9 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 	}
 	end(result.CostUSD, err)
 	spent := work.spent(model, result, err)
-	h.Purse.Add(spent)
-	work.notes.End(result.CostUSD, spent.Unknown, err)
+	h.Purse.Add(spent...)
+	unknown := slices.ContainsFunc(spent, func(part spend.Job) bool { return part.Unknown })
+	work.notes.End(result.CostUSD, unknown, err)
 	work.steps.end(result, taken, err)
 	return result, err
 }
@@ -198,30 +273,60 @@ func (h Host) record(ctx context.Context, name string, model config.Model, work 
 // tally counts the tokens of all agents that work on one job.
 type tally struct {
 	mu     sync.Mutex
-	tokens llm.Usage
+	tokens llm.Usage // those of the job's own model
+	// helpers has what helpers with another model took, by its name.
+	helpers map[string]*spend.Job
 }
 
 // turn writes down what an agent took for one or more answers of its model.
-func (j job) turn(done journal.Turn) {
-	j.notes.Turn(done)
-	if j.tally != nil {
-		j.tally.mu.Lock()
-		defer j.tally.mu.Unlock()
-		j.tally.tokens.Add(done.Usage)
+func (j job) turn(done journal.Turn, by config.Model) {
+	name := by.String()
+	if name != j.by.String() {
+		done.Model = name
 	}
+	j.notes.Turn(done)
+	if j.tally == nil {
+		return
+	}
+	j.tally.mu.Lock()
+	defer j.tally.mu.Unlock()
+	if done.Model == "" {
+		j.tally.tokens.Add(done.Usage)
+		return
+	}
+	if done.Usage == (llm.Usage{}) && done.CostUSD == 0 {
+		return // it could not even answer
+	}
+	part := j.tally.helpers[name]
+	if part == nil {
+		part = &spend.Job{Repository: j.repository, Kind: j.skill, Subject: j.subject, Model: name, Helpers: true}
+		j.tally.helpers[name] = part
+	}
+	part.Tokens.Add(done.Usage)
+	part.USD += done.CostUSD
+	part.Unknown = part.USD == 0 && part.Tokens != (llm.Usage{}) && !llm.Free(by)
 }
 
 // spent says what the job cost. A provider can report $0 for a model that is not
 // free, for example a gateway that uses a key of the user's own. Only a price in
-// the configuration tells the two apart.
-func (j job) spent(model config.Model, result Result, err error) spend.Job {
+// the configuration tells the two apart. After the job come the parts of it that
+// helpers with another model did.
+func (j job) spent(model config.Model, result Result, err error) []spend.Job {
 	j.tally.mu.Lock()
 	defer j.tally.mu.Unlock()
-	worked := err == nil || j.tally.tokens != (llm.Usage{})
-	return spend.Job{
-		Repository: j.repository, Kind: j.skill, Subject: j.subject, Model: model.String(), USD: result.CostUSD, Tokens: j.tally.tokens, Failed: err != nil,
-		Unknown: worked && result.CostUSD == 0 && model.Provider.Name != config.Anthropic && !llm.Free(model),
+	worked, own := err == nil || j.tally.tokens != (llm.Usage{}), result.CostUSD
+	var helpers []spend.Job
+	for _, name := range slices.Sorted(maps.Keys(j.tally.helpers)) {
+		part := *j.tally.helpers[name]
+		part.Failed = err != nil
+		own -= part.USD
+		helpers = append(helpers, part)
 	}
+	own = max(0, spend.Round(own))
+	return append([]spend.Job{{
+		Repository: j.repository, Kind: j.skill, Subject: j.subject, Model: model.String(), USD: own, Tokens: j.tally.tokens, Failed: err != nil,
+		Unknown: worked && own == 0 && model.Provider.Name != config.Anthropic && !llm.Free(model),
+	}}, helpers...)
 }
 
 // task writes down what the model has to work on. Everything from outside goes
@@ -248,7 +353,7 @@ func (a *Agent) Ready() error {
 	if !a.Config.Agent.Enabled {
 		return errors.New("the agent is turned off")
 	}
-	return a.ready(a.Config.Agent.Model)
+	return a.readyAll(a.Config.Agent.Models())
 }
 
 // change lets the agent edit a checkout once. The files in closed hold secrets,
@@ -264,7 +369,7 @@ func (a *Agent) change(ctx context.Context, work job, closed []string, urgent bo
 		a.Purse.Refuse()
 		return Result{}, errors.Join(ErrNoMoney, project.Close())
 	}
-	work.model, work.edit, work.budgetUSD, work.timeout = settings.Model, true, settings.MaxBudgetUSD, settings.Timeout
+	work.models, work.edit, work.budgetUSD, work.timeout = settings.Models(), true, settings.MaxBudgetUSD, settings.Timeout
 	result, err := a.do(ctx, work)
 	a.Purse.Return(settings.MaxBudgetUSD - result.CostUSD)
 	result.Summary = redact.Text(result.Summary)

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -21,11 +20,15 @@ func (p *Planner) alone() Host {
 	return host
 }
 
-// Model names the model that plans.
-func (p *Planner) Model() string { return cmp.Or(p.Config.Plan.Model, p.Config.Triage.Model) }
+// Models names the models that can plan. The next one takes over when a provider
+// fails.
+func (p *Planner) Models() []string { return p.Config.PlanModels() }
 
 // Ready explains why nothing can plan, or returns nil.
-func (p *Planner) Ready() error { return p.alone().ready(p.Model()) }
+func (p *Planner) Ready() error { return p.alone().readyAll(p.Models()) }
+
+// CanUse says why a single model cannot plan, or returns nil.
+func (p *Planner) CanUse(name string) error { return p.alone().ready(name) }
 
 // Plan asks for a plan. It returns the cost also when it fails.
 func (p *Planner) Plan(ctx context.Context, offer plan.Offer, budgetUSD float64) (reply plan.Reply, costUSD float64, err error) {
@@ -40,7 +43,7 @@ func (p *Planner) Plan(ctx context.Context, offer plan.Offer, budgetUSD float64)
 	}
 	defer os.RemoveAll(dir)
 	result, err := p.alone().do(ctx, job{
-		model: p.Model(), dir: dir, subject: "all repositories", skill: skills.Plan, data: offer, blind: true,
+		models: p.Models(), dir: dir, subject: "all repositories", skill: skills.Plan, data: offer, blind: true,
 		budgetUSD: budgetUSD, timeout: p.Config.Plan.Timeout, schema: planForm,
 		accept: func(answer json.RawMessage) error {
 			reply = plan.Reply{}
@@ -53,6 +56,7 @@ func (p *Planner) Plan(ctx context.Context, offer plan.Offer, budgetUSD float64)
 	if err != nil {
 		reply = plan.Reply{}
 	}
+	reply.Model, reply.Notes = result.Model, result.Notes
 	return reply, result.CostUSD, err
 }
 
