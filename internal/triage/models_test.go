@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // several answers with the first of the models that a question names.
@@ -72,6 +73,7 @@ func TestTheNextModelLooksAtWhatStaysOpen(t *testing.T) {
 		"the next one is down":       {small: always(saysNotSure), large: fails(errors.New("the provider is down")), asked: "small large", want: NotSure, model: "small", says: "another model should have looked too, but could not: the provider is down"},
 		"down after a bad proof":     {small: always(saysUnproven), large: fails(errors.New("the provider is down")), asked: "small small large", want: NotSure, model: "small", says: "but could not: the provider is down"},
 		"a failure is no doubt":      {small: fails(errors.New("the provider is down")), large: always(saysNot), asked: "small", says: "the provider is down"},
+		"a person stopped it":        {small: fails(steer.ErrStopped), large: always(saysNot), asked: "small", says: "a person stopped the agent"},
 		"the money is used up":       {small: expensive, large: always(saysNot), asked: "small", want: NotSure, model: "small"},
 	} {
 		now := time.Now()

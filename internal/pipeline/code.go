@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -160,6 +161,10 @@ func (w *worker) waitsWithCode(ctx context.Context, found bundle.Repository, rep
 		return "it waits for a later run, because the plan of this run has no more money for it", open
 	case !saved && !w.pays(codeSteps, false):
 		return noMoney, open
+	case !saved:
+		if err := w.allow(ctx, steer.RepairCode, repair.File, codeSteps); err != nil {
+			return err.Error(), open
+		}
 	}
 	return "", open
 }

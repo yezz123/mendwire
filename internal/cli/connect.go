@@ -87,7 +87,7 @@ func (a *App) readToken(ctx context.Context, owner string) (string, error) {
 func (a *App) host(cfg config.Config) agent.Host {
 	host := agent.Host{
 		Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv,
-		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes, Purse: a.purse,
+		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes, Steer: a.Steer, Purse: a.purse,
 	}
 	if host.Remembers() {
 		host.Decisions = memory.DecisionsIn(host.Memory, namesOf(cfg), time.Now())
@@ -149,6 +149,7 @@ func (a *App) pipeline(cfg config.Config, memory *pipeline.Memory) *pipeline.Pip
 		Agent:    &agent.Agent{Host: a.host(cfg)},
 		Scanner:  &scanner.Scanner{Runner: a.Runner, Config: cfg.Scanners},
 		Memory:   memory,
+		Steer:    a.Steer,
 		CloneURL: a.cloneURL, ReadToken: a.readToken, Log: a.logger(), Checked: func(found bundle.Repository) { a.checked(cfg, found) },
 		GitHub: a.github(a.githubToken()).With(a.readToken),
 	}
@@ -168,7 +169,7 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	a.warnUntested(cfg, forTriage(cfg))
 	triager := &triage.Triager{
 		Asker: reader, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget,
-		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
+		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now, Steer: a.Steer,
 	}
 	if cfg.Triage.SecondLook {
 		triager.Doubter = reader
@@ -192,7 +193,7 @@ func (a *App) explorer(cfg config.Config, budget *triage.Budget) *triage.Explore
 	agents := &agent.Explorer{Host: a.host(cfg)}
 	return &triage.Explorer{
 		Lead: agents, Judge: &triage.Judge{
-			Asker: agents, Doubter: agents, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget, Now: time.Now,
+			Asker: agents, Doubter: agents, Models: cfg.Triage.Models(), BackupWhenNotSure: cfg.Triage.BackupWhenNotSure, Budget: budget, Now: time.Now, Steer: a.Steer,
 		},
 	}
 }
@@ -202,7 +203,7 @@ func (a *App) explorer(cfg config.Config, budget *triage.Budget) *triage.Explore
 func (a *App) judge(cfg config.Config, triager *triage.Triager, memory triage.CodeMemory) *triage.Judge {
 	reader := &agent.Reader{Host: a.host(cfg)}
 	judge := &triage.Judge{
-		Asker: reader, Models: triager.Models, BackupWhenNotSure: triager.BackupWhenNotSure, Budget: triager.Budget, Memory: memory, Now: triager.Now,
+		Asker: reader, Models: triager.Models, BackupWhenNotSure: triager.BackupWhenNotSure, Budget: triager.Budget, Memory: memory, Now: triager.Now, Steer: a.Steer,
 	}
 	if cfg.Triage.SecondLook {
 		judge.Doubter = reader

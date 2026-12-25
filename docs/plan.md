@@ -42,7 +42,7 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 | vulnerabilities, high or critical | questions about one repository, also about vulnerabilities without a rating |
 | vulnerabilities, the rest | the other questions about it |
 | own code | questions about [mistakes in its own code](./what-it-checks.md#let-an-agent-look-at-them), in the same two parts |
-| updates | the updates of the repository, and their repair by the agent |
+| updates | the updates of the repository, their repair by the agent, and its answers to [reviews](./how-it-works.md#when-you-want-something-else) |
 | workarounds | temporary changes, where no update helps |
 | missing access checks | the search for [missing access checks](./what-it-checks.md#missing-access-checks), if you turned it on. It has [money of its own](./configuration.md#access-checks) |
 | repairs of own code | [tests and changes](./configuration.md#repairs-of-your-own-code) for mistakes that are real, if you turned them on |
@@ -50,6 +50,8 @@ Write down what the lead cannot see in the code, in [the notes about a project](
 4. **The lead chooses** the order, a share of the money for each job, and what waits for the next run. It gives a reason for each choice.
 5. **Mendwire does the work** in this order, [`limits.parallel`](./configuration.md) jobs at a time, and one at a time in each repository.
 6. **The lead can look again.** It can name jobs whose result may change the plan, and then gets the list once more. It plans at most ten times in a run.
+
+You can [tell the lead something](./steer.md#tell-the-lead-something) while the run works. It then plans again, also when it wanted to look no more.
 
 The [summary](#read-the-summary) shows the plan and what came of it.
 

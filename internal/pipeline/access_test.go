@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -62,6 +63,11 @@ func (e *explorers) DoubtCode(context.Context, string, triage.SecondCodeQuestion
 
 func runExplorer(t *testing.T, agents *explorers, memory *Memory, change func(*config.Config)) (bundle.Repository, config.Config) {
 	t.Helper()
+	return runSteeredExplorer(t, agents, memory, change, nil)
+}
+
+func runSteeredExplorer(t *testing.T, agents *explorers, memory *Memory, change func(*config.Config), control *steer.Control) (bundle.Repository, config.Config) {
+	t.Helper()
 	var cfg config.Config
 	got := runTriageWith(t, &reader{}, memory, func(c *config.Config) {
 		c.Agent.Enabled, c.AccessChecks.Enabled, c.Triage.Mode = false, true, config.TriageSuggest
@@ -70,7 +76,7 @@ func runExplorer(t *testing.T, agents *explorers, memory *Memory, change func(*c
 		}
 	}, func(p *Pipeline) {
 		cfg = p.Config
-		p.Explorer = &triage.Explorer{Lead: agents, Memory: memory, Judge: &triage.Judge{Asker: agents, Doubter: agents, Models: []string{"m"}, Budget: triage.NewBudget(5), Memory: memory, Now: time.Now}}
+		p.Explorer = &triage.Explorer{Lead: agents, Memory: memory, Judge: &triage.Judge{Asker: agents, Doubter: agents, Models: []string{"m"}, Budget: triage.NewBudget(5), Memory: memory, Now: time.Now, Steer: control}}
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)
@@ -188,5 +194,29 @@ func TestALeadPlansTheSearchForAccessChecks(t *testing.T) {
 	}
 	if text := planText(result.Plan); !strings.Contains(text, "| acme/api | missing access checks | the lead | left out |") {
 		t.Errorf("the summary is\n%s", text)
+	}
+}
+
+func TestTheSearchForAccessChecksNeedsOneYes(t *testing.T) {
+	t.Parallel()
+	agents, memory, control := &explorers{}, LoadMemory(""), asksFirst("code")
+	got, _ := runSteeredExplorer(t, agents, memory, nil, control)
+	want := steer.Held{Kind: steer.Access, Repository: "acme/web", MostUSD: 5, Why: steer.NeedsYes}
+	if held := control.Held(); agents.listed+agents.checked > 0 || !slices.Equal(held, []steer.Held{want}) || held[0].Approval() != "access:acme/web" {
+		t.Errorf("without a yes: %+v, held %+v", agents, held)
+	}
+	if got.Access.Complete() || slices.Contains(got.Weaknesses.Checked, scanner.Access) {
+		t.Errorf("nobody looked, and the result has to say so: %+v", got.Access)
+	}
+
+	control = asksFirst("access:acme/web")
+	if got, _ = runSteeredExplorer(t, agents, memory, nil, control); agents.listed != 1 || agents.checked != 1 || agents.doubted != 1 || len(got.Access.Mistakes()) != 1 || control.Held() != nil {
+		t.Errorf("with a yes: %+v, %+v, held %+v", agents, got.Access, control.Held())
+	}
+
+	// What is known already costs nothing, so nobody has to say yes to it.
+	control = asksFirst()
+	if got, _ = runSteeredExplorer(t, agents, memory, nil, control); agents.listed != 1 || len(got.Access.Mistakes()) != 1 || !got.Access.Complete() || control.Held() != nil {
+		t.Errorf("after a yes: %+v, %+v, held %+v", agents, got.Access, control.Held())
 	}
 }

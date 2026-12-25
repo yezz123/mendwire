@@ -32,6 +32,14 @@ func TestPackagesKeepToTheirLayers(t *testing.T) {
 			t.Errorf("docs/architecture.md names %s, which does not exist", name)
 		}
 	}
+	// A page in a browser must have no way to the agents, and what steers them no way
+	// to a browser.
+	if slices.Contains(used["dashboard"], "steer") {
+		t.Error("dashboard uses steer, but may not steer the agents")
+	}
+	if others := used["steer"]; !slices.Equal(others, []string{"redact"}) {
+		t.Errorf("steer uses %q, but may only hide credentials", others)
+	}
 	// They can write to GitHub, so they must not run what comes from a project.
 	for _, name := range []string{"publish", "tracker"} {
 		for _, other := range []string{"pipeline", "agent", "trial", "eval"} {

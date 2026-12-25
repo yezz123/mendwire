@@ -21,6 +21,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -209,7 +210,8 @@ type Judge struct {
 	BackupWhenNotSure bool
 	// Budget can be the one of a Triager, so that both together keep to it.
 	Budget *Budget
-	Memory CodeMemory // may be nil
+	Steer  *steer.Control // as for a Triager
+	Memory CodeMemory     // may be nil
 	Now    func() time.Time
 }
 
@@ -272,9 +274,21 @@ func (j *Judge) run(ctx context.Context, project *Project, request CodeRequest) 
 		return request.Only != nil && !request.Only(item.found)
 	}))
 	var mu sync.Mutex
-	take := j.Budget.inTurn(len(groups))
+	money, asked := j.Budget.inTurn(len(groups)), map[string]int{}
+	for _, group := range groups {
+		asked[group[0].found.File]++
+	}
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := j.ask(ctx, project, request, groups[i], take(i, slices.ContainsFunc(groups[i], (*place).pressing)))
+		file := groups[i][0].found.File
+		job := steer.Job{Kind: steer.Code, Repository: request.Repository, Subject: file, MostUSD: float64(asked[file]) * j.Budget.Most()}
+		if groups[i][0].entry() {
+			job = j.search(request.Repository)
+		}
+		budget, err := money.allowed(ctx, j.Steer, job, i, slices.ContainsFunc(groups[i], (*place).pressing))
+		if err != nil {
+			return nil // the overview of the run says so
+		}
+		cost, err := j.ask(ctx, project, request, groups[i], budget)
 		mu.Lock()
 		defer mu.Unlock()
 		result.CostUSD += cost
@@ -417,7 +431,7 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		span.End(err)
 	}()
 	cost, err = j.answer(ctx, project, request, slices.DeleteFunc(slices.Clone(open), func(item *place) bool { return item.judgement != nil }), budget, span)
-	again, unseen := j.lookAgain(ctx, project, request, open, budget-cost, span)
+	again, unseen := j.lookAgain(ctx, project, request, open, forSecond(budget-cost, err), span)
 	if cost += again; unseen != nil && open[0].entry() { // without a second look, nobody sees the answer
 		err = errors.Join(err, unseen)
 	}
@@ -509,7 +523,7 @@ func (j *Judge) conclude(ctx context.Context, places []*place, by string, most b
 			item.judgement = &judgement
 		default:
 			open++
-			if errors.Is(problem, ErrUnfinished) && most && ctx.Err() == nil {
+			if errors.Is(problem, ErrUnfinished) && most && ctx.Err() == nil || errors.Is(problem, steer.ErrStopped) {
 				j.save(item, j.complete(item, Judgement{Verdict: Unclear, Unfinished: true}, by))
 			}
 		}

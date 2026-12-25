@@ -16,6 +16,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -251,6 +252,12 @@ func (e *Explorer) With(budget *Budget) *Explorer {
 	return &other
 }
 
+// search is the whole look for missing access checks in a project. One yes covers the
+// list of its entries and all questions about them.
+func (j *Judge) search(repository string) steer.Job {
+	return steer.Job{Kind: steer.Access, Repository: repository, MostUSD: j.Budget.limit}
+}
+
 // ExploreRequest describes a project to look at.
 type ExploreRequest struct {
 	Repository, Dir string
@@ -337,7 +344,7 @@ func (e *Explorer) list(ctx context.Context, project *Project, request ExploreRe
 	// the lead has read that file again.
 	entries := project.still(known.Entries, sums)
 	left := open
-	if len(open) > 0 {
+	if len(open) > 0 && e.Judge.Steer.Allow(ctx, e.Judge.search(request.Repository)) == nil {
 		fresh, err := e.askAll(ctx, project, request, open, &known)
 		left, result.CostUSD, result.Notes = fresh.Unread, fresh.CostUSD, fresh.Notes
 		if err != nil {

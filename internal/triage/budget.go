@@ -1,11 +1,13 @@
 package triage
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sync"
 
 	"github.com/yezz123/mendwire/internal/spend"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 const (
@@ -98,21 +100,47 @@ func (b *Budget) Most() float64 {
 // question can use the part of the month's money that is kept for this.
 func (b *Budget) take(urgent bool) float64 { return b.reserve(b.question, LeastBudget, urgent, true) }
 
-// inTurn returns a function that reserves money for the questions 0 to n-1. Each one
-// waits until those before it have theirs, because the most urgent come first and
-// the money may not be enough for all. Every number has to be used once.
-func (b *Budget) inTurn(n int) func(i int, urgent bool) float64 {
-	served := make([]chan struct{}, n)
-	for i := range served {
-		served[i] = make(chan struct{})
+// queue reserves money for some questions, one after the other. Each one waits until
+// those before it have theirs, because the most urgent come first and the money may
+// not be enough for all.
+type queue struct {
+	budget *Budget
+	served []chan struct{}
+}
+
+func (b *Budget) inTurn(n int) *queue {
+	q := &queue{b, make([]chan struct{}, n)}
+	for i := range q.served {
+		q.served[i] = make(chan struct{})
 	}
-	return func(i int, urgent bool) float64 {
-		defer close(served[i])
-		if i > 0 {
-			<-served[i-1]
-		}
-		return b.take(urgent)
+	return q
+}
+
+// take reserves the money for question i, or lets others have their turn. Every
+// number has to be used once.
+func (q *queue) take(i int, yes, urgent bool) float64 {
+	defer close(q.served[i])
+	if i > 0 {
+		<-q.served[i-1]
 	}
+	if !yes {
+		return 0
+	}
+	return q.budget.take(urgent)
+}
+
+// allowed reserves the money for question i when the job may begin. One that waits
+// for the yes of a person lets the others go first, and takes its money afterwards.
+func (q *queue) allowed(ctx context.Context, control *steer.Control, job steer.Job, i int, urgent bool) (float64, error) {
+	if !control.Asks(job) {
+		err := control.Allow(ctx, job)
+		return q.take(i, err == nil, urgent), err
+	}
+	go q.take(i, false, urgent)
+	if err := control.Allow(ctx, job); err != nil {
+		return 0, err
+	}
+	return q.budget.take(urgent), nil
 }
 
 // reserve takes up to so many dollars, or nothing when less than the least is left.

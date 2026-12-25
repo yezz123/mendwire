@@ -20,6 +20,7 @@ import (
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/redact"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -161,12 +162,22 @@ func (h Host) runClaude(ctx context.Context, model config.Model, work job) (Resu
 		lines = newClaudeLines(work.steps, model.ID, instructions, work.task())
 		stdout = lines
 	}
+	// A person cannot stop it between two requests, only as a whole.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-steer.Asked(ctx):
+			cancel(steer.ErrStopped)
+		case <-ctx.Done():
+		}
+	}()
 	started := time.Now()
 	messages, err := h.Runner.Run(ctx, execx.Command{
 		Dir: work.dir, Name: program, Args: args, Env: env, Timeout: work.timeout,
 		Stdin: instructions + "\n" + work.task(), Stdout: stdout,
 	})
-	if errors.Is(err, execx.ErrTimeout) || killed(err) {
+	if errors.Is(err, execx.ErrTimeout) || killed(err) || err != nil && steer.WasAsked(ctx) {
 		err = fmt.Errorf("%w: %w", triage.ErrUnfinished, err)
 	}
 	if lines != nil {

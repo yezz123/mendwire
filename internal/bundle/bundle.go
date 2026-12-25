@@ -28,6 +28,7 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/spend"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -50,6 +51,8 @@ type Bundle struct {
 	Repositories []Repository `json:"repositories"`
 	// Plan says in which order a lead agent let the run work. It is nil without one.
 	Plan *plan.Record `json:"plan,omitempty"`
+	// Held lists the jobs of agents that a person stopped, or that got no yes.
+	Held []steer.Held `json:"held,omitempty"`
 	// Jobs lists what each job of a model cost.
 	Jobs []spend.Job `json:"jobs,omitempty"`
 }
@@ -321,6 +324,9 @@ func Read(dir string) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
 	problems := []error{bundle.Plan.Check()}
+	for _, held := range bundle.Held {
+		problems = append(problems, held.Check())
+	}
 	if len(bundle.Jobs) > maxJobs {
 		problems = append(problems, fmt.Errorf("the bundle has %d jobs, and the limit is %d", len(bundle.Jobs), maxJobs))
 	}

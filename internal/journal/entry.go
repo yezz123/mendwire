@@ -99,7 +99,9 @@ type Done struct {
 	Work    int     `json:"work"`
 	CostUSD float64 `json:"cost_usd"`
 	// Unknown says that the model has no price, so the work was not free.
-	Unknown bool   `json:"unknown,omitempty"`
+	Unknown bool `json:"unknown,omitempty"`
+	// Stopped says that a person ended it.
+	Stopped bool   `json:"stopped,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 

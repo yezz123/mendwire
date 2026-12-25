@@ -81,7 +81,7 @@ func TestScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if code := screen.Start(t.Context(), []string{"digest", "--config", filepath.Join(page, "missing.yml")}, &out); code != ExitError {
+	if code := screen.Start(t.Context(), []string{"digest", "--config", filepath.Join(page, "missing.yml")}, &out, nil); code != ExitError {
 		t.Errorf("exit %d", code)
 	}
 	contains(t, out.String(), "missing.yml")

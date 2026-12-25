@@ -50,6 +50,8 @@ type Record struct {
 	// Note says what the plan does not cover, or why there is none. The usual order
 	// counts there.
 	Note string `json:"note,omitempty"`
+	// Hints is what the person who watched the run wrote to the lead.
+	Hints []string `json:"hints,omitempty"`
 	// Changes is how often the lead changed the plan.
 	Changes int `json:"changes,omitempty"`
 	// Began is set when the plan comes from an earlier run that was stopped.
@@ -65,7 +67,7 @@ func (r *Record) Check() error {
 	if len(r.Steps) > MaxSteps {
 		return fmt.Errorf("the plan has %d steps", len(r.Steps))
 	}
-	texts, amounts := []string{r.Model, r.Why, r.Note}, []float64{r.CostUSD}
+	texts, amounts := append([]string{r.Model, r.Why, r.Note}, r.Hints...), []float64{r.CostUSD}
 	for _, step := range r.Steps {
 		if err := step.check(); err != nil {
 			return err

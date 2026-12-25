@@ -94,6 +94,7 @@ In the next run, the agent reads what you want, changes the pull request or answ
 - **A wish gives no rights.** The change has to pass the same checks as every update. It is thrown away when the tests fail that passed before, when a known vulnerability would come back, or when it touches a [protected file](./safety.md#files-that-it-never-changes). A comment then says so.
 - **You get a new commit and a comment.** Nobody has reviewed the commit yet, so look at it as at every other one.
 - **It ends after three rounds.** Then a person has to do the rest. [`agent.review_rounds`](./configuration.md) sets another number, and 0 turns this off. Every round may cost what [an attempt](./configuration.md) may.
+- **It can wait for a yes.** With [`ask_first`](./steer.md#say-yes-before-a-job-begins), the person who starts the run decides whether the agent begins.
 - **Your own commits stay.** When somebody else has pushed to the pull request, Mendwire leaves it alone, unless you ask for a change there. Then its commit goes on top of yours.
 - **A new version starts again.** When a newer update replaces the pull request, the changes from your reviews are gone. The pull request says so, and if a round is left, the agent works on your wishes again.
 - Edit no wish that has an answer, because Mendwire does not look at it again. Write a new one.

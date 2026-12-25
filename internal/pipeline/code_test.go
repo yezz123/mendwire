@@ -27,6 +27,7 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/spend"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -100,6 +101,16 @@ func repairing(t *testing.T, hub *githubtest.Server, memory *Memory, change func
 
 func repairingFor(t *testing.T, purse *spend.Purse, hub *githubtest.Server, memory *Memory, change func(*config.Config), turns ...turn) (bundle.CodeRepair, string, *tools) {
 	t.Helper()
+	return repairingWith(t, func(p *Pipeline) {
+		p.Memory, p.Agent.Purse = memory, purse
+		if hub != nil {
+			p.GitHub = hub.Client()
+		}
+	}, change, turns...)
+}
+
+func repairingWith(t *testing.T, adjust func(*Pipeline), change func(*config.Config), turns ...turn) (bundle.CodeRepair, string, *tools) {
+	t.Helper()
 	var asked atomic.Int32
 	fake := &tools{claude: func(dir string) (string, error) {
 		at := int(asked.Add(1)) - 1
@@ -123,10 +134,7 @@ func repairingFor(t *testing.T, purse *spend.Purse, hub *githubtest.Server, memo
 		p.Engine = &scan.Engine{}
 		p.Scanner = &scanner.Scanner{Runner: opengrep{"[]"}, Config: settings}
 		p.Judge = &triage.Judge{Asker: &codeJudge{}, Budget: triage.NewBudget(5), Now: time.Now}
-		p.Memory, p.Agent.Purse = memory, purse
-		if hub != nil {
-			p.GitHub = hub.Client()
-		}
+		adjust(p)
 		clone := p.CloneURL
 		p.CloneURL = func(name string) string {
 			dir := clone(name)
@@ -382,6 +390,34 @@ func TestAStoppedRunKeepsTheRepairsOfTheCode(t *testing.T) {
 			}
 			if first.Patch == "" || !slices.Equal(first.Tests, []string{"tests/a.js.sh"}) || first.Output == "" || first.Agent.CostUSD != cost || got.CodeRepairs[1].Patch == "" {
 				t.Errorf("repairs = %+v, agent %+v", got.CodeRepairs, first.Agent)
+			}
+		})
+	}
+}
+
+func TestARepairOfTheCodeCanNeedAYes(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		approved []string
+		turns    []turn
+	}{
+		"without one": {nil, nil},
+		"with one":    {[]string{"repair-code:acme/web:shop.js"}, []turn{{"tests/new.sh": showsIt}, {"shop.js": safe}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			control, memory := steer.New(false), LoadMemory("")
+			control.AskFirst(steer.Rules{Kinds: []steer.Kind{steer.RepairCode}, Approved: tt.approved})
+			got, _, _ := repairingWith(t, func(p *Pipeline) { p.Memory, p.Steer = memory, control }, nil, tt.turns...)
+			if tt.approved != nil {
+				if got.Patch == "" {
+					t.Errorf("repair = %+v", got)
+				}
+				return
+			}
+			want := steer.Held{Kind: steer.RepairCode, Repository: "acme/web", Subject: "shop.js", MostUSD: 8, Why: steer.NeedsYes}
+			if held := control.Held(); len(held) != 1 || held[0] != want || !strings.Contains(got.Skipped, "needs the yes of a person") || len(memory.state.Failed) > 0 {
+				t.Errorf("held %+v, repair = %+v", held, got)
 			}
 		})
 	}

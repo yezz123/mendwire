@@ -14,6 +14,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 const key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
@@ -93,6 +94,18 @@ func TestJournalTellsWhatHappened(t *testing.T) {
 	}
 	if want := []Value{{"repository", "acme/web"}, {"g.error", "x"}}; !slices.Equal(run.Logs[0].Values, want) || run.Logs[0].Level != "warn" {
 		t.Errorf("%+v", run.Logs[0])
+	}
+}
+
+func TestAJobThatAPersonStopped(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	j := open(t, folder)
+	j.Begin(Job{Subject: "next"}).End(0.1, false, fmt.Errorf("the lead: %w", steer.ErrStopped))
+	j.Begin(Job{Subject: "react"}).End(0.1, false, errors.New("the model is overloaded"))
+	_ = j.Close(0, nil)
+	if works := only(t, folder, time.Now()).Works; len(works) != 2 || works[0].State != Stopped || works[0].Error == "" || works[1].State != Failed {
+		t.Errorf("%+v", works)
 	}
 }
 

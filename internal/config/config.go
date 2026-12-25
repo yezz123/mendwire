@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/glob"
 	"github.com/yezz123/mendwire/internal/inventory"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // Mode says how far Mendwire may go on its own.
@@ -60,6 +61,7 @@ type Config struct {
 	Agent     Agent      `yaml:"agent"`
 	Triage    Triage     `yaml:"triage"`
 	Plan      Plan       `yaml:"plan"`
+	AskFirst  AskFirst   `yaml:"ask_first"`
 	// AccessChecks looks for mistakes that no rule describes.
 	AccessChecks AccessChecks `yaml:"access_checks"`
 	// Graph lets an agent that works alone ask a map of the code, if Graphify is
@@ -288,6 +290,16 @@ type Plan struct {
 	Timeout      time.Duration `yaml:"timeout"`
 }
 
+// AskFirst says which jobs of agents wait for the yes of a person. Without a rule,
+// none does.
+type AskFirst struct {
+	Jobs []steer.Kind `yaml:"jobs"`
+	// AboveUSD also covers every job that may cost more than this.
+	AboveUSD float64 `yaml:"above_usd"`
+	// Wait is how long a job waits for an answer before it is left out.
+	Wait time.Duration `yaml:"wait"`
+}
+
 // AccessChecks lets agents look for places in the projects' own code that somebody can
 // use who should not. No rule can know that.
 type AccessChecks struct {
@@ -430,6 +442,7 @@ func Default() Config {
 			Timeout:        10 * time.Minute,
 		},
 		Plan:         Plan{MaxBudgetUSD: 0.5, Timeout: 5 * time.Minute},
+		AskFirst:     AskFirst{Wait: 10 * time.Minute},
 		AccessChecks: AccessChecks{MaxBudgetUSD: 5},
 		Graph:        true,
 		Guides:       true,

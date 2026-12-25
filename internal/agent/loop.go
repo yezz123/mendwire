@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/httpx"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 	"github.com/yezz123/mendwire/skills"
 )
@@ -98,6 +99,9 @@ func (h Host) runLoop(ctx context.Context, model config.Model, work job) (Result
 		defer func() { h.Trace.add(TeamRun{Project: work.repository, GraphMaps: s.atlas.answers}) }()
 	}
 	for turn := 1; ctx.Err() == nil; turn++ {
+		if steer.WasAsked(ctx) { // now it is known what it cost
+			return s.result, steer.ErrStopped
+		}
 		answer, err := work.next(ctx, lead, s.talk)
 		s.result.CostUSD += answer.CostUSD
 		switch {

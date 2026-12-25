@@ -19,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/spend"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 	"github.com/yezz123/mendwire/internal/trial"
 )
@@ -60,6 +61,10 @@ type App struct {
 	// UseLogin allows the login of the gh command. Only New sets it, so that no
 	// test acts as the person who runs it.
 	UseLogin bool
+
+	// Steer lets the person who watches a command steer its agents. Only the terminal
+	// UI sets it.
+	Steer *steer.Control
 
 	// Patience is how long a change of the costs waits before it looks whether
 	// another job has overwritten it.

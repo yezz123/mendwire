@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/steer"
 )
 
 // account is the name of a GitHub user or organization. That of a user whom a
@@ -67,6 +68,7 @@ func (c Config) Validate() error {
 	c.checkAgent(&found)
 	c.checkTriage(&found)
 	c.checkPlan(&found)
+	c.checkAskFirst(&found)
 	c.checkAccess(&found)
 	c.checkTeam(&found)
 	c.checkTracker(&found)
@@ -211,6 +213,14 @@ func (c Config) checkPlan(p *problems) {
 	p.check(c.Plan.MaxBudgetUSD > 0, "plan.max_budget_usd must be positive")
 	p.check(!(c.Plan.MaxBudgetUSD > c.Triage.MaxBudgetUSD), "plan.max_budget_usd is a part of triage.max_budget_usd, so it cannot be more than that")
 	p.check(c.Plan.Timeout > 0, "plan.timeout must be positive")
+}
+
+func (c Config) checkAskFirst(p *problems) {
+	for _, job := range c.AskFirst.Jobs {
+		p.check(slices.Contains(steer.Kinds, job), "ask_first.jobs must be from %s, not %q", steer.List(steer.Kinds), job)
+	}
+	p.check(c.AskFirst.AboveUSD >= 0, "ask_first.above_usd must not be negative") // YAML knows .nan, which is not even that
+	p.check(c.AskFirst.Wait > 0, "ask_first.wait must be positive")
 }
 
 func (c Config) checkAccess(p *problems) {
