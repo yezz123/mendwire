@@ -10,7 +10,7 @@ Mendwire reads `mendwire.yml`. The central repository has one with `repositories
 mendwire config validate
 ```
 
-These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history`, `scanners.opengrep` and `scanners.trivy_config` are newer than version 0.2.0:
+These are the defaults, except for the lists, which are empty by default. `answers`, `eval`, `graph`, `guides`, `organization`, `regions`, `scanners.gitleaks_history`, `scanners.opengrep`, `scanners.trivy_config`, `triage.max_question_usd` and `triage.second_look` are newer than version 0.2.0:
 
 ```yaml
 version: 1
@@ -95,6 +95,7 @@ triage:                 # does a vulnerability affect the project?
   mode: "off"           # or watch, suggest, lead
   model: claude-sonnet-5-6
   max_budget_usd: 2     # per run, for all repositories together
+  max_question_usd: 1   # per question, with every attempt; at least 0.30
   timeout: 10m          # per question
   second_look: false    # let a second agent try to prove each answer wrong; see docs/how-it-works.md
 
@@ -174,7 +175,9 @@ An answer never hides a vulnerability: one that is "not affected" still gets its
 
 The label `triage` on an issue works in every mode, also `off`, as soon as the key of a model is there. Each use has its own limit of `max_budget_usd`.
 
-`mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limit, but not raise it above $2. `--max-cost` and a file that you name with `--config` can.
+A question is about one package with all its vulnerabilities, or about one file of your own code. `max_question_usd` is the most that it may cost, and it never gets more than what is left of `max_budget_usd`. With a higher limit, a hard question gets further, but a run may answer fewer of them.
+
+`mendwire triage DIR` also reads the `mendwire.yml` in that folder, which may belong to somebody else. So that file can lower the cost limits, but not raise them above $2 for a run and $1 for a question. A file that you name with `--config` can, and `--max-cost` for the run.
 
 ## Notes about a project
 

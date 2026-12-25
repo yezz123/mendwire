@@ -164,8 +164,12 @@ func (a *App) triager(cfg config.Config, engine *scan.Engine, memory triage.Memo
 	if err := reader.Ready(); err != nil {
 		return nil, err
 	}
+	budget := triage.NewBudget(cfg.Triage.MaxBudgetUSD)
+	if err := budget.LimitQuestion(cfg.Triage.MaxQuestionUSD); err != nil {
+		return nil, err
+	}
 	triager := &triage.Triager{
-		Asker: reader, Model: cfg.Triage.Model, Budget: triage.NewBudget(cfg.Triage.MaxBudgetUSD),
+		Asker: reader, Model: cfg.Triage.Model, Budget: budget,
 		Details: source.Details(engine.Sources), Memory: memory, Now: time.Now,
 	}
 	if cfg.Triage.SecondLook {

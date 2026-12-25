@@ -32,6 +32,7 @@ type fakeClaude struct {
 
 	mu      sync.Mutex
 	prompts []string
+	limits  []string // what each answer may cost
 	// answered is called after every answer. It may be nil.
 	answered func()
 }
@@ -45,6 +46,7 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prompts = append(f.prompts, command.Stdin)
+	f.limits = append(f.limits, command.Args[slices.Index(command.Args, "--max-budget-usd")+1])
 	if f.answered != nil {
 		defer f.answered()
 	}
@@ -203,6 +205,45 @@ func TestTheCostLimit(t *testing.T) {
 			contains(t, app.stdout.String()+app.stderr.String(), tt.text)
 			if tt.want == ExitError && (code != ExitError || len(claude.prompts) > 0) {
 				t.Errorf("exit %d after %d questions", code, len(claude.prompts))
+			}
+		})
+	}
+}
+
+func TestTheCostLimitOfOneQuestion(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		triage string // in the mendwire.yml of the project
+		named  bool   // whether the person names that file
+		want   string // what the question may cost, or why nobody asks it
+	}{
+		"the usual one":               {"", false, "1.00"},
+		"the project wants more":      {"max_question_usd: 5", false, "1.00"},
+		"the project wants less":      {"max_question_usd: 0.5", false, "0.50"},
+		"the user trusts the file":    {"max_question_usd: 1.5", true, "1.50"},
+		"never more than the run has": {"max_question_usd: 5", true, "2.00"},
+		"too little for a question":   {"max_question_usd: 0.2", true, "triage.max_question_usd is $0.20, and that is too low: a question needs at least $0.30"},
+		"no number":                   {"max_question_usd: .nan", false, "triage.max_question_usd is $NaN, and that is too low"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := project(t, map[string]string{
+				"package-lock.json": lockfile("1.0.0"), "index.js": "require('left-pad')('x', 3)\n", "mendwire.yml": "version: 1\ntriage: {" + tt.triage + "}\n",
+			})
+			args := []string{"triage", dir}
+			if tt.named {
+				args = append(args, "-c", filepath.Join(dir, "mendwire.yml"))
+			}
+			app, claude := newApp(t), &fakeClaude{answer: saysAffected}
+			app.Runner = claude
+			if strings.HasPrefix(tt.want, "triage.") {
+				if contains(t, app.do(ExitError, args...), tt.want); len(claude.prompts) > 0 {
+					t.Errorf("%d questions", len(claude.prompts))
+				}
+				return
+			}
+			if app.do(ExitOK, args...); !slices.Equal(claude.limits, []string{tt.want}) {
+				t.Errorf("the questions may cost %v, want %s", claude.limits, tt.want)
 			}
 		})
 	}

@@ -64,7 +64,7 @@ You can still set limits. [`team.helpers`](./configuration.md) is the most agent
 
 ## What it may cost
 
-The cost limits stay the same, and the whole team shares them: `triage.max_budget_usd` and `agent.max_budget_usd`. The agents that the lead creates can use 80% of what a job may cost, so that the lead can still finish. One question of the triage gets at most $1 for all its attempts, also when `triage.max_budget_usd` is higher. The last request can go a little over that. A team often costs more than one agent, but never gets more.
+The cost limits stay the same, and the whole team shares them: `triage.max_budget_usd` and `agent.max_budget_usd`. The agents that the lead creates can use 80% of what a job may cost, so that the lead can still finish. One question of the triage gets at most `triage.max_question_usd` for all its attempts, which is $1 unless you change it. The last request can go a little over that. A team often costs more than one agent, but never gets more.
 
 Mendwire sends all requests to the model itself. The program never gets your key, and cannot spend more than Mendwire allows.
 

@@ -20,7 +20,7 @@ repositories: [{name: web, owner: "@sam"}, {name: web}]
 limits: {pull_requests: 0, agent_runs: -1, parallel: 0, test_timeout: 0s}
 providers: [{name: Acme, url: "ftp://acme.test", key: TOKEN, prices: [{input: -1}]}]
 agent: {enabled: true, model: glm-5.4, attempts: 0, max_budget_usd: 0, timeout: 0s}
-triage: {mode: always, model: "", max_budget_usd: 0, timeout: 0s}
+triage: {mode: always, model: "", max_budget_usd: 0, max_question_usd: 0, timeout: 0s}
 team: {enabled: true, helpers: -1, depth: -1, parallel: 0}
 tracker: {repository: security, new_issues: -1, deadlines: {high: -1}}
 scanners: {gitleaks_history: true}
@@ -56,6 +56,7 @@ agent.timeout must be positive
 triage.mode must be "off", "watch", "suggest" or "lead", not "always"
 triage.model: is required
 triage.max_budget_usd must be positive
+triage.max_question_usd must be positive
 triage.timeout must be positive
 team.helpers cannot be negative
 team.depth cannot be negative

@@ -37,7 +37,7 @@ If it affects the project, the official rating moves this a little: a critical o
 
 Vulnerabilities in development tools skip the agent and get no new issue, unless attackers use them. They still get updates.
 
-An answer is kept for 30 days, or 7 days for `not sure` and for one that [a second agent](#a-second-agent-doubts-each-answer) should have looked at, but could not. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents, without the second look. A question about one package can cost up to $1. One that the agent cannot finish with that rests for 7 days, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
+An answer is kept for 30 days, or 7 days for `not sure` and for one that [a second agent](#a-second-agent-doubts-each-answer) should have looked at, but could not. Mendwire asks again earlier when the version, the advisory or the code in the proof changes. In our tests, an answer cost 4 to 5 cents, without the second look. A question about one package can cost up to $1, or what you set as [`triage.max_question_usd`](./configuration.md#triage). One that the agent cannot finish with that rests for 7 days, also when you raise the limit, and an earlier answer stays. When the limit of a run is used up, the rest waits for the next run.
 
 ### A second agent doubts each answer
 
@@ -65,7 +65,7 @@ After an answer has passed the check, a second agent gets it. It did not do the 
 | could not look, because the money was used up or it failed | the answer stays for 7 days, and says so |
 
 - **You see it** in the issue, in the output of `mendwire triage`, and as `second_look` in its JSON. A pull request and the summary of a run only show a doubt, a changed answer, or that nobody could look. When an answer changed, you see the first one with its reason and proof, so "affected" never goes away unseen.
-- **It costs more.** Every question needs a second job, and a dispute a third one. All of them share the $1 that a question may cost. Nobody has measured yet how much it adds, or how many mistakes it finds: the arm `single-second-look` of [the eval](./eval.md) does.
+- **It costs more.** Every question needs a second job, and a dispute a third one. All of them share what [a question may cost](./configuration.md#triage). When too little is left for the second agent, the answer says that nobody could look, so raise `max_question_usd` if you see that often. Nobody has measured yet how much it adds, or how many mistakes it finds: the arm `single-second-look` of [the eval](./eval.md) does.
 - **It is no guarantee.** Both agents use the same model, and can make the same mistake.
 - An answer from before you turned this on keeps its time, and gets no second look until it ends.
 - Answers about [mistakes in your own code](./what-it-checks.md#let-an-agent-look-at-them) get none.
