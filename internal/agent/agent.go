@@ -330,6 +330,7 @@ type ReviewTask struct {
 	Failure             string
 	Notes, Organization string // as in Task
 	PrivateRepository   bool   // as in Task
+	Urgent              bool   // as in Task
 }
 
 // Review lets the agent change an open pull request, or answer why not.
@@ -375,7 +376,7 @@ func (a *Agent) Review(ctx context.Context, task ReviewTask) (Result, error) {
 		}
 		data.Wishes = append(data.Wishes, next)
 	}
-	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Review, data: data, private: task.PrivateRepository}, task.Closed)
+	return a.change(ctx, job{dir: task.Dir, repository: task.Repository, subject: task.Plan.Name, skill: skills.Review, data: data, private: task.PrivateRepository}, task.Closed, task.Urgent)
 }
 
 // WorkaroundTask is a vulnerability that no update resolves yet.

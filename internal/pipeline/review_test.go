@@ -19,6 +19,7 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/spend"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -59,9 +60,7 @@ func TestTheAgentDoesWhatAReviewerAsks(t *testing.T) {
 	}}
 	var commit, review string
 	fixed, dir := runAsked(t, fake, nil, nil, func(hub *githubtest.Server) {
-		hub.Review(1, "writer", github.Review{Body: "Nearly there."}, github.LineComment{
-			Comment: github.Comment{Body: "Move code.txt to the \"new\" code, too."}, Path: "package-lock.json", Line: 1, Hunk: "+ui is 2.0.0",
-		})
+		hub.Review(1, "writer", github.Review{Body: "Nearly there."}, github.LineComment{Body: "Move code.txt to the \"new\" code, too.", Path: "package-lock.json", Line: 1, Hunk: "+ui is 2.0.0"})
 		hub.ChangedFiles[1] = []github.ChangedFile{{Name: "package-lock.json", Patch: "@@ -1 +1 @@ the lock"}, {Name: "huge.json"}}
 		commit, review = hub.Pulls[0].Head.SHA, "review-1"
 	})
@@ -183,6 +182,20 @@ func TestTheRoundsHaveALimit(t *testing.T) {
 				t.Errorf("the agent ran %d times, fix = %+v", len(fake.prompts), fixed)
 			}
 		})
+	}
+}
+
+func TestAReviewNeedsMoneyToo(t *testing.T) {
+	t.Parallel()
+	fake := claudeWrites(t, "code.txt", "uses ui 2\n")
+	got, _ := runWith(t, fake, nil, func(p *Pipeline) {
+		hub := openPull(t, p, "success", nil)
+		hub.Writers = []string{"writer"}
+		asksForMore(hub)
+		p.Agent.Purse = spend.NewPurse(spend.Allowance{Spent: 50})
+	})
+	if fixed := got.Fixes[0]; len(fake.prompts) != 0 || fixed.Review != nil || !strings.Contains(fixed.Skipped, "too little is left of this month's money for AI") {
+		t.Errorf("the agent ran %d times, fix = %+v", len(fake.prompts), fixed)
 	}
 }
 

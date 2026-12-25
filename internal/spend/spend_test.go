@@ -275,7 +275,7 @@ func TestWhatAPurseWritesDownIsAlwaysAccepted(t *testing.T) {
 
 func TestEveryKindHasAName(t *testing.T) {
 	t.Parallel()
-	kinds := []string{skills.Triage, skills.SecondLook, skills.Judge, skills.Repair, skills.Workaround, Eval}
+	kinds := []string{skills.Triage, skills.SecondLook, skills.Judge, skills.Repair, skills.Workaround, skills.Review, Eval}
 	for _, kind := range kinds {
 		if KindName(kind) == kind {
 			t.Errorf("%s has no name", kind)

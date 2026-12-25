@@ -56,6 +56,8 @@ func (w *worker) answer(ctx context.Context, plan fix.Plan, last proposal.Propos
 		waiting = "people ask for a change of the open pull request, and this run may not start the agent again"
 	case p.Memory.gaveUp(key):
 		waiting = "people ask for a change of the open pull request, but the agent's answer never got there; ask again to get a new one"
+	case !w.affords(plan):
+		waiting = "people ask for a change of the open pull request, but too little is left of this month's money for AI"
 	}
 	if waiting != "" {
 		return nil, waiting, nil
@@ -141,7 +143,7 @@ func (w *worker) changeAsAsked(ctx context.Context, pull github.PullRequest, ask
 	notes, organization, private := w.facts(ctx)
 	reply, err := p.Agent.Review(ctx, agent.ReviewTask{
 		Repository: w.repository.Name, Dir: dir, Closed: at.closed, Plan: plan, Asks: asks, Change: change, LeftOut: leftOut, Failure: tests.output,
-		Notes: notes, Organization: organization, PrivateRepository: private,
+		Notes: notes, Organization: organization, PrivateRepository: private, Urgent: pressing(plan),
 	})
 	w.count(&record, reply, err)
 	if err != nil {

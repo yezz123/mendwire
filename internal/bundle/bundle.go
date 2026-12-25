@@ -86,7 +86,7 @@ func (b Bundle) Spent() spend.Report {
 		for _, item := range repository.Fixes {
 			switch {
 			case item.Agent == nil:
-			case item.Agent.Changed && item.Patch != "":
+			case item.Review != nil && item.Review.Problem == "", item.Agent.Changed && item.Patch != "":
 				made.Repairs++
 			default:
 				made.LostRepairs++

@@ -27,7 +27,7 @@ const Eval = "eval"
 // names says what the kinds of jobs are called, for people.
 var names = map[string]string{
 	skills.Triage: "Triage", skills.SecondLook: "Second look", skills.Judge: "Code",
-	skills.Repair: "Repair", skills.Workaround: "Workaround", Eval: "Eval",
+	skills.Repair: "Repair", skills.Workaround: "Workaround", skills.Review: "Review", Eval: "Eval",
 }
 
 // KindName returns the name of a kind of job for people.
