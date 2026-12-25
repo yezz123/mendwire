@@ -27,6 +27,7 @@ import (
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/source"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -57,6 +58,9 @@ type Pipeline struct {
 	// Scanner runs other tools. It may be nil.
 	Scanner *scanner.Scanner
 	Log     *slog.Logger
+	// Steer, when set, lets a person say yes to jobs, stop them and tell the lead
+	// something.
+	Steer *steer.Control
 	// Checked, when set, hears of each repository as soon as it is done. Several
 	// can be done at the same time.
 	Checked func(bundle.Repository)
@@ -91,7 +95,7 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 			return nil // failures are recorded per repository
 		})
 	}
-	result.FinishedAt = time.Now().UTC()
+	result.FinishedAt, result.Held = time.Now().UTC(), p.Steer.Held()
 	err = errors.Join(ctx.Err(), bundle.Write(dir, result))
 	if err == nil { // nobody may publish the results of a run that was stopped
 		for _, visit := range visits {

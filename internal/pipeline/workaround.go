@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -48,6 +49,11 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	known := w.settled(ctx, plan)
 	if known.reason == "" {
 		known.reason = w.rests(ctx, plan)
+	}
+	if _, saved := w.pipeline.Memory.work(w.memoryKey(plan), w.commit); known.reason == "" && !saved {
+		if err := w.allow(ctx, steer.Workaround, plan.Name+"/"+plan.Findings[0].Advisory.ID); err != nil {
+			known.reason = err.Error()
+		}
 	}
 	if known.reason != "" {
 		return w.followUp(ctx, plan, known)

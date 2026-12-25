@@ -13,6 +13,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/plan"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -54,6 +55,7 @@ type lead struct {
 	looks   int            // how often the lead has planned
 	wanted  bool           // whether it wants to look again
 	asking  bool           // whether it does so now
+	heard   int            // how many hints of a person it knows
 }
 
 // planned checks all projects first. Then it does the work that needs an agent, or
@@ -62,6 +64,8 @@ type lead struct {
 func (p *Pipeline) planned(ctx context.Context, visits []*visit, finish func(i int, stopped bool)) *plan.Record {
 	l := &lead{Pipeline: p, visits: visits, finish: finish, busy: map[*visit]bool{}, over: map[*visit]bool{}, used: map[*visit]int{}}
 	l.changed = sync.NewCond(&l.mu)
+	p.Steer.Listen(l.hear)
+	defer p.Steer.Listen(nil)
 	_ = parallel.Run(ctx, len(visits), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
 		_ = visits[i].do(func() error { return visits[i].begin(ctx) })
 		return nil // failures are recorded per repository
@@ -77,6 +81,14 @@ func (p *Pipeline) planned(ctx context.Context, visits []*visit, finish func(i i
 	}
 	l.work(ctx, func(*step) bool { return true })
 	return l.end(ctx)
+}
+
+// hear lets the lead look at its plan again after the next job, because a person has
+// told it something.
+func (l *lead) hear() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.wanted = true
 }
 
 // end finishes what is left, and returns what became of the plan.
@@ -202,17 +214,19 @@ const maxResult = 300 // characters of what came of a job
 
 // canLook reports whether there is a plan that the lead could change.
 func (l *lead) canLook(ctx context.Context) bool {
-	return ctx.Err() == nil && l.looks < maxLooks && len(l.choices()) > 0
+	return ctx.Err() == nil && (l.looks < maxLooks || len(l.Steer.Hints()) > l.heard) && len(l.choices()) > 0
 }
 
 // mayChange reports whether a job that was left out can still come back.
 func (l *lead) mayChange() bool {
-	return l.asking || l.looks < maxLooks && slices.ContainsFunc(l.steps, func(s *step) bool { return s.asked && !s.ended && s.State != plan.LeftOut })
+	return l.asking || slices.ContainsFunc(l.steps, func(s *step) bool {
+		return s.asked && !s.ended && s.State != plan.LeftOut && l.looks < maxLooks || s.started && !s.ended && l.Steer.Person()
+	})
 }
 
 // choices returns the steps that the lead can decide about.
 func (l *lead) choices() []*step {
-	return slices.DeleteFunc(slices.Clone(l.steps), func(s *step) bool { return s.started || s.By == plan.ByRule })
+	return slices.DeleteFunc(slices.Clone(l.steps), func(s *step) bool { return s.started || s.By == plan.ByRule || l.over[s.visit] })
 }
 
 // close finishes the projects that need no more work, because their checkouts take
@@ -228,8 +242,9 @@ func (l *lead) close(ctx context.Context) {
 func (l *lead) isOver(ctx context.Context, visit *visit) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	back := l.mayChange() || l.Steer.Person() && slices.ContainsFunc(l.steps, (*step).waits) // a job that was left out may come back
 	open := func(s *step) bool {
-		return s.visit == visit && (s.waits() || s.State == plan.Stopped || s.State == plan.LeftOut && !s.ended && l.mayChange())
+		return s.visit == visit && (s.waits() || s.State == plan.Stopped || s.State == plan.LeftOut && !s.ended && back)
 	}
 	if l.over[visit] || l.busy[visit] || !visit.surveyed && ctx.Err() != nil || slices.ContainsFunc(l.steps, open) {
 		return false
@@ -245,17 +260,25 @@ func (l *lead) look(ctx context.Context) {
 	first := l.looks == 0
 	choices := l.choices()
 	l.looks++
-	if first && (l.resume(choices) || !l.needed(choices)) {
+	hints := l.Steer.Hints()
+	if first && (l.resume(choices) || !l.needed(choices) && len(hints) == 0) {
 		l.mu.Unlock()
 		return
 	}
 	offer, offered := l.offer(choices)
+	offer.PersonSays, l.record.Hints, l.heard, l.wanted = hints, hints, len(hints), false
 	money := l.Config.Plan.MaxBudgetUSD - l.record.CostUSD
 	l.mu.Unlock()
 
 	var reply plan.Reply
 	var cost float64
-	budget, err := l.Triager.Budget, errors.New("too little money was left for it")
+	budget := l.Triager.Budget
+	err := l.Steer.Allow(ctx, steer.Job{Kind: steer.Plan, MostUSD: l.Config.Plan.MaxBudgetUSD})
+	if err != nil {
+		money = 0
+	} else {
+		err = errors.New("too little money was left for it")
+	}
 	budget.Spend(leastPlan, money, func(dollars float64) float64 {
 		offer.MoneyUSD = budget.Left()
 		for i := range offer.Jobs {

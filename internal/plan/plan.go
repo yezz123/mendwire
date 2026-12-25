@@ -71,6 +71,8 @@ type Offer struct {
 	Jobs         []Offered
 	// Done says what came of the jobs that have ended.
 	Done []Done `json:",omitempty"`
+	// PersonSays is what the person who watches the run wrote to the lead.
+	PersonSays []string `json:",omitempty"`
 }
 
 // Project is one repository with jobs.

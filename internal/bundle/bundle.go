@@ -25,6 +25,7 @@ import (
 	"github.com/yezz123/mendwire/internal/plan"
 	"github.com/yezz123/mendwire/internal/scan"
 	"github.com/yezz123/mendwire/internal/scanner"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -46,6 +47,8 @@ type Bundle struct {
 	Repositories []Repository `json:"repositories"`
 	// Plan says in which order a lead agent let the run work. It is nil without one.
 	Plan *plan.Record `json:"plan,omitempty"`
+	// Held lists the jobs of agents that a person stopped, or that got no yes.
+	Held []steer.Held `json:"held,omitempty"`
 }
 
 // CostUSD is what the agent cost in the whole run.
@@ -228,6 +231,9 @@ func Read(dir string) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("the bundle has format %d, but this version of Mendwire reads %d", bundle.Version, formatVersion)
 	}
 	problems := []error{bundle.Plan.Check()}
+	for _, held := range bundle.Held {
+		problems = append(problems, held.Check())
+	}
 	seen := map[string]bool{}
 	for _, repository := range bundle.Repositories {
 		name := strings.ToLower(repository.Name) // for GitHub, Acme/Web is acme/web
