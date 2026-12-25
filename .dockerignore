@@ -4,5 +4,6 @@
 !go.sum
 !cmd
 !internal
+!rules
 !skills
 !.golangci.yml
