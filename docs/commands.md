@@ -15,13 +15,14 @@ icon: "terminal"
 | <Icon icon="boxes" /> [`run`, `publish`, `digest`](#run) | look after many repositories, usually in a workflow |
 | <Icon icon="database" /> [`memory`](#memory) | keeps what a team of agents learned in a database |
 | <Icon icon="key-round" /> [`access`](#access) | shows what Mendwire can reach on GitHub, and what is missing |
+| <Icon icon="keyboard" /> [`tui`](#tui) | shows the work in your terminal, and starts the other commands |
 | <Icon icon="layout-dashboard" /> [`dashboard`](#dashboard) | shows the work on a page in your browser |
 | <Icon icon="gauge" /> [`eval`](#eval) | measures how well the agent answers |
 | <Icon icon="settings" /> [`config validate`](#config-validate) | finds mistakes in `mendwire.yml` |
 | <Icon icon="package-check" /> `version` | prints the version |
 
 > [!NOTE]
-> `access`, `dashboard`, `eval` and `memory` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
+> `access`, `dashboard`, `eval`, `memory` and `tui` are newer than version 0.2.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use them.
 
 Most commands read `mendwire.yml` in the folder where you are. `-c` or `--config` names another file.
 
@@ -168,6 +169,19 @@ Creates [a GitHub App of your own](./setup.md#a-github-app-instead-of-tokens). Y
 | `--org NAME` | makes the app for an organization |
 | `--name NAME` | the name of the app, up to 34 characters |
 | `--no-browser` | only prints the address of the page |
+
+## tui
+
+```bash
+mendwire tui
+```
+
+Shows [the same as the dashboard](./dashboard.md#in-a-terminal) in your terminal, and starts the other commands with keys. `mendwire ui` is the same. It needs a terminal, so a script gets an error and exit code 2.
+
+| Option | What it does |
+| --- | --- |
+| `--port NUMBER` | the port of the dashboard when you start it there. `0` takes any free one |
+| `--app DIR` | the folder with the built page of the dashboard |
 
 ## dashboard
 

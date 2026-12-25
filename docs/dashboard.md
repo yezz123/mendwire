@@ -54,6 +54,8 @@ Some models report no cost. Their tokens count, and their cost shows as zero.
 
 `mendwire tui` shows the same pages in your terminal, without a browser and without anything to build. You can also start the other commands there, and turn the dashboard on and off.
 
+![Mendwire in a terminal: what waits for you, open pull requests, cost and tokens of the week, and a team of agents at work. The data is invented.](./terminal/overview-light.webp)
+
 | Key | Does |
 | --- | --- |
 | `1` to `9`, `0`, `tab` | goes to a page |
