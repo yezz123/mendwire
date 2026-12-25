@@ -196,7 +196,8 @@ func TestTheFirstQuestionGetsTheMoney(t *testing.T) {
 	t.Parallel()
 	for range 200 {
 		budget := NewBudget(2.2) // enough for two questions of three
-		take := budget.inTurn(3)
+		turns := budget.inTurn(3)
+		take := func(i int) float64 { return turns.take(i, true) }
 		var amounts [3]float64
 		var group sync.WaitGroup
 		for i := range amounts {

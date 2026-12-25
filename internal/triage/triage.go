@@ -22,6 +22,7 @@ import (
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 	"github.com/yezz123/mendwire/internal/scan"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -56,6 +57,8 @@ type Triager struct {
 	// Model names who answers. The answers of another model are not reused.
 	Model  string
 	Budget *Budget
+	// Steer, when set, says which questions need the yes of a person.
+	Steer *steer.Control
 	// Details returns the full text of an advisory. It may be nil.
 	Details func(ctx context.Context, advisory model.Advisory) (string, error)
 	// Memory may be nil.
@@ -205,9 +208,21 @@ func (t *Triager) askAll(ctx context.Context, project *Project, request Request,
 		}
 	}
 	var mu sync.Mutex
-	take := t.Budget.inTurn(len(groups))
+	money, asked := t.Budget.inTurn(len(groups)), map[string]int{}
+	for _, question := range questions {
+		asked[question.Package]++
+	}
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := t.ask(ctx, project, request, questions[i], groups[i], take(i))
+		budget, err := money.allowed(ctx, t.Steer, steer.Job{
+			Kind: steer.Question, Repository: request.Repository, Subject: questions[i].Package, MostUSD: float64(asked[questions[i].Package]) * t.Budget.Most(),
+		}, i)
+		if err != nil { // the overview of the run says so
+			for _, item := range groups[i] {
+				item.state, item.problem = NotAsked, err.Error()
+			}
+			return nil
+		}
+		cost, err := t.ask(ctx, project, request, questions[i], groups[i], budget)
 		mu.Lock()
 		defer mu.Unlock()
 		costUSD += cost
@@ -307,11 +322,14 @@ func (t *Triager) answer(ctx context.Context, project *Project, request Request,
 		if err != nil {
 			broken := errors.Is(err, ErrBroken)
 			full := most && ctx.Err() == nil // whoever was stopped could not use all the money
-			if full && errors.Is(err, ErrUnfinished) {
+			stopped := errors.Is(err, steer.ErrStopped)
+			if full && errors.Is(err, ErrUnfinished) || stopped {
 				t.pause(project, request, open)
 			}
 			state := Failed
 			switch {
+			case stopped:
+				state = Unfinished
 			case errors.Is(err, ErrUnfinished) && !broken && full:
 				state = Unfinished
 			case errors.Is(err, ErrUnfinished) && !broken:

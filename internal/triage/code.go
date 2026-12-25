@@ -18,6 +18,7 @@ import (
 	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
+	"github.com/yezz123/mendwire/internal/steer"
 	"github.com/yezz123/mendwire/internal/traces"
 )
 
@@ -169,7 +170,8 @@ type Judge struct {
 	Model string
 	// Budget can be the one of a Triager, so that both together keep to it.
 	Budget *Budget
-	Memory CodeMemory // may be nil
+	Steer  *steer.Control // as for a Triager
+	Memory CodeMemory     // may be nil
 	Now    func() time.Time
 }
 
@@ -222,9 +224,17 @@ func (j *Judge) Run(ctx context.Context, request CodeRequest) (result Judged, er
 		return request.Only != nil && !request.Only(item.found)
 	}))
 	var mu sync.Mutex
-	take := j.Budget.inTurn(len(groups))
+	money, asked := j.Budget.inTurn(len(groups)), map[string]int{}
+	for _, group := range groups {
+		asked[group[0].found.File]++
+	}
 	_ = parallel.Run(ctx, len(groups), atOnce, func(ctx context.Context, i int) error {
-		cost, err := j.ask(ctx, project, request, groups[i], take(i))
+		file := groups[i][0].found.File
+		budget, err := money.allowed(ctx, j.Steer, steer.Job{Kind: steer.Code, Repository: request.Repository, Subject: file, MostUSD: float64(asked[file]) * j.Budget.Most()}, i)
+		if err != nil {
+			return nil //nolint:nilerr // the overview of the run says so
+		}
+		cost, err := j.ask(ctx, project, request, groups[i], budget)
 		mu.Lock()
 		defer mu.Unlock()
 		result.CostUSD += cost
@@ -354,7 +364,7 @@ func (j *Judge) ask(ctx context.Context, project *Project, request CodeRequest, 
 		reply, err := j.Asker.AskAboutCode(ctx, request.Dir, request.question(open), budget-cost)
 		cost += reply.CostUSD
 		if err != nil {
-			if errors.Is(err, ErrUnfinished) && most && ctx.Err() == nil {
+			if errors.Is(err, ErrUnfinished) && most && ctx.Err() == nil || errors.Is(err, steer.ErrStopped) {
 				for _, item := range open {
 					j.keep(item, Judgement{Verdict: Unclear, Unfinished: true})
 				}
