@@ -145,6 +145,7 @@ scanners:               # other tools for `mendwire run`; they need Docker
   gitleaks: false       # passwords and keys in the files
   gitleaks_history: false # the same in older commits, needs gitleaks
   opengrep: false       # mistakes in the project's own code
+  fix_code: false       # draft pull requests for those that the agent calls real
   zizmor: false         # unsafe GitHub Actions workflows
   fix_workflows: false  # draft pull requests for some of what zizmor finds
 ```
@@ -318,6 +319,52 @@ An issue that a person closes opens again only for something new: another projec
 Most of these tools also follow some settings that a project has for them: `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow`, `.github/zizmor.yml` and `# zizmor: ignore`, and `#trivy:ignore` in a file. Mendwire does not show what they leave out, and its agent may read a file whose secret they allow. Opengrep follows no settings of a project.
 
 If a tool cannot run, the run fails and says so. [How it works](./how-it-works.md#other-tools) says how secrets stay secret.
+
+### Repairs of your own code
+
+<Note>
+
+This is newer than version 0.3.0. Until the next release, [build Mendwire yourself](./install.md#build-the-newest-version) to use it.
+
+</Note>
+
+With `fix_code: true`, the agent repairs a mistake that Opengrep found in your code, when an agent said before that [the mistake is real](./what-it-checks.md#let-an-agent-look-at-them). It is off until you turn it on, and needs all of this:
+
+```yaml
+mode: pull-request
+scanners:
+  opengrep: true   # finds the mistakes
+  fix_code: true
+triage:
+  mode: suggest    # or lead; an agent says which ones are real
+agent:
+  enabled: true    # writes the repair
+repositories:
+  - name: acme/web
+    install: [npm ci]
+    test: [npm test]
+```
+
+The agent works in two steps:
+
+1. **It writes a test** that fails because of the mistake. It may only add new files with the name of a test.
+2. **It changes the code** until this test passes. It may not touch the test any more.
+
+Mendwire keeps the work only if
+
+- the new test fails without the change, and passes with it
+- all other tests pass before and after it
+- Opengrep no longer finds the mistake, and no new one
+- the change touches no old test, no list of packages, no [protected file](./safety.md#files-that-it-never-changes), and no file that Opengrep does not look at.
+
+You then get one draft pull request for each rule and file. It shows why the mistake is real, what the agent changed, and what the new test said before. **Read it with care:** a test can fail for another reason than the mistake, and there can be another way to the same weak spot. Free private repositories have no drafts, so there it is a normal pull request.
+
+- **A public repository gets no pull request,** because that would show attackers a weak spot that is still open. The change goes into the private issue instead.
+- **If you close the pull request,** Mendwire does not propose the same repair again. When you push to its branch, Mendwire leaves it to you.
+- **Each step costs one of the `agent_runs`,** so a repair needs at least two. Updates and workarounds come first, and what is left waits for a later run. A repair that did not work rests for 7 days.
+- **Some mistakes stay with you,** and the summary of the run says why: when there is no `test` command, when your tests already fail, or when the project is too large for Opengrep to follow the input from file to file.
+
+Only problems that [count](#what-counts) get a repair, and only your central `mendwire.yml` can turn this on. We have tested it with a made-up model. How often a real one writes a good repair, and what that costs, is not measured yet.
 
 ### Repairs of workflows
 

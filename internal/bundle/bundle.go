@@ -61,6 +61,11 @@ func (b Bundle) shown() float64 {
 	sum := 0.0
 	for _, repository := range b.Repositories {
 		sum += max(0, repository.Triage.CostUSD) + max(0, repository.Judged.CostUSD) + CostOf(repository.Fixes)
+		for _, repair := range repository.CodeRepairs {
+			if repair.Agent != nil {
+				sum += max(0, repair.Agent.CostUSD)
+			}
+		}
 	}
 	if b.Plan != nil {
 		sum += max(0, b.Plan.CostUSD)
@@ -123,6 +128,8 @@ type Repository struct {
 	Workflows Workflows     `json:"workflows,omitzero"`
 	Secrets   Secrets       `json:"secrets,omitzero"`
 	Fixes     []Fix         `json:"fixes,omitempty"`
+	// CodeRepairs are about the mistakes in the code that Judged calls real.
+	CodeRepairs []CodeRepair `json:"code_repairs,omitempty"`
 	// Postponed counts updates left for the next run by the configured limit.
 	Postponed int     `json:"postponed,omitempty"`
 	Seconds   float64 `json:"seconds"`
@@ -314,7 +321,7 @@ func (r Repository) check(dir string) error {
 	for _, item := range r.Fixes {
 		problems = append(problems, item.check(dir))
 	}
-	return errors.Join(append(problems, r.Workflows.check(), r.Secrets.check())...)
+	return errors.Join(append(problems, r.Workflows.check(), r.Secrets.check(), r.checkCode(dir))...)
 }
 
 func (f Fix) check(dir string) error {

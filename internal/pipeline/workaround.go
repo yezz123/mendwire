@@ -50,7 +50,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 		known.reason = w.rests(ctx, plan)
 	}
 	if _, saved := w.pipeline.Memory.work(w.memoryKey(plan), w.commit); known.reason == "" && !saved && !w.affords(plan) {
-		known.reason = "too little is left of this month's money for AI, so the agent did not start"
+		known.reason = noMoney
 	}
 	if known.reason != "" {
 		return w.followUp(ctx, plan, known)

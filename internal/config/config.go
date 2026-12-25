@@ -84,11 +84,19 @@ type Scanners struct {
 	// FixWorkflows lets Mendwire propose repairs of what zizmor finds. Without it,
 	// no change of Mendwire can touch a workflow.
 	FixWorkflows bool `yaml:"fix_workflows"`
+	// FixCode lets the agent propose repairs of the mistakes that Opengrep finds and
+	// that triage calls real.
+	FixCode bool `yaml:"fix_code"`
 }
 
 // RepairsWorkflows reports whether pull requests may change workflows.
 func (c Config) RepairsWorkflows() bool {
 	return c.Mode == ModePullRequest && c.Scanners.Zizmor && c.Scanners.FixWorkflows
+}
+
+// RepairsCode reports whether an agent may repair mistakes in the projects' own code.
+func (c Config) RepairsCode() bool {
+	return c.Mode == ModePullRequest && c.Scanners.Opengrep && c.Scanners.FixCode && c.Agent.Enabled && c.Triage.Mode.Shows()
 }
 
 // Revoked is a person's word that a leaked secret no longer works. Mendwire may
