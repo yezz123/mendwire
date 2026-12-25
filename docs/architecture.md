@@ -41,6 +41,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
 | | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |
 | | `journal` | writes down what happens on this computer, if a person wants that |
+| | `spend` | counts what models cost, and holds the money that one command may spend |
 | | `traces` | sends [the steps of the agents](traces.md) to a service, if a person wants that |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |
