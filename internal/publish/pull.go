@@ -83,31 +83,38 @@ func (p *Publisher) open(ctx context.Context, commit github.Commit, base string,
 		return err
 	}
 	defer p.unstage(ctx, name, branch)
-	err = p.GitHub.CreateBranch(ctx, name, branch, head)
-	if httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-		// The branch of an earlier pull request that is closed or merged.
-		err = p.GitHub.MoveBranch(ctx, name, branch, head)
-	}
-	if err != nil {
-		return err
-	}
 
 	next.Head = head
 	text, err := describe(item, answers, &next)
 	if err != nil {
 		return err
 	}
-	request := github.NewPullRequest{Title: title(item), Body: text, Head: branch, Base: base, Draft: item.Plan.Workaround || next.Broken}
-	created, err := p.GitHub.CreatePullRequest(ctx, name, request)
-	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
-		request.Draft = false // drafts need a paid plan in private repositories
-		created, err = p.GitHub.CreatePullRequest(ctx, name, request)
-	}
+	created, err := p.create(ctx, name, head, github.NewPullRequest{
+		Title: title(item), Body: text, Head: branch, Base: base, Draft: item.Plan.Workaround || next.Broken,
+	})
 	if err != nil {
 		return err
 	}
 	result.Status, result.URL, result.Closed, result.Open = StatusCreated, created.URL, false, &next
 	return nil
+}
+
+// create makes the branch of a pull request, and then the pull request.
+func (p *Publisher) create(ctx context.Context, repository, head string, request github.NewPullRequest) (github.PullRequest, error) {
+	err := p.GitHub.CreateBranch(ctx, repository, request.Head, head)
+	if httpx.HasStatus(err, http.StatusUnprocessableEntity) {
+		// The branch of an earlier pull request that is closed or merged.
+		err = p.GitHub.MoveBranch(ctx, repository, request.Head, head)
+	}
+	if err != nil {
+		return github.PullRequest{}, err
+	}
+	created, err := p.GitHub.CreatePullRequest(ctx, repository, request)
+	if request.Draft && httpx.HasStatus(err, http.StatusUnprocessableEntity) {
+		request.Draft = false // drafts need a paid plan in private repositories
+		created, err = p.GitHub.CreatePullRequest(ctx, repository, request)
+	}
+	return created, err
 }
 
 // update puts a new version into an open pull request. The branch moves last.
