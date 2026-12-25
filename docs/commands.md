@@ -239,6 +239,7 @@ These commands belong to [the eval](./eval.md):
 | `-o`, `--output` | `questions`, `eval` | the new file with the questions, or the folder for `eval.json` |
 | `--run NAME` | `eval` | `weekly`, `monthly` or `change` |
 | `--summary FILE` | `eval` | also writes the report as Markdown |
+| `--max-cost DOLLARS` | `eval` | the most that this run may spend, 20 when neither you nor `mendwire.yml` say it; newer than version 0.3.0 |
 | `-i`, `--input DIR` | `report` | the folder with `eval.json` |
 | `--pull-request NUMBER` | `report` | comments on this pull request, and makes no issue |
 

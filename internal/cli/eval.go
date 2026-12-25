@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,12 +32,15 @@ const evalFile = "eval.json"
 
 type evalOptions struct {
 	configPath, output, kind, summary string
+	// maxCost is nil when the user does not say what the run may cost.
+	maxCost *float64
 }
 
 // evalCommand measures the agent. Its subcommands label the questions and report
 // the results.
 func (a *App) evalCommand() *cobra.Command {
 	var options evalOptions
+	var maxCost float64
 	command := &cobra.Command{
 		Use:   "eval",
 		Short: "Measure how well the agent answers",
@@ -46,9 +50,12 @@ func (a *App) evalCommand() *cobra.Command {
 			"the file, posts it and fails on the gate.\n\n" +
 			"It clones the repositories at the labelled commits with " + readTokenVariable + ", and it reads\n" +
 			"the API key of the model. It never uses the team memory of this computer.",
-		Example: "  mendwire eval --output eval-results --run weekly --summary summary.md",
+		Example: "  mendwire eval --config mendwire.yml --output eval-results --max-cost 5",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if command.Flags().Changed("max-cost") {
+				options.maxCost = &maxCost
+			}
 			return a.eval(command.Context(), options)
 		},
 	}
@@ -57,6 +64,7 @@ func (a *App) evalCommand() *cobra.Command {
 	flags.StringVarP(&options.output, "output", "o", "", "folder for "+evalFile)
 	flags.StringVar(&options.kind, "run", string(eval.Weekly), "which run: weekly, monthly or change")
 	flags.StringVar(&options.summary, "summary", "", "also write the Markdown report to this file")
+	flags.Float64Var(&maxCost, "max-cost", 0, "most dollars to spend (default: eval.max_budget_usd, or 20; without --config, a file can only lower it)")
 	_ = command.MarkFlagRequired("output")
 	command.AddCommand(a.evalQuestionsCommand(), a.evalReportCommand())
 	return command
@@ -75,6 +83,10 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 		return fmt.Errorf("--run %q is not a kind of eval: use %s, %s or %s", options.kind, eval.Weekly, eval.Monthly, eval.Change)
 	}
 	cfg, path, err := ownConfig(options.configPath)
+	if err != nil {
+		return err
+	}
+	limit, err := a.evalLimit(options, &cfg, path, kind)
 	if err != nil {
 		return err
 	}
@@ -97,6 +109,7 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 	if err := runner.Ready(); err != nil {
 		return err
 	}
+	a.logger().Info(fmt.Sprintf("this eval may spend up to $%.2f", limit), "run", kind)
 	results, err := runner.Run(ctx)
 	if err != nil {
 		return err
@@ -110,6 +123,35 @@ func (a *App) eval(ctx context.Context, options evalOptions) error {
 		_, err = fmt.Fprintln(a.Stdout, written)
 	}
 	return errors.Join(err, ctx.Err())
+}
+
+// evalLimit decides what a run may spend, and puts it into the configuration. The user
+// can say any amount. A file that nobody named, but that was in the folder, can only
+// lower the usual one: whoever wrote it may not be the one who pays.
+func (a *App) evalLimit(options evalOptions, cfg *config.Config, path string, kind eval.Kind) (float64, error) {
+	of := func(budgets *config.EvalBudgets) *float64 {
+		switch kind {
+		case eval.Monthly:
+			return &budgets.Monthly
+		case eval.Change:
+			return &budgets.Change
+		default:
+			return &budgets.Weekly
+		}
+	}
+	limit, usual := of(&cfg.Eval.MaxBudgetUSD), config.Default().Eval.MaxBudgetUSD
+	switch most := *of(&usual); {
+	case options.maxCost != nil:
+		*limit = *options.maxCost
+		if !(*limit >= triage.LeastBudget) || math.IsInf(*limit, 0) { // also when it is not a number
+			return 0, fmt.Errorf("--max-cost %v is no limit for an eval: a question needs at least $%.2f", *limit, triage.LeastBudget)
+		}
+	case options.configPath == "" && *limit > most:
+		a.logger().Warn(fmt.Sprintf("%s allows $%.2f for this eval, but a file that you do not name cannot allow more than $%.2f; "+
+			"to use its limit, add --config %s", path, *limit, most, path))
+		*limit = most
+	}
+	return *limit, nil
 }
 
 // evalHost builds the hosts of the eval from what the runner passes: the memory
