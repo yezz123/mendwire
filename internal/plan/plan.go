@@ -31,6 +31,9 @@ const (
 
 var kinds = []Kind{Questions, Code, Updates, Workarounds}
 
+// Stage says when a kind has its turn in a repository. Lower ones come first.
+func (k Kind) Stage() int { return max(1, slices.Index(kinds, k)) }
+
 // Part says which findings a job is about. An empty one means all that are left.
 type Part string
 
@@ -46,11 +49,6 @@ type Job struct {
 	Repository string `json:"repository"`
 	Kind       Kind   `json:"kind"`
 	Part       Part   `json:"part,omitempty"`
-}
-
-// Before reports whether a job has to come before another one of its repository.
-func (j Job) Before(other Job) bool {
-	return slices.Index(kinds, j.Kind) < slices.Index(kinds, other.Kind)
 }
 
 func (j Job) check() error {
@@ -93,8 +91,9 @@ type Offered struct {
 	Part       Part `json:",omitempty"`
 	// Waiting is how many vulnerabilities, places or updates the job is about.
 	Waiting int
-	// MostUSD is the most that the model can cost in this job.
-	MostUSD float64
+	// EachUSD is the most that one question or one repair may cost, and MostUSD the
+	// most that the whole job may.
+	EachUSD, MostUSD float64
 	// Findings are the most urgent of what the job is about.
 	Findings []Finding `json:",omitempty"`
 	// LeftOut says that the last plan left the job out.
@@ -138,10 +137,12 @@ type Choice struct {
 }
 
 const (
-	maxWhy    = 300 // characters of a reason
-	maxResult = 300
-	maxSteps  = 5000
+	maxWhy  = 300  // characters of a reason
+	maxText = 1000 // characters of any text in a record
 )
+
+// MaxSteps is how many steps the record of a run can hold.
+const MaxSteps = 5000
 
 // Check refuses a reply that names a job that nobody offered, or one job twice.
 // It leaves money that nobody can count as nothing, and shortens what is too long.
@@ -183,6 +184,9 @@ func (r *Reply) Check(offer Offer) error {
 }
 
 // tidy makes one line of a text by a model, without anything that looks like a key.
-func tidy(text string) string {
-	return report.Shorten(redact.Text(strings.Join(strings.Fields(text), " ")), maxWhy)
+func tidy(text string) string { return Line(text, maxWhy) }
+
+// Line makes one short line of a text from outside, and hides keys in it.
+func Line(text string, limit int) string {
+	return report.Shorten(redact.Text(strings.Join(strings.Fields(text), " ")), limit)
 }

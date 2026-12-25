@@ -65,10 +65,10 @@ func TestARecordFromOutsideIsChecked(t *testing.T) {
 		"a part":            {func(r *Record) { r.Steps[0].Part = "all" }, `the plan has the unknown job ["acme/shop" "questions" "all"]`},
 		"a state":           {func(r *Record) { r.Steps[0].State = "merged" }, `the plan has a step with the unknown state "lead" or "merged"`},
 		"who decided":       {func(r *Record) { r.Steps[0].By = "admin" }, `the plan has a step with the unknown state "admin" or "done"`},
-		"a long text":       {func(r *Record) { r.Steps[0].Result = strings.Repeat("a", 3*maxResult) }, "the plan has a text that is too long"},
+		"a long text":       {func(r *Record) { r.Steps[0].Result = strings.Repeat("a", maxText+1) }, "the plan has a text that is too long"},
 		"money from nobody": {func(r *Record) { r.CostUSD = -1 }, "the plan has a cost that is no amount of money"},
 		"money without end": {func(r *Record) { r.Steps[0].CostUSD = math.Inf(1) }, "the plan has a cost that is no amount of money"},
-		"too many steps":    {func(r *Record) { r.Steps = make([]Step, maxSteps+1) }, "the plan has 5001 steps"},
+		"too many steps":    {func(r *Record) { r.Steps = make([]Step, MaxSteps+1) }, "the plan has 5001 steps"},
 	} {
 		record := good()
 		tt.change(record)

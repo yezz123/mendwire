@@ -27,7 +27,7 @@ const (
 	Finished State = "done"
 	LeftOut  State = "left out" // because the lead wanted that
 	Stopped  State = "stopped"  // the run ended before the job did
-	Failed   State = "failed"   // Problem says why
+	Failed   State = "failed"   // Result says why
 )
 
 // Step is one job of a plan, and what became of it.
@@ -47,8 +47,9 @@ type Record struct {
 	Model   string  `json:"model,omitempty"`
 	CostUSD float64 `json:"cost_usd,omitempty"` // of the lead itself
 	Why     string  `json:"why,omitempty"`
-	// Usual says why the lead has no plan, or no new one. Then the usual order counts.
-	Usual string `json:"usual,omitempty"`
+	// Note says what the plan does not cover, or why there is none. The usual order
+	// counts there.
+	Note string `json:"note,omitempty"`
 	// Changes is how often the lead changed the plan.
 	Changes int `json:"changes,omitempty"`
 	// Began is set when the plan comes from an earlier run that was stopped.
@@ -61,10 +62,10 @@ func (r *Record) Check() error {
 	if r == nil {
 		return nil
 	}
-	if len(r.Steps) > maxSteps {
+	if len(r.Steps) > MaxSteps {
 		return fmt.Errorf("the plan has %d steps", len(r.Steps))
 	}
-	texts, amounts := []string{r.Model, r.Why, r.Usual}, []float64{r.CostUSD}
+	texts, amounts := []string{r.Model, r.Why, r.Note}, []float64{r.CostUSD}
 	for _, step := range r.Steps {
 		if err := step.check(); err != nil {
 			return err
@@ -74,7 +75,7 @@ func (r *Record) Check() error {
 		}
 		texts, amounts = append(texts, step.Why, step.Result), append(amounts, step.LimitUSD, step.CostUSD)
 	}
-	if slices.ContainsFunc(texts, func(text string) bool { return utf8.RuneCountInString(text) > 2*maxResult }) {
+	if slices.ContainsFunc(texts, func(text string) bool { return utf8.RuneCountInString(text) > maxText }) {
 		return errors.New("the plan has a text that is too long")
 	}
 	if slices.ContainsFunc(amounts, func(dollars float64) bool { return !(dollars >= 0) || math.IsInf(dollars, 0) }) { //nolint:staticcheck // this also refuses what is not a number

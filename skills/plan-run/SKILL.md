@@ -42,12 +42,13 @@ Each job has a `Number`, and `Kind` says what it is:
   update resolves.
 
 `Part` can be `serious` (rated high or critical, or not rated yet) or `rest`.
-`Waiting` counts what the job is about, `MostUSD` is the most it can use, and
-`Findings` shows the most urgent of it. `Affects` is the answer about a finding, when
-there is one. `LeftOut` means that your last plan left the job out.
+`Waiting` counts what the job is about, and `Findings` shows the most urgent of it.
+`Affects` is the answer about a finding, when there is one. `LeftOut` means that your
+last plan left the job out.
 
-One question usually costs a few cents, and at most a dollar. A repair costs more
-than a question.
+`EachUSD` is the most that one question or one repair may cost, and a job that you
+choose gets at least that. Most questions cost much less. `MostUSD` is the most that
+the whole job can use.
 
 ## Steps
 

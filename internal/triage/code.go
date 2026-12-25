@@ -84,6 +84,16 @@ type Judged struct {
 	Open []model.Weakness `json:"-"`
 }
 
+// About returns the judgement about a place, or nil.
+func (j Judged) About(found model.Weakness) *Judgement {
+	for i := range j.Judgements {
+		if j.Judgements[i].about(found) {
+			return &j.Judgements[i]
+		}
+	}
+	return nil
+}
+
 // With adds what a later request about the same project found out, like
 // Result.With.
 func (j Judged) With(later Judged) Judged {
@@ -101,9 +111,7 @@ func (j Judged) With(later Judged) Judged {
 			later.Waiting--
 		}
 	}
-	later.Open = slices.DeleteFunc(later.Open, func(found model.Weakness) bool {
-		return slices.ContainsFunc(later.Judgements, func(judgement Judgement) bool { return judgement.about(found) })
-	})
+	later.Open = slices.DeleteFunc(later.Open, func(found model.Weakness) bool { return later.About(found) != nil })
 	return later
 }
 
