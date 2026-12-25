@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/yezz123/mendwire/internal/llm"
+	"github.com/yezz123/mendwire/internal/model"
 )
 
 // Entry is one line of a journal. Next to the time, it has one of the others.
@@ -17,6 +18,7 @@ type Entry struct {
 	Tool       *Tool       `json:"tool,omitempty"`
 	Done       *Done       `json:"done,omitempty"`
 	Repository *Repository `json:"repository,omitempty"`
+	Weakness   *Weakness   `json:"weakness,omitempty"`
 	Answer     *Answer     `json:"answer,omitempty"`
 	Update     *Update     `json:"update,omitempty"`
 	Pull       *Pull       `json:"pull,omitempty"`
@@ -109,6 +111,21 @@ type Repository struct {
 	Seconds  float64  `json:"seconds"`
 	Error    string   `json:"error,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	// Folder is where a folder of the person is. Another one can have the same name.
+	Folder string `json:"folder,omitempty"`
+	// Weaknesses counts the problems in the project's own files, also those that
+	// are not in the journal.
+	Weaknesses int `json:"weaknesses,omitempty"`
+	// Looked names the tools that looked at all of the project's own files. What
+	// they found before no longer counts.
+	Looked []string `json:"looked,omitempty"`
+}
+
+// Weakness is a problem in a project's own files, such as a secret. It says where
+// the secret is, and never what it is.
+type Weakness struct {
+	Repository string `json:"repository"`
+	model.Weakness
 }
 
 // Answer is what the agent found out about one vulnerability in one package.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/gittest"
+	"github.com/yezz123/mendwire/internal/scanner"
 )
 
 // readingDocker answers like the scanners about the files that it is given. In
@@ -137,7 +138,34 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 			}
 		}
 	}
+
 	app := newApp(t)
+	app.Runner, app.Journal = readingDocker{}, t.TempDir()
+	app.do(ExitFindings, "check", dir, "--also", "secrets,workflows")
+	app.Runner = readingDocker{broken: "zizmor"}
+	app.do(ExitError, "check", dir, "--also", "workflows")
+	app.do(ExitOK, "check", dir, "--also", "secrets", "--baseline", dir)
+	for i, want := range []struct{ looked, files []string }{{[]string{scanner.Gitleaks, scanner.Zizmor}, []string{"app/pay.py", unsafeWorkflow}}, {}, {}} {
+		run := journals(t, app)[i]
+		var files []string
+		for _, found := range run.Weaknesses {
+			files = append(files, found.File)
+		}
+		if got := run.Repositories[0]; !slices.Equal(got.Looked, want.looked) || !slices.Equal(files, want.files) || got.Weaknesses != len(files) || got.Urgent != 0 {
+			t.Errorf("%d: the journal has %+v, %q", i, got, files)
+		}
+	}
+	written, _ := filepath.Glob(filepath.Join(app.Journal, "*.jsonl"))
+	if len(written) != 3 || filepath.Base(journals(t, app)[0].Repositories[0].Folder) != filepath.Base(dir) {
+		t.Errorf("%d journals", len(written))
+	}
+	for _, name := range written {
+		if text := read(t, name); strings.Contains(text, leaked) || text == "" {
+			t.Errorf("nothing, or the secret, is in:\n%s", text)
+		}
+	}
+
+	app = newApp(t)
 	app.Runner = readingDocker{}
 	// Nobody knows whether the older version has it too.
 	contains(t, app.do(ExitError, "check", dir, "--also", "secrets", "--baseline", project(t, map[string]string{"unreadable": ""})),

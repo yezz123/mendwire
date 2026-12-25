@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/redact"
 	"github.com/yezz123/mendwire/internal/report"
 )
@@ -38,6 +39,8 @@ const (
 	maxText  = 600 // characters of a reason or a problem
 	maxName  = 200 // characters of a name or a path
 	maxItems = 20  // versions, vulnerabilities or places in one entry
+
+	maxWeaknesses = 200 // problems in the files of one repository
 )
 
 // Journal is the file of one command.
@@ -181,6 +184,15 @@ func (j *Journal) write(entry Entry) {
 // Repository writes down a repository that was checked.
 func (j *Journal) Repository(checked Repository) { j.write(Entry{Repository: &checked}) }
 
+// Weaknesses writes down the problems in a project's own files, which have to be
+// sorted. Of very many, it keeps the most severe ones. It comes before Repository,
+// which says that the earlier ones are old.
+func (j *Journal) Weaknesses(repository string, found []model.Weakness) {
+	for _, one := range found[:min(len(found), maxWeaknesses)] {
+		j.write(Entry{Weakness: &Weakness{repository, one}})
+	}
+}
+
 // Answer writes down what the agent found out about a vulnerability.
 func (j *Journal) Answer(answer Answer) { j.write(Entry{Answer: &answer}) }
 
@@ -271,7 +283,7 @@ func (e *Entry) hide() {
 	if e.Done != nil {
 		reason(&e.Done.Error)
 	}
-	e.Repository, e.Answer, e.Update, e.Pull = nil, nil, nil, nil // an eval writes none
+	e.Repository, e.Weakness, e.Answer, e.Update, e.Pull = nil, nil, nil, nil, nil // an eval writes none
 }
 
 // clean makes the texts of an entry short and safe to keep. They can come from
@@ -318,9 +330,14 @@ func (e *Entry) clean() {
 		long(&e.Done.Error)
 	}
 	if e.Repository != nil {
-		name(&e.Repository.Name, &e.Repository.Commit)
+		name(&e.Repository.Name, &e.Repository.Commit, &e.Repository.Folder)
 		long(&e.Repository.Error)
 		list(&e.Repository.Problems)
+		list(&e.Repository.Looked)
+	}
+	if e.Weakness != nil {
+		name(&e.Weakness.Repository, &e.Weakness.Tool, &e.Weakness.Rule, &e.Weakness.File, &e.Weakness.URL, &e.Weakness.Commit)
+		long(&e.Weakness.Title)
 	}
 	if e.Answer != nil {
 		name(&e.Answer.Repository, &e.Answer.Vulnerability, &e.Answer.Package, &e.Answer.Ecosystem, &e.Answer.Verdict, &e.Answer.Reach, &e.Answer.Priority)
