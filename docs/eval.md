@@ -14,7 +14,7 @@ The eval is newer than version 0.2.0. Until the next release, [build Mendwire yo
 
 ## What it costs
 
-You pay a model for every question, up to $1 for each. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.
+You pay a model for every question, up to [`triage.max_question_usd`](./configuration.md#triage) for each, which is $1 unless you change it. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.
 
 ## The arms
 

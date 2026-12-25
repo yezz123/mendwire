@@ -8,12 +8,14 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/journal"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/memory"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/redact"
 )
 
@@ -39,7 +41,8 @@ type team struct {
 	project  string        // its name or its folder, which the facts are kept under
 	noFacts  string        // why the lead cannot add facts; empty when it can
 
-	files sync.RWMutex // a change to the files waits until nobody reads them
+	files sync.RWMutex                   // a change to the files waits until nobody reads them
+	crash atomic.Pointer[parallel.Crash] // the first one in a goroutine of the team
 
 	mu        sync.Mutex // for everything below
 	changed   *sync.Cond // a request to the model ended, or the work

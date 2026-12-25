@@ -1,10 +1,14 @@
 package triage
 
-import "sync"
+import (
+	"fmt"
+	"math"
+	"sync"
+)
 
 const (
 	// questionBudget is the most that a question may cost, in dollars, with all
-	// its attempts.
+	// its attempts, unless somebody set another limit.
 	questionBudget = 1.0
 	// LeastBudget is what a question usually needs, in dollars. With less, it
 	// would only cost money and end without an answer.
@@ -14,7 +18,8 @@ const (
 // Budget is what all questions of a run may cost together. The agent notices its
 // limit only after a step, so a run can cost a few cents more.
 type Budget struct {
-	limit float64
+	limit    float64
+	question float64 // the most that one question may cost
 
 	mu       sync.Mutex
 	returned *sync.Cond
@@ -24,23 +29,33 @@ type Budget struct {
 
 // NewBudget returns a budget in dollars.
 func NewBudget(dollars float64) *Budget {
-	budget := &Budget{limit: dollars, left: dollars}
+	budget := &Budget{limit: dollars, question: questionBudget, left: dollars}
 	budget.returned = sync.NewCond(&budget.mu)
 	return budget
 }
 
+// LimitQuestion sets the most that one question may cost, in dollars. It comes
+// before the first question. A limit with which nothing would be asked is an error.
+func (b *Budget) LimitQuestion(dollars float64) error {
+	if dollars < LeastBudget || math.IsNaN(dollars) {
+		return fmt.Errorf("triage.max_question_usd is $%.2f, and that is too low: a question needs at least $%.2f", dollars, LeastBudget)
+	}
+	b.question = dollars
+	return nil
+}
+
 // most is what a question gets when no other one has spent anything.
-func (b *Budget) most() float64 { return min(questionBudget, b.limit) }
+func (b *Budget) most() float64 { return min(b.question, b.limit) }
 
 // take reserves money for one question, or returns 0 when too little is left.
 // While other questions run, it waits for what they do not spend.
 func (b *Budget) take() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for b.left < questionBudget && b.running > 0 {
+	for b.left < b.question && b.running > 0 {
 		b.returned.Wait()
 	}
-	amount := min(questionBudget, b.left)
+	amount := min(b.question, b.left)
 	if amount < LeastBudget {
 		return 0
 	}

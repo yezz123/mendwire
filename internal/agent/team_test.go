@@ -21,7 +21,9 @@ import (
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/llm"
 	"github.com/yezz123/mendwire/internal/memory"
+	"github.com/yezz123/mendwire/internal/parallel"
 	"github.com/yezz123/mendwire/internal/triage"
+	"github.com/yezz123/mendwire/skills"
 )
 
 // crew plays the program mendwire-team.
@@ -249,6 +251,50 @@ func TestATeamStops(t *testing.T) {
 		}
 		if len(*bodies) > 3 && !strings.Contains((*bodies)[len(*bodies)-1], "almost reached the limit") {
 			t.Errorf("%s: no warning", name)
+		}
+	}
+}
+
+// broken is a runner that crashes.
+type broken struct{ crew }
+
+func (broken) Run(context.Context, execx.Command) (string, error) { panic("nobody thought of this") }
+
+// A crash in a goroutine would end the whole program, and with it the work on the
+// other projects. It has to reach the caller, who catches it.
+func TestACrashInATeamReachesTheCaller(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		program crew
+		accept  func(json.RawMessage) error
+		broken  bool
+	}{
+		"while it answers a request": {
+			program: func(p *play) error {
+				p.look()
+				go p.turn("reader-1") // others are still at work
+				p.submit()
+				select {} // for ever, because it hears nothing more
+			},
+			accept: func(json.RawMessage) error { panic("nobody thought of this") },
+		},
+		"while it starts the program": {broken: true},
+	} {
+		host, _ := teamHost(t, tt.program)
+		if tt.broken {
+			host.Runner = broken{}
+		}
+		var caught any
+		func() {
+			defer func() { caught = recover() }()
+			_, err := host.do(t.Context(), job{
+				model: host.Config.Triage.Model, dir: project(t), skill: skills.Triage, data: question(), budgetUSD: 5, schema: `{"type":"object"}`, accept: tt.accept,
+			})
+			t.Errorf("%s: no crash, but %v", name, err)
+		}()
+		crash, ok := caught.(parallel.Crash)
+		if !ok || crash.Value != "nobody thought of this" || !strings.Contains(crash.Stack, "team_test.go") {
+			t.Errorf("%s: the caller caught %v", name, caught)
 		}
 	}
 }

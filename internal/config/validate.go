@@ -182,6 +182,7 @@ func (c Config) checkTriage(p *problems) {
 		return
 	}
 	p.check(c.Triage.MaxBudgetUSD > 0, "triage.max_budget_usd must be positive")
+	p.check(c.Triage.MaxQuestionUSD > 0, "triage.max_question_usd must be positive")
 	p.check(c.Triage.Timeout > 0, "triage.timeout must be positive")
 }
 

@@ -1809,6 +1809,10 @@ func TestARunWithNothingToAskFailsBeforeItClones(t *testing.T) {
 	if _, err := c.runner(Change).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "neither single nor team") {
 		t.Errorf("%v, want an error that names the arms of a change run", err)
 	}
+	c.cfg.Triage.MaxQuestionUSD = 0.2
+	if _, err := c.runner(Change).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "triage.max_question_usd is $0.20") {
+		t.Errorf("%v, want an error that names the limit for a question", err)
+	}
 	// A repository without such a question is no problem while another one has some.
 	c = newCentral(t, "single")
 	c.repository("acme/shop", shop, "", held)
