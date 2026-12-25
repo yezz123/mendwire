@@ -63,6 +63,7 @@ const kinds: Record<string, string> = {
   "plan-run": "Plan",
   "repair-update": "Repair",
   "write-workaround": "Workaround",
+  "answer-review": "Review",
   "show-mistake": "Test for a mistake",
   "repair-code": "Repair of code",
 };

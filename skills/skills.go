@@ -27,6 +27,7 @@ const (
 	ShowMistake = "show-mistake"
 	RepairCode  = "repair-code"
 	Plan        = "plan-run"
+	Review      = "answer-review"
 )
 
 // Text returns the instructions of a skill, without the header that programs
@@ -59,6 +60,7 @@ var guides = map[string][]string{
 	Judge:       {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},
 	Repair:      {"find-every-case"},
 	Workaround:  {"find-every-case", "check-the-change"},
+	Review:      {"find-every-case", "check-the-change"},
 	ShowMistake: {"check-injection", "check-browser-code", "check-sign-in-and-http"},
 	RepairCode:  {"find-every-case", "check-the-change"},
 	DoubtCode:   {"check-injection", "check-browser-code", "check-sign-in-and-http", "doubt-the-answer"},

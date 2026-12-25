@@ -14,6 +14,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/execx"
 	"github.com/yezz123/mendwire/internal/fix"
+	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gittest"
 	"github.com/yezz123/mendwire/internal/model"
 	"github.com/yezz123/mendwire/internal/plan"
@@ -179,6 +180,13 @@ func TestSkillsDescribeTheTasks(t *testing.T) {
 		},
 		skills.Workaround: func(h Host) error {
 			_, err := (&Agent{h}).Workaround(t.Context(), WorkaroundTask{Dir: update.Dir, Plan: update.Plan, Failure: "boom", Notes: "notes", Organization: "organization"})
+			return err
+		},
+		skills.Review: func(h Host) error {
+			asked := review(t)
+			asked.Plan.Workaround, asked.Failure, asked.Notes, asked.Organization = true, "boom", "notes", "organization"
+			asked.Change, asked.LeftOut = []github.ChangedFile{{Name: "a.py"}}, []string{"package-lock.json"}
+			_, err := (&Agent{h}).Review(t.Context(), asked)
 			return err
 		},
 		skills.ShowMistake: func(h Host) error {
