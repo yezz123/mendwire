@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,8 +22,8 @@ import (
 	"github.com/yezz123/mendwire/internal/proposal"
 )
 
-// batch is a change that fixed rules make. There is one pull request for each
-// repository and kind, and it is always a draft.
+// batch is a change that is not about a package. There is one pull request for each
+// branch, and it is always a draft.
 type batch struct {
 	branch string
 	// changes identifies what the run has checked. It is empty when the
@@ -44,45 +43,28 @@ type batched struct {
 	// repairs counts what changes, by a name that stays the same when lines move.
 	repairs map[string]int
 	// describe writes the text of the pull request.
-	describe func(batchRecord) (string, error)
-}
-
-// batchRecord is what Mendwire remembers in the text of such a pull request.
-type batchRecord struct {
-	// Head is the last commit Mendwire made, and Last the one before. The text
-	// changes first, so an update that stops leaves the branch at Last.
-	Head string `json:"head"`
-	Last string `json:"last,omitempty"`
-	// Changes identifies the files before and after the repairs.
-	Changes string `json:"changes"`
-	// Repairs counts the repairs of each kind in each file, so that Mendwire asks
-	// only once for the same thing.
-	Repairs map[string]int `json:"repairs"`
-	// Plain says that the repository has no drafts.
-	Plain bool      `json:"plain,omitempty"`
-	Run   time.Time `json:"run,omitzero"`
+	describe func(proposal.Batch) (string, error)
 }
 
 // eachRepository handles the repositories of a bundle that are in the
-// configuration. The function returns nil when there is nothing to do.
-func (p *Publisher) eachRepository(ctx context.Context, results bundle.Bundle, handle func(config.Repository, bundle.Repository) *Result) ([]Result, error) {
+// configuration. The function returns what it did.
+func (p *Publisher) eachRepository(ctx context.Context, results bundle.Bundle, handle func(config.Repository, bundle.Repository) []Result) ([]Result, error) {
 	var all []Result
 	for _, repository := range results.Repositories {
 		configured, known := p.Config.Repository(repository.Name)
 		if !known {
 			return all, fmt.Errorf("the bundle contains %s, which is not in the configuration", repository.Name)
 		}
-		result := handle(configured, repository)
+		made := handle(configured, repository)
 		if err := ctx.Err(); err != nil {
 			return all, err
 		}
-		if result == nil {
-			continue
+		for _, result := range made {
+			result.Repository = repository.Name
+			p.Log.Info("published", "repository", result.Repository, "package", result.Package,
+				"status", result.Status, "url", result.URL, "reason", result.Reason)
+			all = append(all, result)
 		}
-		result.Repository = repository.Name
-		p.Log.Info("published", "repository", result.Repository, "package", result.Package,
-			"status", result.Status, "url", result.URL, "reason", result.Reason)
-		all = append(all, *result)
 	}
 	return all, nil
 }
@@ -94,12 +76,12 @@ func (p *Publisher) propose(ctx context.Context, started time.Time, repository c
 		return err
 	}
 	var pull github.PullRequest // the last one, unless it is merged
-	var last batchRecord
+	var last proposal.Batch
 	readable := false
 	if len(pulls) > 0 && pulls[0].MergedAt == nil {
 		pull = pulls[0]
 		if readable = marker.Read(pull.Body, &last); !readable {
-			last = batchRecord{}
+			last = proposal.Batch{}
 		}
 		result.URL, result.Closed = pull.URL, pull.State != "open"
 	}
@@ -107,10 +89,10 @@ func (p *Publisher) propose(ctx context.Context, started time.Time, repository c
 		result.Status, result.Reason = StatusSkipped, "the configuration has changed since the run, and now leaves these problems out"
 		return nil
 	}
-	next := batchRecord{Changes: change.changes, Run: started, Plain: last.Plain}
+	next := proposal.Batch{Changes: change.changes, Run: started, Plain: last.Plain}
 	isOpen := pull.State == "open"
 	switch {
-	case isOpen && !last.made(pull.Head.SHA):
+	case isOpen && !last.Made(pull.Head.SHA):
 		result.Status, result.Reason = StatusSkipped, proposal.Edited.Settled()
 		return nil
 	case last.Run.After(started) && last.Run.Before(time.Now()): // else its clock was wrong
@@ -126,7 +108,7 @@ func (p *Publisher) propose(ctx context.Context, started time.Time, repository c
 		return err
 	}
 	next.Repairs = made.repairs
-	if result.Closed && (!readable || !next.hasNew(last)) {
+	if result.Closed && (!readable || !next.HasNew(last)) {
 		result.Status, result.Reason = StatusSkipped, "a pull request with these repairs was closed"
 		return nil
 	}
@@ -135,7 +117,7 @@ func (p *Publisher) propose(ctx context.Context, started time.Time, repository c
 		if there, err = p.GitHub.BranchHead(ctx, repository.Name, change.branch); err != nil {
 			return err
 		}
-		if merged := len(pulls) > 0 && pulls[0].MergedAt != nil && pulls[0].Head.SHA == there; there != "" && !merged && !last.made(there) {
+		if merged := len(pulls) > 0 && pulls[0].MergedAt != nil && pulls[0].Head.SHA == there; there != "" && !merged && !last.Made(there) {
 			result.Status, result.Reason = StatusSkipped, "the branch "+change.branch+" has commits that are not from Mendwire, so delete it to get these repairs"
 			return nil
 		}
@@ -195,21 +177,6 @@ func (p *Publisher) propose(ctx context.Context, started time.Time, repository c
 	}
 	result.Status = StatusUpdated
 	return nil
-}
-
-// made reports whether a commit is one of Mendwire's.
-func (r batchRecord) made(commit string) bool {
-	return commit != "" && (r.Head == commit || r.Last == commit)
-}
-
-// hasNew reports whether there is a repair that another pull request did not have.
-func (r batchRecord) hasNew(other batchRecord) bool {
-	for name := range maps.Keys(r.Repairs) {
-		if r.Repairs[name] > other.Repairs[name] {
-			return true
-		}
-	}
-	return false
 }
 
 func short(parts ...string) string {

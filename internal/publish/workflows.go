@@ -12,6 +12,7 @@ import (
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/gitx"
 	"github.com/yezz123/mendwire/internal/model"
+	"github.com/yezz123/mendwire/internal/proposal"
 	"github.com/yezz123/mendwire/internal/scanner"
 	"github.com/yezz123/mendwire/internal/workflow"
 )
@@ -33,15 +34,15 @@ func (p *Publisher) Repair(ctx context.Context, results bundle.Bundle) ([]Result
 	if !p.Config.RepairsWorkflows() {
 		return nil, nil
 	}
-	return p.eachRepository(ctx, results, func(configured config.Repository, repository bundle.Repository) *Result {
+	return p.eachRepository(ctx, results, func(configured config.Repository, repository bundle.Repository) []Result {
 		if len(repository.Workflows.Changes) == 0 {
 			return nil
 		}
-		result := &Result{Package: "workflows", Workflows: true}
-		if err := p.repair(ctx, results.StartedAt, configured, repository.Workflows.Changes, result); err != nil {
+		result := Result{Package: "workflows", Workflows: true}
+		if err := p.repair(ctx, results.StartedAt, configured, repository.Workflows.Changes, &result); err != nil {
 			result.Status, result.Reason = StatusFailed, err.Error()
 		}
-		return result
+		return []Result{result}
 	})
 }
 
@@ -54,7 +55,7 @@ func (p *Publisher) repair(ctx context.Context, started time.Time, repository co
 			commit, base, done, err := p.repairs(ctx, repository, changes)
 			return batched{
 				commit: commit, base: base, title: repairTitle(done), repairs: countRepairs(done),
-				describe: func(record batchRecord) (string, error) {
+				describe: func(record proposal.Batch) (string, error) {
 					return describeRepairs(repository.Name, commit.Parent, done, record)
 				},
 			}, err
