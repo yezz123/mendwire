@@ -216,6 +216,9 @@ type Limits struct {
 	// Parallel is how many repositories are handled at once.
 	Parallel    int           `yaml:"parallel"`
 	TestTimeout time.Duration `yaml:"test_timeout"`
+	// MonthlyUSD is what all runs, answers to issues and evals of a calendar month
+	// may spend on models together. Without it, only the other limits hold.
+	MonthlyUSD *float64 `yaml:"monthly_usd"`
 }
 
 // Agent configures the fallback used when a plain version bump is not enough.

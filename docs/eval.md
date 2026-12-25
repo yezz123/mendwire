@@ -10,6 +10,8 @@ The eval measures how well the triage agent answers. People label real questions
 
 You pay a model for every question, up to [`triage.max_question_usd`](./configuration.md#triage) for each, which is $1 unless you change it. `eval.max_budget_usd` must name a limit for each run, because there is no default. A run starts no question with less than $0.30 left, and leaves the rest as "not asked". Start small and read what the first run spent.
 
+With [a limit for each month](./agent.md#a-limit-for-each-month), an eval only starts when all that it may cost is still there without the part for urgent vulnerabilities. Half an eval would say little.
+
 ## The arms
 
 | Arm | What answers | It shows |
@@ -193,6 +195,6 @@ The reasons for what did not finish:
 
 The job that runs the model has no token that can write, and the job that posts has no key and checks `eval.json` as untrusted.
 
-Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the budgets, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+Only pull requests from the same repository run the eval, because a fork gets no secrets. Such a pull request can send the key of the model elsewhere with `providers:`, raise the budgets and the limit for the month, and add repositories that the read token can clone. That is the same trust as editing the workflow, so protect both files with [code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
 
 The `change` run comments on its pull request, so `tracker.repository` has to be the central repository itself. `mendwire eval report` refuses another one.

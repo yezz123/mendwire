@@ -76,7 +76,7 @@ For triage, and to judge mistakes in your own code, the agent can only read the 
 
 - <Icon icon="eye" /> **Read every pull request** before you merge it, above all changes by the agent.
 - <Icon icon="key-round" /> **Give `run` only a token that can read.** The tests run beside this token and the key of your model, and hostile code could look for them.
-- <Icon icon="coins" /> **Give the model's key a low spending limit**, for the same reason.
+- <Icon icon="coins" /> **Give the model's key a low spending limit**, for the same reason. [Mendwire's own limit for a month](./agent.md#a-limit-for-each-month) does not replace it: `run` says what it cost, so hostile code in a test could report less.
 - <Icon icon="folder-git-2" /> **Keep the central repository private.** Its issues show which projects are vulnerable.
 
 Mendwire stops what a test leaves running, except on Windows, and never uses the token in a folder where tests ran. But hostile code can hide from that. The write token may reach more, because `publish` runs no project code.

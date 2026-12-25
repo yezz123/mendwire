@@ -35,6 +35,9 @@ type Tracker struct {
 	Config config.Config
 	Log    *slog.Logger
 	Now    func() time.Time
+	// Patience is how long a change of the costs waits before it looks whether
+	// another job has overwritten it.
+	Patience time.Duration
 }
 
 // Summary counts what Sync did.
