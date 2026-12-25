@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/yezz123/mendwire/internal/bundle"
 	"github.com/yezz123/mendwire/internal/triage"
 )
 
@@ -16,10 +19,18 @@ import (
 // solve. Without a pause, a daily run would pay for the same failure every day.
 const retryAfter = 7 * 24 * time.Hour
 
+const (
+	// maxWork is the size of the largest change that a run saves for the next one.
+	maxWork = 1 << 20
+	// maxWorks is how many changes there can be. Each worker has a few.
+	maxWorks = 200
+)
+
 // Memory remembers, between runs, which updates the agent could not solve, which
 // workarounds it wrote and what it answered about findings, and which commits
-// Gitleaks has read. It only saves money and time: losing it is harmless, and
-// answers are checked again before they count.
+// Gitleaks has read. Of a run that was stopped, it also keeps the changes by the
+// agent. It only saves money and time: losing it is harmless, and answers and
+// changes are checked again before they count.
 type Memory struct {
 	path  string
 	mu    sync.Mutex
@@ -33,6 +44,22 @@ type memoryState struct {
 	Answers     map[string]triage.Answer    `json:"answers"`
 	Judgements  map[string]triage.Judgement `json:"judgements,omitempty"`
 	Histories   map[string]history          `json:"histories,omitempty"`
+	Works       map[string]work             `json:"works,omitempty"`
+}
+
+// work is a change by the agent in a run that has not ended yet, or was stopped.
+type work struct {
+	Commit string       `json:"commit"` // what the change is for
+	Patch  []byte       `json:"patch"`
+	Agent  bundle.Agent `json:"agent"`
+	Made   time.Time    `json:"made"`
+}
+
+// again returns the record of the work for a later run, which does not pay for it.
+func (w work) again() bundle.Agent {
+	record := w.Agent
+	record.CostUSD = 0
+	return record
 }
 
 // LoadMemory reads a memory file. A missing or damaged file is an empty memory.
@@ -50,6 +77,9 @@ func LoadMemory(path string) *Memory {
 	}
 	if memory.state.Histories == nil {
 		memory.state.Histories = map[string]history{}
+	}
+	if memory.state.Works == nil {
+		memory.state.Works = map[string]work{}
 	}
 	if memory.state.Answers == nil {
 		memory.state.Answers = map[string]triage.Answer{}
@@ -93,22 +123,36 @@ func (m *Memory) Save() error {
 			delete(m.state.Histories, key)
 		}
 	}
+	for key, saved := range m.state.Works {
+		if !m.within(saved.Made, retryAfter) {
+			delete(m.state.Works, key)
+		}
+	}
 	if err := m.write(); err != nil {
 		return fmt.Errorf("the next run will ask the agent again, because its answers could not be saved: %w", err)
 	}
 	return nil
 }
 
+// write replaces the file in one step, because the run can be stopped at any
+// moment. The old one could be a link, or readable for others, and does not stay.
 func (m *Memory) write() error {
 	data, err := json.Marshal(m.state)
 	if err != nil {
 		return err
 	}
-	// Always a new file: the old one could be a link, or readable for others.
-	if err := os.Remove(m.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	file, err := os.CreateTemp(filepath.Dir(m.path), filepath.Base(m.path)+".*.new")
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.path, data, 0o600)
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Close()); err == nil {
+		err = os.Rename(file.Name(), m.path)
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
 }
 
 func (m *Memory) within(moment time.Time, limit time.Duration) bool {
@@ -116,13 +160,16 @@ func (m *Memory) within(moment time.Time, limit time.Duration) bool {
 	return age >= -time.Second && age < limit
 }
 
+// gaveUp reports whether the agent had its chance a short time ago. Work that is
+// still here does not count, because no run has finished it.
 func (m *Memory) gaveUp(key string) bool {
 	if m == nil {
 		return false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.within(m.state.Failed[key], retryAfter)
+	_, unfinished := m.state.Works[key]
+	return !unfinished && m.within(m.state.Failed[key], retryAfter)
 }
 
 func (m *Memory) giveUp(key string) {
@@ -142,7 +189,8 @@ func (m *Memory) hasWorkaround(key string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.within(m.state.Workarounds[key], triage.MaxAge)
+	_, unfinished := m.state.Works[key]
+	return !unfinished && m.within(m.state.Workarounds[key], triage.MaxAge)
 }
 
 func (m *Memory) keepWorkaround(key string) {
@@ -175,6 +223,40 @@ func (m *Memory) keepHistory(repository string, known history) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state.Histories[repository] = known
+}
+
+// work returns a change that the agent made for the same commit before the run was
+// stopped.
+func (m *Memory) work(key, commit string) (work, bool) {
+	if m == nil {
+		return work{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	saved, known := m.state.Works[key]
+	return saved, known && commit != "" && saved.Commit == commit && m.within(saved.Made, retryAfter)
+}
+
+func (m *Memory) keepWork(key string, saved work) {
+	if m == nil || len(saved.Patch) > maxWork {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, known := m.state.Works[key]; known || len(m.state.Works) < maxWorks {
+		saved.Made = m.now().UTC()
+		m.state.Works[key] = saved
+	}
+}
+
+// finished forgets the changes in a repository, because they are in the results.
+func (m *Memory) finished(repository string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.state.Works, func(key string, _ work) bool { return strings.HasPrefix(key, repository+" ") })
 }
 
 // Answer implements triage.Memory.

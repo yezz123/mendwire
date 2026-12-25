@@ -73,16 +73,29 @@ func (p *Pipeline) Run(ctx context.Context, dir string) (bundle.Bundle, error) {
 	defer p.remove(work)
 	p.Scanner.Prepare(ctx, filepath.Join(work, "scanner"))
 
-	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(p.Config.Repositories))}
-	_ = parallel.Run(ctx, len(p.Config.Repositories), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
+	visits := make([]*visit, len(p.Config.Repositories))
+	result := bundle.Bundle{StartedAt: started, Repositories: make([]bundle.Repository, len(visits))}
+	_ = parallel.Run(ctx, len(visits), p.Config.Limits.Parallel, func(ctx context.Context, i int) error {
 		visit := &visit{pipeline: p, repository: p.Config.Repositories[i], dir: filepath.Join(work, strconv.Itoa(i)), bundleDir: dir}
 		visit.do(func() error { return visit.all(ctx) })
-		result.Repositories[i] = visit.finish(ctx.Err() != nil)
+		result.Repositories[i], visits[i] = visit.finish(ctx.Err() != nil), visit
 		return nil // failures are recorded per repository
 	})
 	result.FinishedAt = time.Now().UTC()
-	return result, errors.Join(ctx.Err(), bundle.Write(dir, result), p.Memory.Save())
+	err = errors.Join(ctx.Err(), bundle.Write(dir, result))
+	if err == nil { // nobody may publish the results of a run that was stopped
+		for _, visit := range visits {
+			if visit.worker != nil {
+				p.Memory.finished(visit.repository.Name)
+			}
+		}
+	}
+	return result, errors.Join(err, p.Memory.Save())
 }
+
+// save writes the memory while the run goes on, in case nobody lets it end. A
+// problem shows at the end, when it is saved for the last time.
+func (p *Pipeline) save() { _ = p.Memory.Save() }
 
 // survive turns a crash into an error. The files of a project can hold anything,
 // and one of them must not cost the other projects their results.

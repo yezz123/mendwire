@@ -196,6 +196,7 @@ func (v *visit) finish(stopped bool) bundle.Repository {
 	} else {
 		p.remove(v.dir) // all of them together can fill the disk
 	}
+	p.save()
 	if v.err != nil {
 		found.Error = v.err.Error()
 	}

@@ -24,16 +24,22 @@ func (w *worker) agentReady() bool {
 // improve asks the agent to work on an update, until that solves it or no attempt
 // is left.
 func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, error) {
-	key := w.memoryKey(result.Plan)
-	if w.pipeline.Memory.gaveUp(key) {
+	if !w.unsolved(result) {
 		return result, nil
 	}
+	key := w.memoryKey(result.Plan)
 	alone, err := w.savedPatch(result.Plan)
 	if err != nil {
 		return result, err
 	}
+	if result, err = w.reuse(ctx, key, result, alone); err != nil || w.pipeline.Memory.gaveUp(key) {
+		return result, err
+	}
 	for w.needsAgent(result) {
 		if result, err = w.askAgent(ctx, result, alone); err != nil {
+			return result, err
+		}
+		if err := w.keep(key, result); err != nil {
 			return result, err
 		}
 	}
@@ -44,6 +50,55 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 		w.tried(key, result.Agent)
 	}
 	return result, nil
+}
+
+// keep saves work of the agent at once. It is paid for, and the run can be stopped
+// before the project is finished.
+func (w *worker) keep(key string, result bundle.Fix) error {
+	if result.Agent == nil || !result.Agent.Changed {
+		return nil
+	}
+	patch, err := w.savedPatch(result.Plan)
+	if err != nil {
+		return err
+	}
+	w.pipeline.Memory.keepWork(key, work{Commit: w.commit, Patch: patch, Agent: *result.Agent})
+	w.pipeline.save()
+	return nil
+}
+
+// reuse takes over what the agent changed in a run that was stopped. The change is
+// checked again like new work, and the earlier result stays when it does not hold,
+// or when there is none.
+func (w *worker) reuse(ctx context.Context, key string, earlier bundle.Fix, alone []byte) (bundle.Fix, error) {
+	saved, known := w.pipeline.Memory.work(key, w.commit)
+	if !known {
+		return earlier, nil
+	}
+	record := saved.again()
+	before := earlier
+	before.Agent = &record
+	err := w.takeOver(ctx, earlier.Plan, saved.Patch)
+	var result bundle.Fix
+	if err == nil {
+		result, err = w.checkAgent(ctx, before, alone, record.Summary)
+	}
+	if err != nil {
+		w.pipeline.Log.Warn("a saved change by the agent does not hold any more", "repository", w.repository.Name, "package", earlier.Plan.Name, "error", redact.Text(err.Error()))
+		return earlier, errors.Join(ctx.Err(), w.putBack(earlier, alone))
+	}
+	return result, nil
+}
+
+// takeOver makes a saved change in a clean checkout.
+func (w *worker) takeOver(ctx context.Context, plan fix.Plan, patch []byte) error {
+	if err := os.WriteFile(w.patchFile(plan), patch, 0o600); err != nil {
+		return err
+	}
+	if err := w.repo.Reset(ctx); err != nil {
+		return err
+	}
+	return w.repo.Apply(ctx, w.patchFile(plan))
 }
 
 // needsAgent reports whether the agent could improve the result and may still
