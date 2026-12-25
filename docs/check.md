@@ -119,6 +119,43 @@ Found 2 problems in the project's own files: 1 critical, 1 high.
 - <Icon icon="file-warning" /> **A file that a tool cannot read** makes the check incomplete, for example a workflow with a mistake in it. The report names it. Only for `code` it is a `low` problem and the check goes on, because Opengrep does not know every way to write correct code.
 - <Icon icon="check" /> **To accept a problem,** write its name into `ignore`, such as `gitleaks/private-key`, and the file as `path`.
 
+## See what uses AI
+
+<Note>
+
+This part is newer than version 0.3.0. To use it today, [build Mendwire yourself](./install.md#build-the-newest-version).
+
+</Note>
+
+`--ai` lists what your project uses AI for, and in which file:
+
+```bash
+mendwire check --ai
+```
+
+```text
+What this project uses AI for
+  provider     OpenAI             package.json:7, src/chat.ts:1
+  model        gpt-6.3-astra      src/chat.ts:12
+  library      Vercel AI SDK      package.json:6
+  agent        Claude Code        .github/workflows/review.yml:14, CLAUDE.md
+  tool server  files              .mcp.json:3, starts npx @acme/files, in any version
+  tool server  issues             .mcp.json:7, at mcp.acme.example
+```
+
+| Kind | Is |
+| --- | --- |
+| <Icon icon="cloud" /> `provider` | a service that answers your code, or a server for models on your own computer |
+| <Icon icon="cpu" /> `model` | a name of a model in the code or the settings |
+| <Icon icon="package-check" /> `library` | a package to build with models or agents |
+| <Icon icon="bot" /> `agent` | an agent that works on the project, because a workflow starts it or a file has instructions for it |
+| <Icon icon="wrench" /> `tool server` | an MCP server in the settings of an agent. "In any version" means that each start can download other code |
+
+- <Icon icon="scale" /> **The list judges nothing,** and never fails the check. `--also code` looks for [unsafe use of AI](./what-it-checks.md#unsafe-use-of-ai).
+- <Icon icon="hard-drive" /> **It needs no Docker and no key,** and sends nothing away. It only knows names, so it cannot see a service that your code reaches under a name of your own.
+- <Icon icon="eye-off" /> **It shows no key.** Of a tool server, you see its name, what it starts, or the computer that it is on.
+- <Icon icon="folder" /> **Files that Git ignores,** installed packages, lockfiles and texts such as a README are left out.
+
 ## More ways to check
 
 - <Icon icon="git-pull-request" /> **Only what a change adds:** [compare with an older version](./configuration.md#only-what-a-change-adds).

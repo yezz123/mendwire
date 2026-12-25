@@ -193,6 +193,36 @@ func TestCheckLooksAtTheProjectsOwnFiles(t *testing.T) {
 	contains(t, app.do(ExitError, "check", dir, "--also", "secret"), `--also: there is no check for "secret"`)
 }
 
+func TestCheckListsTheUseOfAI(t *testing.T) {
+	t.Parallel()
+	dir := gittest.Repository(t, map[string]string{
+		"package-lock.json": lockfile("1.0.1"), "mendwire.yml": "version: 1\nexclude_paths: [examples]\n", ".gitignore": "local.py\n",
+		"app/chat.ts": "import OpenAI from 'openai'\n", "examples/a.py": "import anthropic\n",
+		".mcp.json": `{"mcpServers": {"files": {"command": "npx", "args": ["-y", "@acme/files"], "env": {"KEY": "` + leaked + `"}}}}`,
+	})
+	writeFiles(t, dir, map[string]string{"local.py": "import cohere\n"}) // Git ignores it
+	written := filepath.Join(t.TempDir(), "json")
+	text := newApp(t).do(ExitOK, "check", dir, "--ai", "--output", "json="+written)
+	contains(t, text, "What this project uses AI for", "OpenAI  app/chat.ts:1", "starts npx @acme/files, in any version", "No known vulnerabilities in 1 component")
+	for _, output := range []string{text, read(t, written)} {
+		if strings.Contains(output, leaked) || strings.Contains(output, "Anthropic") || strings.Contains(output, "Cohere") {
+			t.Errorf("a secret, or a file that is no part of the project, is in:\n%s", output)
+		}
+	}
+	contains(t, read(t, written), `"kind": "tool server"`, `"any_version": true`)
+	if text := newApp(t).do(ExitOK, "check", dir); strings.Contains(text, "OpenAI") {
+		t.Errorf("nobody asked for the list:\n%s", text)
+	}
+
+	broken := project(t, map[string]string{"package-lock.json": lockfile("1.0.1"), ".mcp.json": "{" + leaked})
+	text = newApp(t).do(ExitError, "check", broken, "--ai")
+	contains(t, text, ".mcp.json: it could not be read as JSON", "incomplete")
+	if strings.Contains(text, leaked) {
+		t.Errorf("the secret is in:\n%s", text)
+	}
+	contains(t, newApp(t).do(ExitError, "check", "--rootfs", dir, "--ai"), "--ai is about the files of a project")
+}
+
 func TestActionLooksAtTheProjectsOwnFiles(t *testing.T) {
 	t.Parallel()
 	origin := gittest.Repository(t, map[string]string{"app/pay.py": "key = '" + leaked + "'\n", unsafeWorkflow: unpinned})
