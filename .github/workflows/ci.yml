@@ -266,8 +266,16 @@ jobs:
         shell: powershell
         env:
           MENDWIRE_INSTALL_DIR: ${{ runner.temp }}\old-powershell
+        # Windows can hold a program for a moment after it ended. Here it holds
+        # them until the step ends, and the installation has to work anyway.
         run: |
+          $held = [Collections.ArrayList]::new()
+          function Copy-Item {
+            Microsoft.PowerShell.Management\Copy-Item @args
+            [void]$held.Add([IO.File]::OpenRead(($args -like '*.exe')[0]))
+          }
           Get-Content -Raw install.ps1 | Invoke-Expression
+          if ($held.Count -ne 2) { throw "$($held.Count) programs were held" }
           & "$env:MENDWIRE_INSTALL_DIR\mendwire.exe" --version
       - name: Install with Chocolatey
         if: runner.os == 'Windows'
