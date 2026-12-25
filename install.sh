@@ -4,10 +4,11 @@
 #   curl -fsSL https://mendwire.dev/install.sh | sh
 #
 # It downloads a release from GitHub, compares the SHA-256 checksum, and copies
-# one file. It needs no root and changes nothing else.
+# one file, or two with a team of agents. It needs no root and changes nothing else.
 #
 # MENDWIRE_VERSION      a version such as 0.2.0; default: the newest
 # MENDWIRE_INSTALL_DIR  default: ~/.local/bin
+# MENDWIRE_TEAM         1 also installs mendwire-team, for a team of agents
 # MENDWIRE_BASE_URL     a mirror with the files of the release
 set -eu
 
@@ -56,26 +57,40 @@ main() {
   esac
 
   base=${MENDWIRE_BASE_URL:-$releases/download/v$version}
-  archive=mendwire_${version}_${system}_${machine}.tar.gz
   directory=${MENDWIRE_INSTALL_DIR:-$HOME/.local/bin}
-  work=$(mktemp -d)
-  trap 'rm -rf "$work" "$directory/.mendwire.new"' EXIT
-  echo "Downloading mendwire $version for $system/$machine"
-  download "$base/checksums.txt" "$work/checksums.txt"
-  download "$base/$archive" "$work/$archive"
-  want=$(awk -v name="$archive" '$2 == name { print $1 }' "$work/checksums.txt")
-  [ -n "$want" ] || fail "checksums.txt does not list $archive"
-  [ "$(checksum "$work/$archive")" = "$want" ] || fail "the checksum of $archive is wrong; nothing was installed"
-  tar -xzf "$work/$archive" -C "$work" mendwire
+  case ${MENDWIRE_TEAM:-} in
+    1 | true) programs="mendwire mendwire-team" ;;
+    "" | 0 | false)
+      programs=mendwire
+      # One that is there would not understand the new mendwire.
+      if [ -e "$directory/mendwire-team" ]; then programs="mendwire mendwire-team"; fi
+      ;;
+    *) fail "MENDWIRE_TEAM can be 1 or 0, and not \"$MENDWIRE_TEAM\"" ;;
+  esac
 
-  mkdir -p "$directory"
-  # A running mendwire can be replaced this way, but not overwritten. One that
-  # works stays when the new one does not start.
-  cp "$work/mendwire" "$directory/.mendwire.new"
-  chmod 755 "$directory/.mendwire.new"
-  installed=$("$directory/.mendwire.new" --version) || fail "mendwire $version does not start on this computer; nothing was installed"
-  mv -f "$directory/.mendwire.new" "$directory/mendwire"
-  echo "Installed $installed in $directory"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work" "$directory/.mendwire.new" "$directory/.mendwire-team.new"' EXIT
+  download "$base/checksums.txt" "$work/checksums.txt"
+  for program in $programs; do
+    echo "Downloading $program $version for $system/$machine"
+    archive=${program}_${version}_${system}_${machine}.tar.gz
+    want=$(awk -v name="$archive" '$2 == name { print $1 }' "$work/checksums.txt")
+    [ -n "$want" ] || fail "checksums.txt does not list $archive; nothing was installed"
+    download "$base/$archive" "$work/$archive"
+    [ "$(checksum "$work/$archive")" = "$want" ] || fail "the checksum of $archive is wrong; nothing was installed"
+    tar -xzf "$work/$archive" -C "$work" "$program"
+
+    mkdir -p "$directory"
+    # A running program can be replaced this way, but not overwritten. One that
+    # works stays when a new one does not start.
+    cp "$work/$program" "$directory/.$program.new"
+    chmod 755 "$directory/.$program.new"
+    "$directory/.$program.new" --version >"$work/$program.version" || fail "$program $version does not start on this computer; nothing was installed"
+  done
+  for program in $programs; do
+    mv -f "$directory/.$program.new" "$directory/$program"
+    echo "Installed $(cat "$work/$program.version") in $directory"
+  done
   case ":$PATH:" in
     *":$directory:"*) ;;
     *) echo "Add $directory to your PATH to run it as \"mendwire\"." ;;

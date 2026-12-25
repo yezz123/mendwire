@@ -3,10 +3,12 @@
 #   irm https://mendwire.dev/install.ps1 | iex
 #
 # It downloads a release from GitHub, compares the SHA-256 checksum, copies one
-# file, and adds its folder to your PATH. It needs no administrator.
+# file, or two with a team of agents, and adds their folder to your PATH. It needs
+# no administrator.
 #
 # MENDWIRE_VERSION      a version such as 0.2.0; default: the newest
 # MENDWIRE_INSTALL_DIR  default: %LOCALAPPDATA%\Programs\mendwire
+# MENDWIRE_TEAM         1 also installs mendwire-team, for a team of agents
 # MENDWIRE_BASE_URL     a mirror with the files of the release
 
 # In a block, so that the settings below end with it. It never calls exit, which
@@ -41,26 +43,37 @@
 
     $base = if ($env:MENDWIRE_BASE_URL) { $env:MENDWIRE_BASE_URL } else { "https://github.com/$repository/releases/download/v$version" }
     $directory = if ($env:MENDWIRE_INSTALL_DIR) { $env:MENDWIRE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\mendwire' }
-    $archive = "mendwire_${version}_windows_$machine.zip"
+    $programs = switch ($env:MENDWIRE_TEAM) {
+        { $_ -in '1', 'true' } { 'mendwire', 'mendwire-team' }
+        { $_ -in $null, '', '0', 'false' } {
+            'mendwire'
+            # One that is there would not understand the new mendwire.
+            if (Test-Path "$directory\mendwire-team.exe") { 'mendwire-team' }
+        }
+        default { throw "mendwire: MENDWIRE_TEAM can be 1 or 0, and not `"$_`"" }
+    }
     $work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
     New-Item -ItemType Directory $work | Out-Null
     try {
-        Write-Host "Downloading mendwire $version for windows/$machine"
         Invoke-WebRequest -UseBasicParsing "$base/checksums.txt" -OutFile "$work\checksums.txt"
-        Invoke-WebRequest -UseBasicParsing "$base/$archive" -OutFile "$work\$archive"
-        $line = Get-Content "$work\checksums.txt" | Where-Object { ($_ -split '\s+')[1] -eq $archive }
-        if (-not $line) { throw "mendwire: checksums.txt does not list $archive" }
-        if ((Get-FileHash "$work\$archive" -Algorithm SHA256).Hash -ne ($line -split '\s+')[0]) {
-            throw "mendwire: the checksum of $archive is wrong; nothing was installed"
+        foreach ($program in $programs) {
+            Write-Host "Downloading $program $version for windows/$machine"
+            $archive = "${program}_${version}_windows_$machine.zip"
+            $line = Get-Content "$work\checksums.txt" | Where-Object { ($_ -split '\s+')[1] -eq $archive }
+            if (-not $line) { throw "mendwire: checksums.txt does not list $archive; nothing was installed" }
+            Invoke-WebRequest -UseBasicParsing "$base/$archive" -OutFile "$work\$archive"
+            if ((Get-FileHash "$work\$archive" -Algorithm SHA256).Hash -ne ($line -split '\s+')[0]) {
+                throw "mendwire: the checksum of $archive is wrong; nothing was installed"
+            }
+            Expand-Archive "$work\$archive" -DestinationPath "$work\$program"
         }
-        Expand-Archive "$work\$archive" -DestinationPath "$work\files"
         New-Item -ItemType Directory -Force $directory | Out-Null
-        Copy-Item -Force "$work\files\mendwire.exe" $directory
+        foreach ($program in $programs) { Copy-Item -Force "$work\$program\$program.exe" $directory }
     } finally {
         Remove-Item -Recurse -Force $work
     }
 
-    Write-Host "Installed $(& "$directory\mendwire.exe" --version) in $directory"
+    foreach ($program in $programs) { Write-Host "Installed $(& "$directory\$program.exe" --version) in $directory" }
     # From the registry, because [Environment] would replace each %variable% in
     # your PATH by its value.
     $variables = 'registry::HKEY_CURRENT_USER\Environment'

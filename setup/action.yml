@@ -3,7 +3,12 @@ description: Build Mendwire at the version of this action and put it on the PATH
 author: yezz123
 branding: { icon: shield, color: green }
 
-# There are no inputs: the version is the one after the @ in `uses`.
+# The version is the one after the @ in `uses`.
+
+inputs:
+  team:
+    description: With true, also build mendwire-team, the program for a team of agents. It takes the packages in it from npm.
+    default: "false"
 
 outputs:
   version:
@@ -16,15 +21,28 @@ outputs:
 runs:
   using: composite
   steps:
-    # setup-go changes the Go of the whole job. This remembers the one that was
-    # there, and build.sh puts it back.
-    - name: Remember the Go of the job
+    # setup-go changes the Go of the whole job, and setup-bun its Bun. This
+    # remembers the ones that were there, and they come back after each build.
+    - name: Remember the Go and the Bun of the job
       id: job
       shell: bash
+      env:
+        TEAM: ${{ inputs.team }}
       run: |
+        case $TEAM in
+          true | false) ;;
+          *) echo "::error::The input team can be true or false, and not \"$TEAM\""; exit 1 ;;
+        esac
         echo "source=$GITHUB_ACTION_PATH/.." >> "$GITHUB_OUTPUT" # github.action_path is wrong in a job container
         echo "toolchain=$GOTOOLCHAIN" >> "$GITHUB_OUTPUT"
         if root=$(GOTOOLCHAIN=local go env GOROOT 2>/dev/null); then echo "go=$root/bin" >> "$GITHUB_OUTPUT"; fi
+        if [ "$TEAM" = false ]; then exit 0; fi
+        sed -n 's/.*"packageManager": "bun@\([0-9.]*\)".*/wanted=\1/p' "$GITHUB_ACTION_PATH/../team/package.json" >> "$GITHUB_OUTPUT"
+        if bun=$(command -v bun); then
+          bun=$(dirname "$bun")
+          if command -v cygpath > /dev/null; then bun=$(cygpath --windows "$bun"); fi
+          echo "bun=$bun" >> "$GITHUB_OUTPUT"
+        fi
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       env:
@@ -43,3 +61,16 @@ runs:
     - name: Put Mendwire on the PATH
       shell: bash
       run: echo "$RUNNER_TEMP/mendwire-bin" >> "$GITHUB_PATH" # zizmor: ignore[github-env] a fixed folder
+    - name: Set up Bun
+      if: inputs.team == 'true'
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ steps.job.outputs.wanted }}
+        no-cache: true # other jobs could fill a cache with something harmful
+    - name: Build mendwire-team
+      if: inputs.team == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.build.outputs.version }}
+        JOB_BUN: ${{ steps.job.outputs.bun }}
+      run: bash "$GITHUB_ACTION_PATH/build-team.sh" "$RUNNER_TEMP/mendwire-bin"

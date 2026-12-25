@@ -8,19 +8,22 @@ Normally one agent does each job alone. With a team, that agent becomes the lead
 
 <Note>
 
-The program for a team is not part of a release yet. The first step below shows how to build it.
+A release has the program for a team when it is newer than version 0.2.0. Until the next release, [build both programs yourself](#build-both-yourself).
 
 </Note>
 
 ## Turn it on
 
-1. **Build the program.** The team runs in a second program, `mendwire-team`. You need Go, [Bun](https://bun.sh) and a clone of this repository:
+1. **Install the program.** The team runs in a second program, `mendwire-team`. It takes 70 to 100 MB, so it does not come with Mendwire unless you ask for it:
 
-```bash
-make build team
-```
+| You use | Do this |
+| --- | --- |
+| Homebrew | `brew install yezz123/tap/mendwire yezz123/tap/mendwire-team` |
+| `install.sh` or `install.ps1` | set `MENDWIRE_TEAM` to `1`, [as here](./install.md#with-a-team-of-agents) |
+| a workflow on GitHub | give [`yezz123/mendwire/setup`](./action.md#run-other-commands) the input `team: "true"` |
+| something else, also Chocolatey | download the file that starts with `mendwire-team` from [the release](https://github.com/yezz123/mendwire/releases) of your Mendwire, and put the program in it on your `PATH` |
 
-2. **Put it on your `PATH`.** Both files are in `bin`. Take them from the same version, and update them together, because an old one does not understand a new one. In a workflow, do both in a step before `mendwire run`.
+2. **Update both together.** They only understand each other when they come from the same release. Otherwise the work stops with a message that says so. Homebrew and the scripts keep them together.
 
 3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](./agent.md#choose-a-model):
 
@@ -36,6 +39,16 @@ team:
 ```
 
 `mendwire models test NAME --config mendwire.yml` then tests the model with a team.
+
+### Build both yourself
+
+You need Go, [Bun](https://bun.sh) and a clone of this repository. Both programs are then in `bin`:
+
+```bash
+make build team
+```
+
+There is no program for Linux with musl, such as Alpine, and none in the Docker images. On Alpine, the same command makes one that works there.
 
 ## Who does what
 
