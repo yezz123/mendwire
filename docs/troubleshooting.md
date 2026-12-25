@@ -115,6 +115,6 @@ Many. Those of Anthropic, everything on [LLM Gateway](https://llmgateway.io), an
 
 ## Still stuck?
 
-[Open an issue](https://github.com/yezz123/mendwire/issues). Say what you did, what you saw, and what `mendwire version` prints. Leave out passwords, and the names of private projects.
+[Open an issue](https://github.com/yezz123/mendwire/issues/new/choose). Say what you did, what you saw, and what `mendwire version` prints. Leave out passwords, and the names of private projects.
 
 Did you find a security hole in Mendwire itself? Please [report it in private](https://github.com/yezz123/mendwire/security/advisories/new).

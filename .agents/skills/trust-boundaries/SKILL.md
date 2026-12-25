@@ -5,7 +5,7 @@ description: What Mendwire trusts and what it does not, and how to keep it that 
 
 # Trust boundaries
 
-Mendwire installs and tests projects, and that runs code of many strangers. Assume that this code is hostile, and that it knows how Mendwire works. [The architecture](../../../docs/architecture.md#two-jobs) explains the design. This page says what it means for a change.
+Mendwire installs and tests projects, and that runs code of many strangers. Assume that this code is hostile, and that it knows how Mendwire works. [Safety and privacy](../../../docs/safety.md#two-jobs) explains the design. This page says what it means for a change.
 
 ## Who may do what
 
@@ -43,7 +43,7 @@ Only a bundle goes from `run` to `publish`. `internal/layers_test.go` fails when
 
 1. Say to yourself what a hostile project, advisory or model could now do that it could not do before.
 2. Write a test in which somebody tries exactly that, and in which Mendwire refuses.
-3. Change [the architecture](../../../docs/architecture.md) when the change moves a boundary, or sends something to another service.
+3. Change [safety and privacy](../../../docs/safety.md) when the change moves a boundary, or sends something to another service.
 4. Name the change in the pull request under "To know before merging".
 
 You found a hole that is already there? Do not open an issue or a pull request with the details. [The security policy](../../../SECURITY.md) says how to report it.

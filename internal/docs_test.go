@@ -32,27 +32,17 @@ type site struct {
 func readSite(t *testing.T) site {
 	t.Helper()
 	var s site
-	if err := json.Unmarshal([]byte(readDoc(t, "docs/docs.json")), &s); err != nil {
+	if err := json.Unmarshal([]byte(read(t, "../docs/docs.json")), &s); err != nil {
 		t.Fatal(err)
 	}
 	return s
-}
-
-// readDoc reads a file, named from the top of the repository.
-func readDoc(t *testing.T, name string) string {
-	t.Helper()
-	text, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(text)
 }
 
 // onlyOnGitHub lists the pages that the website leaves out.
 func onlyOnGitHub(t *testing.T) []string {
 	t.Helper()
 	var names []string
-	for line := range strings.Lines(readDoc(t, "docs/.mintignore")) {
+	for line := range strings.Lines(read(t, "../docs/.mintignore")) {
 		if name := strings.TrimSpace(line); name != "" && !strings.HasPrefix(name, "#") {
 			names = append(names, name)
 		}
@@ -97,7 +87,7 @@ func TestTheWebsiteForwardsToTheInstallScripts(t *testing.T) {
 			t.Errorf("%s leads to %s", redirect.Source, redirect.Destination)
 			continue
 		}
-		readDoc(t, name)
+		read(t, "../"+name)
 		got = append(got, redirect.Source)
 	}
 	if slices.Sort(got); !slices.Equal(got, want) {
@@ -140,7 +130,7 @@ func TestThePagesWorkOnTheWebsite(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			head, body, ok := strings.Cut(strings.TrimPrefix(readDoc(t, "docs/"+name), "---\n"), "\n---\n")
+			head, body, ok := strings.Cut(strings.TrimPrefix(read(t, "../docs/"+name), "---\n"), "\n---\n")
 			if !ok {
 				t.Fatal("it does not begin with a title, a description and an icon")
 			}
@@ -188,12 +178,17 @@ func TestThePagesWorkOnTheWebsite(t *testing.T) {
 // Links that lead nowhere are easy to make when a page or a heading changes.
 func TestTheLinksInTheDocsWork(t *testing.T) {
 	t.Parallel()
-	pages := []string{"README.md", "CONTRIBUTING.md", "SECURITY.md", "team/README.md"}
+	pages := []string{"README.md", "CONTRIBUTING.md", "SECURITY.md", "ACCESSIBILITY.md", "AGENTS.md", "team/README.md"}
+	skills, err := fs.Glob(os.DirFS(".."), ".agents/skills/*/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages = append(pages, skills...)
 	for _, name := range docs(t) {
 		pages = append(pages, "docs/"+name)
 	}
 	for _, name := range pages {
-		for _, target := range links(prose(readDoc(t, name))) {
+		for _, target := range links(prose(read(t, "../"+name))) {
 			if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
 				continue
 			}
@@ -213,7 +208,7 @@ func TestTheLinksInTheDocsWork(t *testing.T) {
 				t.Errorf("%s: %s leads nowhere", name, target)
 				continue
 			}
-			if anchor != "" && !slices.Contains(anchors(readDoc(t, file)), anchor) {
+			if anchor != "" && !slices.Contains(anchors(read(t, "../"+file)), anchor) {
 				t.Errorf("%s: %s names a heading that does not exist", name, target)
 			}
 		}
