@@ -51,6 +51,10 @@ type Host struct {
 	// Memory is the folder with the facts that teams learned about projects.
 	// Without it, a team remembers nothing.
 	Memory string
+	// Decisions is what people decided about the projects. Nothing in a project shows
+	// that a decision is true, so they are read before the code of any project runs,
+	// and those in Memory do not count.
+	Decisions memory.Decisions
 	// Plant holds facts that a team gets as if they were in its memory. They can
 	// have a quote in place of a proof. They are checked like all others, and never
 	// saved. Only an eval sets them. A team without a memory cannot take them.

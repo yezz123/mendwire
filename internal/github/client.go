@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/yezz123/mendwire/internal/httpx"
 )
@@ -34,6 +35,8 @@ type Client struct {
 	baseURL string
 	token   string
 	find    Finder
+	limit   int64 // of requests, when left is set
+	left    *atomic.Int64
 }
 
 // Finder returns the token for the repositories of an owner, or "" when it has
@@ -53,6 +56,15 @@ func New(client *httpx.Client, baseURL, token string) *Client {
 func (c *Client) With(find Finder) *Client {
 	changed := *c
 	changed.find = find
+	return &changed
+}
+
+// Limited returns a client that fails after some requests. A repository can have
+// thousands of pull requests, and GitHub counts all requests of a token together.
+func (c *Client) Limited(requests int64) *Client {
+	changed := *c
+	changed.limit, changed.left = requests, &atomic.Int64{}
+	changed.left.Store(requests)
 	return &changed
 }
 
@@ -103,6 +115,9 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 
 // send makes a request and returns the header of the answer.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body, out any) (http.Header, error) {
+	if c.left != nil && c.left.Add(-1) < 0 {
+		return nil, fmt.Errorf("this takes more than %d requests to GitHub", c.limit)
+	}
 	token, err := c.tokenFor(ctx, path)
 	if err != nil {
 		return nil, err

@@ -20,7 +20,7 @@ The program for a team is not part of a release yet. The first step below shows 
 make build team
 ```
 
-2. **Put it on your `PATH`.** Both files are in `bin`. Take them from the same version, because an old one may not understand a new one. In a workflow, do both in a step before `mendwire run`.
+2. **Put it on your `PATH`.** Both files are in `bin`. Take them from the same version, and update them together, because an old one does not understand a new one. In a workflow, do both in a step before `mendwire run`.
 
 3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](./agent.md#choose-a-model):
 
@@ -59,7 +59,9 @@ Mendwire sends all requests to the model itself. The program never gets your key
 
 The lead can note up to five facts for each job. A fact is one sentence with a line of the code that shows it. Mendwire looks that line up, and refuses the fact when it is not there. A job that changes code adds no facts, because its change may never be merged. It also reads none in a public repository, or in one that GitHub does not say is private, because a fact can hold a part of a private text and its pull request is public.
 
-Each agent of a later job on the same repository gets up to eight facts, those closest to its own task:
+Mendwire can add [what people decided](./memory-database.md#what-people-decided): which of its pull requests they closed without merging, and why. No agent can note such a decision.
+
+Each agent of a later job on the same repository gets up to eight facts and two decisions, those closest to its own task. A job that gets no facts gets no decisions either:
 
 | Kind | What it is about | Who gets it |
 | --- | --- | --- |
@@ -67,10 +69,12 @@ Each agent of a later job on the same repository gets up to eight facts, those c
 | `data` | which data is sensitive, and where it goes | lead, investigate, judge |
 | `style` | how the code is written | lead, fix, verify |
 | `test` | how the tests run | lead, fix, verify |
+| `decision` | a pull request of Mendwire that a person closed | lead, judge, fix |
 
-- Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown.
+- Mendwire looks every line up again before a job. A fact whose line has changed or is gone is not shown. A decision has a link in place of a line.
+- Decisions only come from `mendwire publish --memory DIR`, which is newer than version 0.2.0. Mendwire reads them before it runs the code of any project. [What people decided](./memory-database.md#what-people-decided) says which ones count, and what project code could still do in a folder that stays.
 - The line itself is not kept, only a hash of it. So a password that nobody has noticed yet does not get into the memory with its line. Keys that Mendwire recognizes are also cut out of a fact's text.
-- A fact lives for 90 days, and a repository keeps its newest 200. When a team notes a fact again, its time starts anew.
+- A fact lives for 90 days, and a repository keeps its newest 200, and 20 decisions beside them. When a team notes a fact again, its time starts anew. The time of a decision starts when the pull request was closed.
 - A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
 - Each repository has its own file, and nothing is sent anywhere, except to your model, and to your own database if you set one up.
 - `mendwire triage DIR` without `--repository` takes the folder's path as the name. Two projects that take turns in one folder then share their file, and a fact is shown for both when both have its line.

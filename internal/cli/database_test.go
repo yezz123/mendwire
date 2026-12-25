@@ -572,6 +572,193 @@ func TestTheDatabaseStoresWhatItCanInItsTime(t *testing.T) {
 	contains(t, d.do("mendwire_writer", ExitOK, "push", "-i", d.folder), "acme/web: 0 new, 0 replaced, 2 known", "Acme/API: 2 new")
 }
 
+// GitHub knows what people decided, and the database has the same.
+func TestTheDatabaseHoldsTheDecisionsOfTheLastPublish(t *testing.T) {
+	d := newDatabase(t)
+	folder := t.TempDir()
+	push := func(want string) {
+		t.Helper()
+		line, _, _ := strings.Cut(d.do("mendwire_writer", ExitOK, "push", "-i", d.folder, "--decisions", folder), "\n")
+		if line != "acme/web: "+want {
+			t.Errorf("the push says %q, want %q", line, want)
+		}
+	}
+	holds := func(want ...memory.Fact) {
+		t.Helper()
+		if got := d.pull("acme/web"); !slices.Equal(got, sorted(want)) {
+			t.Errorf("it holds %+v", got)
+		}
+	}
+	learned, first, second := fact("Uploads come in through POST /files.", 3), decision(1, 9), decision(2, 4)
+	d.put(learned, decision(666, 0)) // the run cannot add one
+	push("1 new, 0 replaced, 0 known, 0 dropped, 0 left out, 0 removed")
+	decide(t, folder, "acme/web", first, second)
+	push("2 new, 0 replaced, 1 known, 0 dropped, 0 left out, 0 removed")
+	holds(learned, first, second)
+	before := d.rows()
+	push("0 new, 0 replaced, 3 known, 0 dropped, 0 left out, 0 removed")
+	if d.rows() != before {
+		t.Error("the same decisions changed the database")
+	}
+
+	changed := first
+	changed.Text = "The update of `next` to `16.0.1` was closed without merging. `ana` wrote: \"not before March\""
+	decide(t, folder, "acme/web", changed)
+	push("1 new, 1 replaced, 1 known, 0 dropped, 0 left out, 1 removed") // the second one is open again
+	holds(learned, changed)
+
+	// Without a file nobody knows, and with an empty one there is none.
+	known := folder
+	folder = t.TempDir()
+	push("0 new, 0 replaced, 1 known, 0 dropped, 0 left out, 0 removed")
+	folder = filepath.Join(folder, "nowhere")
+	push("0 new, 0 replaced, 1 known, 0 dropped, 0 left out, 0 removed")
+	holds(learned, changed)
+	folder = known
+	decide(t, folder, "acme/web")
+	push("0 new, 0 replaced, 1 known, 0 dropped, 0 left out, 1 removed")
+	holds(learned)
+}
+
+func TestTheDatabaseHasRoomOfItsOwnForDecisions(t *testing.T) {
+	d := newDatabase(t)
+	decisions, folder := make([]memory.Fact, memory.MaxDecisions), t.TempDir()
+	for i := range decisions {
+		decisions[i] = decision(i+1, 80)
+	}
+	decide(t, folder, "acme/web", decisions...)
+	d.put(numbered(memory.MaxPush+5, 1)...)
+	contains(t, d.do("mendwire_writer", ExitOK, "push", "-i", d.folder, "--decisions", folder), "acme/web: 40 new, 0 replaced, 0 known, 5 dropped, 0 left out, 0 removed\n")
+	if got := len(d.pull("acme/web")); got != memory.MaxDecisions+memory.MaxPush {
+		t.Errorf("%d facts came back", got)
+	}
+}
+
+// share stores the facts of some repositories, lets some hours pass, and pushes again. It
+// returns the lines of the summary with what the repositories share.
+func (d *realDatabase) share(hours int, repositories map[string][]memory.Fact) []string {
+	d.t.Helper()
+	config := []string{"version: 1", "repositories:"}
+	for name, facts := range repositories {
+		config = append(config, "  - name: "+name)
+		if _, err := memory.Put(d.folder, name, facts, time.Now()); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+	d.config = settings(d.t, strings.Join(config, "\n")+"\n")
+	summary := filepath.Join(d.t.TempDir(), "summary.md")
+	push := []string{"push", "-i", d.folder, "--summary", summary}
+	d.do("mendwire_writer", ExitOK, push...)
+	d.age(hours)
+	rows := d.rows()
+	contains(d.t, d.do("mendwire_writer", ExitOK, push...), " 0 new,")
+	if d.rows() != rows {
+		d.t.Error("the search changed the database")
+	}
+	lines := strings.Split(read(d.t, summary), "\n")
+	return slices.DeleteFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "- ") })
+}
+
+// age makes all that is stored some hours older.
+func (d *realDatabase) age(hours int) {
+	d.t.Helper()
+	d.psql(fmt.Sprintf(`UPDATE mendwire.facts SET payload = jsonb_set(payload, '{createdAt}', to_jsonb(to_char((payload->>'createdAt')::timestamptz AT TIME ZONE 'UTC' - interval '%d hours', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))`, hours))
+}
+
+// What the summary lists is only an idea for people, so the database stays as it is.
+func TestTheDatabaseFindsFactsThatRepositoriesShare(t *testing.T) {
+	d := newDatabase(t)
+	style := func(text string) memory.Fact { f := fact(text, 1); f.Kind = memory.Style; return f }
+	repositories := map[string][]memory.Fact{
+		"acme/web":  {fact("Every route of Bluebird is behind the login of the gateway.", 3), fact("The tests need a running Redis.", 2), style("Dates are written by hand.")},
+		"Acme/API":  {fact("Every route of Bluebird is behind the gateway's login.", 2), fact("The tests need a running Redis", 2)},
+		"acme/shop": {fact("Every route is behind the login of the gateway.", 1), fact("Dates are written by hand.", 1)},
+		"acme/mail": {fact("Mails go out through a queue.", 1), style("Dates are written by hand.")},
+	}
+	if lines := d.share(1, repositories); len(lines) > 0 {
+		t.Errorf("facts from an hour ago are in the list: %q", lines)
+	}
+	lines := d.share(24, repositories)
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "- entry, in `Acme/API`, `acme/shop`, `acme/web`: Every route ") {
+		t.Errorf("it shows %q", lines)
+	}
+	text := d.do("mendwire_writer", ExitOK, "push", "-i", d.folder)
+	contains(t, text, "Several repositories share 1 fact.")
+	if strings.Contains(text, "Bluebird") {
+		t.Errorf("the log shows a fact: %s", text)
+	}
+	// With fewer repositories than that, nobody has to look.
+	if text := d.do("mendwire_writer", ExitOK, "push", "-i", d.folder, "--repository", "acme/web", "--repository", "acme/api"); strings.Contains(text, "hare") {
+		t.Errorf("two repositories: %s", text)
+	}
+
+	// An agent can learn the same again every day. The fact is as old as before.
+	again := fact("Every route of Bluebird is behind the login of the gateway!", 0)
+	again.Text = "Every route of Bluebird is behind the login of the `gateway`."
+	repositories["acme/web"] = []memory.Fact{again}
+	if _, err := memory.Put(d.folder, "acme/web", repositories["acme/web"], time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, d.do("mendwire_writer", ExitOK, "push", "-i", d.folder), "acme/web: 1 new, 1 replaced", "Several repositories share 1 fact.")
+}
+
+// Many repositories with many facts that are alike once took more memory than a
+// computer has. Now only the closest one of each repository counts, and the copies of one
+// repository must not hide the others.
+func TestTheDatabaseFindsAFactBehindManyCopies(t *testing.T) {
+	d := newDatabase(t)
+	const text = "Every route is behind the login of the gateway"
+	copies := func(word string) []memory.Fact {
+		facts := make([]memory.Fact, memory.MaxPush)
+		for i := range facts {
+			facts[i] = fact(fmt.Sprintf("%s %s%d", text, word, i), 1)
+		}
+		return facts
+	}
+	lines := d.share(24, map[string][]memory.Fact{
+		"acme/web": {fact(text+".", 1)}, "Acme/API": copies("a"), "acme/shop": copies("b"), "acme/mail": {fact(text+" of the office", 1)},
+	})
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "- entry, in `Acme/API`, `acme/mail`, `acme/shop`, `acme/web`: Every route ") {
+		t.Errorf("it shows %q", lines)
+	}
+}
+
+// Two that are like a third one do not have to be like each other.
+func TestTheDatabaseFindsAFactBetweenTwoOthers(t *testing.T) {
+	d := newDatabase(t)
+	lines := d.share(24, map[string][]memory.Fact{
+		"acme/web":  {fact("Handlers read the user from the header X-User-Id.", 1)},
+		"Acme/API":  {fact("Handlers read the user from the header X-User-Id, which our gateway sets after login.", 1)},
+		"acme/shop": {fact("All handlers read the user from the header X-User-Id and never trust any cookie.", 1)},
+	})
+	if want := "- entry, in `Acme/API`, `acme/shop`, `acme/web`: Handlers read the user from the header X-User-Id."; len(lines) != 1 || lines[0] != want {
+		t.Errorf("it shows %q", lines)
+	}
+}
+
+// The facts are stored by then, so this is no reason for a red workflow.
+func TestTheDatabaseStoresFactsThatNobodyCanCompare(t *testing.T) {
+	d := newDatabase(t)
+	same := []memory.Fact{fact("Uploads come in through POST /files.", 1)}
+	if lines := d.share(24, map[string][]memory.Fact{"acme/web": same, "Acme/API": same, "acme/shop": same}); len(lines) != 1 {
+		t.Fatalf("it shows %q", lines)
+	}
+	d.seconds = 12
+	for name, tt := range map[string]struct{ does, want string }{
+		"slow":  {"PERFORM pg_sleep(30)", "the work in the database took too long"},
+		"wrong": {"RAISE EXCEPTION ''some_facts of mendwire_writer''", "the database failed with the code P0001"},
+	} {
+		d.psql("CREATE OR REPLACE FUNCTION mendwire.far(vector, vector) RETURNS float8 LANGUAGE plpgsql AS 'BEGIN " + tt.does + "; RETURN 0; END'; " +
+			"DROP OPERATOR IF EXISTS mendwire.<#> (vector, vector); CREATE OPERATOR mendwire.<#> (FUNCTION = mendwire.far, LEFTARG = vector, RIGHTARG = vector)")
+		text := d.do("mendwire_writer", ExitOK, "push", "-i", d.folder)
+		contains(t, text, "acme/shop: 0 new, 0 replaced, 1 known", "Nobody looked for facts that several repositories share: ", tt.want+"\n")
+		d.hidden(text)
+		if count := d.psql("SELECT count(*) FROM mendwire.facts"); count != "3" {
+			t.Errorf("%s: %s facts are stored", name, count)
+		}
+	}
+}
+
 // hidden checks that a text shows no part of the address.
 func (d *realDatabase) hidden(text string) {
 	d.t.Helper()

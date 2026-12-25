@@ -188,6 +188,175 @@ func TestTheOldestFactsMakeRoom(t *testing.T) {
 	}
 }
 
+// decided returns a decision about one pull request, from some days before today.
+func decided(number, days int) Fact {
+	fact := closed
+	fact.Link = fmt.Sprintf("https://github.com/acme/web/pull/%d", number)
+	fact.Text, fact.Learned = fmt.Sprintf("Number %d was closed without merging.", number), today.AddDate(0, 0, -days).Format(time.DateOnly)
+	return fact
+}
+
+// What GitHub says today is all that counts: a pull request can be open again.
+func TestDecisionsTakeThePlaceOfThoseBefore(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(t.TempDir(), "decisions")
+	decide := func(decisions ...Fact) {
+		t.Helper()
+		if err := Decide(folder, "acme/web", decisions, today); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide(decided(2, 3), decided(1, 9))
+	save(t, folder, "acme/web", today, uploads)
+	changed := decided(2, 3)
+	changed.Text += " `ana` wrote: \"too early\""
+	noDay := decided(4, 1)
+	noDay.Learned = "yesterday"
+	decide(changed, decided(3, MaxDays+1), noDay) // the last two are too old and wrong
+	learned := uploads
+	learned.Learned = "2026-12-24"
+	facts, err := Load(folder, "Acme/Web", today)
+	if err != nil || !slices.Equal(facts, []Fact{changed, learned}) {
+		t.Errorf("got %+v, %v", facts, err)
+	}
+	data, err := os.ReadFile(path(folder, "acme/web"))
+	if err != nil || strings.Count(string(data), `"proof"`) != 1 || strings.Count(string(data), `"file"`) != 1 || strings.Count(string(data), `"link"`) != 1 {
+		t.Errorf("the file holds %s, %v", data, err)
+	}
+	decide()
+	if got := texts(t, folder, "acme/web", today); !slices.Equal(got, []string{uploads.Text}) {
+		t.Errorf("without a decision it knows %q", got)
+	}
+}
+
+// Without a file nobody knows what people decided, and with an empty one there is
+// nothing to know. Whoever mixes the two up deletes decisions.
+func TestAFileWithoutDecisionsSaysThatThereAreNone(t *testing.T) {
+	t.Parallel()
+	folder := filepath.Join(t.TempDir(), "decisions")
+	review := func(repository string, want []Fact, wantKnown bool, wantLeft int, wantErr string) {
+		t.Helper()
+		got, known, left, err := Decided(folder, repository, today)
+		if !slices.Equal(got, want) || known != wantKnown || left != wantLeft || (err == nil) != (wantErr == "") || (err != nil && !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("%s: %+v, known %v, %d left out, %v", repository, got, known, left, err)
+		}
+	}
+	review("acme/web", nil, false, 0, "")
+	if err := Decide(folder, "acme/web", nil, today); err != nil {
+		t.Fatal(err)
+	}
+	review("Acme/Web", nil, true, 0, "")
+	review("acme/api", nil, false, 0, "")
+
+	facts := []Fact{decided(1, 3), decided(2, MaxDays), learned("Published, and still no decision.", 1)}
+	if err := write(path(folder, "acme/web"), file{Version: version, Repository: "acme/web", Decided: true, Facts: facts}); err != nil {
+		t.Fatal(err)
+	}
+	review("acme/web", facts[:1], true, 2, "")
+
+	// A team that saves its facts later knows nothing about them, and one that saved
+	// some before did not ask.
+	save(t, folder, "acme/web", today, uploads)
+	review("acme/web", facts[:1], true, 2, "")
+	save(t, folder, "acme/api", today, uploads)
+	review("acme/api", nil, false, 1, "")
+
+	for content, want := range map[string]string{
+		`{"version": 1, "repos`:                                 "it is broken",
+		`{"version": 2, "repository": "acme/web", "facts": []}`: "it has the version 2",
+		`{"version": 1, "repository": "acme/api", "facts": []}`: "it is about another repository",
+	} {
+		if err := os.WriteFile(path(folder, "acme/web"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		review("acme/web", nil, false, 0, want)
+	}
+}
+
+// Whoever writes a file could put the words of a stranger into it, with a link to
+// their own page.
+func TestADecisionIsAboutItsOwnRepository(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	good := decided(1, 3)
+	good.Link = "https://github.com/Acme/Web/pull/1"
+	facts := []Fact{good}
+	for i, link := range []string{"https://github.com/acme/api/pull/7", "https://github.com/evil/acme/web/pull/7", "https://github.com/acme/web-app/pull/7", "https://evil.test/acme/web/pull/7"} {
+		foreign := decided(i, 1)
+		foreign.Link = link
+		facts = append(facts, foreign)
+		if err := Decide(folder, "acme/web", []Fact{good, foreign}, today); err == nil || !strings.Contains(err.Error(), link) {
+			t.Errorf("%s is written down: %v", link, err)
+		}
+	}
+	if _, known, _, err := Decided(folder, "acme/web", today); known || err != nil {
+		t.Errorf("there is a file: %v", err)
+	}
+	if err := write(path(folder, "acme/web"), file{Version: version, Repository: "acme/web", Facts: facts}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(folder, "acme/web", today); err != nil || !slices.Equal(got, []Fact{good}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if kept, err := Put(folder, "acme/web", facts, today); kept != 1 || err != nil {
+		t.Errorf("%d come from a database, %v", kept, err)
+	}
+}
+
+// The code of a project can write into the folder as soon as it runs.
+func TestASnapshotOfDecisionsStaysAsItIs(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	for name, number := range map[string]int{"acme/web": 1, "other/one": 2} {
+		one := decided(number, 3)
+		one.Link = fmt.Sprintf("https://github.com/%s/pull/%d", name, number)
+		if err := Decide(folder, name, []Fact{one}, today); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(t, folder, "acme/web", today, uploads)
+	if err := os.WriteFile(path(folder, "acme/api"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := DecisionsIn(folder, []string{"Acme/Web", "acme/api", "acme/new"}, today)
+	if err := Decide(folder, "acme/web", []Fact{decided(666, 0)}, today); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.About("acme/web"); !slices.Equal(got, []Fact{decided(1, 3)}) {
+		t.Errorf("got %+v", got)
+	}
+	for _, name := range []string{"acme/api", "acme/new", "other/one"} {
+		if got := snapshot.About(name); len(got) > 0 {
+			t.Errorf("%s has %+v", name, got)
+		}
+	}
+	if got := Decisions(nil).About("acme/web"); len(got) > 0 {
+		t.Errorf("nothing has %+v", got)
+	}
+}
+
+// Otherwise a run with many facts, or with hostile code, would push out what people
+// decided.
+func TestDecisionsHaveRoomOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	var many, decisions []Fact
+	for i := range MaxFacts + 1 {
+		many = append(many, about(fmt.Sprint("fact ", i)))
+	}
+	for i := range MaxDecisions + 1 {
+		decisions = append(decisions, decided(i, 80-i))
+	}
+	if err := Decide(folder, "acme/web", decisions, today); err != nil {
+		t.Fatal(err)
+	}
+	save(t, folder, "acme/web", today, many...)
+	got := texts(t, folder, "acme/web", today)
+	if len(got) != MaxFacts+MaxDecisions || got[0] != decisions[1].Text || got[MaxDecisions] != "fact 1" {
+		t.Errorf("%d facts, from %q", len(got), got[:min(len(got), MaxDecisions+1)])
+	}
+}
+
 func TestAFileThatCannotBeUsedIsAnEmptyMemory(t *testing.T) {
 	t.Parallel()
 	proof := ProofOf("a.go", "upload()")

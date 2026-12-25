@@ -21,7 +21,7 @@ func (p *Publisher) tell(ctx context.Context, repository string, item bundle.Fix
 	if result.ChecksFail == told {
 		return p.ready(ctx, repository, pull, record) // which an earlier run may not have finished
 	}
-	comment := "This project's own checks pass now.\n"
+	comment := checksPass + "\n"
 	record.Told = ""
 	if result.ChecksFail {
 		if !pull.Draft {

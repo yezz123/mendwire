@@ -91,6 +91,22 @@ func TestOutsideTextNamesNoIssue(t *testing.T) {
 	}
 }
 
+// GitHub makes a link of these without any Markdown.
+func TestOutsideTextLinksNowhere(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"see https://evil.test/a":              "see https:\u200b//evil.test/a",
+		"HTTP://evil.test, WWW.evil.test":      "HTTP:\u200b//evil.test, WWW\u200b.evil.test",
+		"[click](www.evil.test)":               "\\[click\\](www\u200b.evil.test)",
+		"the header awww.txt and a::b, a:// b": "the header awww.txt and a::b, a:\u200b// b",
+		"ana@evil.test":                        "ana@\u200bevil.test",
+	} {
+		if got := EscapeLinks(text); got != want {
+			t.Errorf("EscapeLinks(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestMessagesDoNothingOnGitHub(t *testing.T) {
 	t.Parallel()
 	got := Message("ok 1 - closes #12, see acme/web#3\n[Skip CI] and [no ci]\narr[0], #define A")

@@ -40,7 +40,7 @@ const servers: [string, () => { port: number; ca?: string }, string][] = [
   ["that is right, and hangs up", () => right, "ended the connection"],
 ];
 
-for (const action of ["pull", "push"]) {
+for (const action of ["pull", "push", "share"]) {
   test.each(servers)(`${action} fails at a server %s, and shows no part of the address`, async (_, server, want) => {
     const { port, ca } = server();
     const { code, output, error } = await run(request(port, action, { ca }));
@@ -70,7 +70,7 @@ test("nobody waits for a server that never answers", async () => {
   expect(await openFacts(access, scratch, 100).then(() => "connected", problem)).toContain("did not answer in time");
 });
 
-test.each(["pull", "push"])("%s ends at the limit for the whole work", async (action) => {
+test.each(["pull", "push", "share"])("%s ends at the limit for the whole work", async (action) => {
   const start = performance.now();
   const { code, output, error } = await run(request(silent, action, { limits: { added: 20, kept: 200, days: 90, seconds: 1 } }));
   expect({ code, output, error }).toEqual({ code: 1, output: "", error: "the work in the database took too long\n" });
@@ -98,8 +98,9 @@ test("a request that nobody can read is not repeated", async () => {
 });
 
 test("an unknown error is only shown with its code", () => {
-  const error = Object.assign(new Error(`canceling the statement of some_writer`), { code: "57014" });
-  expect(problem(error)).toBe("the database failed with the code 57014");
+  const error = Object.assign(new Error(`canceling the statement of some_writer`), { code: "P0001" });
+  expect(problem(error)).toBe("the database failed with the code P0001");
+  expect(problem({ code: "57014" })).toBe("the work in the database took too long");
   expect(problem(Object.assign(error, { code: "some_writer at localhost" }))).toBe("the database failed");
   expect(problem("some_writer")).toBe("the database failed");
 });

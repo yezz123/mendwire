@@ -48,8 +48,12 @@ func Check(dir string, fact memory.Fact) (memory.Fact, error) {
 // can say nothing about a file that stays closed. That is the line with the proof,
 // or with the quote when the fact is new. It returns the fact with a proof and the
 // number of the nearest such line, because the text is what counts. The pages are
-// those that were read for other facts, and it adds its own.
+// those that were read for other facts, and it adds its own. No line shows that a
+// decision is true, so it refuses all of them.
 func (w *workspace) check(fact memory.Fact, pages map[string]page) (memory.Fact, error) {
+	if fact.Kind == memory.Decision {
+		return memory.Fact{}, errors.New("only people decide, and Mendwire reads it on GitHub")
+	}
 	fact, err := fact.Clean()
 	if err != nil {
 		return memory.Fact{}, err
@@ -82,13 +86,15 @@ func (w *workspace) check(fact memory.Fact, pages map[string]page) (memory.Fact,
 func distance(a, b int) int { return max(a-b, b-a) }
 
 // recall returns what is known about a project and holds today. A fact whose line
-// is gone stays in the memory, because the line can be back on another day.
+// is gone stays in the memory, because the line can be back on another day. The code
+// of another project could have written a decision into the memory in the meantime, so
+// it takes only those of the host.
 func (h Host) recall(ctx context.Context, space *workspace, project string) []memory.Fact {
 	known, err := memory.Load(h.Memory, project, time.Now())
 	if err != nil {
 		h.log().Warn("a team starts without what is known about the project", "project", project, "error", err)
 	}
-	held := []memory.Fact{} // never nil, which stands for a team without a memory
+	held := append([]memory.Fact{}, h.Decisions.About(project)...) // never nil, which stands for a team without a memory
 	facts := slices.Concat(known, h.Plant)
 	last := map[string]int{} // where each file is needed for the last time
 	for i, fact := range facts {

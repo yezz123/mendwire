@@ -31,33 +31,47 @@ const databasePassword = "correct/horse battery"
 const databaseAddress = "postgres://some_reader:correct%2Fhorse%20battery@db.example.com/some_facts"
 
 // database plays the program mendwire-team with the argument "memory". It gives
-// one answer, and keeps what it was asked.
+// one answer, and keeps what it was asked. The search for facts that repositories
+// share comes after a push, and has an answer of its own.
 type database struct {
 	missing          bool
 	answer, messages string
 	err              error
+	share            func(command execx.Command) (messages string, err error)
 
-	command execx.Command
-	asked   struct {
-		Version      int
-		Action       string
-		Address, CA  string
-		Limits       map[string]int
-		Repositories []struct {
-			Name  string
-			Facts []memory.Fact
-		}
-		Scratch string
+	command          execx.Command
+	asked, searching databaseRequest
+}
+
+type databaseRequest struct {
+	Version      int
+	Action       string
+	Address, CA  string
+	Limits       map[string]int
+	Repositories []struct {
+		Name    string
+		Facts   []memory.Fact
+		Decided bool
 	}
+	Scratch string
 }
 
 func (d *database) Available(string) bool { return !d.missing }
 
 func (d *database) Run(_ context.Context, command execx.Command) (string, error) {
-	d.command = command
-	if err := json.Unmarshal([]byte(command.Stdin), &d.asked); err != nil {
+	var asked databaseRequest
+	if err := json.Unmarshal([]byte(command.Stdin), &asked); err != nil {
 		return "", err
 	}
+	if asked.Action == "share" {
+		d.searching = asked
+		if d.share == nil {
+			_, err := command.Stdout.Write([]byte(`{"shared":[]}`))
+			return "", err
+		}
+		return d.share(command)
+	}
+	d.command, d.asked = command, asked
 	_, err := command.Stdout.Write([]byte(d.answer))
 	return d.messages, errors.Join(err, d.err)
 }
@@ -113,7 +127,7 @@ func TestAPullFillsTheFolderOfARun(t *testing.T) {
 		t.Errorf("the folder holds %v, %v", entries, err)
 	}
 	asked := program.asked
-	if asked.Version != 4 || asked.Action != "pull" || asked.Address != databaseAddress || asked.CA != "" || len(asked.Repositories) != 2 ||
+	if asked.Version != 5 || asked.Action != "pull" || asked.Address != databaseAddress || asked.CA != "" || len(asked.Repositories) != 2 ||
 		!maps.Equal(asked.Limits, map[string]int{"added": 20, "kept": 200, "days": 90, "seconds": 140}) || asked.Scratch != program.command.Dir {
 		t.Errorf("the program was asked %+v", asked)
 	}
@@ -187,6 +201,236 @@ func TestAPushSendsOnlyWhatIsRight(t *testing.T) {
 		if strings.Contains(text+read(t, summary), part) {
 			t.Errorf("%q of a fact or a foreign file is shown in:\n%s", part, text)
 		}
+	}
+}
+
+// decision returns what a person decided some days ago.
+func decision(number, ago int) memory.Fact {
+	return memory.Fact{
+		Kind: memory.Decision, Text: fmt.Sprintf("The update of `next` to `16.0.%d` was closed without merging. `ana` wrote: \"too early\"", number),
+		Link: fmt.Sprintf("https://github.com/acme/web/pull/%d", number), Learned: day(ago),
+	}
+}
+
+// decide writes decisions into a folder, as the job that publishes does.
+func decide(t *testing.T, folder, repository string, decisions ...memory.Fact) {
+	t.Helper()
+	if err := memory.Decide(folder, repository, decisions, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The job with project code can write anything into its folder.
+func TestDecisionsOnlyComeFromTheJobThatPublishes(t *testing.T) {
+	t.Parallel()
+	program := &database{answer: `{"pushed":[{"name":"acme/web","added":2},{"name":"Acme/API"}]}`}
+	app, config := databaseApp(t, program)
+	run, publish := t.TempDir(), t.TempDir()
+	learned, hidden := fact("Uploads come in through POST /files.", 3), fact("Published, and still no decision.", 0)
+	if err := memory.Save(run, "acme/web", []memory.Fact{learned}, time.Now().AddDate(0, 0, -3)); err != nil {
+		t.Fatal(err)
+	}
+	decide(t, run, "acme/web", decision(666, 1), decision(667, 1))
+	decide(t, run, "acme/api")
+	if err := memory.Save(publish, "acme/web", []memory.Fact{hidden}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	decide(t, publish, "acme/web", decision(12, 4))
+	ignored := "Ignored 2 decisions in the folder of the run. New ones only come from the job that publishes.\n"
+
+	contains(t, app.do(ExitOK, "memory", "push", "-c", config, "-i", run), ignored)
+	if asked := program.asked.Repositories; !slices.Equal(asked[0].Facts, []memory.Fact{learned}) || asked[0].Decided || asked[1].Decided {
+		t.Errorf("without the other folder it stores %+v", asked)
+	}
+	text := app.do(ExitOK, "memory", "push", "-c", config, "-i", run, "--decisions", publish)
+	contains(t, text, ignored, "acme/web: 2 new, 0 replaced, 0 known, 0 dropped, 1 left out, 0 removed\n",
+		"What people decided about 1 repository could not be read. What is stored stays.\n")
+	if asked := program.asked.Repositories; !slices.Equal(asked[0].Facts, []memory.Fact{learned, decision(12, 4)}) || !asked[0].Decided || asked[1].Decided {
+		t.Errorf("it stores %+v", asked)
+	}
+}
+
+// Then the pull requests are open again, and what is stored has to go.
+func TestAPushKnowsThatPeopleDecidedNothing(t *testing.T) {
+	t.Parallel()
+	program := &database{answer: `{"pushed":[{"name":"acme/web","removed":1},{"name":"Acme/API"}]}`}
+	app, config := databaseApp(t, program)
+	publish := t.TempDir()
+	decide(t, publish, "acme/web")
+	decide(t, publish, "Acme/API")
+	text := app.do(ExitOK, "memory", "push", "-c", config, "-i", t.TempDir(), "--decisions", publish)
+	if strings.Contains(text, "could not be read") {
+		t.Errorf("it says %s", text)
+	}
+	for _, one := range program.asked.Repositories {
+		if !one.Decided || len(one.Facts) > 0 {
+			t.Errorf("it stores %+v", one)
+		}
+	}
+}
+
+// The artifact is missing when the job that publishes had no time to make it.
+func TestAPushWorksWithoutTheFolderOfThePublish(t *testing.T) {
+	t.Parallel()
+	program := &database{answer: `{"pushed":[{"name":"acme/web","added":1},{"name":"Acme/API"}]}`}
+	app, config := databaseApp(t, program)
+	run, learned := t.TempDir(), fact("Uploads come in through POST /files.", 0)
+	if err := memory.Save(run, "acme/web", []memory.Fact{learned}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	text := app.do(ExitOK, "memory", "push", "-c", config, "-i", run, "--decisions", filepath.Join(run, "nowhere"))
+	contains(t, text, "acme/web: 1 new,", "There is no folder with what people decided. What is stored stays.\n")
+	if asked := program.asked.Repositories; len(asked) != 2 || !slices.Equal(asked[0].Facts, []memory.Fact{learned}) || asked[0].Decided || asked[1].Decided {
+		t.Errorf("it stores %+v", asked)
+	}
+}
+
+// Else the job with project code would say what people decided.
+func TestTheTwoFoldersOfAPushAreNotTheSame(t *testing.T) {
+	t.Parallel()
+	program := &database{}
+	app, config := databaseApp(t, program)
+	run := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(run, link); err != nil {
+		t.Skip(err)
+	}
+	for _, folder := range []string{run, link, run + "/."} {
+		contains(t, app.do(ExitError, "memory", "push", "-c", config, "-i", run, "--decisions", folder), "--input and --decisions are the same folder")
+	}
+	if program.asked.Address != "" {
+		t.Error("the program was started")
+	}
+}
+
+// One of the two jobs can fail, and what the other one knows is still good.
+func TestABrokenFileCostsOnlyWhatItHolds(t *testing.T) {
+	t.Parallel()
+	learned := fact("Uploads come in through POST /files.", 0)
+	for name, tt := range map[string]struct {
+		ofTheRun  bool
+		decisions []memory.Fact
+		want      []memory.Fact
+	}{
+		"of the run":                          {true, []memory.Fact{decision(12, 4)}, []memory.Fact{decision(12, 4)}},
+		"of the run, and nothing was decided": {true, nil, nil},
+		"of the publish":                      {false, nil, []memory.Fact{learned}},
+	} {
+		program := &database{answer: `{"pushed":[{"name":"acme/web","added":1},{"name":"Acme/API"}]}`}
+		app, config := databaseApp(t, program)
+		run, publish := t.TempDir(), t.TempDir()
+		if tt.ofTheRun {
+			breakFile(t, run, "acme/web", `{"version": 1, "repos`)
+			decide(t, publish, "acme/web", tt.decisions...)
+		} else {
+			breakFile(t, publish, "acme/web", `{"version": 1, "repos`)
+			if err := memory.Save(run, "acme/web", []memory.Fact{learned}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		text := app.do(ExitError, "memory", "push", "-c", config, "-i", run, "--decisions", publish)
+		contains(t, text, "acme/web: 1 new,", "acme/web: the memory file is of no use: it is broken", "some files could not be used")
+		if asked := program.asked.Repositories; len(asked) != 2 || !slices.Equal(asked[0].Facts, tt.want) || asked[0].Decided != tt.ofTheRun {
+			t.Errorf("%s: it stores %+v", name, asked)
+		}
+	}
+}
+
+func TestAPullBringsDecisionsBack(t *testing.T) {
+	t.Parallel()
+	want := decision(12, 4)
+	app, config := databaseApp(t, &database{answer: `{"pulled":[{"name":"acme/web","facts":[` + encode(t, want) + `,{"kind":"decision","text":"No link."}]},{"name":"Acme/API","facts":[]}]}`})
+	folder := filepath.Join(t.TempDir(), "facts")
+	contains(t, app.do(ExitOK, "memory", "pull", "-c", config, "-o", folder), "acme/web: 1 loaded, 1 left out\n")
+	if facts, err := memory.Load(folder, "acme/web", time.Now()); err != nil || !slices.Equal(facts, []memory.Fact{want}) {
+		t.Errorf("the folder has %+v, %v", facts, err)
+	}
+}
+
+const threeRepositories = "version: 1\nrepositories:\n  - name: acme/web\n  - name: Acme/API\n  - name: acme/shop\n"
+
+// says lets the search for shared facts give one answer.
+func (d *database) says(answer string) {
+	d.share = func(command execx.Command) (string, error) {
+		_, err := command.Stdout.Write([]byte(answer))
+		return "", err
+	}
+}
+
+// Everybody who can read the repository of the workflow can read its summary, and a
+// log lives longer than the facts.
+func TestOnlyTheSummaryShowsWhatRepositoriesShare(t *testing.T) {
+	t.Parallel()
+	program := &database{answer: `{"pushed":[{"name":"acme/web"},{"name":"Acme/API"},{"name":"acme/shop"}]}`}
+	program.says(`{"shared":[
+		{"kind":"entry","text":"Project Bluebird sends <b>orders</b> to @ana at https://evil.test/a and www.evil.test with ghp_0123456789abcdefghij","repositories":["acme/shop","Acme/API","acme/web"]},
+		{"kind":"entry","text":"Only two.","repositories":["acme/shop","acme/web","acme/web"]},
+		{"kind":"entry","text":"Not mine.","repositories":["acme/shop","acme/web","evil/other"]}]}`)
+	app, _ := databaseApp(t, program)
+	config := settings(t, threeRepositories)
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	push := []string{"memory", "push", "-c", config, "-i", t.TempDir()}
+	text := app.do(ExitOK, append(push, "--summary", summary)...)
+	contains(t, text, "Several repositories share 1 fact. The file of --summary has the text.\n")
+	if strings.Contains(text, "Bluebird") {
+		t.Errorf("the log shows the text of a fact: %s", text)
+	}
+	markdown := read(t, summary)
+	contains(t, markdown, "| `acme/web` | 0 |", "## Facts that several repositories share", "A person has to decide", "organization.notes",
+		"- entry, in `acme/shop`, `Acme/API`, `acme/web`: Project Bluebird sends &lt;b&gt;orders&lt;/b&gt; to @\u200bana at https:\u200b//evil.test/a and www\u200b.evil.test with \\[removed\\]\n")
+	for _, part := range []string{"Only two", "Not mine", "evil/other"} {
+		if strings.Contains(markdown, part) {
+			t.Errorf("%q is in the summary:\n%s", part, markdown)
+		}
+	}
+	asked := program.searching
+	if asked.Address != databaseAddress || len(asked.Repositories) != 3 || asked.Limits["seconds"] < 100 || asked.Limits["seconds"] > 150 {
+		t.Errorf("the search was asked %+v", asked)
+	}
+
+	program.says(`{"shared":[` + strings.TrimSuffix(strings.Repeat(`{"kind":"entry","text":"The same.","repositories":["acme/shop","Acme/API","acme/web"]},`, 11), ",") + `]}`)
+	contains(t, app.do(ExitOK, push...), "Several repositories share 10 facts.")
+}
+
+// The facts are stored by then, and nobody may think that they are not.
+func TestAPushIsDoneWhenNobodyCanCompareTheFacts(t *testing.T) {
+	t.Parallel()
+	const pushed = "acme/web: 2 new, 0 replaced, 0 known, 0 dropped, 0 left out, 0 removed\n"
+	program := &database{answer: `{"pushed":[{"name":"acme/web","added":2},{"name":"Acme/API"},{"name":"acme/shop"}]}`}
+	app, _ := databaseApp(t, program)
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	push := []string{"memory", "push", "-c", settings(t, threeRepositories), "-i", t.TempDir(), "--summary", summary}
+	for name, share := range map[string]func(execx.Command) (string, error){
+		"is killed": func(execx.Command) (string, error) { return "", errors.New("signal: killed") },
+		"is slow": func(execx.Command) (string, error) {
+			return "the work in the database took too long\n", errors.New("exit status 1")
+		},
+		"shows the address":      func(execx.Command) (string, error) { return databaseAddress, errors.New("exit status 1") },
+		"has no readable answer": func(execx.Command) (string, error) { return "", nil },
+	} {
+		program.share = func(command execx.Command) (string, error) {
+			// Also when somebody stops Mendwire now, everybody knows what is stored.
+			contains(t, app.stdout.String(), pushed)
+			contains(t, read(t, summary), "| `acme/web` | 2 |")
+			return share(command)
+		}
+		text := app.do(ExitOK, push...)
+		contains(t, text, pushed, "Nobody looked for facts that several repositories share: ")
+		contains(t, read(t, summary), "| `acme/web` | 2 |", "Nobody looked for facts")
+		if strings.Contains(text+read(t, summary), "horse") {
+			t.Errorf("%s: it shows the password in %s", name, text)
+		}
+	}
+
+	// A push that broke has left no time and maybe no database, so nobody looks.
+	program.searching, program.answer = databaseRequest{}, `{"pushed":[],"problem":"no server"}`
+	if text := app.do(ExitError, push...); program.searching.Action != "" || strings.Contains(text, "Nobody looked") {
+		t.Errorf("it says %s", text)
+	}
+	// With fewer repositories than that, there is nothing to look for.
+	program.answer = `{"pushed":[{"name":"acme/web"},{"name":"Acme/API"}]}`
+	if text := app.do(ExitOK, append(push, "--repository", "acme/web", "--repository", "acme/api")...); program.searching.Action != "" || strings.Contains(text, "hare") {
+		t.Errorf("it says %s", text)
 	}
 }
 
@@ -276,6 +520,9 @@ func TestMoreRepositoriesGetMoreTime(t *testing.T) {
 		if got := program.asked.Limits["seconds"]; got != want || program.command.Timeout < time.Duration(want+5)*time.Second {
 			t.Errorf("%d repositories get %d seconds, and the program is stopped after %v", count, got, program.command.Timeout)
 		}
+		if got := program.searching.Limits["seconds"]; count > 1 && (got < min(want, 180)-5 || got > 180) {
+			t.Errorf("the search in %d repositories gets %d seconds", count, got)
+		}
 	}
 }
 
@@ -315,7 +562,7 @@ func TestAProgramThatDoesNotAnswerWellIsAnError(t *testing.T) {
 		program database
 		want    string
 	}{
-		"of an earlier release": {database{messages: "this mendwire-team speaks version 3, and Mendwire version 4: install both from the same release\n", err: errors.New("exit status 1")}, "speaks version 3, and Mendwire version 4: install both from the same release"},
+		"of an earlier release": {database{messages: "this mendwire-team speaks version 4, and Mendwire version 5: install both from the same release\n", err: errors.New("exit status 1")}, "speaks version 4, and Mendwire version 5: install both from the same release"},
 		"that is missing":       {database{missing: true}, "mendwire-team is not installed"},
 		"with a broken answer":  {database{answer: `{"pulled":[` + databaseAddress}, "no answer that can be read"},
 		"that forgets one":      {database{answer: `{"pulled":[{"name":"acme/web"}],"pushed":[{"name":"acme/web"}]}`}, "nothing about Acme/API"},
@@ -456,7 +703,7 @@ func TestEachJobOfTheExampleHoldsOneKindOfSecret(t *testing.T) {
 	if !maps.Equal(workflow.Permissions, map[string]string{"contents": "read"}) {
 		t.Errorf("a job without permissions of its own has %v", workflow.Permissions)
 	}
-	run := fmt.Sprint(workflow.Jobs["run"])
+	run, publish, remember := fmt.Sprint(workflow.Jobs["run"]), fmt.Sprint(workflow.Jobs["publish"]), fmt.Sprint(workflow.Jobs["remember"])
 	secret := regexp.MustCompile(`secrets\.\w+|github\.token|\w+: write|actions/cache`)
 	for name, want := range map[string][]string{
 		"memory":   {"secrets.MENDWIRE_MEMORY_READ_URL"},
@@ -481,6 +728,13 @@ func TestEachJobOfTheExampleHoldsOneKindOfSecret(t *testing.T) {
 	}
 	if !strings.Contains(run, "needs.memory.result != 'success'") || !strings.Contains(run, "The team starts without") {
 		t.Error("a run does not say that it has no facts, when the job memory failed")
+	}
+	// The job with project code runs first, and could save something under any name. An
+	// ID only leads to what the job that publishes has saved.
+	contains(t, publish, "mendwire publish", `--memory "$RUNNER_TEMP/decisions"`, "decisions:${{ steps.decisions.outputs.artifact-id }}")
+	contains(t, remember, "needs:[run publish]", "artifact-ids:${{ needs.publish.outputs.decisions }}", `--decisions "$RUNNER_TEMP/decisions"`)
+	if strings.Contains(remember, "mendwire-decisions") || strings.Contains(run, "decisions") {
+		t.Error("the job remember finds the decisions by a name, or the job run has something to do with them")
 	}
 	if len(workflow.Jobs) > 0 {
 		t.Errorf("nobody checks the jobs %v", slices.Collect(maps.Keys(workflow.Jobs)))

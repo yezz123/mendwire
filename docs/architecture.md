@@ -37,7 +37,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | | `report` | writes tables, JSON, Markdown and SARIF |
 | | `config` | reads `mendwire.yml` |
 | | `codemap` | lets Graphify draw a map of the code, and answers questions from it |
-| | `memory` | keeps what a [team](team.md#what-it-remembers) learned about each repository |
+| | `memory` | keeps what a [team](team.md#what-it-remembers) learned and what people decided about each repository |
 | | `journal` | writes down what happens on this computer, if a person wants that |
 | | `github`, `registry`, `gitx`, `llm` | talk to GitHub, Docker Hub, Git, and models of any provider |
 | Basics | `model` | defines what a component, an advisory and a finding are |
@@ -71,6 +71,7 @@ All packages are in `internal`. A package uses only its own layer and the ones b
 | answer | what the agent found out about one vulnerability in one package |
 | team | several agents with one job: a lead, and the helpers that it asks for |
 | memory | the agent's answers, and what it could not solve; it only saves money |
+| decision | in `memory`: that a person closed a pull request of Mendwire without merging it, and why |
 | map | what calls what in a project's code, as far as Graphify can tell |
 | journal | what the commands on this computer did, one file for each; for people, and nothing depends on it |
 | baseline | an older version of the project, whose vulnerabilities are left out |

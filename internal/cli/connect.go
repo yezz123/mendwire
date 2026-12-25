@@ -15,6 +15,7 @@ import (
 	"github.com/yezz123/mendwire/internal/config"
 	"github.com/yezz123/mendwire/internal/github"
 	"github.com/yezz123/mendwire/internal/httpx"
+	"github.com/yezz123/mendwire/internal/memory"
 	"github.com/yezz123/mendwire/internal/pipeline"
 	"github.com/yezz123/mendwire/internal/registry"
 	"github.com/yezz123/mendwire/internal/scan"
@@ -79,12 +80,18 @@ func (a *App) readToken(ctx context.Context, owner string) (string, error) {
 	return key.Token, err
 }
 
-// host connects the models of a configuration to the outside world.
+// host connects the models of a configuration to the outside world. It has to come
+// before anything that runs the code of a project, because it reads what people
+// decided from a folder that such code can reach. Only a team with a memory needs that.
 func (a *App) host(cfg config.Config) agent.Host {
-	return agent.Host{
+	host := agent.Host{
 		Config: cfg, Runner: a.Runner, HTTP: a.http(), Getenv: a.Getenv,
 		Memory: a.teamMemory(), Log: a.logger(), Journal: a.notes,
 	}
+	if host.Remembers() {
+		host.Decisions = memory.DecisionsIn(host.Memory, namesOf(cfg), time.Now())
+	}
+	return host
 }
 
 // teamMemory returns the folder for a team's memory, or "" when this computer has
