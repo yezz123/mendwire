@@ -58,6 +58,24 @@ If you turn on [`fix_workflows`](./configuration.md#repairs-of-workflows), Mendw
 
 **What the permission allows.** GitHub has its own permission for workflows. Whoever has a token with it, and with write access to contents, can put any workflow on a branch, and GitHub then runs it with the secrets of that repository. When Mendwire asks your GitHub App for a token itself, it gets one with this permission only for these pull requests. A token that you save as `MENDWIRE_WRITE_TOKEN` has it all the time. So give it only if you use the option, and only for the repositories in `mendwire.yml`.
 
+### Leaked secrets
+
+<Note>
+
+This is newer than version 0.2.0.
+
+</Note>
+
+Mendwire can take [a revoked secret](./configuration.md#revoked-secrets) out of the code. A pull request about a secret shows everybody who can read it where to look. So the rules are strict:
+
+- Nothing happens before a person says in the central configuration that the secret is revoked. Mendwire cannot check whether that is true. A project cannot say it for itself.
+- A public repository gets no pull request. The same is true when Mendwire cannot find out whether it is public.
+- No title, text, branch, commit message, issue, log or saved result has the secret. But the pull request shows the old line, as every change on GitHub does, and the history of the repository keeps it. This is why the secret has to be revoked first.
+- The results of `run` only name the file, the line and the column. `publish` makes the change again, and only replaces a text that is in the line and the commit that you named. An attacker who controls the `run` job cannot make it replace anything else.
+- `run` makes the change before any code of the project runs, and asks Gitleaks again. If it still finds the secret or a new one, nothing is proposed. Then `run` takes the change back.
+- No model writes the change, and the agent cannot open a file with a secret.
+- The pull request is a draft, and Mendwire never merges it. Free private repositories have no drafts, so there it is a normal one.
+
 ## What the agent may do
 
 For triage, and to judge mistakes in your own code, the agent can only read the files of the project. For repairs, it can also edit them. A text that tries to trick it can only change an answer: Mendwire checks the proof, fixed rules set the priority, and nothing gets closed or merged.

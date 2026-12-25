@@ -28,6 +28,7 @@ func TestASecretBecomesAVariable(t *testing.T) {
 		"a constant of JavaScript": {"a.js", "const key = 'SECRET';\n", "const key = process.env.KEY;\n"},
 		"one of several strings":   {"a.mjs", "const pay = require(\"stripe\")(\"SECRET\");\n", "const pay = require(\"stripe\")(process.env.KEY);\n"},
 		"a value of an object":     {"a.ts", "export default {\n  'api-key': `SECRET`, name: \"x\"\n}\n", "export default {\n  'api-key': process.env.KEY, name: \"x\"\n}\n"},
+		"a part of an address":     {"a.js", "connect(\"postgres://shop:SECRET@db/shop\")\n", "connect(process.env.KEY)\n"},
 		"a default":                {"a.ts", "const key = given ?? \"SECRET\"\n", "const key = given ?? process.env.KEY\n"},
 		"in a template":            {"a.js", "x(`a ${f(\"SECRET\")} b`)\n", "x(`a ${f(process.env.KEY)} b`)\n"},
 		"behind a pattern":         {"a.js", "const p = /[\"'/]/g, key = \"SECRET\"\n", "const p = /[\"'/]/g, key = process.env.KEY\n"},
@@ -59,7 +60,7 @@ func TestASecretBecomesAVariable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text, err := Text(tt.file, []byte(before), place); err != nil || text != secret {
+			if text, err := Text(tt.file, []byte(before), place); err != nil || !strings.Contains(text, secret) {
 				t.Errorf("the text is %q, %v", text, err)
 			}
 			got, err := Replace(tt.file, []byte(before), []Change{{place, "KEY"}})

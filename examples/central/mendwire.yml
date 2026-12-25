@@ -28,7 +28,7 @@ tracker:
 # Other tools, in containers without network.
 scanners:
   trivy: true    # a second opinion about vulnerable packages
-  gitleaks: true # passwords and keys in the files
+  gitleaks: true # passwords and keys in the files. The issue says what to do with one.
   zizmor: true   # unsafe GitHub Actions workflows
   # After version 0.2.0, fix_workflows: true also repairs some of them in a draft
   # pull request. The key then needs the permission to change workflows.

@@ -53,7 +53,7 @@ Trivy, Gitleaks, zizmor and Opengrep run in containers before any code of the pr
 
 With [`fix_workflows`](./configuration.md#repairs-of-workflows), `run` tries the repairs of the workflows in its copy of the project, asks zizmor again, and takes them back. It only saves which problems can be repaired. `publish` makes the repairs again from the project's own files.
 
-Mendwire reads only the rule, the file and the line from Gitleaks, never the secret. It does not read the parts of your files that the other reports quote either. The agent cannot open a file with a secret, and does not start when Gitleaks fails. But Gitleaks can miss one, and the output of a failed test goes to the agent and into the pull request, where only common kinds of keys are hidden.
+Mendwire reads only the rule and the place from Gitleaks, never the secret. Only when you say that one is [revoked](./configuration.md#revoked-secrets), it reads the text in this place to replace it, and shows it nowhere. It does not read the parts of your files that the other reports quote either. The agent cannot open a file with a secret, and does not start when Gitleaks fails. But Gitleaks can miss one, and the output of a failed test goes to the agent and into the pull request, where only common kinds of keys are hidden.
 
 `check --trivy-report` reads your own report, made with `--format json` on the same directory.
 
