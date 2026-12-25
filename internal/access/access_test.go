@@ -1,6 +1,7 @@
 package access
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,7 +54,9 @@ type hub struct {
 	mu            sync.Mutex
 	asked         []string // what each token of the app may do with contents
 	changes       []string // and with workflows
+	readsIssues   []string // and with issues
 	installations string
+	registered    string // what the app itself may ask for
 	reachable     string
 	lasts         time.Duration
 }
@@ -62,6 +66,7 @@ func newHub(t *testing.T) *hub {
 	h := &hub{
 		t: t, lasts: time.Hour, reachable: `{"full_name":"acme/web"}`,
 		installations: `[{"id":7,"account":{"login":"Acme"},"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}}]`,
+		registered:    `{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}`,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", h.user)
@@ -72,6 +77,16 @@ func newHub(t *testing.T) *hub {
 		defer h.mu.Unlock()
 		fmt.Fprint(w, h.installations)
 	})
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
+		h.signed(r)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.registered == "" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprintf(w, `{"id":42,"slug":"mendwire-acme","name":"mendwire - acme","owner":{"login":"Acme","type":"User"},"permissions":%s}`, h.registered)
+	})
 	mux.HandleFunc("POST /app/installations/7/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		h.signed(r)
 		var request struct{ Permissions map[string]string }
@@ -80,6 +95,7 @@ func newHub(t *testing.T) *hub {
 		defer h.mu.Unlock()
 		h.asked = append(h.asked, request.Permissions["contents"])
 		h.changes = append(h.changes, request.Permissions["workflows"])
+		h.readsIssues = append(h.readsIssues, request.Permissions["issues"])
 		fmt.Fprintf(w, `{"token":"app-%s-%d","expires_at":%q}`, request.Permissions["contents"], len(h.asked), time.Now().Add(h.lasts).Format(time.RFC3339))
 	})
 	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, _ *http.Request) {
@@ -87,7 +103,7 @@ func newHub(t *testing.T) *hub {
 	})
 	mux.HandleFunc("POST /app-manifests/the-code/conversions", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": 42, "slug": "mendwire-acme", "name": "Mendwire <acme>", "pem": appPEM(), "owner": map[string]string{"login": "Acme"},
+			"id": 42, "slug": "mendwire-acme", "name": "Mendwire <acme>", "pem": appPEM(), "owner": map[string]string{"login": "Acme", "type": "Organization"},
 			"client_secret": "never-kept", "webhook_secret": "never-kept",
 		})
 	})
@@ -231,6 +247,24 @@ func TestWhichKeyIsUsed(t *testing.T) {
 	}
 }
 
+// Code of the projects runs beside the token for a run, and the issues tell
+// where a project is vulnerable.
+func TestOnlyAPersonLooksAtIssues(t *testing.T) {
+	t.Parallel()
+	h := newHub(t)
+	keys := h.keys(&tools{}, nil)
+	if err := keys.Save(h.app()); err != nil {
+		t.Fatal(err)
+	}
+	run, err := keys.Read(t.Context(), "acme")
+	if look := keys.Look(t.Context(), "acme"); err != nil || look.Token == run.Token {
+		t.Errorf("both use %q, %v", look.Token, err)
+	}
+	if got := strings.Join(h.readsIssues, ","); got != ",read" || strings.Join(h.asked, ",") != "read,read" {
+		t.Errorf("asked for issues: %q, contents: %v", got, h.asked)
+	}
+}
+
 func TestTokensOfTheAppAreLentAgain(t *testing.T) {
 	t.Parallel()
 	h := newHub(t)
@@ -312,20 +346,26 @@ func TestOnlyRepairsOfWorkflowsMayChangeThem(t *testing.T) {
 // Without the permission, only the repairs of workflows stop.
 func TestAnAppWithoutThePermissionForWorkflows(t *testing.T) {
 	t.Parallel()
-	for name, tt := range map[string]struct{ installation, page, accept string }{
+	const without = `{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}`
+	const person = `"account":{"login":"Acme","type":"User"},"html_url":"https://github.com/settings/installations/7"`
+	for name, tt := range map[string]struct{ installation, registered, steps string }{
 		"a person": {
-			`"account":{"login":"Acme","type":"User"},"html_url":"https://github.com/settings/installations/7"`,
-			"https://github.com/settings/apps/mendwire-acme/permissions", "https://github.com/settings/installations/7",
+			person, without,
+			"; add it at https://github.com/settings/apps/mendwire-acme/permissions, and then accept it at https://github.com/settings/installations/7",
 		},
-		"an organization": {
-			`"account":{"login":"Acme","type":"Organization"}`,
-			"https://github.com/organizations/Acme/settings/apps/mendwire-acme/permissions", "https://github.com/apps/mendwire-acme/installations/new",
+		"the first step is done": {
+			person, strings.Replace(without, "}", `,"workflows":"write"}`, 1),
+			"(workflows: write); accept it at https://github.com/settings/installations/7",
+		},
+		"an organization, and GitHub does not describe the app": {
+			`"account":{"login":"Acme","type":"Organization"}`, "",
+			"; add it at https://github.com/organizations/Acme/settings/apps/mendwire-acme/permissions, and then accept it at https://github.com/apps/mendwire-acme/installations/new",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newHub(t)
-			h.installations = `[{"id":7,` + tt.installation + `,"permissions":{"metadata":"read","contents":"write","pull_requests":"write","issues":"write","actions":"read"}}]`
+			h.installations, h.registered = `[{"id":7,`+tt.installation+`,"permissions":`+without+`}]`, tt.registered
 			keys := h.keys(&tools{programs: "gh", token: "strong"}, nil)
 			if err := keys.Save(h.app()); err != nil {
 				t.Fatal(err)
@@ -337,10 +377,13 @@ func TestAnAppWithoutThePermissionForWorkflows(t *testing.T) {
 			if err == nil || key.Token != "" {
 				t.Fatalf("key %+v, %v", key, err)
 			}
-			for _, want := range []string{"(workflows: write)", "add it at " + tt.page + ",", "accept it at " + tt.accept} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("no %q in %v", want, err)
-				}
+			if !strings.Contains(err.Error(), "(workflows: write)") || !strings.HasSuffix(err.Error(), tt.steps) {
+				t.Errorf("no %q in %v", tt.steps, err)
+			}
+			// The updates still work, so this is no reason to stop.
+			item := keys.checkApps(t.Context(), config.Default())[0]
+			if item.State != Ready || !strings.Contains(item.Text, "(workflows: write)") || !strings.Contains(item.Fix, "ccept it at") {
+				t.Errorf("item %+v", item)
 			}
 		})
 	}
@@ -357,7 +400,7 @@ func TestCheckTheKeysForWorkflows(t *testing.T) {
 		text, fix     string
 	}{
 		"the option is off":      {off: true, login: "strong"},
-		"no key":                 {state: Missing, text: "there is no key", fix: "create-app --workflows"},
+		"no key":                 {state: Missing, text: "there is no key", fix: "create-app"},
 		"gh without the scope":   {login: "gh-token", state: Missing, text: "the login of gh may not change workflows", fix: "gh auth refresh --scopes workflow"},
 		"gh with the scope":      {login: "strong", state: Ready, text: "repairs come from the login of gh"},
 		"a token without scopes": {variables: map[string]string{WriteVariable: "fine"}, state: Ready, text: "GitHub does not say"},
@@ -443,21 +486,23 @@ func TestTheSetupPages(t *testing.T) {
 
 	_, page := get(NewPath)
 	for _, part := range []string{
-		`action="https://github.com/settings/apps/new?state=`, `"name":"Mendwire ana"`, `"public":false`, `"active":false`,
+		`action="https://github.com/settings/apps/new?state=`, `"name":"mendwire - ana"`, `"public":false`, `"active":false`,
 		`"redirect_url":"http://127.0.0.1:4100/app/created"`, `"contents":"write"`, `"pull_requests":"write"`,
 	} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %s in\n%s", part, page)
 		}
 	}
-	for _, never := range []string{"administration", "workflows", "secrets", "members"} {
-		if strings.Contains(page, never) {
-			t.Errorf("the app asks for %s", never)
-		}
+	asks := func(page string) string {
+		return regexp.MustCompile(`"default_permissions":(\{[^}]*\})`).FindStringSubmatch(page)[1]
 	}
-	setup.Workflows = true
-	if _, page := get(NewPath); !strings.Contains(page, `"workflows":"write"`) || !strings.Contains(page, `"actions":"read"`) || !strings.Contains(page, "Workflows: read and write") {
-		t.Errorf("a person wants repairs of workflows, and the app does not ask for them:\n%s", page)
+	const updates = `{"actions":"read","contents":"write","issues":"write","metadata":"read","pull_requests":"write"`
+	if got := asks(page); got != updates+`,"workflows":"write"}` || strings.Count(page, "<li>") != 6 {
+		t.Errorf("the app asks for %s, and the page shows\n%s", got, page)
+	}
+	setup.NoWorkflows = true
+	if _, page := get(NewPath); asks(page) != updates+"}" || strings.Count(page, "<li>") != 5 || strings.Contains(page, "Workflows:") {
+		t.Errorf("a person wants no repairs of workflows, and the app asks for %s:\n%s", asks(page), page)
 	}
 	if code, _ := get(NewPath + "?org=" + url.QueryEscape(`x"/../y`)); code != http.StatusBadRequest {
 		t.Errorf("a wrong organization: %d", code)
@@ -478,12 +523,46 @@ func TestTheSetupPages(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(page, InstallPage(h.app())) || strings.Contains(page, "PRIVATE KEY") || len(made) != 1 {
 		t.Errorf("%d, made %v\n%s", code, made, page)
 	}
+	for _, part := range []string{
+		`href="https://github.com/organizations/Acme/settings/apps/mendwire-acme"`, `href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(logo),
+	} {
+		if !strings.Contains(page, part) {
+			t.Errorf("no way to add the logo: %.80s", part)
+		}
+	}
 	if again, _ := get(CreatedPath + "?code=the-code&state=" + state[1]); again != http.StatusBadRequest {
 		t.Errorf("the same answer worked twice: %d", again)
 	}
 	saved, err := os.ReadFile(filepath.Join(keys.Apps, "acme.json"))
 	if err != nil || strings.Contains(string(saved), "never-kept") {
 		t.Errorf("saved %v\n%s", err, saved)
+	}
+}
+
+func TestTheNameOfAnApp(t *testing.T) {
+	t.Parallel()
+	setup := &Setup{Keys: newHub(t).keys(&tools{}, nil)}
+	for owner, want := range map[string]string{
+		"acme":                    "mendwire - acme",
+		"a-name-of-23-characters": "mendwire - a-name-of-23-characters",
+		"the-longest-name-that-an-account-can-ha": "mendwire - the-longest-name-that-a",
+	} {
+		if got := setup.name(t.Context(), owner); got != want || len(got) > maxName {
+			t.Errorf("%s: %q, want %q", owner, got, want)
+		}
+	}
+	setup.Name = "acme updates"
+	if got := setup.name(t.Context(), "acme"); got != "acme updates" {
+		t.Errorf("a person chose a name, and got %q", got)
+	}
+}
+
+// GitHub takes a PNG below 1 MB.
+func TestTheLogo(t *testing.T) {
+	t.Parallel()
+	picture, err := png.DecodeConfig(bytes.NewReader(logo))
+	if err != nil || picture.Width != picture.Height || picture.Width < 200 || len(logo) > 1<<20 {
+		t.Errorf("%d x %d, %d bytes, %v", picture.Width, picture.Height, len(logo), err)
 	}
 }
 
@@ -549,7 +628,7 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			"an app for some repositories", &tools{}, nil, true, settings("acme/web", "acme/vault"),
-			map[string]string{"Mendwire acme": "ready installed for Acme", "acme/web": "ready the GitHub App mendwire-acme", "acme/vault": "missing may not open it"},
+			map[string]string{"mendwire - acme": "ready installed for Acme, but lacks", "acme/web": "ready the GitHub App mendwire-acme", "acme/vault": "missing may not open it"},
 		},
 		{
 			"tokens", &tools{},
