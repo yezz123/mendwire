@@ -107,6 +107,43 @@ type Result struct {
 	Outcomes []Outcome `json:"-"`
 }
 
+// With adds what a later request about the same project found out. Its answers
+// win, and the costs add up.
+func (r Result) With(later Result) Result {
+	later.CostUSD += r.CostUSD
+	later.Problems = together(r.Problems, later.Problems)
+	if len(later.Outcomes) == 0 { // it could not even look
+		later.Answers, later.Outcomes, later.Waiting = r.Answers, r.Outcomes, r.Waiting
+		return later
+	}
+	known := map[Outcome]bool{}
+	about := func(outcome Outcome) Outcome {
+		return Outcome{outcome.Vulnerability, outcome.Ecosystem, outcome.Package, "", ""}
+	}
+	for i, outcome := range later.Outcomes {
+		if outcome.State == Answered {
+			known[about(outcome)] = true
+			continue
+		}
+		before := slices.IndexFunc(r.Outcomes, func(earlier Outcome) bool { return about(earlier) == about(outcome) })
+		if outcome.State == NotAsked && outcome.Problem == "" && before >= 0 {
+			later.Outcomes[i] = r.Outcomes[before]
+		}
+	}
+	for _, answer := range r.Answers {
+		if !known[Outcome{answer.Vulnerability, answer.Ecosystem, answer.Package, "", ""}] {
+			later.Answers = append(later.Answers, answer)
+			later.Waiting--
+		}
+	}
+	return later
+}
+
+// together puts two lists of problems into one that names each of them once.
+func together(first, second []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(first, second))))
+}
+
 // Run answers what it can within the budget, the most urgent first. Findings in
 // development tools are left out, because their priority is low whatever the
 // answer is, unless attackers use the vulnerability or a person asks. When the

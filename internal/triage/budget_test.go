@@ -1,6 +1,7 @@
 package triage
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -132,5 +133,59 @@ func TestSomePlacesCanWaitForAnotherRequest(t *testing.T) {
 	request.Only = nil
 	if got, err = judge.Run(t.Context(), request); err != nil || len(asker.asked) != 2 || len(got.Judgements) != 2 || len(got.Open) != 0 {
 		t.Errorf("then %d questions, %+v, %v", len(asker.asked), got, err)
+	}
+}
+
+// Without a memory, a later request knows nothing about the earlier one.
+func TestResultsOfSeveralRequestsAddUp(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	asker := &fakeAsker{answer: good, cost: 0.1}
+	target := triager(askerFunc(func(question Question, budget float64) (Reply, error) {
+		if question.Package == "django" {
+			return Reply{CostUSD: 0.2}, errors.New("overloaded")
+		}
+		return asker.Ask(t.Context(), "", question, budget)
+	}), nil, &now)
+	request := Request{Dir: checkout(t), Findings: []model.Finding{finding("starlette", "CVE-1"), finding("flask", "CVE-2"), finding("django", "CVE-3")}}
+	var all Result
+	for _, name := range []string{"django", "flask", "starlette"} {
+		request.Only = func(found model.Finding) bool { return found.Component.Name == name }
+		result, err := target.Run(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = all.With(result)
+	}
+	if len(all.Answers) != 2 || all.Waiting != 1 || !near(all.CostUSD, 0.4) || !slices.Equal(all.Problems, []string{"django: overloaded"}) {
+		t.Errorf("together: %+v", all)
+	}
+	for _, outcome := range all.Outcomes {
+		if want := map[string]State{"django": Failed}[outcome.Package]; want != "" && outcome.State != want {
+			t.Errorf("%s ended as %s", outcome.Package, outcome.State)
+		}
+	}
+	if again := all.With(Result{Problems: []string{"it could not look", "django: overloaded"}}); len(again.Answers) != 2 || again.Waiting != 1 || len(again.Problems) != 2 {
+		t.Errorf("after a request that failed: %+v", again)
+	}
+
+	dir := t.TempDir()
+	gittest.Write(t, dir, "shop.py", shop)
+	judge := &Judge{Asker: &fakeJudge{cost: 0.1, answer: map[string]Judgement{
+		"opengrep/a": proves(Real, 4, `number = request.args["number"]`), "opengrep/b": proves(Harmless, 8, "if column not in SORTABLE:"),
+	}}, Budget: NewBudget(5), Now: time.Now}
+	var judged Judged
+	for _, rule := range []string{"a", "b"} {
+		result, err := judge.Run(t.Context(), CodeRequest{
+			Dir: dir, Found: []model.Weakness{inShop("a", 5, model.SeverityHigh), inShop("b", 10, model.SeverityLow), inShop("c", 10, model.SeverityLow)},
+			Only: func(found model.Weakness) bool { return found.Rule == rule },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		judged = judged.With(result)
+	}
+	if judged = judged.With(Judged{}); len(judged.Judgements) != 2 || judged.Waiting != 1 || len(judged.Open) != 1 || !near(judged.CostUSD, 0.2) {
+		t.Errorf("together: %+v", judged)
 	}
 }

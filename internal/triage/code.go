@@ -84,6 +84,29 @@ type Judged struct {
 	Open []model.Weakness `json:"-"`
 }
 
+// With adds what a later request about the same project found out, like
+// Result.With.
+func (j Judged) With(later Judged) Judged {
+	later.CostUSD += j.CostUSD
+	later.Problems = together(j.Problems, later.Problems)
+	if len(later.Judgements)+later.Waiting == 0 {
+		later.Judgements, later.Open, later.Waiting = j.Judgements, j.Open, j.Waiting
+		return later
+	}
+	for _, judgement := range j.Judgements {
+		if !slices.ContainsFunc(later.Judgements, func(new Judgement) bool {
+			return new.Rule == judgement.Rule && new.File == judgement.File && new.Line == judgement.Line
+		}) {
+			later.Judgements = append(later.Judgements, judgement)
+			later.Waiting--
+		}
+	}
+	later.Open = slices.DeleteFunc(later.Open, func(found model.Weakness) bool {
+		return slices.ContainsFunc(later.Judgements, func(judgement Judgement) bool { return judgement.about(found) })
+	})
+	return later
+}
+
 // CodeRequest describes places in a project's own code.
 type CodeRequest struct {
 	Repository, Dir string
