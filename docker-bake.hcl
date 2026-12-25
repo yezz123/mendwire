@@ -32,7 +32,7 @@ target "mendwire" {
   tags   = tags("", "latest")
   labels = {
     "org.opencontainers.image.title"       = "Mendwire"
-    "org.opencontainers.image.description" = "Finds vulnerable dependencies, runtimes and images, and fixes them."
+    "org.opencontainers.image.description" = "Finds vulnerabilities, leaked secrets and unsafe workflows, and proposes tested updates."
     "org.opencontainers.image.source"      = "https://github.com/yezz123/mendwire"
     "org.opencontainers.image.version"     = VERSION
   }
