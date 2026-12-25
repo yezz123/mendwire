@@ -118,6 +118,21 @@ func TestTheNextModelTakesOver(t *testing.T) {
 }
 
 // Half a change can be in the files, so nobody goes on with it.
+// Otherwise nobody finds the model in the list again: no saved answer would count, and no
+// other model would get a question that stays open.
+func TestAnAnswerNamesItsModelAsTheConfigurationDoes(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"claude-sonnet-5-6", "anthropic/claude-sonnet-5-6", "anthropic/opus", "one/m"} {
+		host, _ := models(t, map[string][]string{"one": {calls(listTool, in{}), calls(submitTool, in{"answers": []any{}})}})
+		host.Runner = &fakeRunner{installed: true, output: `{"subtype":"success","structured_output":{"answers":[]},"total_cost_usd":0.1}`}
+		host.Getenv = func(string) string { return "sk-one-0123456789abcdef" }
+		host.Config.Triage.Model, host.Config.Triage.Backup = name, nil
+		if reply, err := (&Reader{host}).Ask(t.Context(), project(t), triage.Question{}, 1); err != nil || !slices.Contains(host.Config.Triage.Models(), reply.Model) {
+			t.Errorf("%s answers as %q: %v", name, reply.Model, err)
+		}
+	}
+}
+
 func TestNobodyTakesOverHalfAChange(t *testing.T) {
 	t.Parallel()
 	edit := calls(editTool, in{"path": "a.py", "old": "old()", "new": "new()"})
