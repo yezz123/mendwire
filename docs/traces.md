@@ -47,6 +47,8 @@ It is off until you turn it on, and nothing else changes with it.
 
 **Parts of your code leave your computer:** everything that the agents read and write, for the repositories that you name. Name only those whose code the service may have.
 
+That is more than code. The agents also read [what you wrote down](./memory.md) about the project, your organization and your regions. With [a team](./team.md), they get the facts that it learned, and what people wrote when they closed a pull request, with their login.
+
 Mendwire replaces keys and tokens that it recognizes with `[removed]`. It cannot recognize every secret, so this is no reason to name a repository with secrets in it. A long text is cut after 32,000 bytes.
 
 Only the environment can turn it on. A `mendwire.yml` cannot, so nobody who changes one can send your code somewhere.
