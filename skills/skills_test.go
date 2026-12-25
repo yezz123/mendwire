@@ -48,7 +48,7 @@ func TestSkillsFollowTheOpenFormat(t *testing.T) {
 			t.Errorf("%s has %d words; small models lose track", entry.Name(), words)
 		}
 	}
-	if want := []string{Judge, Repair, SecondLook, Triage, Workaround}; !slices.Equal(names, want) {
+	if want := []string{DoubtCode, Judge, Repair, SecondLook, Triage, Workaround}; !slices.Equal(names, want) {
 		t.Errorf("skills = %v, want %v", names, want)
 	}
 }

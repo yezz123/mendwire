@@ -51,7 +51,7 @@ func (f *fakeClaude) Run(ctx context.Context, command execx.Command) (string, er
 		defer f.answered()
 	}
 	answer := f.answer
-	if strings.HasPrefix(command.Stdin, "# Look at an answer a second time") {
+	if strings.HasPrefix(command.Stdin, "# Look at an answer a second time") || strings.HasPrefix(command.Stdin, "# Doubt that") {
 		answer = cmp.Or(f.doubt, answer)
 	}
 	fmt.Fprintf(command.Stdout, `{"subtype":"success","total_cost_usd":%g,"structured_output":{"answers":[{"vulnerability":"CVE-2026-1",%s}]}}`, cmp.Or(f.cost, 0.1), answer)

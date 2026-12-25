@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"maps"
@@ -35,9 +36,9 @@ type Setup struct {
 	// Address is where the browser finds these pages, such as
 	// "http://127.0.0.1:4100".
 	Address string
-	// Workflows asks for the permission to change workflows too, for a person who
-	// wants repairs of them.
-	Workflows bool
+	// NoWorkflows leaves out the permission to change workflows, for a person
+	// who wants no repairs of them.
+	NoWorkflows bool
 	// Name is a name for the app. Without one, it comes from the owner.
 	Name string
 	// Back is where a person goes when all is done, if there is such a page.
@@ -52,6 +53,12 @@ type Setup struct {
 //go:embed setup.html
 var setupPage string
 
+// GitHub takes the logo of an app only from a person, on the app's own page. So
+// Mendwire hands it over. docs/logo/draw.py makes the file.
+//
+//go:embed logo.png
+var logo []byte
+
 var setupTemplate = template.Must(template.New("setup").Parse(setupPage))
 
 // page is what the template shows.
@@ -61,9 +68,10 @@ type page struct {
 	Action, Manifest string
 	Permissions      []string
 	// The new app.
-	App     *github.App
-	Install string
-	Back    string
+	App               *github.App
+	Install, Settings string
+	Logo              template.URL
+	Back              string
 }
 
 // Routes adds the pages to a server.
@@ -93,13 +101,14 @@ func (s *Setup) Begin(w http.ResponseWriter, r *http.Request) {
 	s.state = state
 	s.mu.Unlock()
 	permissions := []string{
+		"Metadata: read, which every app has",
 		"Contents: read and write, for the branches with updates",
 		"Pull requests: read and write",
 		"Issues: read and write, for the tracker",
 		"Actions: read, for the logs of failed checks",
 	}
-	if s.Workflows {
-		permissions = append(permissions, "Workflows: read and write, for repairs of GitHub Actions workflows")
+	if !s.NoWorkflows {
+		permissions = append(permissions, "Workflows: read and write, for repairs of GitHub Actions workflows, if you turn them on")
 	}
 	show(w, http.StatusOK, page{
 		Title: "Create a GitHub App", Action: action + "?state=" + state, Manifest: string(manifest), Permissions: permissions,
@@ -109,7 +118,7 @@ func (s *Setup) Begin(w http.ResponseWriter, r *http.Request) {
 // manifest describes the app to GitHub.
 func (s *Setup) manifest(ctx context.Context, owner string) map[string]any {
 	permissions := maps.Clone(writing)
-	if s.Workflows {
+	if !s.NoWorkflows {
 		maps.Copy(permissions, repairing)
 	}
 	return map[string]any{
@@ -137,8 +146,9 @@ func (s *Setup) name(ctx context.Context, owner string) string {
 		if owner == "" {
 			owner = strings.ToLower(rand.Text()[:6])
 		}
-		name = "Mendwire " + owner
+		name = "mendwire - " + owner
 	}
+	// The name of an account can have 39 characters, so a long one loses its end.
 	return strings.TrimRight(name[:min(len(name), maxName)], " -")
 }
 
@@ -166,7 +176,10 @@ func (s *Setup) Finish(w http.ResponseWriter, r *http.Request) {
 	if s.Done != nil {
 		defer s.Done(app)
 	}
-	show(w, http.StatusOK, page{Title: app.Name + " is ready", App: &app, Install: InstallPage(app), Back: s.Back})
+	show(w, http.StatusOK, page{
+		Title: app.Name + " is ready", App: &app, Install: InstallPage(app), Settings: SettingsPage(app), Back: s.Back,
+		Logo: template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(logo)), //nolint:gosec // a file of Mendwire's own
+	})
 }
 
 func show(w http.ResponseWriter, status int, content page) {

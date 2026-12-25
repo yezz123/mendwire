@@ -340,6 +340,15 @@ func writeJSON(w io.Writer, answered triageReport) error {
 func writeDecisions(w io.Writer, answered triageReport) error {
 	var out strings.Builder
 	line := func(start, text string) { out.WriteString(start + report.Plain(text) + "\n") }
+	second := func(says string, look *triage.Second) {
+		if look == nil {
+			return
+		}
+		line("  ", says)
+		for _, proof := range look.Proof {
+			line("  its proof: ", proof.String())
+		}
+	}
 	for _, item := range answered.Findings {
 		line(strings.ToUpper(item.Priority.String())+"  ", fmt.Sprintf("%s in %s %s", item.Vulnerability, item.Package, strings.Join(item.Versions, ", ")))
 		line("  ", fmt.Sprintf("%s: %s", item.Verdict, item.Why))
@@ -350,12 +359,7 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		for _, exposure := range item.Exposure {
 			line("  ", exposure.String())
 		}
-		if item.Second != nil {
-			line("  ", item.SecondLook())
-			for _, proof := range item.Second.Proof {
-				line("  its proof: ", proof.String())
-			}
-		}
+		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
 	}
 	for _, item := range answered.Code {
@@ -364,6 +368,7 @@ func writeDecisions(w io.Writer, answered triageReport) error {
 		for _, proof := range item.Proof {
 			line("  proof: ", proof.String())
 		}
+		second(item.SecondLook(), item.Second)
 		out.WriteString("\n")
 	}
 	for _, problem := range answered.Problems {
