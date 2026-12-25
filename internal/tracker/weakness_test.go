@@ -131,8 +131,10 @@ func TestEachToolHasItsOwnIssue(t *testing.T) {
 	sync(t, tracker, files(setting))
 	at.now = at.now.AddDate(0, 0, 31)
 	both := files(setting, model.Weakness{Tool: scanner.Gitleaks, Rule: "private-key", File: "key.pem", Line: 1, Severity: model.SeverityCritical})
-	both.Repositories[0].Weaknesses.Checked = []string{scanner.Gitleaks, scanner.Zizmor}
-	if got := sync(t, tracker, both); got != (Summary{Created: 1}) || len(server.Issues) != 2 {
+	both.Repositories[0].Weaknesses.Found = append(both.Repositories[0].Weaknesses.Found,
+		model.Weakness{Tool: scanner.Trivy, Rule: "AWS-0092", Title: "public", File: "cloud/main.tf", Line: 7, Severity: model.SeverityHigh, URL: "https://avd.aquasec.com/misconfig/aws-0092"})
+	both.Repositories[0].Weaknesses.Checked = []string{scanner.Gitleaks, scanner.Zizmor, scanner.Trivy}
+	if got := sync(t, tracker, both); got != (Summary{Created: 2}) || len(server.Issues) != 3 {
 		t.Errorf("summary = %+v with %d issues", got, len(server.Issues))
 	}
 	_, text, err := tracker.Digest(t.Context())
@@ -140,7 +142,10 @@ func TestEachToolHasItsOwnIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireText(t, text, "| [Unsafe workflows in acme/web (high)](https://github.test/issues/1) | 1 | **1 day late** |\n"+
-		"| [Leaked secrets in acme/web (critical)](https://github.test/issues/2) | 1 | 2027-01-08 |\n")
+		"| [Leaked secrets in acme/web (critical)](https://github.test/issues/2) | 1 | 2027-01-08 |\n"+
+		"| [Unsafe server settings in acme/web (high)](https://github.test/issues/3) | 1 | 2027-01-31 |\n")
+	requireText(t, server.Issues[2].Body, "The files of acme/web that describe servers, containers or clouds have 1 unsafe setting. They can let strangers read data",
+		"[trivy/AWS-0092](https://avd.aquasec.com/misconfig/aws-0092): public", "- id: \"trivy/AWS-0092\"", "Found by Trivy.")
 }
 
 // GitHub refuses a text that is too long. So an issue about many problems does

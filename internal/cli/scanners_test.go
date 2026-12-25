@@ -44,6 +44,12 @@ func (f *fakeDocker) Run(ctx context.Context, command execx.Command) (string, er
 		return "", nil
 	case strings.Contains(line, "--download-db-only"):
 		return "", nil
+	case strings.Contains(line, " config --cache-dir "):
+		report = cleanTrivy
+		if !f.clean {
+			report = fmt.Sprintf(`{"SchemaVersion":2,"Results":[{"Target":"main.tf","Misconfigurations":[{"ID":"AWS-0092","Title":"public storage","Message":%[1]q,"Severity":"HIGH","Status":"FAIL",
+				"CauseMetadata":{"StartLine":7,"Code":{"Lines":[{"Content":%[1]q}]}}}]}]}`, leaked)
+		}
 	case strings.Contains(line, "/trivy:"):
 		if f.trivy == "" {
 			return "FATAL no database", errors.New("docker: exit status 1")
@@ -74,7 +80,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	app.Endpoints.Clone = origin(t) + "/"
 	hub := githubtest.New(t)
 	app.Endpoints.GitHub = hub.URL()
-	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, gitleaks: true, zizmor: true}\n")
+	config := settings(t, "version: 1\nmode: pull-request\nsources: {vendor: false}\nrepositories:\n  - {name: acme/web, owner: sam}\ntracker: {repository: acme/security}\nscanners: {trivy: true, trivy_config: true, gitleaks: true, zizmor: true}\n")
 	dir := filepath.Dir(config)
 	results, summary := filepath.Join(dir, "results"), filepath.Join(dir, "summary.md")
 	reader, writer := environment(map[string]string{readTokenVariable: githubtest.Token}), environment(map[string]string{writeTokenVariable: githubtest.Token})
@@ -95,8 +101,8 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	for _, issue := range hub.Issues {
 		titles[issue.Title] = issue
 	}
-	secrets, workflows := titles["Leaked secrets in acme/web (critical)"], titles["Unsafe workflows in acme/web (high)"]
-	if secrets == nil || workflows == nil || titles["CVE-2026-7777 in left-pad (critical)"] == nil {
+	secrets, workflows, servers := titles["Leaked secrets in acme/web (critical)"], titles["Unsafe workflows in acme/web (high)"], titles["Unsafe server settings in acme/web (high)"]
+	if secrets == nil || workflows == nil || servers == nil || titles["CVE-2026-7777 in left-pad (critical)"] == nil {
 		t.Fatalf("issues: %v", titles)
 	}
 	if !strings.Contains(secrets.Body, "index.js#L1)") || !strings.Contains(secrets.Body, "Revoke it") || len(secrets.Assignees) != 1 {
@@ -140,7 +146,7 @@ func TestASecretIsNeverPrinted(t *testing.T) {
 	do(ExitOK, "run", "--output", results)
 	app.Getenv = writer
 	do(ExitOK, "publish", "--input", results)
-	if secrets.State != "closed" || workflows.State != "closed" {
-		t.Errorf("states: %s and %s", secrets.State, workflows.State)
+	if secrets.State != "closed" || workflows.State != "closed" || servers.State != "closed" {
+		t.Errorf("states: %s, %s and %s", secrets.State, workflows.State, servers.State)
 	}
 }
