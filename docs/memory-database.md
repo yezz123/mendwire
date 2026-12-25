@@ -125,7 +125,7 @@ postgres://mendwire_reader:PASSWORD@db.example.com:5432/mendwire
 postgres://mendwire_writer:PASSWORD@db.example.com:5432/mendwire
 ```
 
-5. **Take [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs a release that has `mendwire publish --memory`, so name that one in all its `setup@` lines. When you change it later, change it everywhere: `mendwire` and `mendwire-team` have to come from the same version, and the workflow builds both from that line. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
+5. **Take [the workflow](https://github.com/yezz123/mendwire/blob/main/examples/central-with-memory/.github/workflows/mendwire.yml)** in place of the one you have. It needs a release that has `mendwire publish --memory`, so name that one in all its `setup@` lines. When you change it later, change it everywhere: `mendwire` and `mendwire-team` have to come from the same version, and `setup` builds both from the version in that line. If the certificate of your server is from an authority of its own, as in many clouds, save that authority's certificate next to `mendwire.yml`, and name it in `MENDWIRE_MEMORY_CA` in both jobs.
 
 6. **Turn the team on** in `mendwire.yml`. Only [triage](./configuration.md#triage) learns facts, so it has to be on too, with a model that has [its provider in front](./agent.md#choose-a-model):
 
