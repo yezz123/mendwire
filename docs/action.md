@@ -1,4 +1,9 @@
-# GitHub Action
+---
+title: "Check every pull request"
+sidebarTitle: "Pull requests"
+description: "The GitHub Action stops a pull request that adds a vulnerability."
+icon: "git-pull-request"
+---
 
 The action checks a project in a workflow, and fails the job when something serious is found. It only reads. The version after the `@` is the version of Mendwire.
 
@@ -28,12 +33,12 @@ All of them are optional.
 | **What to check** | | |
 | `directory` | `.` | The folder of the project. |
 | `rootfs` | | The folder with the unpacked files of an image, to check that and not a project. |
-| `config` | `mendwire.yml` in the folder, if there is one; with `rootfs` none | The [configuration](configuration.md) file. |
+| `config` | `mendwire.yml` in the folder, if there is one; with `rootfs` none | The [configuration](./configuration.md) file. |
 | `trivy-report` | | A JSON report by Trivy about the same folder, to add what it found. |
 | **What fails the job** | | |
 | `fail-on` | the configuration, or else `high` | The lowest severity that fails the job: `low`, `medium`, `high` or `critical`. |
 | `ignore-unfixed` | the configuration, or else `false` | With `true`, a vulnerability that has no fix yet does not fail the job. |
-| `only-new` | `false` | With `true`, only [what a pull request adds](configuration.md#only-what-a-change-adds) is reported. It needs `fetch-depth: 2` and no `ref` in `actions/checkout`. It also works [in a merge queue](#check-a-merge-queue). Other events check everything. |
+| `only-new` | `false` | With `true`, only [what a pull request adds](./configuration.md#only-what-a-change-adds) is reported. It needs `fetch-depth: 2` and no `ref` in `actions/checkout`. It also works [in a merge queue](#check-a-merge-queue). Other events check everything. |
 | `allow-partial` | `false` | With `true`, the job also passes when a file or a source could not be read. |
 | **Where the report goes** | | |
 | `summary` | `true` | Shows the report on the page of the run. |
@@ -136,7 +141,7 @@ The image is never started. Its files are only copied out:
           ignore-unfixed: "true"
 ```
 
-[Docker](docker.md) shows how to check an image while it is built.
+[Docker](./docker.md) shows how to check an image while it is built.
 
 ### Run other commands
 

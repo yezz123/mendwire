@@ -1,8 +1,13 @@
-# Docker
+---
+title: "Check images with Docker"
+sidebarTitle: "Docker"
+description: "Check an image while you build it, or one that you already have."
+icon: "container"
+---
 
 ## Check an image while it is built
 
-[examples/docker/Dockerfile](../examples/docker/Dockerfile) is a complete example. The idea is a last stage that adds only the check:
+[examples/docker/Dockerfile](https://github.com/yezz123/mendwire/blob/main/examples/docker/Dockerfile) is a complete example. The idea is a last stage that adds only the check:
 
 ```dockerfile
 # syntax=docker/dockerfile:1
@@ -83,4 +88,4 @@ Both are built for amd64 and arm64, and signed. To try a change, build them your
 make docker
 ```
 
-The `runner` image has no Docker, so the [other tools](configuration.md#other-tools) cannot run in it. It contains npm with the packages that npm bundles, so a check of that image can report vulnerabilities that only a new npm release can fix.
+The `runner` image has no Docker, so the [other tools](./configuration.md#other-tools) cannot run in it. It contains npm with the packages that npm bundles, so a check of that image can report vulnerabilities that only a new npm release can fix.

@@ -1,6 +1,10 @@
-# How it works
+---
+title: "How it works"
+description: "What happens in a run, how the priorities are set, and where the limits are."
+icon: "workflow"
+---
 
-[Architecture](architecture.md) explains the two jobs, what is sent where, and the code.
+This page is for you if you want to know exactly what Mendwire does. [Safety and privacy](./safety.md) explains who may do what, and what is sent where.
 
 ## A run
 
@@ -8,7 +12,7 @@
 2. **Match.** It asks each source about the exact versions, and merges entries for the same vulnerability. The highest severity and the highest fixed version count. Then it adds what CISA and EPSS know about attacks.
 3. **Triage,** if it is on. An agent finds out whether each vulnerability [affects the project](#triage).
 4. **Look at open pull requests.** One that is still good stays as it is. If it fixes only a part or breaks the tests, each run tries again, without the agent, and changes it once it gets further. If a person pushed to it, Mendwire leaves it alone. It does not propose a version again that a person closed, unless that one fixed only a part and now more can be fixed. Behind the limit of `pull_requests` it makes no new ones and changes no open ones, but still looks at their checks.
-5. **Update.** Only a vulnerability that [counts](configuration.md#what-counts) gets one. The project's own package manager makes it. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
+5. **Update.** Only a vulnerability that [counts](./configuration.md#what-counts) gets one. The project's own package manager makes it. A new scan has to confirm that the vulnerability is gone. If that cannot be checked, the result is `unknown`, and the next run tries again.
 6. **Test.** The tests run before and after, to tell a broken update from tests that were broken already. They find the update committed, as in a pull request.
 7. **Ask the agent,** if it is on, and only when the update fails.
 8. **Publish.** Another job opens the pull requests and issues. An update that breaks the tests is a draft until they pass.
@@ -45,7 +49,7 @@ Mendwire reads the result of GitHub Actions on its open pull requests, and leave
 
 ## Other tools
 
-Trivy, Gitleaks and zizmor run in containers before any code of the project, without network, tokens or write access. Each image is fixed by its checksum in [one file](../internal/scanner/Dockerfile), because attackers published a malicious Trivy release in March 2026. If Trivy fails, no update is made and no issue is closed.
+Trivy, Gitleaks and zizmor run in containers before any code of the project, without network, tokens or write access. Each image is fixed by its checksum in [one file](https://github.com/yezz123/mendwire/blob/main/internal/scanner/Dockerfile), because attackers published a malicious Trivy release in March 2026. If Trivy fails, no update is made and no issue is closed.
 
 Mendwire reads only the rule, the file and the line from Gitleaks, never the secret. The agent cannot open a file with a secret, and does not start when Gitleaks fails. But Gitleaks can miss one, and the output of a failed test goes to the agent and into the pull request, where only common kinds of keys are hidden.
 
@@ -53,7 +57,7 @@ Mendwire reads only the rule, the file and the line from Gitleaks, never the sec
 
 ## Workarounds
 
-When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest or [protected file](architecture.md#two-jobs), and a comment names the vulnerability.
+When a vulnerability affects the project and no update can be installed, the agent may write a small temporary change. Mendwire keeps it only if the tests pass without it and with it, it touches no lockfile, manifest or [protected file](./safety.md#files-that-it-never-changes), and a comment names the vulnerability.
 
 It becomes a draft pull request, and the issue stays open until the real update. For a public repository, the change goes into the private issue instead, because a pull request would show attackers the weak spot. Tests cannot prove that a workaround stops an attack, so review it with care.
 
@@ -63,10 +67,10 @@ It becomes a draft pull request, and the issue stays open until the real update.
 - When a lockfile of npm, Yarn, Bun, Poetry, PDM or Pipenv has the address of a package, the release in that address counts, because that one gets installed. When the address names none, like that of a Git repository, Mendwire has to believe the version next to it. In a `requirements.txt` no version stands there, so such a line is reported as not checked. So is an entry of `yarn.lock` that has only such an address, and no name.
 - When CISA's list cannot be read, `check`, `fix` and `triage` exit with 2. For `check`, `--allow-partial` lets it pass.
 - When an advisory does not say clearly whether your version is affected, you get a note to check it by hand. A note never fails a check.
-- Base images outside [the list](../README.md#what-it-understands) are not matched by their tag. Check the built image with `--rootfs`.
+- Base images outside [the list](./what-it-checks.md#official-images) are not matched by their tag. Check the built image with `--rootfs`.
 - Mendwire does not change `replace` lines in `go.mod`, requirements with hashes, an address or a local file, or image tags with a build number, such as `21.0.5_11-jre`. The summary of the run says so.
 - Gitleaks looks at the current files, not at Git's history.
 - Only GitHub Actions is read, no other CI service.
 - An update that changes more than 32 MB is not proposed.
-- An update needs a person when it changes a [protected file](architecture.md#two-jobs), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.
+- An update needs a person when it changes a [protected file](./safety.md#files-that-it-never-changes), such as a lockfile in `.github`, or a `CLAUDE.md` that `go mod vendor` copies. The summary of the run names the file.
 - A finding means that a vulnerable version is present. The agent can be wrong about whether it affects you, and does not see the code of the packages themselves.

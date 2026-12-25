@@ -1,10 +1,17 @@
-# A team of agents
+---
+title: "A team of agents"
+description: "Several agents work on one question or one change, within the same cost limit."
+icon: "users"
+---
 
 Normally one agent does each job alone. With a team, that agent becomes the lead: it still does simple jobs by itself, but it can ask for helpers when a job has parts that do not depend on each other, or when an answer needs a second look. This is off until you turn it on.
 
+> [!NOTE]
+> The program for a team is not part of a release yet. The first step below shows how to build it.
+
 ## Turn it on
 
-1. **Build the program.** The team runs in a second program, `mendwire-team`, which is not part of a release yet. You need Go, [Bun](https://bun.sh) and a clone of this repository:
+1. **Build the program.** The team runs in a second program, `mendwire-team`. You need Go, [Bun](https://bun.sh) and a clone of this repository:
 
 ```bash
 make build team
@@ -12,13 +19,13 @@ make build team
 
 2. **Put it on your `PATH`.** Both files are in `bin`. Take them from the same version, because an old one may not understand a new one. In a workflow, do both in a step before `mendwire run`.
 
-3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](agent.md#choose-a-model):
+3. **Try it** on a project. Models from Anthropic work alone here, so choose one with [its provider in front](./agent.md#choose-a-model):
 
 ```bash
 mendwire triage path/to/project --model llmgateway/glm-5.4 --team
 ```
 
-4. **Turn it on for `mendwire run`** in `mendwire.yml`. The models in that file need their provider in front as well. All [options](configuration.md) have defaults:
+4. **Turn it on for `mendwire run`** in `mendwire.yml`. The models in that file need their provider in front as well. All [options](./configuration.md) have defaults:
 
 ```yaml
 team:
@@ -64,7 +71,7 @@ Each agent of a later job on the same repository gets up to eight facts, those c
 - A fact is only a hint where to look. It proves nothing, and Mendwire checks every proof in the code as always.
 - Each repository has its own file, and nothing is sent anywhere, except to your model, and to your own database if you set one up.
 - `mendwire triage DIR` without `--repository` takes the folder's path as the name. Two projects that take turns in one folder then share their file, and a fact is shown for both when both have its line.
-- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the facts in [a database](memory-database.md), or the team starts without facts each time.
+- The files are in `mendwire/team` in your user's cache folder, or where `MENDWIRE_TEAM_MEMORY` says. In a workflow, keep that folder in a cache, or the facts in [a database](./memory-database.md), or the team starts without facts each time.
 - To forget everything, delete the folder. `memory: false` turns it off. Files there that end in `.db` are from an older version, and nothing reads them.
 
 ## The graph of the code
@@ -83,6 +90,6 @@ A graph can miss code, so an empty answer proves nothing. The agents are told so
 
 The agents read the code of strangers, so they can do no more than a single agent: they reach only files in the checkout, and have no shell, no network and no token. Files that may hold secrets stay closed. A project's own `mendwire.yml` cannot turn the team on when you check it with `mendwire triage DIR`.
 
-The [eval](eval.md) measures what a team adds, and what its graph and memory add.
+The [eval](./eval.md) measures what a team adds, and what its graph and memory add.
 
-[The program's own page](../team/README.md) explains its code and how it talks to Mendwire.
+[The program's own page](https://github.com/yezz123/mendwire/blob/main/team/README.md) explains its code and how it talks to Mendwire.
