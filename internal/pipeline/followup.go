@@ -99,7 +99,7 @@ func (w *worker) repair(ctx context.Context, plan fix.Plan, record proposal.Reco
 		if w.agentRuns >= w.mostRuns || w.pipeline.Memory.gaveUp(key) {
 			return repaired, errors.New("what the agent did in the last run does not work any more")
 		}
-		if err := w.allow(ctx, steer.Repair, plan.Name); err != nil {
+		if err := w.allow(ctx, steer.Repair, plan.Name, 1); err != nil {
 			return repaired, err
 		}
 		if repaired, err = w.askAgent(ctx, earlier, before); err == nil {

@@ -60,7 +60,7 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 		return result, err
 	}
 	for w.needsAgent(result) {
-		if w.allow(ctx, steer.Repair, result.Plan.Name) != nil {
+		if w.allow(ctx, steer.Repair, result.Plan.Name, 1) != nil {
 			return result, ctx.Err()
 		}
 		if result, err = w.askAgent(ctx, result, alone); err != nil {
@@ -80,11 +80,11 @@ func (w *worker) improve(ctx context.Context, result bundle.Fix) (bundle.Fix, er
 }
 
 // allow returns nil when the agent may work on something. A person can have to say
-// yes first, which covers all attempts.
-func (w *worker) allow(ctx context.Context, kind steer.Kind, subject string) error {
+// yes first, which covers all attempts of each step.
+func (w *worker) allow(ctx context.Context, kind steer.Kind, subject string, steps int) error {
 	settings := w.pipeline.Config.Agent
 	return w.pipeline.Steer.Allow(ctx, steer.Job{
-		Kind: kind, Repository: w.repository.Name, Subject: subject, MostUSD: float64(settings.Attempts) * settings.MaxBudgetUSD,
+		Kind: kind, Repository: w.repository.Name, Subject: subject, MostUSD: float64(steps*settings.Attempts) * settings.MaxBudgetUSD,
 	})
 }
 

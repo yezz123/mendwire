@@ -53,7 +53,7 @@ func (w *worker) workaround(ctx context.Context, plan fix.Plan, answer *triage.A
 	if _, saved := w.pipeline.Memory.work(w.memoryKey(plan), w.commit); known.reason == "" && !saved {
 		if !w.affords(plan) {
 			known.reason = noMoney
-		} else if err := w.allow(ctx, steer.Workaround, plan.Name+"/"+plan.Findings[0].Advisory.ID); err != nil {
+		} else if err := w.allow(ctx, steer.Workaround, plan.Name+"/"+plan.Findings[0].Advisory.ID, 1); err != nil {
 			known.reason = err.Error()
 		}
 	}

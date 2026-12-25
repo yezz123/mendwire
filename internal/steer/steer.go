@@ -29,13 +29,15 @@ const (
 	Repair     Kind = "repair"     // repair an update that breaks something
 	Workaround Kind = "workaround" // write a temporary change
 	Plan       Kind = "plan"       // plan the run
+	// RepairCode is to repair a mistake in one file, with a test that shows it.
+	RepairCode Kind = "repair-code"
 
 	// SecondLook is a part of a question, so a yes to the question covers it.
 	SecondLook Kind = "second look"
 )
 
 // Kinds are those that can wait for a yes.
-var Kinds = []Kind{Question, Code, Repair, Workaround, Plan}
+var Kinds = []Kind{Question, Code, Repair, Workaround, RepairCode, Plan}
 
 // Job is one piece of work for an agent.
 type Job struct {

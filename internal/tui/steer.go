@@ -112,6 +112,8 @@ func wants(one steer.Seen) string {
 		return fmt.Sprintf("An agent changes the code of %s in a copy, so that it works with the update of %s. The tests check the change, and nothing goes to GitHub.", where, one.Subject)
 	case steer.Workaround:
 		return fmt.Sprintf("An agent writes a temporary change for %s in a copy, against %s, which no update resolves. The tests check it, and nothing goes to GitHub.", where, one.Subject)
+	case steer.RepairCode:
+		return fmt.Sprintf("An agent writes a test for a mistake in %s of %s, and then a change that repairs it, in a copy. The tests and Opengrep check both, and nothing goes to GitHub.", one.Subject, where)
 	case steer.Plan:
 		return "A lead agent decides which jobs of this run come first, and how much each may cost."
 	default:

@@ -36,6 +36,7 @@ ask_first:
 | `code` | judge [the mistakes in one file](./what-it-checks.md#let-an-agent-look-at-them) of your own code |
 | `repair` | repair an update that breaks the tests |
 | `workaround` | write a temporary change, when no update helps |
+| `repair-code` | write a test and [a repair](./configuration.md#repairs-of-your-own-code) for a mistake in one file of your own code |
 | `plan` | [plan the run](./plan.md) |
 
 One yes covers all attempts of a job, and [the second agent](./how-it-works.md#a-second-agent-doubts-each-answer) that doubts its answers. What an agent did in an earlier run is paid for, so it needs no yes. A job that waits does not hold up the others.

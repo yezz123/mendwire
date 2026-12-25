@@ -153,6 +153,7 @@ func (h Host) do(ctx context.Context, work job) (Result, error) {
 var kindOf = map[string]steer.Kind{
 	skills.Triage: steer.Question, skills.SecondLook: steer.SecondLook, skills.Judge: steer.Code,
 	skills.Repair: steer.Repair, skills.Workaround: steer.Workaround, skills.Plan: steer.Plan,
+	skills.ShowMistake: steer.RepairCode, skills.RepairCode: steer.RepairCode,
 }
 
 type way func(ctx context.Context, model config.Model, work job) (Result, error)
